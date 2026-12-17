@@ -353,15 +353,6 @@ which inverter or charger you have, which integration you use, and what happened
 tried each mode. Attach the diagnostics file from the integration page. Names, places and
 entity ids are taken out of it, but have a look before you post it.
 
-## Thanks
-
-HECS stands on years of work by the Home Assistant energy community. Ideas and hard-won facts
-came from Predbat, EMHASS, evcc, HAEO, Solcast PV Forecast, Solar Optimizer, EV Smart Charging,
-the Sungrow and Huawei integrations and many more. No code was copied from them. The full list,
-with licences, is in [credits](docs/credits.md).
-
-Weather data by [Open-Meteo.com](https://open-meteo.com).
-
 ## Licence
 
 [MIT](LICENSE). Use it, change it, share it. It comes with no warranty. You are responsible
