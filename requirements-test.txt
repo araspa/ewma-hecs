@@ -3,7 +3,9 @@ pytest-homeassistant-custom-component==0.13.375
 mypy==2.5.0
 ruff==0.17.7
 yamllint==1.38.0
-# The AI assistant part of Home Assistant needs these two. The versions are the ones
-# in Home Assistant's own package_constraints.txt.
+# The AI assistant part of Home Assistant needs these. The versions are the ones in
+# Home Assistant's own package_constraints.txt.
+gazetteer-matcher==1.1.0
 hassil==3.12.1
 home-assistant-intents==2026.10.6
+PyTurboJPEG==1.8.3
