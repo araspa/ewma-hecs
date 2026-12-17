@@ -25,6 +25,7 @@ from demo import RESTART, ROOT, Api, add_hecs, prepare, start, stop, sunniest
 PORT = 8198
 ENTRY = "demo0hecs"
 MODE = "select.sim_storage_control_mode"
+DEAR = 0.9  # dollars per kWh, above every rate in hecs_settings.json
 PARTS = {"car": "demo00", "pool": "demo01", "water": "demo02", "ac": "demo03"}
 
 type Check = Callable[["Smoke"], Awaitable[None]]
@@ -111,6 +112,8 @@ class Smoke:
         """Every check starts with the battery in its normal mode."""
         await self.api.login()  # a login lasts half an hour
         await self.sim(meters=True, plugged=True, cloud=0, soc=85)
+        # Dear enough that buying never pays, whatever time of day this runs.
+        await self.act("hecs.set_event", price=DEAR, hours=3)
         await self.act("hecs.back_to_auto")
         await self.mode_is("auto", 12)
 
@@ -293,7 +296,7 @@ async def check_battery_free_power(s: Smoke) -> None:
     await s.act("hecs.set_event", price=0, hours=2)
     await s.mode_is("charge_from_grid", 8)
     # A new event takes the place of the old one, so the free power ends here.
-    await s.act("hecs.set_event", price=0.3, hours=2)
+    await s.act("hecs.set_event", price=DEAR, hours=2)
     await s.sim(cloud=0, soc=85)
     await s.mode_is("auto", 12)
 

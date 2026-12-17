@@ -1,3 +1,4 @@
+import random
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -51,6 +52,39 @@ def test_buys_cheap_before_peak_and_never_during():
     assert all(s.buy < 0.2 for s in plan.slots if s.action == CHARGE)
     peak = [s for s in plan.slots if s.buy > 0.5]
     assert sum(s.grid_in for s in peak) < 1.0
+
+
+@pytest.mark.parametrize("soc", [30, 60, 85, 95])
+def test_stops_grid_charging_when_the_sun_can_do_it(soc):
+    # A dear spell on a sunny day, just after a charge from the grid. Charging at the
+    # rate of the spare sun costs nothing on paper, but a cloud would turn it into
+    # buying at the highest price.
+    slots = [replace(s, buy=0.9 if i < 4 else s.buy) for i, s in enumerate(day(8))]
+    plan = plan_battery(slots, soc, SPEC, Limits(), previous=CHARGE)
+    assert plan.action == SELF_USE
+
+
+@pytest.mark.parametrize("previous", [None, SELF_USE, HOLD, CHARGE, EXPORT])
+def test_never_charges_from_the_grid_at_the_highest_price(previous):
+    rng = random.Random(7)
+    for _ in range(40):
+        slots = [
+            replace(s, buy=rng.choice([0.1, 0.2, 0.3, 0.5]), pv=s.pv * rng.random())
+            for s in day(rng.uniform(0, 10), start_hour=rng.randrange(24))
+        ]
+        slots[0] = replace(slots[0], buy=0.5)
+        plan = plan_battery(
+            slots,
+            rng.uniform(5, 100),
+            SPEC,
+            Limits(allow_export=rng.random() < 0.5),
+            sun_short=rng.uniform(0, 0.6),
+            load_extra=rng.uniform(0, 0.5),
+            margin_kwh=rng.uniform(0, 2),
+            previous=previous,
+        )
+        assert plan.action != CHARGE
+        assert all(s.action != CHARGE for s in plan.slots if s.buy == 0.5)
 
 
 def test_finishes_buying_before_the_price_rises():

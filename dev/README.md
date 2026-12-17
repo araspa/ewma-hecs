@@ -84,8 +84,8 @@ fifth. Cost of 28 days, without the daily supply charge:
 | House | January | July |
 | --- | ---: | ---: |
 | Timers: the battery looks after itself, the rest runs on habit | $147.49 | $319.74 |
-| HECS runs the battery only | $147.85 | $298.03 |
-| HECS runs the battery, the car, the pool pump and the hot water | $53.25 | $177.51 |
+| HECS runs the battery only | $147.85 | $297.87 |
+| HECS runs the battery, the car, the pool pump and the hot water | $53.03 | $175.73 |
 
 The car got the same energy and the pool pump ran for the same hours in all three. On
 these prices, a battery in summer already does well by itself, and moving the big loads

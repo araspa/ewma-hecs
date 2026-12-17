@@ -307,6 +307,9 @@ def plan_battery(
             )
             if option[0] == EXPORT and result[4] < 0.01:
                 continue  # nothing left to sell
+            sun = max(slot.pv - slot.load - flexes[index], 0.0)
+            if option[0] == CHARGE and result[3] - sun < 0.01:
+                continue  # the sun does this by itself, and never buys in a cloud
             total = money + penalty + _interpolate(future[index], result[0], size)
             if index == 0 and sticky and option[0] == previous:
                 total -= 0.005
@@ -315,8 +318,6 @@ def plan_battery(
         if best is None:  # there is always at least self-use
             break
         action, money, (energy, grid_in, grid_out, charged, _) = best
-        if action == CHARGE and charged < 0.01:
-            action = HOLD
         plan.cost += money
         plan.slots.append(
             PlanSlot(
