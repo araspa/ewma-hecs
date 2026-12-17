@@ -27,6 +27,10 @@ jobs:
           python-version: "3.14"
       # The test package is published for every beta and pins that beta.
       - run: pip install pytest-homeassistant-custom-component
+      # What the AI assistant part of Home Assistant needs, in the versions it asks for.
+      - run: >-
+          pip install gazetteer-matcher hassil home-assistant-intents PyTurboJPEG
+          -c "$(python -c 'import homeassistant as h; print(h.__path__[0])')/package_constraints.txt"
       - run: pip list | grep -i homeassistant
       - run: pytest
 
