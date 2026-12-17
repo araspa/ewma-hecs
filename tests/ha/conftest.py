@@ -20,6 +20,9 @@ from custom_components.hecs.providers import OPEN_METEO_URL
 
 from .common import House, sun_payload
 
+# Home Assistant's camera helper reports a missing system library on a bare machine.
+NOT_OURS = {"homeassistant.components.camera.img_util"}
+
 
 @pytest.fixture(autouse=True)
 def _our_integration(enable_custom_integrations: None) -> None:
@@ -34,11 +37,16 @@ def _clean_log(caplog: pytest.LogCaptureFixture) -> Generator[None]:
         r.getMessage()
         for when in ("setup", "call", "teardown")
         for r in caplog.get_records(when)  # type: ignore[arg-type]
-        if r.levelno >= logging.ERROR
-        or (
-            r.levelno >= logging.WARNING
-            and ("deprecat" in r.getMessage().lower() or "Detected" in r.getMessage())
-            and "hecs" in r.getMessage().lower()
+        if r.name not in NOT_OURS
+        and (
+            r.levelno >= logging.ERROR
+            or (
+                r.levelno >= logging.WARNING
+                and (
+                    "deprecat" in r.getMessage().lower() or "Detected" in r.getMessage()
+                )
+                and "hecs" in r.getMessage().lower()
+            )
         )
     ]
     assert not bad, "\n".join(bad)
