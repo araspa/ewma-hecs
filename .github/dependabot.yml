@@ -14,3 +14,9 @@ updates:
     groups:
       test-tools:
         patterns: ["*"]
+    # These must match the Home Assistant version that the tests run on.
+    ignore:
+      - dependency-name: gazetteer-matcher
+      - dependency-name: hassil
+      - dependency-name: home-assistant-intents
+      - dependency-name: PyTurboJPEG
