@@ -1,0 +1,284 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "battery_runs_low": {
+        "default": "mdi:battery-check",
+        "state": {
+          "on": "mdi:battery-alert"
+        }
+      },
+      "cheap_power": {
+        "default": "mdi:cash",
+        "state": {
+          "on": "mdi:cash-check"
+        }
+      },
+      "panel_fault": {
+        "default": "mdi:solar-panel",
+        "state": {
+          "on": "mdi:alert"
+        }
+      },
+      "solar_limited": {
+        "default": "mdi:solar-power",
+        "state": {
+          "on": "mdi:speedometer-slow"
+        }
+      }
+    },
+    "button": {
+      "back_to_auto": {
+        "default": "mdi:autorenew"
+      },
+      "charge_battery": {
+        "default": "mdi:battery-charging-high"
+      },
+      "charge_now": {
+        "default": "mdi:ev-station"
+      },
+      "replan": {
+        "default": "mdi:refresh"
+      },
+      "run_now": {
+        "default": "mdi:play"
+      }
+    },
+    "image": {
+      "plan": {
+        "default": "mdi:chart-timeline-variant"
+      }
+    },
+    "number": {
+      "car_target": {
+        "default": "mdi:battery-charging-80"
+      },
+      "reserve": {
+        "default": "mdi:battery-lock"
+      },
+      "storm_reserve": {
+        "default": "mdi:weather-lightning"
+      }
+    },
+    "select": {
+      "car_mode": {
+        "default": "mdi:car-electric",
+        "state": {
+          "cheap": "mdi:cash-clock",
+          "now": "mdi:flash",
+          "off": "mdi:power-off",
+          "smart": "mdi:calendar-clock",
+          "solar": "mdi:solar-power"
+        }
+      },
+      "household": {
+        "default": "mdi:home-account",
+        "state": {
+          "away": "mdi:bag-suitcase",
+          "guests": "mdi:account-group"
+        }
+      },
+      "load_mode": {
+        "default": "mdi:power-plug",
+        "state": {
+          "cheap": "mdi:cash-clock",
+          "off": "mdi:power-off",
+          "smart": "mdi:calendar-clock",
+          "solar": "mdi:solar-power"
+        }
+      }
+    },
+    "sensor": {
+      "battery_action": {
+        "default": "mdi:home-battery",
+        "state": {
+          "charge": "mdi:battery-arrow-down",
+          "export": "mdi:transmission-tower-import",
+          "hold": "mdi:battery-lock"
+        }
+      },
+      "capacity": {
+        "default": "mdi:battery-heart-variant"
+      },
+      "car_status": {
+        "default": "mdi:car-electric"
+      },
+      "cheapest_plan": {
+        "default": "mdi:trophy"
+      },
+      "coast_time": {
+        "default": "mdi:home-thermometer"
+      },
+      "comfort_advice": {
+        "default": "mdi:air-conditioner"
+      },
+      "cost_gap": {
+        "default": "mdi:cash-minus"
+      },
+      "cost_month": {
+        "default": "mdi:calendar-month"
+      },
+      "cost_today": {
+        "default": "mdi:cash"
+      },
+      "health": {
+        "default": "mdi:heart-pulse"
+      },
+      "house_holds": {
+        "default": "mdi:home-clock"
+      },
+      "house_power": {
+        "default": "mdi:home-lightning-bolt"
+      },
+      "last_run_cost": {
+        "default": "mdi:cash"
+      },
+      "last_run_energy": {
+        "default": "mdi:lightning-bolt"
+      },
+      "load_error": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "load_status": {
+        "default": "mdi:information-outline"
+      },
+      "load_tomorrow": {
+        "default": "mdi:home-lightning-bolt-outline"
+      },
+      "margin": {
+        "default": "mdi:shield-half-full"
+      },
+      "minutes_today": {
+        "default": "mdi:timer-outline"
+      },
+      "next_price_change": {
+        "default": "mdi:clock-outline"
+      },
+      "next_start": {
+        "default": "mdi:clock-start"
+      },
+      "plan_cost": {
+        "default": "mdi:cash-clock"
+      },
+      "price": {
+        "default": "mdi:tag-outline"
+      },
+      "price_period": {
+        "default": "mdi:tag-text-outline"
+      },
+      "round_trip": {
+        "default": "mdi:battery-sync"
+      },
+      "runs_low_at": {
+        "default": "mdi:battery-clock"
+      },
+      "saved_month": {
+        "default": "mdi:piggy-bank"
+      },
+      "saved_today": {
+        "default": "mdi:piggy-bank-outline"
+      },
+      "second_opinion": {
+        "default": "mdi:robot-outline"
+      },
+      "sell_price": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "solar_error": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "solar_left": {
+        "default": "mdi:weather-sunset-down"
+      },
+      "solar_today": {
+        "default": "mdi:solar-power"
+      },
+      "solar_tomorrow": {
+        "default": "mdi:weather-sunny"
+      },
+      "spare_power": {
+        "default": "mdi:flash-outline"
+      },
+      "trust": {
+        "default": "mdi:handshake"
+      },
+      "usual_run_energy": {
+        "default": "mdi:chart-bar"
+      },
+      "why": {
+        "default": "mdi:comment-question-outline"
+      },
+      "solar_power": {
+        "default": "mdi:solar-power"
+      },
+      "grid_power": {
+        "default": "mdi:transmission-tower"
+      },
+      "solar_energy": {
+        "default": "mdi:solar-power"
+      },
+      "grid_energy_in": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "grid_energy_out": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "battery_energy_in": {
+        "default": "mdi:battery-plus"
+      },
+      "battery_energy_out": {
+        "default": "mdi:battery-minus"
+      }
+    },
+    "switch": {
+      "battery_export": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "control": {
+        "default": "mdi:eye-outline",
+        "state": {
+          "on": "mdi:robot"
+        }
+      },
+      "grid_charging": {
+        "default": "mdi:transmission-tower-export"
+      }
+    },
+    "time": {
+      "ready_by": {
+        "default": "mdi:clock-check-outline"
+      }
+    }
+  },
+  "services": {
+    "back_to_auto": {
+      "service": "mdi:autorenew"
+    },
+    "best_time": {
+      "service": "mdi:clock-star-four-points-outline"
+    },
+    "charge_battery": {
+      "service": "mdi:battery-charging-high"
+    },
+    "charge_car": {
+      "service": "mdi:ev-station"
+    },
+    "clear_events": {
+      "service": "mdi:tag-off-outline"
+    },
+    "compare_plans": {
+      "service": "mdi:scale-balance"
+    },
+    "get_dashboard": {
+      "service": "mdi:view-dashboard-outline"
+    },
+    "run_load": {
+      "service": "mdi:play"
+    },
+    "set_event": {
+      "service": "mdi:tag-plus-outline"
+    },
+    "what_if": {
+      "service": "mdi:calculator-variant-outline"
+    }
+  }
+}

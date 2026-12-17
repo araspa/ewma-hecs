@@ -1,0 +1,241 @@
+"""What every direct connection to an inverter has in common."""
+
+from __future__ import annotations
+
+import asyncio
+from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import asdict, dataclass, field, replace
+from typing import TYPE_CHECKING, Any, ClassVar, Self
+
+from ..core.planner import SELF_USE
+
+if TYPE_CHECKING:
+    from .modbus import ModbusClient
+
+# No home has more than this. A bigger number is a misread value.
+MOST_KW = 200.0
+MOST_KWH = 2000.0
+
+
+class LinkError(Exception):
+    """The inverter did not answer, or refused. The text is shown to the owner."""
+
+
+class LinkAuthError(LinkError):
+    """The name or password is missing or wrong."""
+
+
+@dataclass(frozen=True)
+class LinkConfig:
+    """How to reach one inverter. Port 0 and unit 0 mean the usual ones."""
+
+    driver: str
+    host: str
+    port: int = 0
+    unit: int = 0
+    serial: str = ""
+    name: str = ""
+    user: str = ""
+    password: str = field(default="", repr=False)
+
+    def as_dict(self) -> dict[str, Any]:
+        """For the saved options."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        """From the saved options, which hold more than this."""
+        return cls(**{k: data[k] for k in cls.__dataclass_fields__ if k in data})
+
+
+@dataclass(frozen=True)
+class Reading:
+    """Power in kW and the charge level in percent. None means not known."""
+
+    pv: float | None = None
+    grid: float | None = None  # positive when buying
+    battery: float | None = None  # positive when charging
+    soc: float | None = None
+    load: float | None = None
+
+
+@dataclass(frozen=True)
+class Found:
+    """An inverter that answered."""
+
+    config: LinkConfig
+    model: str
+    needs_login: bool = False
+    has_solar: bool = True
+    has_battery: bool = False
+    capacity: float | None = None
+    max_charge: float | None = None
+    max_discharge: float | None = None
+    modes: tuple[str, ...] = ()  # what it can be told to do; empty is read only
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Driver:
+    """One kind of inverter."""
+
+    key: str
+    name: str
+    ports: tuple[int, ...]
+    login: bool = False
+    hint: str = ""
+    units: tuple[int, ...] = (1,)
+    link: type[ModbusLink] | None = None
+
+
+class Link(ABC):
+    """An open connection."""
+
+    config: LinkConfig
+    found: Found
+
+    @abstractmethod
+    async def read(self) -> Reading:
+        """One reading."""
+
+    def can(self, mode: str) -> bool:
+        """Whether it can be told to do this."""
+        return mode in self.found.modes
+
+    @abstractmethod
+    async def send(
+        self, mode: str, kw: float, soc_target: float, soc_min: float, minutes: float
+    ) -> None:
+        """Give an order. It runs out by itself where the inverter allows that."""
+
+    @abstractmethod
+    async def close(self) -> None:
+        """Let go."""
+
+
+class ModbusLink(Link):
+    """A connection that comes back by itself when it was lost."""
+
+    settle: ClassVar[float] = 0.0  # what the maker needs after connecting
+
+    def __init__(self, client: ModbusClient, config: LinkConfig) -> None:
+        """Nothing is sent yet."""
+        self.client = client
+        self.config = config
+        self.found = Found(config, "")
+        self._busy = asyncio.Lock()
+
+    async def start(self) -> None:
+        """Connect, and log in where that is needed."""
+        await self.client.connect()
+        if self.settle:
+            await asyncio.sleep(self.settle)
+        await self.login()
+
+    async def login(self) -> None:
+        """Log in. Most inverters have no login."""
+
+    @abstractmethod
+    async def identify(self) -> Found | None:
+        """Say what this is, only by reading. None means another kind of device."""
+
+    @abstractmethod
+    async def take(self) -> Reading:
+        """Read the values."""
+
+    async def order(
+        self, mode: str, watts: int, soc_target: float, soc_min: float, minutes: float
+    ) -> None:
+        """Carry out one order. Drivers that can only read leave this alone."""
+        raise LinkError("This inverter can be read but not controlled")
+
+    async def read(self) -> Reading:
+        """One reading."""
+        return tidy(await self._twice(self.take))
+
+    async def send(
+        self, mode: str, kw: float, soc_target: float, soc_min: float, minutes: float
+    ) -> None:
+        """Give an order."""
+        if not self.can(mode):
+            raise LinkError("This inverter can not be told to do this")
+        most = {"charge": self.found.max_charge, "export": self.found.max_discharge}
+        kw = min(max(kw, 0.0), most.get(mode) or MOST_KW)
+        if mode != SELF_USE and minutes <= 0:
+            raise LinkError("An order needs a time it lasts")
+
+        async def work() -> None:
+            await self.order(mode, round(kw * 1000), soc_target, soc_min, minutes)
+
+        await self._twice(work)
+
+    async def _twice[T](self, work: Callable[[], Awaitable[T]]) -> T:
+        """Do the work, once more on a new connection if the old one was lost."""
+        # Imported late: the client needs the errors of this module.
+        from .modbus import LostError, SilentError  # noqa: PLC0415
+
+        async with self._busy:
+            for last in (False, True):
+                try:
+                    if not self.client.connected:
+                        await self.start()
+                    return await work()
+                except (LostError, SilentError):
+                    self.client.drop()
+                    if last:
+                        raise
+                except asyncio.CancelledError:
+                    self.client.drop()
+                    raise
+        raise AssertionError  # pragma: no cover - the last round returns or raises
+
+    async def close(self) -> None:
+        """Let go."""
+        await self.client.close()
+
+
+def kw(watts: float | None) -> float | None:
+    """Turn watts into kW, or None for what can not be true."""
+    if watts is None or abs(watts) > MOST_KW * 1000:
+        return None
+    return watts / 1000
+
+
+def percent(value: float | None) -> float | None:
+    """Give a charge level, or None for what can not be true."""
+    return value if value is not None and 0 <= value <= 100 else None
+
+
+def some(value: float | None, most: float = MOST_KW) -> float | None:
+    """Give a size such as a capacity: nothing, or more than nothing."""
+    return round(value, 3) if value is not None and 0 < value <= most else None
+
+
+def total(*parts: float | None) -> float | None:
+    """Add what is known. None when nothing is."""
+    known = [p for p in parts if p is not None]
+    return sum(known) if known else None
+
+
+def flip(value: float | None) -> float | None:
+    """Turn the direction around."""
+    return None if value is None else -value
+
+
+def tidy(reading: Reading) -> Reading:
+    """Round the values and drop the small negatives meters show at night."""
+
+    def clean(value: float | None, *, below: bool) -> float | None:
+        if value is None:
+            return None
+        return round(value if below else max(value, 0.0), 3) + 0.0
+
+    return replace(
+        reading,
+        pv=clean(reading.pv, below=False),
+        grid=clean(reading.grid, below=True),
+        battery=clean(reading.battery, below=True),
+        soc=clean(percent(reading.soc), below=False),
+        load=clean(reading.load, below=False),
+    )

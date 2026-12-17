@@ -1,0 +1,813 @@
+"""The wizard, the settings menu and the forms for cars, loads and plans.
+
+Every page a test sees is also checked against the English texts: each field, error and
+menu choice has words, and each placeholder in the words gets a value.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable
+from ipaddress import IPv4Network
+from pathlib import Path
+from string import Formatter
+from typing import Any
+
+import pytest
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.hecs import config_flow
+from custom_components.hecs.const import DOMAIN
+from custom_components.hecs.link import (
+    Found,
+    LinkAuthError,
+    LinkConfig,
+    LinkError,
+    Reading,
+)
+
+from .common import BASE, BATTERY, GRID, SOC, SOLAR, TOU
+
+EN = json.loads(
+    (Path(config_flow.__file__).parent / "translations" / "en.json").read_text(
+        encoding="utf-8"
+    )
+)
+Result = Any
+
+
+def _words_fit(texts: dict[str, Any], result: Result) -> None:
+    """Fail when the page has something without words, or words without a value."""
+    if result["type"] not in (FlowResultType.FORM, FlowResultType.MENU):
+        return
+    step = texts["step"][result["step_id"]]
+    given = set(result.get("description_placeholders") or ())
+    words = [step["title"], step.get("description", "")]
+    if result["type"] is FlowResultType.MENU:
+        missing = set(result["menu_options"]) - set(step["menu_options"])
+        assert not missing, f"{result['step_id']}: no words for {missing}"
+    else:
+        fields = {str(k) for k in result["data_schema"].schema}
+        missing = fields - set(step.get("data", {}))
+        assert not missing, f"{result['step_id']}: no words for {missing}"
+        extra = set(step.get("data_description", {})) - set(step.get("data", {}))
+        assert not extra
+        for error in (result["errors"] or {}).values():
+            assert error in texts["error"], error
+    for text in words:
+        wanted = {name for _, name, _, _ in Formatter().parse(text) if name}
+        assert wanted <= given, f"{result['step_id']}: no value for {wanted - given}"
+
+
+class Walk:
+    """Fills in one page after another."""
+
+    def __init__(self, manager: Any, texts: dict[str, Any], result: Result) -> None:
+        """Start from the first page."""
+        self.manager, self.texts, self.result = manager, texts, result
+        _words_fit(texts, result)
+
+    @property
+    def step(self) -> str:
+        """The page now shown."""
+        return str(self.result["step_id"])
+
+    @property
+    def errors(self) -> dict[str, str]:
+        """What is wrong with the last answers."""
+        return dict(self.result["errors"] or {})
+
+    def offered(self) -> dict[str, Any]:
+        """The answers that are already filled in."""
+        shown = {}
+        for key in self.result["data_schema"].schema:
+            hint = (key.description or {}).get("suggested_value")
+            if hint is not None:
+                shown[str(key)] = hint
+            elif callable(key.default):
+                value = key.default()
+                if value is not None:
+                    shown[str(key)] = value
+        return shown
+
+    async def answer(self, step: str, **answers: Any) -> Walk:
+        """Change some answers on this page and go on."""
+        assert self.step == step, f"on {self.step}, not {step}: {self.errors}"
+        data = {k: v for k, v in (self.offered() | answers).items() if v is not None}
+        return await self._go(data)
+
+    async def choose(self, step: str, option: str) -> Walk:
+        """Pick from a menu."""
+        assert self.step == step
+        return await self._go({"next_step_id": option})
+
+    async def wait(self) -> Walk:
+        """Let a progress page finish."""
+        while self.result["type"] is FlowResultType.SHOW_PROGRESS:
+            assert self.result["progress_action"] in self.texts["progress"]
+            await self.manager.hass.async_block_till_done()
+            await self._go(None)
+        return self
+
+    async def _go(self, data: dict[str, Any] | None) -> Walk:
+        self.result = await self.manager.async_configure(self.result["flow_id"], data)
+        _words_fit(self.texts, self.result)
+        return self
+
+    @property
+    def done(self) -> dict[str, Any]:
+        """The answers, when the last page is finished."""
+        assert self.result["type"] is FlowResultType.CREATE_ENTRY, self.result
+        return dict(self.result.get("options", self.result))
+
+
+async def start(
+    hass: HomeAssistant, *, solar: bool = True, battery: bool = True
+) -> Walk:
+    """The wizard, past the first page."""
+    manager = hass.config_entries.flow
+    walk = Walk(
+        manager,
+        EN["config"],
+        await manager.async_init(DOMAIN, context={"source": SOURCE_USER}),
+    )
+    walk.manager.hass = hass
+    return await walk.answer("user", has_solar=solar, has_battery=battery)
+
+
+async def settings(hass: HomeAssistant, entry: MockConfigEntry) -> Walk:
+    """The settings menu."""
+    manager = hass.config_entries.options
+    walk = Walk(manager, EN["options"], await manager.async_init(entry.entry_id))
+    walk.manager.hass = hass
+    return walk
+
+
+async def part(hass: HomeAssistant, entry: MockConfigEntry, kind: str) -> Walk:
+    """The form for a new car, load, appliance or plan."""
+    manager = hass.config_entries.subentries
+    result = await manager.async_init(
+        (entry.entry_id, kind), context={"source": SOURCE_USER}
+    )
+    return Walk(manager, EN["config_subentries"][kind], result)
+
+
+def meters(hass: HomeAssistant, grid: float = 1.2, battery: float = 2.0) -> None:
+    """Sensors to pick from."""
+    for entity_id, value in ((GRID, grid), (SOLAR, 3.4), (BATTERY, battery)):
+        hass.states.async_set(
+            entity_id,
+            str(value),
+            {"unit_of_measurement": "kW", "device_class": "power"},
+        )
+    hass.states.async_set(
+        SOC, "55", {"unit_of_measurement": "%", "device_class": "battery"}
+    )
+
+
+async def to_check(walk: Walk) -> Walk:
+    """The meter pages with the sensors above."""
+    await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    await walk.answer("grid", grid_power=[GRID])
+    await walk.answer("solar", solar_power=[SOLAR])
+    return await walk.answer(
+        "battery",
+        battery_soc=SOC,
+        battery_power=[BATTERY],
+        capacity=10,
+        max_charge=5,
+        max_discharge=5,
+    )
+
+
+@pytest.fixture
+def entry(hass: HomeAssistant) -> MockConfigEntry:
+    """HECS, already set up but not running."""
+    made = MockConfigEntry(domain=DOMAIN, title="HECS", options=dict(BASE))
+    made.add_to_hass(hass)
+    return made
+
+
+@pytest.fixture(autouse=True)
+def _do_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about the forms, not about running HECS."""
+
+    async def started(*_: object) -> bool:
+        return True
+
+    monkeypatch.setattr("custom_components.hecs.async_setup_entry", started)
+    monkeypatch.setattr("custom_components.hecs.async_unload_entry", started)
+
+
+# ------------------------------------------------------------------ the wizard
+
+
+async def test_whole_wizard(hass: HomeAssistant, place: str) -> None:
+    """Sensors, a plan with hours, and everything else as offered."""
+    meters(hass)
+    walk = await to_check(await start(hass))
+    readings = walk.result["description_placeholders"]["readings"]
+    assert "buying 1.20 kW" in readings
+    assert "making 3.40 kW" in readings
+    assert "55%, filling at 2.00 kW" in readings
+    assert "using 2.60 kW" in readings
+    await walk.answer("check")
+    await walk.answer("forecast", kwp=6.6, tilt=20, azimuth=350, more_panels=True)
+    await walk.answer("panels", kwp=3, tilt=20, azimuth=90)
+    await walk.answer("inverter")
+    await walk.answer("plan", template="peak_offpeak", price_unit="small")
+    await walk.answer("plan_rates", base_rate=30, export_rate=5, supply=110)
+    assert walk.result["description_placeholders"]["periods"] == ""
+    await walk.answer("plan_window", rate=55)
+    so_far = walk.result["description_placeholders"]["periods"]
+    assert so_far.startswith("So far:\n- Peak: ")
+    await walk.answer("plan_window", rate=15)
+    assert walk.result["last_step"] is False
+    await walk.answer("house", import_limit=14)
+    assert walk.result["last_step"] is None
+    await walk.answer("alerts", quiet_start="22:00:00")
+    saved = walk.done
+    assert saved["grid_power"] == [GRID]
+    assert saved["inverter"] == "none"
+    assert saved["arrays"] == [
+        {"name": "Panels 1", "kwp": 6.6, "tilt": 20.0, "azimuth": 350.0},
+        {"name": "Panels 2", "kwp": 3.0, "tilt": 20.0, "azimuth": 90.0},
+    ]
+    plan = saved["plan"]
+    assert (plan["base_rate"], plan["export_rate"], plan["supply"]) == (0.30, 0.05, 1.1)
+    assert [(w["name"], w["rate"]) for w in plan["windows"]] == [
+        ("Peak", 0.55),
+        ("Off-peak", 0.15),
+    ]
+    assert saved["quiet_start"] == "22:00"
+
+
+async def test_no_solar_no_battery(hass: HomeAssistant, place: str) -> None:
+    """A house with only a meter gets a short wizard."""
+    meters(hass)
+    walk = await start(hass, solar=False, battery=False)
+    await walk.answer("extras")
+    await walk.answer("grid", grid_power=[GRID])
+    await walk.answer("check")
+    await walk.answer("plan", template="flat", price_unit="whole")
+    await walk.answer("plan_rates", base_rate=0.31)
+    await walk.answer("house")
+    await walk.answer("alerts")
+    assert walk.done["plan"]["plan_type"] == "flat"
+
+
+async def test_wrong_signs_are_caught(hass: HomeAssistant, place: str) -> None:
+    """Ticking a box shows the readings again, the right way round."""
+    meters(hass, grid=-1.2, battery=-2.0)
+    walk = await to_check(await start(hass))
+    assert "selling 1.20 kW" in walk.result["description_placeholders"]["readings"]
+    await walk.answer("check", grid_flip=True, battery_flip=True)
+    readings = walk.result["description_placeholders"]["readings"]
+    assert "buying 1.20 kW" in readings
+    assert "filling at 2.00 kW" in readings
+    await walk.answer("check")
+    assert walk.step == "forecast"
+
+
+async def test_impossible_readings_are_flagged(hass: HomeAssistant, place: str) -> None:
+    """More leaves the house than comes in."""
+    meters(hass, grid=-6, battery=2)
+    walk = await to_check(await start(hass))
+    assert "do not add up" in walk.result["description_placeholders"]["readings"]
+
+
+async def test_two_sensors_each(hass: HomeAssistant, place: str) -> None:
+    """Separate sensors for each direction need no flip."""
+    meters(hass)
+    walk = await start(hass)
+    await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    await walk.answer("grid", grid_layout="split")
+    assert walk.errors == {"grid_import": "meter_needed"}
+    await walk.answer("grid", grid_import=[GRID], grid_export=[SOLAR])
+    await walk.answer("solar", solar_power=[SOLAR])
+    await walk.answer(
+        "battery",
+        battery_soc=SOC,
+        battery_layout="split",
+        battery_charge=[BATTERY],
+        capacity=10,
+        max_charge=5,
+        max_discharge=5,
+    )
+    assert walk.errors == {"battery_discharge": "meter_needed"}
+    await walk.answer("battery", battery_discharge=[GRID], wear=2)
+    assert walk.step == "check"
+    assert not walk.result["data_schema"].schema
+
+
+async def test_meter_must_be_a_number(hass: HomeAssistant, place: str) -> None:
+    """A word is refused. A solar meter that sleeps at night is fine."""
+    meters(hass)
+    hass.states.async_set(GRID, "importing", {"device_class": "power"})
+    hass.states.async_set(
+        SOLAR, "unavailable", {"unit_of_measurement": "W", "device_class": "power"}
+    )
+    walk = await start(hass)
+    await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    await walk.answer("grid", grid_power=[GRID])
+    assert walk.errors == {"grid_power": "no_reading"}
+    meters(hass)
+    hass.states.async_set(
+        SOLAR, "unavailable", {"unit_of_measurement": "W", "device_class": "power"}
+    )
+    await walk.answer("grid")
+    await walk.answer("solar", solar_power=[SOLAR])
+    assert walk.step == "battery"
+
+
+# ------------------------------------------------------------------ the plan
+
+
+async def to_plan(hass: HomeAssistant) -> Walk:
+    """A small house, at the first page about the plan."""
+    meters(hass)
+    walk = await start(hass, solar=False, battery=False)
+    await walk.answer("extras")
+    await walk.answer("grid", grid_power=[GRID])
+    return await walk.answer("check")
+
+
+async def test_ready_made_plan(hass: HomeAssistant, place: str) -> None:
+    """A template with checked prices needs only Next, and shows cents."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="synergy_ev", price_unit="small")
+    assert walk.offered()["base_rate"] == pytest.approx(24.3431)
+    await walk.answer("plan_rates")
+    for _ in range(4):
+        await walk.answer("plan_window")
+    await walk.answer("house")
+    await walk.answer("alerts")
+    windows = walk.done["plan"]["windows"]
+    rates = [w["rate"] for w in windows]
+    assert rates == [0.08852, 0.553253, 0.199172, 0.1]  # privacy: ok
+    assert windows[-1]["direction"] == "export"
+
+
+async def test_price_mistakes(hass: HomeAssistant, place: str) -> None:
+    """Dollars typed as cents, cents typed as dollars, and no price at all."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="own", price_unit="small")
+    await walk.answer("plan_rates", base_rate=0.31)
+    assert walk.errors == {"base_rate": "price_too_small"}
+    await walk.answer("plan_rates", base_rate=31)
+    assert walk.step == "plan_window"
+    await walk.answer("plan_window", name="Peak", start="15:00:00", end="15:00:00")
+    assert walk.errors["rate"] == "price_needed"
+    await walk.answer("plan_window", rate=50, start="15:00:00", end="15:00:00")
+    assert walk.errors == {"end": "same_time"}
+    await walk.answer("plan_window", end="21:00:00", another=True)
+    await walk.answer(
+        "plan_window", name="Summer", rate=60, end="18:00:00", start="17:00:00",
+        months=["12", "1"], days="weekdays",
+    )  # fmt: skip
+    assert walk.step == "house"
+    await walk.answer("house")
+    await walk.answer("alerts")
+    plan = walk.done["plan"]
+    assert plan["plan_type"] == "tou"
+    assert plan["windows"][1]["months"] == [12, 1]
+
+
+async def test_price_in_the_wrong_unit(hass: HomeAssistant, place: str) -> None:
+    """Thirty-one dollars for a kWh is not right."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="flat", price_unit="whole")
+    await walk.answer("plan_rates", base_rate=31)
+    assert walk.errors == {"base_rate": "price_too_big"}
+
+
+async def test_nothing_is_filled_in_with_a_silly_number(
+    hass: HomeAssistant, place: str
+) -> None:
+    """An empty size is asked for again, never guessed."""
+    meters(hass)
+    walk = await start(hass)
+    await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    await walk.answer("grid", grid_power=[GRID])
+    await walk.answer("solar", solar_power=[SOLAR])
+    assert not {"capacity", "max_charge", "max_discharge"} & set(walk.offered())
+    await walk.answer("battery", battery_soc=SOC, battery_power=[BATTERY])
+    assert walk.errors == dict.fromkeys(
+        ("capacity", "max_charge", "max_discharge"), "meter_needed"
+    )
+
+
+async def test_flat_plan_needs_a_price(hass: HomeAssistant, place: str) -> None:
+    """Zero is a price. Nothing is not."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="flat", price_unit="small")
+    assert "base_rate" not in walk.offered()
+    await walk.answer("plan_rates")
+    assert walk.errors == {"base_rate": "price_needed"}
+    await walk.answer("plan_rates", base_rate=0)
+    assert walk.step == "house"
+
+
+async def test_live_plan_needs_a_normal_price(hass: HomeAssistant, place: str) -> None:
+    """It is used when the price sensor is silent."""
+    hass.states.async_set("sensor.price", "0.28", {"unit_of_measurement": "AUD/kWh"})
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="live", price_unit="small")
+    await walk.answer("plan_live", live_import="sensor.price")
+    assert walk.errors == {"base_rate": "price_needed"}
+
+
+async def test_live_prices(hass: HomeAssistant, place: str) -> None:
+    """Prices from a sensor."""
+    hass.states.async_set("sensor.price", "0.28", {"unit_of_measurement": "AUD/kWh"})
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="live", price_unit="small")
+    await walk.answer(
+        "plan_live", live_import="sensor.price", base_rate=30, live_extra=2
+    )
+    await walk.answer("house")
+    await walk.answer("alerts")
+    plan = walk.done["plan"]
+    assert plan["plan_type"] == "live"
+    assert plan["live_import"] == "sensor.price"
+    assert plan["live_extra"] == pytest.approx(0.02)
+
+
+async def test_period_can_be_removed(hass: HomeAssistant, place: str) -> None:
+    """A template period that the plan does not have."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="peak_offpeak", price_unit="small")
+    await walk.answer("plan_rates", base_rate=30)
+    await walk.answer("plan_window", remove=True)
+    await walk.answer("plan_window", rate=12)
+    await walk.answer("house")
+    await walk.answer("alerts")
+    assert [w["name"] for w in walk.done["plan"]["windows"]] == ["Off-peak"]
+
+
+# ------------------------------------------------------------- who controls
+
+
+async def to_inverter(hass: HomeAssistant) -> Walk:
+    """The page about the inverter."""
+    meters(hass)
+    walk = await to_check(await start(hass))
+    await walk.answer("check")
+    await walk.answer("forecast", kwp=5)
+    assert walk.step == "inverter"
+    return walk
+
+
+async def test_every_brand_has_words(hass: HomeAssistant, place: str) -> None:
+    """Each brand's page opens, with words for each thing it asks."""
+    from custom_components.hecs.inverters import CUSTOM, PRESETS  # noqa: PLC0415
+
+    for key in PRESETS:
+        if key == CUSTOM:
+            continue
+        walk = await to_inverter(hass)
+        await walk.answer("inverter", inverter=key)
+        assert walk.step == "inverter_entities"
+        hass.config_entries.flow.async_abort(walk.result["flow_id"])
+
+
+async def test_wrong_entity_for_a_brand(hass: HomeAssistant, place: str) -> None:
+    """The page names the options it looked for."""
+    hass.states.async_set("select.wrong", "a", {"options": ["a", "b"]})
+    for name in ("charge", "discharge"):
+        hass.states.async_set(f"number.{name}", "0", {"min": 0, "max": 5})
+    walk = await to_inverter(hass)
+    await walk.answer("inverter", inverter="fronius_modbus")
+    roles = {
+        "mode": "select.wrong",
+        "charge_power": "number.charge",
+        "discharge_power": "number.discharge",
+    }
+    await walk.answer("inverter_entities", **roles)
+    assert walk.errors == {"mode": "wrong_options"}
+    assert walk.result["description_placeholders"]["wanted"] != "-"
+
+
+async def test_own_actions(hass: HomeAssistant, place: str) -> None:
+    """Own actions need a way back to normal."""
+    walk = await to_inverter(hass)
+    await walk.answer("inverter", inverter="custom")
+    await walk.answer("inverter_actions")
+    assert walk.errors["base"] == "actions_needed"
+    press = [{"action": "input_boolean.turn_on", "target": {"entity_id": "a.b"}}]
+    await walk.answer("inverter_actions", charge=press)
+    assert walk.errors == {"self_use": "way_back_needed"}
+    await walk.answer("inverter_actions", self_use=press)
+    assert walk.step == "plan"
+
+
+# ------------------------------------------------------- connecting directly
+
+PLACE = LinkConfig(driver="solax", host="10.0.0.20", port=502, unit=1)
+HYBRID = Found(
+    config=PLACE,
+    model="SolaX X1 Hybrid",
+    has_battery=True,
+    capacity=11.6,
+    max_charge=5.0,
+    max_discharge=5.0,
+    modes=("self_use", "hold", "charge", "export"),
+    note="Every order runs out by itself.",
+)
+LOCKED = Found(
+    config=LinkConfig(driver="huawei", host="10.0.0.21", port=6607, unit=1),
+    model="iStore IS-HYB",
+    needs_login=True,
+)
+
+
+class Network:
+    """Pretend inverters."""
+
+    def __init__(self) -> None:
+        """Nothing there."""
+        self.found: list[Found] = []
+        self.password = "right"
+        self.reading = Reading(pv=3.4, grid=1.2, battery=2.0, soc=55, load=2.6)
+
+    async def scan(
+        self, networks: Iterable[IPv4Network], progress: Callable[[float], None]
+    ) -> list[Found]:
+        """Report what is there."""
+        progress(0.5)
+        return self.found
+
+    async def probe(self, config: LinkConfig) -> Found:
+        """Check the password."""
+        for found in self.found:
+            if found.config.host == config.host:
+                if found.needs_login and config.password != self.password:
+                    raise LinkAuthError("no")
+                return Found(config=config, model=found.model, has_battery=True)
+        raise LinkError("nobody there")
+
+    async def try_out(self, config: LinkConfig) -> Reading:
+        """One reading."""
+        return self.reading
+
+
+@pytest.fixture
+def network(monkeypatch: pytest.MonkeyPatch) -> Network:
+    """No real device is ever asked anything."""
+    pretend = Network()
+
+    async def link_reading(_: object) -> Reading:
+        return pretend.reading
+
+    monkeypatch.setattr(config_flow, "scan", pretend.scan)
+    monkeypatch.setattr(config_flow, "probe", pretend.probe)
+    monkeypatch.setattr(config_flow, "try_out", pretend.try_out)
+    monkeypatch.setattr(config_flow.HouseSteps, "_link_reading", link_reading)
+    return pretend
+
+
+async def test_scan_connects_and_skips_the_meters(
+    hass: HomeAssistant, place: str, network: Network
+) -> None:
+    """Found, ticked, read: no sensor has to be picked."""
+    network.found = [HYBRID]
+    walk = await (await (await start(hass)).choose("connect", "scan")).wait()
+    await walk.answer("devices")
+    connected = walk.result["description_placeholders"]["connected"]
+    assert "SolaX X1 Hybrid" in connected
+    assert "Every order runs out by itself." in connected
+    await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    assert walk.step == "battery"
+    offered = walk.offered()
+    assert "battery_soc" not in offered
+    assert offered["capacity"] == 11.6
+    await walk.answer("battery")
+    assert "using 2.60 kW" in walk.result["description_placeholders"]["readings"]
+    assert not walk.result["data_schema"].schema
+    await walk.answer("check")
+    await walk.answer("forecast", kwp=5)
+    assert walk.offered()["inverter"] == "direct"
+    await walk.answer("inverter")
+    await walk.answer("plan", template="flat", price_unit="small")
+    await walk.answer("plan_rates", base_rate=30)
+    await walk.answer("house")
+    await walk.answer("alerts")
+    link = walk.done["links"][0]
+    assert link["host"] == "10.0.0.20"
+    assert sorted(link["reads"]) == ["battery", "grid", "load", "pv", "soc"]
+
+
+async def test_login(hass: HomeAssistant, place: str, network: Network) -> None:
+    """A wrong password can be corrected."""
+    network.found = [LOCKED]
+    walk = await (await (await start(hass)).choose("connect", "scan")).wait()
+    await walk.answer("devices")
+    await walk.answer("login", user="someone", password="wrong")
+    assert walk.errors == {"base": "wrong_login"}
+    assert "password" not in walk.offered()
+    await walk.answer("login", password="right")
+    assert walk.step == "connect"
+    assert "iStore" in walk.result["description_placeholders"]["connected"]
+
+
+async def test_skip_login(hass: HomeAssistant, place: str, network: Network) -> None:
+    """Without the password, go on without it."""
+    network.found = [LOCKED]
+    walk = await (await (await start(hass)).choose("connect", "scan")).wait()
+    await walk.answer("devices")
+    await walk.answer("login", skip=True)
+    await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    assert walk.step == "grid"
+
+
+async def test_nothing_found(hass: HomeAssistant, place: str, network: Network) -> None:
+    """The page after an empty scan leads on."""
+    walk = await (await (await start(hass)).choose("connect", "scan")).wait()
+    await walk.choose("nothing", "address")
+    await walk.answer("address", host="10.0.0.9")
+    assert walk.errors == {"base": "no_answer"}
+    network.found = [HYBRID]
+    await walk.answer("address", host=" 10.0.0.20 ")
+    assert walk.step == "connect"
+
+
+async def test_connection_adds_a_battery(
+    hass: HomeAssistant, place: str, network: Network
+) -> None:
+    """A battery that was not ticked is noticed."""
+    network.found = [HYBRID]
+    walk = await start(hass, battery=False)
+    await (await walk.choose("connect", "scan")).wait()
+    await walk.answer("devices")
+    await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    assert walk.step == "battery"
+
+
+async def test_disconnect(
+    hass: HomeAssistant, place: str, network: Network, entry: MockConfigEntry
+) -> None:
+    """Forgetting the inverter also stops controlling it."""
+    link = {
+        **PLACE.as_dict(), "model": "SolaX", "modes": ["self_use", "charge"],
+        "capacity": 10, "max_charge": 5, "max_discharge": 5, "reads": ["grid"],
+    }  # fmt: skip
+    hass.config_entries.async_update_entry(
+        entry, options={**BASE, "links": [link], "inverter": "direct"}
+    )
+    walk = await (await settings(hass, entry)).choose("init", "connect")
+    await walk.choose("connect", "disconnect")
+    await walk.answer("disconnect", devices=["0"])
+    await walk.choose("connect", "connect_done")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["links"] == []
+    assert entry.options["inverter"] == "none"
+
+
+# ---------------------------------------------------------------- settings
+
+
+async def test_settings_change_one_thing(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """One page, then saved, with every other answer left alone."""
+    walk = await (await settings(hass, entry)).choose("init", "house")
+    await walk.answer("house", export_limit=5)
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {**BASE, "export_limit": 5}
+
+
+async def test_settings_meters_show_the_check(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """After the battery meters change, look at the numbers again."""
+    meters(hass)
+    walk = await (await settings(hass, entry)).choose("init", "battery")
+    await walk.answer("battery", wear=3)
+    await walk.answer("check", battery_flip=True)
+    await walk.answer("check")
+    assert entry.options["wear"] == pytest.approx(0.03)
+    assert entry.options["battery_flip"] is True
+
+
+async def test_settings_add_solar(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """New panels bring their own questions."""
+    meters(hass)
+    hass.config_entries.async_update_entry(entry, options={**BASE, "has_solar": False})
+    walk = await (await settings(hass, entry)).choose("init", "parts")
+    await walk.answer("parts", has_solar=True)
+    await walk.answer("solar")
+    await walk.answer("forecast")
+    assert entry.options["has_solar"] is True
+
+
+async def test_settings_keep_the_plan(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """Going through the plan without a change keeps it the same."""
+    walk = await (await settings(hass, entry)).choose("init", "plan")
+    await walk.answer("plan")
+    await walk.answer("plan_rates")
+    await walk.answer("plan_window")
+    await walk.answer("plan_window")
+    assert entry.options["plan"] == {**TOU, "price_unit": "small"}
+
+
+# ------------------------------------------- cars, loads, appliances, plans
+
+
+async def test_add_car(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """A car needs a way to start, and to know that it is there."""
+    walk = await part(hass, entry, "car")
+    await walk.answer("user", name="Runabout")
+    await walk.answer("charger", switch="switch.charger")
+    assert walk.errors == {"plugged": "plug_needed"}
+    await walk.answer(
+        "charger", plugged="binary_sensor.cable", min_amps=16, max_amps=10
+    )
+    assert walk.errors == {"min_amps": "min_above_max"}
+    await walk.answer("charger", min_amps=6, max_amps=16, phases="3")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert walk.result["data"]["name"] == "Runabout"
+
+
+async def test_car_with_one_action(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Start without stop is refused."""
+    walk = await part(hass, entry, "car")
+    await walk.answer("user", name="Runabout")
+    await walk.answer(
+        "charger",
+        plugged="binary_sensor.cable",
+        start_actions=[{"action": "switch.turn_on"}],
+    )
+    assert walk.errors == {"stop_actions": "both_actions"}
+
+
+@pytest.mark.parametrize("kind", ["pool", "hot_water", "other"])
+async def test_add_load(hass: HomeAssistant, entry: MockConfigEntry, kind: str) -> None:
+    """Something on a switch."""
+    walk = await part(hass, entry, "load")
+    await walk.answer("user", name="Pump", kind=kind)
+    await walk.answer("details", entity="switch.pump")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert walk.result["data"]["kind"] == kind
+
+
+async def test_add_aircon(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Comfort limits have to make sense."""
+    walk = await part(hass, entry, "load")
+    await walk.answer("user", name="Lounge", kind="ac")
+    await walk.answer("aircon", entity="climate.lounge", too_hot=20)
+    assert walk.errors == {"base": "comfort_order"}
+    await walk.answer("aircon", too_hot=26)
+    assert walk.result["data"]["cool_to"] == 22.0
+
+
+async def test_add_appliance(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """A name and a power sensor."""
+    walk = await part(hass, entry, "appliance")
+    await walk.answer("user", name="Washer", power="sensor.washer")
+    assert walk.errors == {"power": "no_reading"}
+    hass.states.async_set("sensor.washer", "4", {"unit_of_measurement": "W"})
+    await walk.answer("user")
+    assert walk.result["data"] == {"name": "Washer", "power": "sensor.washer"}
+
+
+async def test_add_plan_to_compare(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """The same questions as for your own plan."""
+    walk = await part(hass, entry, "plan")
+    await walk.answer("plan", template="synergy_a1", price_unit="small")
+    await walk.answer("plan_rates")
+    await walk.answer("plan_window")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert walk.result["title"] == "Synergy Home Plan (A1)"
+
+
+# ------------------------------------------------------------------ the words
+
+
+def test_both_menus_use_the_same_words() -> None:
+    """The wizard and the settings say the same thing."""
+    both = set(EN["config"]["step"]) & set(EN["options"]["step"])
+    for step in both:
+        assert EN["config"]["step"][step] == EN["options"]["step"][step]
+
+
+def test_every_template_has_words() -> None:
+    """Each ready-made plan can be chosen by name."""
+    from custom_components.hecs.plans import TEMPLATES  # noqa: PLC0415
+
+    assert {*TEMPLATES, "current"} == set(EN["selector"]["template"]["options"])

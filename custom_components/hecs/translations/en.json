@@ -1,0 +1,1638 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "What do you have?",
+        "description": "HECS plans your battery, car and big appliances around sun and prices. Set-up takes about fifteen minutes. Have a power bill ready.\n\nYou add cars, pumps and air conditioning afterwards.",
+        "data": {
+          "has_solar": "Solar panels",
+          "has_battery": "A home battery"
+        }
+      },
+      "extras": {
+        "title": "Things worth having first",
+        "description": "A tick means you have it. The others are optional. If you install one now, come back here and continue.\n\n{checklist}"
+      },
+      "connect": {
+        "title": "Connect your inverter",
+        "description": "HECS can talk to many inverters and batteries itself, over your home network. No other integration is needed.\n\n**Connected**\n{connected}\n\n**If your inverter already works in Home Assistant**, or only has an online account, skip this and pick its sensors on the next pages.\n{others}",
+        "menu_options": {
+          "scan": "Look for inverters on my network",
+          "address": "Type an address",
+          "disconnect": "Forget a connection",
+          "connect_done": "Continue"
+        }
+      },
+      "scan": {
+        "title": "Looking for inverters"
+      },
+      "nothing": {
+        "title": "No inverter answered",
+        "description": "This is common, and often easy to fix:\n- Many inverters have Modbus switched off. Your installer, or the settings in the inverter's app, can turn it on.\n- Many inverters talk to one program at a time. Close anything else that uses it.\n- The inverter has to be on the same network as Home Assistant, not on a guest network.\n\nThe HECS guide to inverters has steps for each brand.",
+        "menu_options": {
+          "scan": "Look again",
+          "address": "Type an address",
+          "connect": "Go back"
+        }
+      },
+      "devices": {
+        "title": "Which ones are yours?",
+        "description": "These answered. Untick any you do not want HECS to use.",
+        "data": {
+          "devices": "Inverters and batteries"
+        }
+      },
+      "login": {
+        "title": "Log in to {model}",
+        "description": "Address: {host}\n\n{hint}\n\nThe password stays in this Home Assistant and is only sent to the inverter.",
+        "data": {
+          "user": "User name",
+          "password": "Password",
+          "skip": "Skip this one"
+        },
+        "data_description": {
+          "user": "Leave empty if it only asks for a password."
+        }
+      },
+      "address": {
+        "title": "Connect by address",
+        "description": "The address is in your router's list of devices or in the inverter's app. Ask your router to keep it the same.",
+        "data": {
+          "driver": "Make",
+          "host": "Address",
+          "port": "Port",
+          "unit": "Modbus unit number",
+          "user": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "For example 10.0.0.20.",
+          "port": "Leave empty unless you know it is different.",
+          "unit": "Leave empty unless you know it is different.",
+          "user": "Only for inverters that ask for one.",
+          "password": "Only for inverters that ask for one."
+        }
+      },
+      "disconnect": {
+        "title": "Forget a connection",
+        "description": "HECS stops reading and controlling what you tick.",
+        "data": {
+          "devices": "Connections to forget"
+        }
+      },
+      "grid": {
+        "title": "Grid meter",
+        "description": "Tells HECS what you buy and sell. Pick sensors in W or kW, not kWh. If you pick several, they are added up. Leave the meters empty if HECS is connected to your inverter and reads the grid itself.",
+        "data": {
+          "grid_layout": "One sensor or two?",
+          "grid_power": "Grid power",
+          "grid_import": "Power you buy",
+          "grid_export": "Power you sell",
+          "load_power": "House power"
+        },
+        "data_description": {
+          "grid_layout": "One, if a single number goes above and below zero.",
+          "grid_power": "If you have one sensor.",
+          "grid_import": "Only if you have two sensors. Otherwise leave it empty.",
+          "grid_export": "Only if you have two sensors. Otherwise leave it empty.",
+          "load_power": "Optional. Leave empty and HECS works it out."
+        }
+      },
+      "solar": {
+        "title": "Solar panels",
+        "description": "Pick sensors in W or kW. Leave the first one empty if HECS is connected to your inverter and reads the panels itself.",
+        "data": {
+          "solar_power": "Solar power",
+          "solar_strings": "Panel strings",
+          "solar_limit": "Most the inverter can give"
+        },
+        "data_description": {
+          "solar_power": "One for each inverter. They are added up.",
+          "solar_strings": "Optional. With two or more, HECS can tell you when one looks weak.",
+          "solar_limit": "Optional. The size on the inverter's label."
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "description": "The sizes are on the data sheet and in the battery's app.",
+        "data": {
+          "battery_soc": "Charge level",
+          "battery_layout": "One sensor or two?",
+          "battery_power": "Battery power",
+          "battery_charge": "Charging power",
+          "battery_discharge": "Discharging power",
+          "capacity": "Size",
+          "max_charge": "Fastest charge",
+          "max_discharge": "Fastest discharge",
+          "min_soc": "Lowest level",
+          "round_trip": "Round trip",
+          "wear": "Wear per kWh, in cents or pence"
+        },
+        "data_description": {
+          "battery_soc": "The sensor in percent.",
+          "battery_layout": "One, if a single number goes above and below zero.",
+          "battery_power": "If you have one sensor.",
+          "battery_charge": "Only if you have two sensors. Otherwise leave it empty.",
+          "battery_discharge": "Only if you have two sensors. Otherwise leave it empty.",
+          "capacity": "What you can use. HECS measures the real size later.",
+          "min_soc": "Where your inverter stops discharging.",
+          "round_trip": "How much comes back out of every 100 you put in. Leave it if you do not know.",
+          "wear": "Leave it at 0 unless you want HECS to use the battery less."
+        }
+      },
+      "check": {
+        "title": "Do these numbers look right?",
+        "description": "Your house right now:\n\n{readings}\n\nCompare this with your inverter's app. Many meters count the other way round. If buying and selling, or filling and giving out, are swapped, tick the box. HECS then shows the numbers again.",
+        "data": {
+          "grid_flip": "Swap buying and selling",
+          "battery_flip": "Flip the battery direction"
+        }
+      },
+      "forecast": {
+        "title": "Sun forecast",
+        "description": "HECS buys less power when it expects sun.",
+        "data": {
+          "open_meteo": "Use the built-in forecast",
+          "forecast_entries": "Other forecasts you have",
+          "kwp": "Panel size",
+          "tilt": "Tilt",
+          "azimuth": "Direction",
+          "more_panels": "I have panels that face another way"
+        },
+        "data_description": {
+          "open_meteo": "Asks Open-Meteo for the sun and weather near you. No account needed.",
+          "forecast_entries": "Tick as many as you like. HECS trusts the best ones most.",
+          "kwp": "Number of panels times watts each, divided by 1000.",
+          "tilt": "0 is flat and 90 is upright. Most roofs are between 15 and 35.",
+          "azimuth": "A compass bearing: 0 north, 90 east, 180 south, 270 west."
+        }
+      },
+      "panels": {
+        "title": "Panels, group {number}",
+        "description": "Leave the size empty to remove this group.",
+        "data": {
+          "kwp": "Panel size",
+          "tilt": "Tilt",
+          "azimuth": "Direction",
+          "more_panels": "I have another group"
+        },
+        "data_description": {
+          "kwp": "Number of panels times watts each, divided by 1000.",
+          "tilt": "0 is flat and 90 is upright.",
+          "azimuth": "A compass bearing: 0 north, 90 east, 180 south, 270 west."
+        }
+      },
+      "inverter": {
+        "title": "Who controls the battery?",
+        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.",
+        "data": {
+          "inverter": "Control the battery through"
+        },
+        "data_description": {
+          "inverter": "You can change this at any time."
+        }
+      },
+      "inverter_entities": {
+        "title": "{inverter}",
+        "description": "HECS can do this with it: {modes}.\n\nCheck each guess.{wanted}",
+        "data": {
+          "mode": "Work mode",
+          "charge_power": "Charge power",
+          "discharge_power": "Discharge power",
+          "discharge_limit": "Discharge limit",
+          "discharge_limit_on": "Discharge limit switch",
+          "ems_mode": "Energy management mode",
+          "command": "Charge or discharge command",
+          "power": "Forced power",
+          "remote": "Remote control switch or mode",
+          "charge_limit": "Charge limit",
+          "repeat": "Repeat time",
+          "trigger": "Button that sends the order",
+          "battery": "Battery",
+          "control": "Control mode",
+          "reserve": "Backup reserve",
+          "grid_charging": "Charging from the grid",
+          "operation_mode": "Operation mode",
+          "depth": "Depth of discharge",
+          "min_soc": "Lowest level",
+          "program_soc": "Charge level of every time slot",
+          "program_charging": "Grid charging of every time slot",
+          "setpoint": "Grid setpoint",
+          "inverter": "Inverter"
+        }
+      },
+      "inverter_actions": {
+        "title": "Your own actions",
+        "description": "Choose what should happen for each order. You can use these variables in templates: power_w, power_kw, target_soc, soc, min_soc and duration_min. Leave a box empty if your system cannot do it.",
+        "data": {
+          "self_use": "Back to normal",
+          "hold": "Hold",
+          "charge": "Fill from the grid",
+          "export": "Sell to the grid"
+        },
+        "data_description": {
+          "self_use": "Needed. HECS runs it when it lets go of the battery.",
+          "hold": "Keep what is in the battery and run the house from the grid."
+        }
+      },
+      "house": {
+        "title": "Your house",
+        "description": "All optional. Each answer makes the plan a little better.",
+        "data": {
+          "weather": "Weather",
+          "outdoor_temp": "Outdoor temperature",
+          "indoor_temp": "Indoor temperature",
+          "workday": "Workday",
+          "presence": "Who is home",
+          "storm": "Storm warning",
+          "import_limit": "Most you may take from the grid",
+          "export_limit": "Most you may send to the grid"
+        },
+        "data_description": {
+          "weather": "Used if the built-in forecast is off.",
+          "outdoor_temp": "Your own sensor is better than a forecast.",
+          "indoor_temp": "Needed for advice about heating and cooling. With several, HECS uses the average.",
+          "workday": "Knows your public holidays.",
+          "presence": "HECS does not start the air conditioning in an empty house.",
+          "storm": "While it is on, HECS keeps the battery at the storm reserve.",
+          "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
+          "export_limit": "Many networks allow 5 kW."
+        }
+      },
+      "alerts": {
+        "title": "Alerts",
+        "description": "HECS stays quiet unless something is worth knowing.",
+        "data": {
+          "notify": "Who to tell",
+          "alerts": "About what",
+          "quiet_start": "Quiet from",
+          "quiet_end": "Quiet until",
+          "ai_task": "AI second opinion"
+        },
+        "data_description": {
+          "notify": "Pick nobody and messages go to the notifications in Home Assistant.",
+          "quiet_start": "Messages wait until the quiet hours are over.",
+          "ai_task": "Optional. It guesses tomorrow and is scored. It never controls anything."
+        }
+      },
+      "plan": {
+        "title": "Your power plan",
+        "description": "The savings come from this, so it is worth getting right. Use your latest bill, not the advertisement. Include tax if you pay it.",
+        "data": {
+          "template": "Which plan is closest?",
+          "price_unit": "How do you type prices?"
+        },
+        "data_description": {
+          "template": "A starting point. You can change every price and time in it.",
+          "price_unit": "Pick the one your bill uses."
+        }
+      },
+      "plan_live": {
+        "title": "Prices that change",
+        "description": "Pick the sensors that hold your prices. Type the other prices in the unit you just chose.",
+        "data": {
+          "plan_name": "Plan name",
+          "live_import": "Price now",
+          "live_export": "Feed-in price now",
+          "live_extra": "Extra per kWh",
+          "base_rate": "Normal price per kWh",
+          "export_rate": "Feed-in price per kWh",
+          "supply": "Daily charge"
+        },
+        "data_description": {
+          "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there.",
+          "live_export": "The same for power you sell.",
+          "live_extra": "Network charges, fees and tax that the sensor leaves out.",
+          "base_rate": "Used when the sensor has no price.",
+          "export_rate": "Used when there is no feed-in sensor. 0 if you are paid nothing.",
+          "supply": "The fixed charge for each day."
+        }
+      },
+      "plan_rates": {
+        "title": "Your prices",
+        "description": "Type the prices from your bill. Next come the hours with a different price, one at a time.",
+        "data": {
+          "plan_name": "Plan name",
+          "base_rate": "Normal price per kWh",
+          "export_rate": "Feed-in price per kWh",
+          "supply": "Daily charge"
+        },
+        "data_description": {
+          "base_rate": "What you pay outside the special hours.",
+          "export_rate": "What you are paid for power you sell. 0 if nothing.",
+          "supply": "The fixed charge for each day."
+        }
+      },
+      "plan_window": {
+        "title": "Hours with another price",
+        "description": "{periods}Fill in the next one.",
+        "data": {
+          "name": "Name",
+          "rate": "Price per kWh",
+          "start": "From",
+          "end": "To",
+          "days": "Days",
+          "direction": "Buying or selling",
+          "months": "Only in these months",
+          "remove": "My plan does not have this period",
+          "another": "Add another period after this one"
+        },
+        "data_description": {
+          "name": "For example Peak or Off-peak.",
+          "start": "A period may go over midnight, such as 23:00 to 06:00.",
+          "days": "Public holidays count as weekend if you have Workday.",
+          "direction": "Choose selling for hours with a better feed-in price.",
+          "months": "Leave empty for the whole year.",
+          "remove": "Leaves it out."
+        }
+      }
+    },
+    "error": {
+      "price_too_small": "This looks a hundred times too small. Did you type dollars instead of cents, or pounds instead of pence?",
+      "price_too_big": "This looks a hundred times too big. Did you type cents instead of dollars, or pence instead of pounds?",
+      "price_needed": "Type a price. Use 0 if it is free.",
+      "same_time": "The start and the end are the same.",
+      "meter_needed": "HECS needs this one.",
+      "no_reading": "This is not a number. Pick a sensor that shows W or kW.",
+      "forecast_needed": "Use the built-in forecast or pick another one.",
+      "size_needed": "The built-in forecast needs the size of your panels.",
+      "wrong_options": "This does not have the options HECS needs. It may be the wrong one.",
+      "actions_needed": "Choose at least one action, or go back and pick Just watch.",
+      "way_back_needed": "HECS must be able to put the battery back to normal.",
+      "bad_actions": "Home Assistant cannot run these actions.",
+      "wrong_login": "The inverter did not accept this name and password.",
+      "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected."
+    },
+    "progress": {
+      "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
+    },
+    "abort": {
+      "single_instance_allowed": "HECS is already set up. Use Configure to change it."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "What do you want to change?",
+        "description": "Cars, loads, appliances and plans to compare are on the integration page.",
+        "menu_options": {
+          "parts": "I have added solar or a battery",
+          "connect": "Connection to the inverter",
+          "grid": "Meters: the grid",
+          "solar": "Meters: solar panels",
+          "battery": "Meters and size: the battery",
+          "forecast": "Panels and sun forecast",
+          "inverter": "Who controls the battery",
+          "plan": "Power plan and prices",
+          "house": "House, weather and limits",
+          "alerts": "Alerts"
+        }
+      },
+      "parts": {
+        "title": "What do you have?",
+        "description": "HECS asks about anything new.",
+        "data": {
+          "has_solar": "Solar panels",
+          "has_battery": "A home battery"
+        }
+      },
+      "connect": {
+        "title": "Connect your inverter",
+        "description": "HECS can talk to many inverters and batteries itself, over your home network. No other integration is needed.\n\n**Connected**\n{connected}\n\n**If your inverter already works in Home Assistant**, or only has an online account, skip this and pick its sensors on the next pages.\n{others}",
+        "menu_options": {
+          "scan": "Look for inverters on my network",
+          "address": "Type an address",
+          "disconnect": "Forget a connection",
+          "connect_done": "Continue"
+        }
+      },
+      "scan": {
+        "title": "Looking for inverters"
+      },
+      "nothing": {
+        "title": "No inverter answered",
+        "description": "This is common, and often easy to fix:\n- Many inverters have Modbus switched off. Your installer, or the settings in the inverter's app, can turn it on.\n- Many inverters talk to one program at a time. Close anything else that uses it.\n- The inverter has to be on the same network as Home Assistant, not on a guest network.\n\nThe HECS guide to inverters has steps for each brand.",
+        "menu_options": {
+          "scan": "Look again",
+          "address": "Type an address",
+          "connect": "Go back"
+        }
+      },
+      "devices": {
+        "title": "Which ones are yours?",
+        "description": "These answered. Untick any you do not want HECS to use.",
+        "data": {
+          "devices": "Inverters and batteries"
+        }
+      },
+      "login": {
+        "title": "Log in to {model}",
+        "description": "Address: {host}\n\n{hint}\n\nThe password stays in this Home Assistant and is only sent to the inverter.",
+        "data": {
+          "user": "User name",
+          "password": "Password",
+          "skip": "Skip this one"
+        },
+        "data_description": {
+          "user": "Leave empty if it only asks for a password."
+        }
+      },
+      "address": {
+        "title": "Connect by address",
+        "description": "The address is in your router's list of devices or in the inverter's app. Ask your router to keep it the same.",
+        "data": {
+          "driver": "Make",
+          "host": "Address",
+          "port": "Port",
+          "unit": "Modbus unit number",
+          "user": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "For example 10.0.0.20.",
+          "port": "Leave empty unless you know it is different.",
+          "unit": "Leave empty unless you know it is different.",
+          "user": "Only for inverters that ask for one.",
+          "password": "Only for inverters that ask for one."
+        }
+      },
+      "disconnect": {
+        "title": "Forget a connection",
+        "description": "HECS stops reading and controlling what you tick.",
+        "data": {
+          "devices": "Connections to forget"
+        }
+      },
+      "grid": {
+        "title": "Grid meter",
+        "description": "Tells HECS what you buy and sell. Pick sensors in W or kW, not kWh. If you pick several, they are added up. Leave the meters empty if HECS is connected to your inverter and reads the grid itself.",
+        "data": {
+          "grid_layout": "One sensor or two?",
+          "grid_power": "Grid power",
+          "grid_import": "Power you buy",
+          "grid_export": "Power you sell",
+          "load_power": "House power"
+        },
+        "data_description": {
+          "grid_layout": "One, if a single number goes above and below zero.",
+          "grid_power": "If you have one sensor.",
+          "grid_import": "Only if you have two sensors. Otherwise leave it empty.",
+          "grid_export": "Only if you have two sensors. Otherwise leave it empty.",
+          "load_power": "Optional. Leave empty and HECS works it out."
+        }
+      },
+      "solar": {
+        "title": "Solar panels",
+        "description": "Pick sensors in W or kW. Leave the first one empty if HECS is connected to your inverter and reads the panels itself.",
+        "data": {
+          "solar_power": "Solar power",
+          "solar_strings": "Panel strings",
+          "solar_limit": "Most the inverter can give"
+        },
+        "data_description": {
+          "solar_power": "One for each inverter. They are added up.",
+          "solar_strings": "Optional. With two or more, HECS can tell you when one looks weak.",
+          "solar_limit": "Optional. The size on the inverter's label."
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "description": "The sizes are on the data sheet and in the battery's app.",
+        "data": {
+          "battery_soc": "Charge level",
+          "battery_layout": "One sensor or two?",
+          "battery_power": "Battery power",
+          "battery_charge": "Charging power",
+          "battery_discharge": "Discharging power",
+          "capacity": "Size",
+          "max_charge": "Fastest charge",
+          "max_discharge": "Fastest discharge",
+          "min_soc": "Lowest level",
+          "round_trip": "Round trip",
+          "wear": "Wear per kWh, in cents or pence"
+        },
+        "data_description": {
+          "battery_soc": "The sensor in percent.",
+          "battery_layout": "One, if a single number goes above and below zero.",
+          "battery_power": "If you have one sensor.",
+          "battery_charge": "Only if you have two sensors. Otherwise leave it empty.",
+          "battery_discharge": "Only if you have two sensors. Otherwise leave it empty.",
+          "capacity": "What you can use. HECS measures the real size later.",
+          "min_soc": "Where your inverter stops discharging.",
+          "round_trip": "How much comes back out of every 100 you put in. Leave it if you do not know.",
+          "wear": "Leave it at 0 unless you want HECS to use the battery less."
+        }
+      },
+      "check": {
+        "title": "Do these numbers look right?",
+        "description": "Your house right now:\n\n{readings}\n\nCompare this with your inverter's app. Many meters count the other way round. If buying and selling, or filling and giving out, are swapped, tick the box. HECS then shows the numbers again.",
+        "data": {
+          "grid_flip": "Swap buying and selling",
+          "battery_flip": "Flip the battery direction"
+        }
+      },
+      "forecast": {
+        "title": "Sun forecast",
+        "description": "HECS buys less power when it expects sun.",
+        "data": {
+          "open_meteo": "Use the built-in forecast",
+          "forecast_entries": "Other forecasts you have",
+          "kwp": "Panel size",
+          "tilt": "Tilt",
+          "azimuth": "Direction",
+          "more_panels": "I have panels that face another way"
+        },
+        "data_description": {
+          "open_meteo": "Asks Open-Meteo for the sun and weather near you. No account needed.",
+          "forecast_entries": "Tick as many as you like. HECS trusts the best ones most.",
+          "kwp": "Number of panels times watts each, divided by 1000.",
+          "tilt": "0 is flat and 90 is upright. Most roofs are between 15 and 35.",
+          "azimuth": "A compass bearing: 0 north, 90 east, 180 south, 270 west."
+        }
+      },
+      "panels": {
+        "title": "Panels, group {number}",
+        "description": "Leave the size empty to remove this group.",
+        "data": {
+          "kwp": "Panel size",
+          "tilt": "Tilt",
+          "azimuth": "Direction",
+          "more_panels": "I have another group"
+        },
+        "data_description": {
+          "kwp": "Number of panels times watts each, divided by 1000.",
+          "tilt": "0 is flat and 90 is upright.",
+          "azimuth": "A compass bearing: 0 north, 90 east, 180 south, 270 west."
+        }
+      },
+      "inverter": {
+        "title": "Who controls the battery?",
+        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.",
+        "data": {
+          "inverter": "Control the battery through"
+        },
+        "data_description": {
+          "inverter": "You can change this at any time."
+        }
+      },
+      "inverter_entities": {
+        "title": "{inverter}",
+        "description": "HECS can do this with it: {modes}.\n\nCheck each guess.{wanted}",
+        "data": {
+          "mode": "Work mode",
+          "charge_power": "Charge power",
+          "discharge_power": "Discharge power",
+          "discharge_limit": "Discharge limit",
+          "discharge_limit_on": "Discharge limit switch",
+          "ems_mode": "Energy management mode",
+          "command": "Charge or discharge command",
+          "power": "Forced power",
+          "remote": "Remote control switch or mode",
+          "charge_limit": "Charge limit",
+          "repeat": "Repeat time",
+          "trigger": "Button that sends the order",
+          "battery": "Battery",
+          "control": "Control mode",
+          "reserve": "Backup reserve",
+          "grid_charging": "Charging from the grid",
+          "operation_mode": "Operation mode",
+          "depth": "Depth of discharge",
+          "min_soc": "Lowest level",
+          "program_soc": "Charge level of every time slot",
+          "program_charging": "Grid charging of every time slot",
+          "setpoint": "Grid setpoint",
+          "inverter": "Inverter"
+        }
+      },
+      "inverter_actions": {
+        "title": "Your own actions",
+        "description": "Choose what should happen for each order. You can use these variables in templates: power_w, power_kw, target_soc, soc, min_soc and duration_min. Leave a box empty if your system cannot do it.",
+        "data": {
+          "self_use": "Back to normal",
+          "hold": "Hold",
+          "charge": "Fill from the grid",
+          "export": "Sell to the grid"
+        },
+        "data_description": {
+          "self_use": "Needed. HECS runs it when it lets go of the battery.",
+          "hold": "Keep what is in the battery and run the house from the grid."
+        }
+      },
+      "house": {
+        "title": "Your house",
+        "description": "All optional. Each answer makes the plan a little better.",
+        "data": {
+          "weather": "Weather",
+          "outdoor_temp": "Outdoor temperature",
+          "indoor_temp": "Indoor temperature",
+          "workday": "Workday",
+          "presence": "Who is home",
+          "storm": "Storm warning",
+          "import_limit": "Most you may take from the grid",
+          "export_limit": "Most you may send to the grid"
+        },
+        "data_description": {
+          "weather": "Used if the built-in forecast is off.",
+          "outdoor_temp": "Your own sensor is better than a forecast.",
+          "indoor_temp": "Needed for advice about heating and cooling. With several, HECS uses the average.",
+          "workday": "Knows your public holidays.",
+          "presence": "HECS does not start the air conditioning in an empty house.",
+          "storm": "While it is on, HECS keeps the battery at the storm reserve.",
+          "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
+          "export_limit": "Many networks allow 5 kW."
+        }
+      },
+      "alerts": {
+        "title": "Alerts",
+        "description": "HECS stays quiet unless something is worth knowing.",
+        "data": {
+          "notify": "Who to tell",
+          "alerts": "About what",
+          "quiet_start": "Quiet from",
+          "quiet_end": "Quiet until",
+          "ai_task": "AI second opinion"
+        },
+        "data_description": {
+          "notify": "Pick nobody and messages go to the notifications in Home Assistant.",
+          "quiet_start": "Messages wait until the quiet hours are over.",
+          "ai_task": "Optional. It guesses tomorrow and is scored. It never controls anything."
+        }
+      },
+      "plan": {
+        "title": "Your power plan",
+        "description": "The savings come from this, so it is worth getting right. Use your latest bill, not the advertisement. Include tax if you pay it.",
+        "data": {
+          "template": "Which plan is closest?",
+          "price_unit": "How do you type prices?"
+        },
+        "data_description": {
+          "template": "A starting point. You can change every price and time in it.",
+          "price_unit": "Pick the one your bill uses."
+        }
+      },
+      "plan_live": {
+        "title": "Prices that change",
+        "description": "Pick the sensors that hold your prices. Type the other prices in the unit you just chose.",
+        "data": {
+          "plan_name": "Plan name",
+          "live_import": "Price now",
+          "live_export": "Feed-in price now",
+          "live_extra": "Extra per kWh",
+          "base_rate": "Normal price per kWh",
+          "export_rate": "Feed-in price per kWh",
+          "supply": "Daily charge"
+        },
+        "data_description": {
+          "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there.",
+          "live_export": "The same for power you sell.",
+          "live_extra": "Network charges, fees and tax that the sensor leaves out.",
+          "base_rate": "Used when the sensor has no price.",
+          "export_rate": "Used when there is no feed-in sensor. 0 if you are paid nothing.",
+          "supply": "The fixed charge for each day."
+        }
+      },
+      "plan_rates": {
+        "title": "Your prices",
+        "description": "Type the prices from your bill. Next come the hours with a different price, one at a time.",
+        "data": {
+          "plan_name": "Plan name",
+          "base_rate": "Normal price per kWh",
+          "export_rate": "Feed-in price per kWh",
+          "supply": "Daily charge"
+        },
+        "data_description": {
+          "base_rate": "What you pay outside the special hours.",
+          "export_rate": "What you are paid for power you sell. 0 if nothing.",
+          "supply": "The fixed charge for each day."
+        }
+      },
+      "plan_window": {
+        "title": "Hours with another price",
+        "description": "{periods}Fill in the next one.",
+        "data": {
+          "name": "Name",
+          "rate": "Price per kWh",
+          "start": "From",
+          "end": "To",
+          "days": "Days",
+          "direction": "Buying or selling",
+          "months": "Only in these months",
+          "remove": "My plan does not have this period",
+          "another": "Add another period after this one"
+        },
+        "data_description": {
+          "name": "For example Peak or Off-peak.",
+          "start": "A period may go over midnight, such as 23:00 to 06:00.",
+          "days": "Public holidays count as weekend if you have Workday.",
+          "direction": "Choose selling for hours with a better feed-in price.",
+          "months": "Leave empty for the whole year.",
+          "remove": "Leaves it out."
+        }
+      }
+    },
+    "error": {
+      "price_too_small": "This looks a hundred times too small. Did you type dollars instead of cents, or pounds instead of pence?",
+      "price_too_big": "This looks a hundred times too big. Did you type cents instead of dollars, or pence instead of pounds?",
+      "price_needed": "Type a price. Use 0 if it is free.",
+      "same_time": "The start and the end are the same.",
+      "meter_needed": "HECS needs this one.",
+      "no_reading": "This is not a number. Pick a sensor that shows W or kW.",
+      "forecast_needed": "Use the built-in forecast or pick another one.",
+      "size_needed": "The built-in forecast needs the size of your panels.",
+      "wrong_options": "This does not have the options HECS needs. It may be the wrong one.",
+      "actions_needed": "Choose at least one action, or go back and pick Just watch.",
+      "way_back_needed": "HECS must be able to put the battery back to normal.",
+      "bad_actions": "Home Assistant cannot run these actions.",
+      "wrong_login": "The inverter did not accept this name and password.",
+      "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected."
+    },
+    "progress": {
+      "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
+    }
+  },
+  "config_subentries": {
+    "car": {
+      "entry_type": "Car",
+      "initiate_flow": {
+        "user": "Add a car",
+        "reconfigure": "Change car"
+      },
+      "step": {
+        "user": {
+          "title": "Add a car or charger",
+          "description": "Pick the charger, the car, or both. HECS looks for the right entities on them.",
+          "data": {
+            "name": "Name",
+            "device": "Devices"
+          },
+          "data_description": {
+            "device": "Optional. You can also pick every entity yourself."
+          }
+        },
+        "charger": {
+          "title": "How to charge",
+          "description": "Check each guess. You need a switch or actions to start and stop.",
+          "data": {
+            "name": "Name",
+            "car_kwh": "Battery size of the car",
+            "plugged": "Plugged in",
+            "switch": "Charging switch",
+            "current": "Charging current",
+            "min_amps": "Lowest current",
+            "max_amps": "Highest current",
+            "phases": "Phases",
+            "volts": "Voltage",
+            "power": "Charging power",
+            "soc": "Charge level of the car",
+            "tracker": "Where the car is",
+            "wake": "Wake button",
+            "start_actions": "Actions to start",
+            "stop_actions": "Actions to stop"
+          },
+          "data_description": {
+            "car_kwh": "Roughly is fine. HECS measures what it can.",
+            "plugged": "A sensor that says whether the cable is in, or the charger's status.",
+            "switch": "Starts and stops charging. Leave empty if you use actions below.",
+            "current": "Lets HECS follow the sun up and down.",
+            "min_amps": "Most cars stop below 6 A.",
+            "max_amps": "What your charger and its breaker allow.",
+            "power": "Optional. Better than working it out from the current.",
+            "soc": "Optional. Without it, HECS cannot stop at a target or plan for a time.",
+            "tracker": "Optional. Use it if the car reports its cable when it is away from home.",
+            "wake": "Optional. Pressed when a sleeping car has to start.",
+            "start_actions": "Only if there is no switch.",
+            "stop_actions": "Only if there is no switch."
+          }
+        }
+      },
+      "error": {
+        "bad_actions": "Home Assistant cannot run these actions.",
+        "min_above_max": "The lowest current is above the highest.",
+        "both_actions": "Choose actions for both start and stop.",
+        "plug_needed": "Without this, HECS cannot tell whether the car is there."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "load": {
+      "entry_type": "Spare sun load",
+      "initiate_flow": {
+        "user": "Add something to run on spare sun",
+        "reconfigure": "Change spare sun load"
+      },
+      "step": {
+        "user": {
+          "title": "What is it?",
+          "description": "HECS can run it on spare sun or in the cheapest hours.",
+          "data": {
+            "name": "Name",
+            "kind": "Kind"
+          }
+        },
+        "details": {
+          "title": "How to run it",
+          "description": "Nothing is switched until you choose a mode for it and turn on the Control switch.",
+          "data": {
+            "name": "Name",
+            "entity": "What to switch",
+            "kw": "Power it uses",
+            "power": "Power sensor",
+            "daily_minutes": "Needed every day",
+            "from": "Not before",
+            "to": "Not after",
+            "min_on": "Shortest run",
+            "min_off": "Shortest rest",
+            "done": "Finished"
+          },
+          "data_description": {
+            "entity": "HECS only turns off what it turned on.",
+            "kw": "Roughly. On the label or in the manual.",
+            "power": "Optional. Better than the number above.",
+            "daily_minutes": "HECS finishes this in the cheapest hours if the sun does not. 0 for only when there is spare sun.",
+            "from": "The same time twice means any time.",
+            "min_on": "Stops it from switching on and off with every cloud.",
+            "done": "Optional. A yes/no sensor that says it has had enough, such as a full hot water tank."
+          }
+        },
+        "aircon": {
+          "title": "Cooling and heating",
+          "description": "HECS can cool or heat a little early, with spare sun or cheap power, so that the house needs less when power is dear.",
+          "data": {
+            "name": "Name",
+            "entity": "What to switch",
+            "kw": "Power it uses",
+            "power": "Power sensor",
+            "cool_to": "Cool down to",
+            "too_hot": "Too hot",
+            "heat_to": "Warm up to",
+            "too_cold": "Too cold",
+            "from": "Not before",
+            "to": "Not after",
+            "min_on": "Shortest run",
+            "min_off": "Shortest rest"
+          },
+          "data_description": {
+            "entity": "HECS only turns off what it turned on.",
+            "kw": "Roughly. On the label or in the manual.",
+            "power": "Optional. Better than the number above.",
+            "cool_to": "The coolest you like when power is free.",
+            "too_hot": "The warmest you accept.",
+            "heat_to": "The warmest you like when power is free.",
+            "too_cold": "The coolest you accept.",
+            "from": "The same time twice means any time.",
+            "min_on": "Stops it from switching on and off with every cloud."
+          }
+        }
+      },
+      "error": {
+        "comfort_order": "Too cold must be below warm up to, and cool down to must be below too hot."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "appliance": {
+      "entry_type": "Appliance",
+      "initiate_flow": {
+        "user": "Add an appliance to watch",
+        "reconfigure": "Change appliance"
+      },
+      "step": {
+        "user": {
+          "title": "Add an appliance",
+          "description": "HECS works out what each run costs. It never switches it.",
+          "data": {
+            "name": "Name",
+            "power": "Power sensor"
+          },
+          "data_description": {
+            "power": "For example from a smart plug."
+          }
+        },
+        "reconfigure": {
+          "title": "Change the appliance",
+          "description": "HECS works out what each run costs. It never switches it.",
+          "data": {
+            "name": "Name",
+            "power": "Power sensor"
+          },
+          "data_description": {
+            "power": "For example from a smart plug."
+          }
+        }
+      },
+      "error": {
+        "no_reading": "This is not a number. Pick a sensor that shows W or kW."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    },
+    "plan": {
+      "entry_type": "Plan to compare",
+      "initiate_flow": {
+        "user": "Add a plan to compare",
+        "reconfigure": "Change plan to compare"
+      },
+      "step": {
+        "plan": {
+          "title": "Your power plan",
+          "description": "The savings come from this, so it is worth getting right. Use your latest bill, not the advertisement. Include tax if you pay it.",
+          "data": {
+            "template": "Which plan is closest?",
+            "price_unit": "How do you type prices?"
+          },
+          "data_description": {
+            "template": "A starting point. You can change every price and time in it.",
+            "price_unit": "Pick the one your bill uses."
+          }
+        },
+        "plan_live": {
+          "title": "Prices that change",
+          "description": "Pick the sensors that hold your prices. Type the other prices in the unit you just chose.",
+          "data": {
+            "plan_name": "Plan name",
+            "live_import": "Price now",
+            "live_export": "Feed-in price now",
+            "live_extra": "Extra per kWh",
+            "base_rate": "Normal price per kWh",
+            "export_rate": "Feed-in price per kWh",
+            "supply": "Daily charge"
+          },
+          "data_description": {
+            "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there.",
+            "live_export": "The same for power you sell.",
+            "live_extra": "Network charges, fees and tax that the sensor leaves out.",
+            "base_rate": "Used when the sensor has no price.",
+            "export_rate": "Used when there is no feed-in sensor. 0 if you are paid nothing.",
+            "supply": "The fixed charge for each day."
+          }
+        },
+        "plan_rates": {
+          "title": "Your prices",
+          "description": "Type the prices from your bill. Next come the hours with a different price, one at a time.",
+          "data": {
+            "plan_name": "Plan name",
+            "base_rate": "Normal price per kWh",
+            "export_rate": "Feed-in price per kWh",
+            "supply": "Daily charge"
+          },
+          "data_description": {
+            "base_rate": "What you pay outside the special hours.",
+            "export_rate": "What you are paid for power you sell. 0 if nothing.",
+            "supply": "The fixed charge for each day."
+          }
+        },
+        "plan_window": {
+          "title": "Hours with another price",
+          "description": "{periods}Fill in the next one.",
+          "data": {
+            "name": "Name",
+            "rate": "Price per kWh",
+            "start": "From",
+            "end": "To",
+            "days": "Days",
+            "direction": "Buying or selling",
+            "months": "Only in these months",
+            "remove": "My plan does not have this period",
+            "another": "Add another period after this one"
+          },
+          "data_description": {
+            "name": "For example Peak or Off-peak.",
+            "start": "A period may go over midnight, such as 23:00 to 06:00.",
+            "days": "Public holidays count as weekend if you have Workday.",
+            "direction": "Choose selling for hours with a better feed-in price.",
+            "months": "Leave empty for the whole year.",
+            "remove": "Leaves it out."
+          }
+        }
+      },
+      "error": {
+        "price_too_small": "This looks a hundred times too small. Did you type dollars instead of cents, or pounds instead of pence?",
+        "price_too_big": "This looks a hundred times too big. Did you type cents instead of dollars, or pence instead of pounds?",
+        "price_needed": "Type a price. Use 0 if it is free.",
+        "same_time": "The start and the end are the same."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "selector": {
+    "template": {
+      "options": {
+        "flat": "One price all day",
+        "own": "I will type the hours myself",
+        "current": "The plan I have now",
+        "peak_offpeak": "Peak and off-peak",
+        "free_midday": "Free power around midday",
+        "live": "Prices that change every day or half hour",
+        "synergy_ev": "Synergy EV Add-On (Western Australia)",
+        "synergy_midday": "Synergy Midday Saver (Western Australia)",
+        "synergy_a1": "Synergy Home Plan A1 (Western Australia)",
+        "octopus_go": "Octopus Go (UK)",
+        "octopus_intelligent_go": "Intelligent Octopus Go (UK)",
+        "octopus_cosy": "Cosy Octopus (UK)",
+        "octopus_flux": "Octopus Flux (UK)"
+      }
+    },
+    "price_unit": {
+      "options": {
+        "small": "In cents or pence, such as 24.5",
+        "whole": "In dollars, pounds or euros, such as 0.245"
+      }
+    },
+    "days": {
+      "options": {
+        "all": "Every day",
+        "weekdays": "Weekdays",
+        "weekends": "Weekends"
+      }
+    },
+    "direction": {
+      "options": {
+        "import": "Buying",
+        "export": "Selling"
+      }
+    },
+    "months": {
+      "options": {
+        "1": "January",
+        "2": "February",
+        "3": "March",
+        "4": "April",
+        "5": "May",
+        "6": "June",
+        "7": "July",
+        "8": "August",
+        "9": "September",
+        "10": "October",
+        "11": "November",
+        "12": "December"
+      }
+    },
+    "layout": {
+      "options": {
+        "net": "One sensor",
+        "split": "Two sensors"
+      }
+    },
+    "alerts": {
+      "options": {
+        "health": "Something is wrong",
+        "battery_low": "The battery will run low tonight",
+        "car": "The car: charged, not charging or not ready in time",
+        "panels": "A panel string looks weak",
+        "high_load": "High use in the evening",
+        "appliance": "An appliance has finished",
+        "morning": "Morning summary",
+        "night": "Night summary"
+      }
+    },
+    "phases": {
+      "options": {
+        "1": "One",
+        "3": "Three"
+      }
+    },
+    "kind": {
+      "options": {
+        "pool": "Pool pump or pool heater",
+        "hot_water": "Hot water",
+        "ac": "Air conditioning or heat pump",
+        "other": "Something else"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "battery_runs_low": {
+        "name": "Battery will run low",
+        "state": {
+          "off": "No",
+          "on": "Yes"
+        }
+      },
+      "cheap_power": {
+        "name": "Power is cheap now",
+        "state": {
+          "off": "No",
+          "on": "Yes"
+        }
+      },
+      "panel_fault": {
+        "name": "Solar panel fault"
+      },
+      "problem": {
+        "name": "Problem"
+      },
+      "running": {
+        "name": "Running"
+      },
+      "solar_limited": {
+        "name": "Solar held back",
+        "state": {
+          "off": "No",
+          "on": "Yes"
+        }
+      }
+    },
+    "button": {
+      "back_to_auto": {
+        "name": "Back to automatic"
+      },
+      "charge_battery": {
+        "name": "Charge battery now"
+      },
+      "charge_now": {
+        "name": "Charge now"
+      },
+      "replan": {
+        "name": "Plan again"
+      },
+      "run_now": {
+        "name": "Run now"
+      }
+    },
+    "image": {
+      "plan": {
+        "name": "Plan"
+      }
+    },
+    "number": {
+      "car_target": {
+        "name": "Charge up to"
+      },
+      "reserve": {
+        "name": "Battery reserve"
+      },
+      "storm_reserve": {
+        "name": "Storm reserve"
+      }
+    },
+    "select": {
+      "car_mode": {
+        "name": "Charging mode",
+        "state": {
+          "cheap": "Spare sun and cheap power",
+          "now": "Charge now",
+          "off": "Off",
+          "smart": "Ready by a set time",
+          "solar": "Spare sun only"
+        }
+      },
+      "household": {
+        "name": "Household",
+        "state": {
+          "away": "Away",
+          "guests": "Guests",
+          "normal": "Normal"
+        }
+      },
+      "load_mode": {
+        "name": "Run mode",
+        "state": {
+          "cheap": "Spare sun and cheap power",
+          "off": "Off",
+          "smart": "Enough every day, at the best time",
+          "solar": "Spare sun only"
+        }
+      }
+    },
+    "sensor": {
+      "battery_action": {
+        "name": "Battery action",
+        "state": {
+          "charge": "Charging from the grid",
+          "export": "Selling to the grid",
+          "hold": "Holding its charge",
+          "self_use": "Running the house"
+        }
+      },
+      "capacity": {
+        "name": "Measured battery size",
+        "state_attributes": {
+          "confirmed": {
+            "name": "Confirmed",
+            "state": {
+              "false": "Not yet",
+              "true": "Yes"
+            }
+          },
+          "deep_discharges_measured": {
+            "name": "Deep discharges measured"
+          },
+          "label_size": {
+            "name": "Size on the label"
+          }
+        }
+      },
+      "car_status": {
+        "name": "Status",
+        "state_attributes": {
+          "amps": {
+            "name": "Charging current"
+          }
+        }
+      },
+      "cheapest_plan": {
+        "name": "Cheapest power plan",
+        "state_attributes": {
+          "last_30_days": {
+            "name": "Cost over the last 30 days"
+          }
+        }
+      },
+      "coast_time": {
+        "name": "Stays comfortable for"
+      },
+      "comfort_advice": {
+        "name": "Comfort advice",
+        "state_attributes": {
+          "action": {
+            "name": "Advice",
+            "state": {
+              "coast": "Let the house coast",
+              "idle": "Nothing to do",
+              "run": "Run now"
+            }
+          }
+        }
+      },
+      "cost_gap": {
+        "name": "Missed savings"
+      },
+      "cost_month": {
+        "name": "Cost this month",
+        "state_attributes": {
+          "days": {
+            "name": "Days measured"
+          },
+          "supply_charge": {
+            "name": "Daily supply charges"
+          }
+        }
+      },
+      "cost_today": {
+        "name": "Cost today",
+        "state_attributes": {
+          "supply_charge": {
+            "name": "Daily supply charge"
+          }
+        }
+      },
+      "health": {
+        "name": "Health",
+        "state_attributes": {
+          "problems": {
+            "name": "Problems"
+          }
+        }
+      },
+      "house_holds": {
+        "name": "Holds its temperature"
+      },
+      "house_power": {
+        "name": "House usage now"
+      },
+      "last_run_cost": {
+        "name": "Last run cost",
+        "state_attributes": {
+          "runs": {
+            "name": "Runs counted"
+          }
+        }
+      },
+      "last_run_energy": {
+        "name": "Last run energy"
+      },
+      "load_error": {
+        "name": "House forecast error"
+      },
+      "load_status": {
+        "name": "Status"
+      },
+      "load_tomorrow": {
+        "name": "House usage tomorrow"
+      },
+      "margin": {
+        "name": "Safety margin"
+      },
+      "minutes_today": {
+        "name": "Time run today"
+      },
+      "next_price_change": {
+        "name": "Next price change"
+      },
+      "next_start": {
+        "name": "Next start"
+      },
+      "plan_cost": {
+        "name": "Cost of the plan ahead"
+      },
+      "price": {
+        "name": "Buy price"
+      },
+      "price_period": {
+        "name": "Price period"
+      },
+      "round_trip": {
+        "name": "Battery efficiency"
+      },
+      "runs_low_at": {
+        "name": "Battery runs low at"
+      },
+      "saved_month": {
+        "name": "Saved this month",
+        "state_attributes": {
+          "by_battery": {
+            "name": "Saved by the battery"
+          }
+        }
+      },
+      "saved_today": {
+        "name": "Saved today",
+        "state_attributes": {
+          "by_battery": {
+            "name": "Saved by the battery"
+          }
+        }
+      },
+      "second_opinion": {
+        "name": "AI second opinion",
+        "state_attributes": {
+          "ai_house": {
+            "name": "AI guess for the house"
+          },
+          "ai_solar": {
+            "name": "AI guess for solar"
+          },
+          "ai_typical_error": {
+            "name": "Usual AI error"
+          },
+          "for_day": {
+            "name": "For"
+          },
+          "hecs_house": {
+            "name": "HECS guess for the house"
+          },
+          "hecs_solar": {
+            "name": "HECS guess for solar"
+          },
+          "hecs_typical_error": {
+            "name": "Usual HECS error"
+          }
+        }
+      },
+      "sell_price": {
+        "name": "Sell price"
+      },
+      "solar_error": {
+        "name": "Solar forecast error"
+      },
+      "solar_left": {
+        "name": "Solar left today"
+      },
+      "solar_today": {
+        "name": "Solar forecast today",
+        "state_attributes": {
+          "providers": {
+            "name": "Forecast providers"
+          }
+        }
+      },
+      "solar_tomorrow": {
+        "name": "Solar forecast tomorrow"
+      },
+      "spare_power": {
+        "name": "Spare sun now"
+      },
+      "trust": {
+        "name": "Trust in the forecasts",
+        "state_attributes": {
+          "days_learned": {
+            "name": "Days learned"
+          }
+        }
+      },
+      "usual_run_energy": {
+        "name": "Usual run energy"
+      },
+      "why": {
+        "name": "What is happening and why",
+        "state_attributes": {
+          "action": {
+            "name": "Battery now",
+            "state": {
+              "charge": "Charging from the grid",
+              "export": "Selling to the grid",
+              "hold": "Holding its charge",
+              "self_use": "Running the house"
+            }
+          },
+          "plan": {
+            "name": "Plan"
+          },
+          "planned_action": {
+            "name": "What the plan asks for",
+            "state": {
+              "charge": "Charging from the grid",
+              "export": "Selling to the grid",
+              "hold": "Holding its charge",
+              "self_use": "Running the house"
+            }
+          },
+          "target_soc": {
+            "name": "Battery target"
+          }
+        }
+      },
+      "solar_power": {
+        "name": "Solar power"
+      },
+      "grid_power": {
+        "name": "Grid power"
+      },
+      "battery_power": {
+        "name": "Battery power"
+      },
+      "battery_level": {
+        "name": "Battery level"
+      },
+      "solar_energy": {
+        "name": "Solar energy"
+      },
+      "grid_energy_in": {
+        "name": "Energy bought"
+      },
+      "grid_energy_out": {
+        "name": "Energy sold"
+      },
+      "battery_energy_in": {
+        "name": "Energy into the battery"
+      },
+      "battery_energy_out": {
+        "name": "Energy out of the battery"
+      }
+    },
+    "switch": {
+      "battery_export": {
+        "name": "Sell from the battery"
+      },
+      "control": {
+        "name": "Control"
+      },
+      "grid_charging": {
+        "name": "Charge from the grid"
+      }
+    },
+    "time": {
+      "ready_by": {
+        "name": "Ready by"
+      }
+    }
+  },
+  "issues": {
+    "battery_sign": {
+      "title": "The battery direction looks wrong",
+      "description": "{detail}.\n\nHECS cannot plan well until this is fixed. Open HECS in the integrations list, choose Configure, then the meters, and tick the box that flips the battery direction."
+    },
+    "inverter": {
+      "title": "HECS could not control the inverter",
+      "description": "{detail}\n\nCheck that the inverter's own integration is working and that the settings you picked for it still exist. HECS will keep trying. If you want to stop it, turn off HECS control."
+    },
+    "sums": {
+      "title": "The energy meters do not add up",
+      "description": "{detail}.\n\nWhat comes in from solar, the grid and the battery should match what the house uses. Open HECS in the integrations list, choose Configure, then the meters. Check that the right sensors are picked and that buying and selling are not swapped."
+    }
+  },
+  "services": {
+    "back_to_auto": {
+      "name": "Back to automatic",
+      "description": "Forgets everything people asked for by hand and goes back to the plan."
+    },
+    "clear_events": {
+      "name": "Clear special prices",
+      "description": "Forgets every special price you told HECS about, also those still to come."
+    },
+    "best_time": {
+      "name": "Find the best time",
+      "description": "Finds the cheapest unbroken time to run something, such as a dishwasher. Uses spare sun first, then the cheapest power.",
+      "fields": {
+        "before": {
+          "name": "Finished before",
+          "description": "Has to be done by this time. Leave empty for any time in the plan."
+        },
+        "minutes": {
+          "name": "How long",
+          "description": "How long it runs without stopping."
+        },
+        "power": {
+          "name": "Power",
+          "description": "How much power it uses while it runs."
+        }
+      }
+    },
+    "charge_battery": {
+      "name": "Charge the battery",
+      "description": "Charges the battery from the grid now. Needs HECS control to be on and an inverter that can do it.",
+      "fields": {
+        "hours": {
+          "name": "Give up after",
+          "description": "Goes back to the plan after this time, full or not."
+        },
+        "power": {
+          "name": "Power",
+          "description": "How fast to charge. Leave empty for the fastest the battery allows."
+        },
+        "target": {
+          "name": "Charge up to",
+          "description": "Stops when the battery reaches this level."
+        }
+      }
+    },
+    "charge_car": {
+      "name": "Charge a car",
+      "description": "Charges a car now, whatever the price. Needs HECS control to be on and the car to be plugged in.",
+      "fields": {
+        "device_id": {
+          "name": "Car",
+          "description": "A car you added to HECS."
+        },
+        "target": {
+          "name": "Charge up to",
+          "description": "Stops at this level. Also becomes the car's new target. Leave empty to keep the target it has."
+        }
+      }
+    },
+    "compare_plans": {
+      "name": "Compare power plans",
+      "description": "Works out what your real usage would have cost on each power plan you added, cheapest first.",
+      "fields": {
+        "days": {
+          "name": "Days to look back",
+          "description": "How many days of history to use."
+        }
+      }
+    },
+    "get_dashboard": {
+      "name": "Get a dashboard",
+      "description": "Writes a ready-made dashboard for your house, to paste into a dashboard as a new view."
+    },
+    "run_load": {
+      "name": "Run something now",
+      "description": "Runs a pool pump, hot water or another load now for a while, then goes back to its mode.",
+      "fields": {
+        "device_id": {
+          "name": "What to run",
+          "description": "Something you added to HECS."
+        },
+        "minutes": {
+          "name": "How long",
+          "description": "Leave empty for its usual daily time, or an hour if it has none."
+        }
+      }
+    },
+    "set_event": {
+      "name": "Set a special price",
+      "description": "Uses another buy price for a while, such as a free power hour, and plans around it.",
+      "fields": {
+        "end": {
+          "name": "End",
+          "description": "When the special price ends. Leave empty to use the number of hours."
+        },
+        "hours": {
+          "name": "Hours",
+          "description": "How long it lasts when there is no end time. One hour if you leave both empty."
+        },
+        "price": {
+          "name": "Price",
+          "description": "Price for one kWh in whole dollars, pounds or euros. Use 0 for free power."
+        },
+        "start": {
+          "name": "Start",
+          "description": "When the special price starts. Leave empty for now."
+        }
+      }
+    },
+    "what_if": {
+      "name": "What if",
+      "description": "Plays your past days again with another battery or more solar and tells you what they would have cost.",
+      "fields": {
+        "battery_kwh": {
+          "name": "Battery size",
+          "description": "The battery to try. Use 0 for no battery. Leave empty for the one you have."
+        },
+        "days": {
+          "name": "Days to look back",
+          "description": "How many days of history to use. Needs at least a week."
+        },
+        "solar_scale": {
+          "name": "Solar size",
+          "description": "Solar compared with today: 1 is what you have, 2 is twice as much, 0 is none."
+        }
+      }
+    }
+  }
+}

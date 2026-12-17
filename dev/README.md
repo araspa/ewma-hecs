@@ -1,0 +1,112 @@
+# A pretend house to try things on
+
+You do not need an inverter, a battery or a car to work on HECS. This folder starts a
+real Home Assistant with a simulated house in it: panels, a 13.5 kWh battery, a charger
+with a car, a pool pump, an air conditioner, a weather forecast that is a little wrong,
+and two months of history to learn from. Nothing here can reach a real device.
+
+The folder is not part of what HACS installs.
+
+## Start it
+
+Home Assistant runs on Linux and macOS. On Windows, use WSL.
+
+```bash
+python3.14 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-test.txt
+python dev/demo.py --ready --fresh
+```
+
+Open <http://localhost:8199> and log in with `demo` / `demo`. The first start takes a few
+minutes, because Home Assistant installs what it needs. Press Ctrl+C to stop.
+
+| Option | What it does |
+| --- | --- |
+| `--ready` | Sets HECS up as well. Without it, you add HECS in the browser, as a new user would. |
+| `--fresh` | Forgets everything and starts again. |
+| `--city` | `canberra`, `new_delhi`, `pretoria`, `brasilia`, `lima` or `honolulu`. Without it, you get the one where it is closest to eleven in the morning, so there is always sun to work with. |
+| `--port` | Another port than 8199. |
+| `--days` | How much history to make up. The default is 60 days. |
+| `--config` | Another folder than `dev/.demo`. |
+
+Your code is copied into the demo when it starts. Stop it and start it again without
+`--fresh` to try a change.
+
+The set-up that `--ready` uses is in `hecs_settings.json`.
+
+## Bend reality
+
+The simulated house has an action, `sim_house.set`. Call it under **Developer tools >
+Actions** and watch what HECS does about it.
+
+| Field | Example | What happens |
+| --- | --- | --- |
+| `soc` | `20` | The house battery jumps to 20%. |
+| `cloud` | `0.8` | Clouds take 80% of the sun away. The forecast does not know. |
+| `plugged` | `false` | The car drives off. |
+| `car_soc` | `50` | The car's battery jumps to 50%. |
+| `meters` | `false` | Every meter goes dead, as when an inverter drops off the Wi-Fi. |
+
+`sim_house.seed_history` writes made-up history for the number of days you ask for.
+
+## Check a real start, stop and crash
+
+```bash
+python dev/smoke.py            # everything, about 40 minutes
+python dev/smoke.py battery    # only the checks with "battery" in their name
+python dev/smoke.py loads car  # several at once
+```
+
+This starts its own Home Assistant on port 8198 and checks what the simulated inverter,
+charger and switches were really told. Among other things:
+
+- nothing is touched until somebody turns control on;
+- a request from a person is carried out straight away and stops at its target;
+- the battery goes back to its normal mode when HECS is reloaded, when it is turned off,
+  when Home Assistant restarts, and after a power cut;
+- dead meters let go of the battery after a few minutes;
+- the car, the pool pump and the hot water follow the spare sun;
+- the log stays free of errors.
+
+The exit code is 0 when everything passed.
+
+## Race a month in a few minutes
+
+```bash
+python dev/race.py             # four weeks of summer
+python dev/race.py --month 7   # the same in winter
+```
+
+Three identical houses live through the same weather. The controllers are the real ones
+from `custom_components/hecs/core`, and they only see a forecast that is wrong by up to a
+fifth. Cost of 28 days, without the daily supply charge:
+
+| House | January | July |
+| --- | ---: | ---: |
+| Timers: the battery looks after itself, the rest runs on habit | $147.49 | $319.74 |
+| HECS runs the battery only | $147.85 | $298.03 |
+| HECS runs the battery, the car, the pool pump and the hot water | $53.25 | $177.51 |
+
+The car got the same energy and the pool pump ran for the same hours in all three. On
+these prices, a battery in summer already does well by itself, and moving the big loads
+into the sun is what saves money. This is one made-up house on one made-up plan, so use
+the race to compare two versions of the code, not to predict a bill.
+
+## Take the screenshots
+
+```bash
+pip install playwright pillow && playwright install chromium
+
+python dev/demo.py --ready --fresh          # in one terminal, then in another
+python dev/screenshots.py                   # dashboard.png and plan.png
+
+python dev/demo.py --fresh --port 8200 --config dev/.wizard
+python dev/screenshots.py --port 8200 wizard
+```
+
+The last command walks through the whole set-up wizard. It saves `wizard.png` in
+`docs/images` and a picture of every page in `dev/.steps`. Give the demo a quarter of an
+hour before you take `dashboard.png`, so the charts have something to show.
+
+Look at every picture before you commit it, and only use the simulated house. A picture
+of your own dashboard shows more about you than you think.

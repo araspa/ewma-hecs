@@ -1,0 +1,184 @@
+"""Diagnostics that are safe to post in a public bug report."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.core import HomeAssistant
+
+from .const import (
+    CONF_FORECAST_ENTRIES,
+    CONF_INVERTER_ACTIONS,
+    CONF_LINKS,
+    CONF_NAME,
+    CONF_NOTIFY,
+    CONF_PLAN_NAME,
+    CONF_START,
+    CONF_STOP,
+)
+from .coordinator import HecsConfigEntry
+
+# Names people chose, direct connections, and actions that can contain anything.
+SECRET = {
+    CONF_FORECAST_ENTRIES,
+    CONF_INVERTER_ACTIONS,
+    CONF_LINKS,
+    CONF_NAME,
+    CONF_NOTIFY,
+    CONF_PLAN_NAME,
+    CONF_START,
+    CONF_STOP,
+    "latitude",
+    "longitude",
+    "title",
+}
+# Their states can be the name of a place, a person or an event.
+PRIVATE_DOMAINS = {"calendar", "device_tracker", "input_text", "person", "text", "zone"}
+_ENTITY = re.compile(r"\b([a-z_]+)\.([a-z0-9_]+)\b")
+# Web addresses, mail addresses and IP addresses can turn up in error messages.
+_ADDRESS = re.compile(
+    r"\b[a-z][a-z0-9+.-]*://\S+|\b\S+@\S+|\b\d{1,3}(?:\.\d{1,3}){3}\b", re.IGNORECASE
+)
+
+
+class Masker:
+    """Replaces names, addresses and entity ids in anything it is given."""
+
+    def __init__(self, names: Iterable[str]) -> None:
+        """Remember the names. The longest are replaced first."""
+        self.seen: dict[str, str] = {}
+        known = sorted({n.strip() for n in names} - {""}, key=lambda n: (-len(n), n))
+        self.names = {name: f"[name {i}]" for i, name in enumerate(known, 1)}
+        self._any_name = re.compile(
+            "|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in known) or r"(?!)"
+        )
+
+    def text(self, value: str) -> str:
+        """Mask one text."""
+        value = self._any_name.sub(lambda m: self.names[m[0]], value)
+        value = _ADDRESS.sub("[address]", value)
+
+        def swap(match: re.Match[str]) -> str:
+            name = f"{match[1]}.{len(self.seen) + 1}"
+            return self.seen.setdefault(match[0], name)
+
+        return _ENTITY.sub(swap, value)
+
+    def clean(self, value: Any) -> Any:
+        """Mask a whole structure."""
+        if isinstance(value, str):
+            return self.text(value)
+        if isinstance(value, dict):
+            return {
+                self.text(k) if isinstance(k, str) else k: self.clean(v)
+                for k, v in value.items()
+            }
+        if isinstance(value, list | tuple | set):
+            return [self.clean(v) for v in value]
+        return value
+
+
+def _typed(value: Any) -> Iterator[str]:
+    """Every name somebody typed in a part of the settings."""
+    if isinstance(value, list | tuple):
+        for item in value:
+            yield from _typed(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key in (CONF_NAME, CONF_PLAN_NAME) and isinstance(item, str):
+                yield item
+            else:
+                yield from _typed(item)
+
+
+def _texts(value: Any) -> Iterator[str]:
+    """Every text in a structure."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict | list | tuple):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _texts(item)
+
+
+def _names(hass: HomeAssistant, entry: HecsConfigEntry) -> Iterator[str]:
+    """Everything that could tell whose house this is."""
+    yield entry.title
+    yield hass.config.location_name
+    yield from _typed(dict(entry.options))
+    for link in entry.options.get(CONF_LINKS) or ():
+        for key, value in link.items():
+            if isinstance(value, str) and key not in ("driver", "model"):
+                yield value  # its address, serial number, user name or password
+    used = [dict(entry.options)]
+    for part in entry.subentries.values():
+        yield part.title
+        yield from _typed(dict(part.data))
+        used.append(dict(part.data))
+    for other in hass.config_entries.async_entries():
+        if other.entry_id in (entry.options.get(CONF_FORECAST_ENTRIES) or ()):
+            yield other.title
+    for text in _texts(used):
+        if state := hass.states.get(text) if "." in text else None:
+            yield state.name
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: HecsConfigEntry
+) -> dict[str, Any]:
+    """Settings, meters, models and plan, without names or places."""
+    hub = entry.runtime_data
+    data, mask = hub.data, Masker(_names(hass, entry))
+    units = {
+        e: {
+            "state": "hidden" if state.domain in PRIVATE_DOMAINS else state.state,
+            "unit": state.attributes.get("unit_of_measurement"),
+        }
+        for key, value in entry.options.items()
+        if key != CONF_NOTIFY
+        for e in (value if isinstance(value, list) else [value])
+        if isinstance(e, str) and (state := hass.states.get(e)) is not None
+    }
+    raw = {
+        "options": async_redact_data(dict(entry.options), SECRET),
+        "parts": [
+            {"type": s.subentry_type, "data": async_redact_data(dict(s.data), SECRET)}
+            for s in entry.subentries.values()
+        ],
+        "entities": {mask.text(k): v for k, v in units.items()},
+        "meters": {
+            k: getattr(data.meters, k)
+            for k in (
+                "pv",
+                "grid_in",
+                "grid_out",
+                "batt_in",
+                "batt_out",
+                "soc",
+                "load",
+                "missing",
+            )
+        },
+        "battery": hub.battery.dump(),
+        "control": hub.control,
+        "action": data.action,
+        "why": data.why,
+        "plan": [
+            [s.start.strftime("%H:%M"), s.action, round(s.soc, 1), round(s.buy, 4)]
+            for s in data.plan.slots
+        ],
+        "problems": list(data.problems),
+        "forecast_providers": len(hub.forecasts.solar),
+        "forecast_problems": list(hub.forecasts.problems),
+        "models": {
+            "solar": hub.solar.dump(),
+            "load": hub.load_model.dump(),
+            "thermal": hub.thermal.dump(),
+            "capacity": hub.capacity.dump(),
+            "margin": hub.margin.dump(),
+        },
+        "history_hours": len(hub.ledger.rows),
+    }
+    return {key: mask.clean(value) for key, value in raw.items()}

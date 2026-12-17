@@ -1,0 +1,168 @@
+set_event:
+  fields:
+    price:
+      required: true
+      example: 0
+      selector:
+        number:
+          min: -5
+          max: 50
+          step: any
+          mode: box
+    start:
+      selector:
+        datetime:
+    end:
+      selector:
+        datetime:
+    hours:
+      example: 2
+      selector:
+        number:
+          min: 0.1
+          max: 48
+          step: 0.1
+          unit_of_measurement: h
+          mode: box
+
+best_time:
+  fields:
+    minutes:
+      required: true
+      example: 120
+      selector:
+        number:
+          min: 1
+          max: 1440
+          step: 1
+          unit_of_measurement: min
+          mode: box
+    power:
+      required: true
+      example: 1.2
+      selector:
+        number:
+          min: 0.05
+          max: 50
+          step: 0.05
+          unit_of_measurement: kW
+          mode: box
+    before:
+      selector:
+        datetime:
+
+what_if:
+  fields:
+    battery_kwh:
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 200
+          step: 0.1
+          unit_of_measurement: kWh
+          mode: box
+    solar_scale:
+      default: 1
+      example: 1.5
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.1
+          mode: box
+    days:
+      default: 30
+      example: 90
+      selector:
+        number:
+          min: 7
+          max: 365
+          step: 1
+          unit_of_measurement: d
+          mode: box
+
+run_load:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          filter:
+            integration: hecs
+    minutes:
+      example: 60
+      selector:
+        number:
+          min: 1
+          max: 1440
+          step: 1
+          unit_of_measurement: min
+          mode: box
+
+charge_car:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          filter:
+            integration: hecs
+    target:
+      example: 80
+      selector:
+        number:
+          min: 20
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+
+charge_battery:
+  fields:
+    target:
+      default: 100
+      example: 80
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    power:
+      example: 3
+      selector:
+        number:
+          min: 0.05
+          max: 50
+          step: 0.05
+          unit_of_measurement: kW
+          mode: box
+    hours:
+      default: 12
+      example: 3
+      selector:
+        number:
+          min: 0.1
+          max: 48
+          step: 0.1
+          unit_of_measurement: h
+          mode: box
+
+back_to_auto:
+
+clear_events:
+
+compare_plans:
+  fields:
+    days:
+      default: 30
+      example: 90
+      selector:
+        number:
+          min: 7
+          max: 365
+          step: 1
+          unit_of_measurement: d
+          mode: box
+
+get_dashboard:

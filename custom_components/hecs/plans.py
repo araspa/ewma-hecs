@@ -1,0 +1,143 @@
+"""Power plan templates for the set-up wizard.
+
+Prices change. Only the templates marked `checked` carry prices, and those came from
+real bills. The others know the hours and ask for the prices.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .const import PLAN_FLAT, PLAN_LIVE, PLAN_TOU
+
+
+@dataclass(frozen=True)
+class Period:
+    """A price period. A rate of None is asked for."""
+
+    name: str
+    start: str
+    end: str
+    rate: float | None = None
+    days: str = "all"
+    direction: str = "import"
+
+    def draft(self) -> dict[str, Any]:
+        """The same shape as the options use."""
+        return {
+            "name": self.name,
+            "rate": self.rate,
+            "start": self.start,
+            "end": self.end,
+            "days": self.days,
+            "months": [],
+            "direction": self.direction,
+        }
+
+
+@dataclass(frozen=True)
+class Template:
+    """A plan to start from. Prices are in whole currency units."""
+
+    key: str
+    name: str
+    kind: str = PLAN_TOU
+    base: float | None = None
+    export: float | None = None
+    supply: float | None = None
+    periods: tuple[Period, ...] = field(default=())
+    checked: bool = False
+
+
+_SYNERGY_EXPORT = Period("Evening buyback", "15:00", "21:00", 0.10, direction="export")
+_SYNERGY_DAY = (
+    Period("Super off-peak", "09:00", "15:00", 0.08852),
+    Period("Peak", "15:00", "21:00", 0.553253),
+)
+
+TEMPLATES: dict[str, Template] = {
+    t.key: t
+    for t in (
+        Template("flat", "My plan", PLAN_FLAT),
+        Template("own", "My plan"),
+        Template(
+            "peak_offpeak",
+            "Peak and off-peak",
+            periods=(
+                Period("Peak", "15:00", "21:00"),
+                Period("Off-peak", "22:00", "07:00"),
+            ),
+        ),
+        Template(
+            "free_midday",
+            "Free midday power",
+            periods=(
+                Period("Free power", "11:00", "14:00", 0.0),
+                Period("Peak", "15:00", "21:00"),
+            ),
+        ),
+        Template("live", "Live prices", PLAN_LIVE),
+        Template(
+            "synergy_ev",
+            "Synergy EV Add-On",
+            base=0.243431,
+            export=0.0225,
+            supply=1.327806,
+            periods=(
+                *_SYNERGY_DAY,
+                Period("Overnight", "23:00", "06:00", 0.199172),
+                _SYNERGY_EXPORT,
+            ),
+            checked=True,
+        ),
+        Template(
+            "synergy_midday",
+            "Synergy Midday Saver",
+            base=0.243431,
+            export=0.0225,
+            supply=1.327806,
+            periods=(*_SYNERGY_DAY, _SYNERGY_EXPORT),
+            checked=True,
+        ),
+        Template(
+            "synergy_a1",
+            "Synergy Home Plan (A1)",
+            base=0.332621,
+            export=0.0225,
+            supply=1.192419,
+            periods=(_SYNERGY_EXPORT,),
+            checked=True,
+        ),
+        Template(
+            "octopus_go",
+            "Octopus Go",
+            periods=(Period("Off-peak", "00:30", "05:30"),),
+        ),
+        Template(
+            "octopus_intelligent_go",
+            "Intelligent Octopus Go",
+            periods=(Period("Off-peak", "23:30", "05:30"),),
+        ),
+        Template(
+            "octopus_cosy",
+            "Cosy Octopus",
+            periods=(
+                Period("Cosy morning", "04:00", "07:00"),
+                Period("Cosy afternoon", "13:00", "16:00"),
+                Period("Cosy evening", "22:00", "00:00"),
+                Period("Peak", "16:00", "19:00"),
+            ),
+        ),
+        Template(
+            "octopus_flux",
+            "Octopus Flux",
+            periods=(
+                Period("Cheap", "02:00", "05:00"),
+                Period("Peak", "16:00", "19:00"),
+                Period("Cheap export", "02:00", "05:00", direction="export"),
+                Period("Peak export", "16:00", "19:00", direction="export"),
+            ),
+        ),
+    )
+}

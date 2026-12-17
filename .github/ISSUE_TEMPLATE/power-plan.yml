@@ -1,0 +1,43 @@
+name: Add or fix a power plan
+description: Share your plan, or tell us that the hours or prices changed.
+title: "[Plan] "
+labels: [power plan]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public for good.** Never paste tokens, passwords, your address, serial numbers, a VIN, or the address of your Home Assistant. Check screenshots too.
+  - type: input
+    id: plan
+    attributes:
+      label: Power company, plan name and country or region
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to the official price page
+      description: Not a link to your own bill or account.
+    validations:
+      required: true
+  - type: textarea
+    id: prices
+    attributes:
+      label: Prices and hours
+      description: Tax included. Say which days and months each price is for.
+      placeholder: |
+        Peak: 15:00 to 21:00, every day, 55.3 cents
+        Other hours: 24.3 cents
+        Daily charge: 132.8 cents
+        Paid for export: 2 cents
+    validations:
+      required: true
+  - type: input
+    id: from
+    attributes:
+      label: From which date?
+  - type: textarea
+    id: odd
+    attributes:
+      label: Anything unusual?
+      description: For example a demand charge, blocks with different prices, or a limit on the free hours.

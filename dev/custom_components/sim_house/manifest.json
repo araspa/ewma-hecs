@@ -1,0 +1,14 @@
+{
+  "domain": "sim_house",
+  "name": "Simulated house",
+  "after_dependencies": ["recorder"],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/araspa/ewma-hecs/tree/main/dev",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

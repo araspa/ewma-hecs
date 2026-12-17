@@ -1,0 +1,214 @@
+import time
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from custom_components.hecs.core.battery import BatterySpec
+from custom_components.hecs.core.planner import (
+    CHARGE,
+    EXPORT,
+    HOLD,
+    SELF_USE,
+    Job,
+    Limits,
+    Plan,
+    Slot,
+    caution,
+    plan_battery,
+    schedule,
+    spare_energy,
+    step,
+)
+
+SPEC = BatterySpec(capacity=10, max_charge=5, max_discharge=5, round_trip=0.9)
+START = datetime(2026, 7, 1, 0, 0, tzinfo=UTC)
+
+
+def price(hour: float) -> float:
+    if 9 <= hour < 15:
+        return 0.09
+    if 15 <= hour < 21:
+        return 0.55
+    return 0.24
+
+
+def day(pv_peak: float = 0.0, start_hour: int = 9, hours: int = 24, load=1.0):
+    slots = []
+    for i in range(hours * 2):
+        when = START + timedelta(hours=start_hour, minutes=30 * i)
+        hour = when.hour + when.minute / 60
+        sun = max(0.0, 1 - abs(hour - 12) / 6)
+        slots.append(
+            Slot(when, 0.5, pv_peak * sun * 0.5, load * 0.5, price(hour), 0.02)
+        )
+    return slots
+
+
+def test_buys_cheap_before_peak_and_never_during():
+    plan = plan_battery(day(), 20, SPEC, Limits())
+    assert any(s.action == CHARGE for s in plan.slots)
+    assert all(s.buy < 0.2 for s in plan.slots if s.action == CHARGE)
+    peak = [s for s in plan.slots if s.buy > 0.5]
+    assert sum(s.grid_in for s in peak) < 1.0
+
+
+def test_finishes_buying_before_the_price_rises():
+    plan = plan_battery(day(), 20, SPEC, Limits())
+    last = max(s.start for s in plan.slots[:12] if s.action == CHARGE)
+    assert last.hour < 14
+
+
+def test_sunny_day_needs_no_grid():
+    plan = plan_battery(day(pv_peak=8), 20, SPEC, Limits(), sun_short=0.2)
+    assert all(s.action != CHARGE for s in plan.slots[:12])
+
+
+def test_caution_makes_it_buy_for_a_marginal_day():
+    slots = day(pv_peak=3.2)
+    relaxed = plan_battery(slots, 20, SPEC, Limits())
+    careful = plan_battery(slots, 20, SPEC, Limits(), sun_short=0.6, load_extra=0.3)
+
+    def bought(plan: Plan) -> float:
+        return sum(s.grid_in for s in plan.slots[:12])
+
+    assert bought(careful) > bought(relaxed)
+
+
+def test_holds_the_battery_for_peak_when_it_is_short():
+    slots = day(start_hour=21, hours=24, load=0.6)
+    # Buying is off, so what is in the battery has to be rationed.
+    plan = plan_battery(slots, 40, SPEC, Limits(allow_grid_charge=False))
+    peak = [s for s in plan.slots if s.buy > 0.5]
+    assert any(s.action == HOLD for s in plan.slots)
+    assert sum(s.grid_in for s in peak) < sum(s.load for s in peak) * 0.3
+
+
+def test_flat_tariff_never_grid_charges():
+    slots = [
+        Slot(START + timedelta(minutes=30 * i), 0.5, 0, 0.5, 0.33, 0.03)
+        for i in range(48)
+    ]
+    plan = plan_battery(slots, 50, SPEC, Limits())
+    assert {s.action for s in plan.slots} == {SELF_USE}
+
+
+def test_export_only_when_allowed_and_worth_it():
+    slots = day(start_hour=9, hours=30, load=0.2)
+    slots = [
+        Slot(s.start, s.hours, 0, s.load, s.buy, 0.9 if s.start.hour == 18 else 0.02)
+        for s in slots
+    ]
+    off = plan_battery(slots, 90, SPEC, Limits())
+    on = plan_battery(slots, 90, SPEC, Limits(allow_export=True))
+    assert all(s.action != EXPORT for s in off.slots)
+    sold = [s.start.hour for s in on.slots if s.action == EXPORT]
+    assert sold
+    assert set(sold) == {18}
+
+
+def test_an_empty_battery_stops_selling():
+    """What it did before may break a tie, but not keep an order going for nothing."""
+    slots = [replace(s, buy=0.3, sell=0.05) for s in day(start_hour=19)]
+    limits = Limits(allow_export=True, reserve_soc=10)
+    for soc in (5, 10):
+        plan = plan_battery(slots, soc, SPEC, limits, previous=EXPORT)
+        assert plan.action != EXPORT
+
+
+def test_holding_ends_when_there_is_nothing_to_save_for():
+    """Flat prices: the energy is worth the same now and later, so use it."""
+    slots = [replace(s, buy=0.3, sell=0.05) for s in day(start_hour=2)]
+    plan = plan_battery(slots, 80, SPEC, Limits(), previous=HOLD)
+    assert plan.action == SELF_USE
+
+
+def test_main_breaker_limit_is_respected():
+    limits = Limits(import_kw=3)
+    plan = plan_battery(day(load=2), 10, SPEC, limits)
+    assert max(s.grid_in for s in plan.slots if s.action == CHARGE) <= 1.5 + 1e-9
+
+
+def test_storm_reserve_buys_even_at_peak():
+    slots = day(start_hour=16, hours=12)
+    plan = plan_battery(slots, 30, SPEC, Limits(storm_soc=80))
+    assert plan.action == CHARGE
+    assert "storm" in plan.reason
+
+
+def test_negative_prices_fill_the_battery():
+    slots = [
+        Slot(START + timedelta(minutes=30 * i), 0.5, 0, 0.5, -0.05 if i < 4 else 0.3, 0)
+        for i in range(24)
+    ]
+    plan = plan_battery(slots, 20, SPEC, Limits())
+    assert all(s.action == CHARGE for s in plan.slots[:3])
+
+
+def test_energy_is_conserved_in_every_slot():
+    for action in (SELF_USE, HOLD, CHARGE, EXPORT):
+        for soc in (0, 1, 5, 9.9, 10):
+            for pv, load in ((0, 1), (3, 1), (1, 3), (0, 0)):
+                slot = Slot(START, 0.5, pv, load, 0.2, 0.05)
+                after, grid_in, grid_out, charge, discharge = step(
+                    slot, 0.2, soc, action, 1.0, SPEC, Limits(allow_export=True)
+                )
+                assert pv + grid_in + discharge == pytest.approx(
+                    load + 0.2 + grid_out + charge
+                )
+                assert -1e-9 <= after <= 10 + 1e-9
+                lost = soc + charge - discharge - after
+                assert lost >= -1e-9
+
+
+def test_no_battery_gives_an_empty_plan():
+    empty = BatterySpec(capacity=0, max_charge=0, max_discharge=0)
+    assert plan_battery(day(), 0, empty, Limits()).slots == []
+    assert plan_battery([], 50, SPEC, Limits()).slots == []
+
+
+def test_caution_rule():
+    assert caution(0.46, 0.06) == pytest.approx(1.19, abs=0.05)
+    assert caution(0, 0.1) == 0
+    assert caution(0.01, 1) == 0
+    assert caution(9, 0.001) < 1.7
+
+
+def test_jobs_take_spare_sun_then_cheap_power():
+    slots = day(pv_peak=6, start_hour=6)
+    spare = [max(s.pv - s.load, 0) for s in slots]
+    jobs = [
+        Job("pool", 1.0, 2.0, solar_only=True),
+        Job("car", 7.0, 14.0, latest=slots[0].start + timedelta(hours=24)),
+    ]
+    bookings, total = schedule(jobs, slots, spare)
+    pool, car = bookings
+    assert pool.short == 0
+    assert all(spare[i] > 0 for i in pool.slots)
+    assert all(slots[i].buy < 0.2 for i in car.slots)
+    assert sum(total) == pytest.approx(16.0)
+
+
+def test_contiguous_job_stays_in_one_piece():
+    slots = day(start_hour=6)
+    bookings, _ = schedule([Job("wash", 2, 2.0, contiguous=True)], slots, [0.0] * 48)
+    used = sorted(bookings[0].slots)
+    assert used == list(range(used[0], used[0] + len(used)))
+    assert bookings[0].starts(slots).hour in range(9, 15)
+
+
+def test_job_reports_what_did_not_fit():
+    slots = day(hours=2)
+    bookings, _ = schedule([Job("car", 2, 50)], slots, [0.0] * 4)
+    assert bookings[0].short == pytest.approx(46)
+
+
+def test_spare_energy_ignores_battery_exports():
+    plan = plan_battery(day(pv_peak=20), 90, SPEC, Limits())
+    assert sum(spare_energy(plan)) > 0
+
+
+def test_planning_is_quick_enough():
+    start = time.perf_counter()
+    plan_battery(day(pv_peak=5, hours=36), 50, SPEC, Limits(allow_export=True))
+    assert time.perf_counter() - start < 2

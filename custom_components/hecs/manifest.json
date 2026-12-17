@@ -1,0 +1,25 @@
+{
+  "domain": "hecs",
+  "name": "EWMA + HECS",
+  "after_dependencies": [
+    "energy",
+    "recorder",
+    "weather",
+    "workday",
+    "ai_task"
+  ],
+  "codeowners": [
+    "@araspa"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "network"
+  ],
+  "documentation": "https://github.com/araspa/ewma-hecs",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/araspa/ewma-hecs/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

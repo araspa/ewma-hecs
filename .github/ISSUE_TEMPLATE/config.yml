@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and answers
+    url: https://github.com/araspa/ewma-hecs#readme
+    about: Start with the guides. Most set-up questions are answered there.
+  - name: Report a security problem
+    url: https://github.com/araspa/ewma-hecs/security/advisories/new
+    about: This one is private. Please do not use a public issue.

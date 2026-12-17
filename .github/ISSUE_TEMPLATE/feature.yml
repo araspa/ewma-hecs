@@ -1,0 +1,19 @@
+name: Suggest something
+description: An idea that would make this more useful.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public for good.** Never paste tokens, passwords, your address, serial numbers, a VIN, or the address of your Home Assistant. Check screenshots too.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to happen at your house?
+      description: Tell us what you want to achieve. That helps more than a design.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do that now?

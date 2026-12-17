@@ -1,0 +1,395 @@
+"""Plays a real house through its worst half hour and checks what HECS does.
+
+python dev/smoke.py          everything, about 40 minutes
+python dev/smoke.py battery  only the checks whose name contains "battery"
+
+It starts its own Home Assistant on port 8198 with the simulated house. Run it when
+the sun is up in one of the cities in `demo.py`, which is nearly always.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import shutil
+import sys
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+from demo import RESTART, ROOT, Api, add_hecs, prepare, start, stop, sunniest
+
+PORT = 8198
+ENTRY = "demo0hecs"
+MODE = "select.sim_storage_control_mode"
+PARTS = {"car": "demo00", "pool": "demo01", "water": "demo02", "ac": "demo03"}
+
+type Check = Callable[["Smoke"], Awaitable[None]]
+
+
+class Smoke:
+    """One running house."""
+
+    def __init__(self, api: Api, config: Path) -> None:
+        """Nothing is known yet."""
+        self.api, self.config = api, config
+        self.process: asyncio.subprocess.Process | None = None
+        self.ids: dict[str, str] = {}
+        self.devices: dict[str, str] = {}
+
+    async def ws(self, kind: str, **extra: Any) -> Any:
+        """One question over the WebSocket."""
+        token = self.api.headers["Authorization"].removeprefix("Bearer ")
+        async with self.api.session.ws_connect(f"{self.api.base}/api/websocket") as ws:
+            await ws.receive_json()
+            await ws.send_json({"type": "auth", "access_token": token})
+            await ws.receive_json()
+            await ws.send_json({"id": 1, "type": kind, **extra})
+            answer = await ws.receive_json()
+        if not answer["success"]:
+            raise RuntimeError(f"{kind}: {answer['error']}")
+        return answer["result"]
+
+    async def learn_names(self) -> None:
+        """Entity ids depend on the language, so look them up."""
+        for entity in await self.ws("config/entity_registry/list"):
+            if entity["platform"] == "hecs":
+                key = entity["unique_id"].removeprefix(f"{ENTRY}_")
+                self.ids[key] = entity["entity_id"]
+        for device in await self.ws("config/device_registry/list"):
+            for domain, key in device["identifiers"]:
+                if domain == "hecs":
+                    self.devices[key.removeprefix(f"{ENTRY}_")] = device["id"]
+
+    async def state(self, name: str) -> str:
+        """State of an entity id, or of one of HECS's own keys."""
+        entity_id = name if "." in name else self.ids[name]
+        return (await self.api.call("GET", f"/api/states/{entity_id}"))["state"]
+
+    async def number(self, name: str) -> float:
+        """The same as a number."""
+        return float(await self.state(name))
+
+    async def act(self, action: str, **data: Any) -> None:
+        """Run an action."""
+        domain, _, name = action.partition(".")
+        await self.api.call("POST", f"/api/services/{domain}/{name}", data)
+
+    async def ask(self, action: str, **data: Any) -> Any:
+        """Run a HECS action that answers."""
+        path = f"/api/services/hecs/{action}?return_response"
+        return (await self.api.call("POST", path, data))["service_response"]
+
+    async def sim(self, **data: Any) -> None:
+        """Bend reality."""
+        await self.act("sim_house.set", **data)
+
+    async def until(
+        self, what: str, test: Callable[[], Awaitable[bool]], minutes: float = 2
+    ) -> None:
+        """Wait for something to become true."""
+        begin = time.monotonic()
+        while not await test():
+            if time.monotonic() - begin > minutes * 60:
+                why = await self.state("why")
+                raise AssertionError(f"not within {minutes} min: {what} ({why})")
+            await asyncio.sleep(3)
+        print(f"    {what} ({time.monotonic() - begin:.0f} s)", flush=True)
+
+    async def mode_is(self, mode: str, minutes: float = 2) -> None:
+        """Wait for the inverter's mode."""
+
+        async def same() -> bool:
+            return await self.state(MODE) == mode
+
+        await self.until(f"inverter is in {mode}", same, minutes)
+
+    async def calm_down(self) -> None:
+        """Every check starts with the battery in its normal mode."""
+        await self.api.login()  # a login lasts half an hour
+        await self.sim(meters=True, plugged=True, cloud=0, soc=85)
+        await self.act("hecs.back_to_auto")
+        await self.mode_is("auto", 12)
+
+    async def boot(self) -> None:
+        """Start and wait until HECS has read the meters once."""
+        self.process = await start(self.config, PORT)
+        await self.api.wait()
+        await self.api.login()
+
+        async def ready() -> bool:
+            entries = await self.api.call("GET", "/api/config/config_entries/entry")
+            return any(
+                e["entry_id"] == ENTRY and e["state"] == "loaded" for e in entries
+            )
+
+        for _ in range(60):
+            if await ready():
+                break
+            await asyncio.sleep(1)
+        await self.learn_names()
+
+
+async def check_watch_only(s: Smoke) -> None:
+    """With control off nothing is touched."""
+    await s.sim(cloud=0, soc=60, car_soc=50)
+    for _ in range(25):
+        assert await s.state(MODE) == "auto"
+        assert await s.state("switch.sim_car_charge") == "off"
+        assert await s.state("switch.sim_pool_pump") == "off"
+        await asyncio.sleep(3)
+
+
+async def check_battery_charge_and_release(s: Smoke) -> None:
+    """A person asks for a charge and then changes their mind."""
+    await s.act("switch.turn_on", entity_id=s.ids["control"])
+    await s.act("hecs.charge_battery", target=95, power=3, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+
+    async def right_power() -> bool:
+        asked = await s.state("number.sim_grid_charge_power")
+        return asked == "3000.0" and await s.number("sensor.sim_battery_power") > 2900
+
+    await s.until("it charges at the 3 kW that was asked for", right_power, 1)
+    await s.act("hecs.back_to_auto")
+    await s.mode_is("auto", 1)
+    await s.act("hecs.charge_battery", target=95, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+
+
+async def check_battery_stops_at_target(s: Smoke) -> None:
+    """The request ends by itself once the level is reached."""
+    await s.sim(soc=50)
+    await s.act("hecs.charge_battery", target=70, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+    await s.sim(soc=69.9)
+    await s.mode_is("auto", 8)
+
+
+async def check_battery_reload(s: Smoke) -> None:
+    """Reloading the integration hands the battery back."""
+    await s.sim(soc=50)
+    await s.act("hecs.charge_battery", target=95, hours=1)
+    await s.mode_is("charge_from_grid", 6)
+    await s.api.call("POST", f"/api/config/config_entries/entry/{ENTRY}/reload")
+    assert await s.state(MODE) == "auto", "reload left the battery charging"
+
+
+async def check_battery_disable(s: Smoke) -> None:
+    """So does switching the integration off."""
+    await s.act("hecs.charge_battery", target=95, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+    await s.ws("config_entries/disable", entry_id=ENTRY, disabled_by="user")
+    assert await s.state(MODE) == "auto", "disabling left the battery charging"
+    await s.ws("config_entries/disable", entry_id=ENTRY, disabled_by=None)
+    assert await s.state("control") == "on", "the control switch was forgotten"
+
+
+async def check_battery_restart(s: Smoke) -> None:
+    """And so does a restart of Home Assistant."""
+    await s.act("hecs.charge_battery", target=95, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+    assert s.process is not None
+    await s.act("homeassistant.restart")
+    assert await s.process.wait() == RESTART
+    house = json.loads((s.config / ".storage" / "sim_house").read_text())
+    assert house["data"]["switches"]["mode"] == "auto", "the restart left it charging"
+    print("    the battery was handed back before the stop")
+    await s.boot()
+    assert await s.state("control") == "on"
+    assert await s.state(MODE) == "auto"
+
+
+async def check_battery_crash(s: Smoke) -> None:
+    """After a power cut, HECS remembers the charge it started and ends it."""
+    await s.act("hecs.charge_battery", target=95, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+    await asyncio.sleep(12)  # long enough to be written down
+    assert s.process is not None
+    s.process.kill()
+    await s.process.wait()
+    await s.boot()
+    assert await s.state(MODE) == "charge_from_grid"
+    await s.mode_is("auto", 5)
+
+
+async def check_car_follows_sun(s: Smoke) -> None:
+    """The car takes the sun the house does not need, and no more."""
+    await s.sim(cloud=0, soc=85, car_soc=50, plugged=True)
+
+    async def charging() -> bool:
+        return await s.number("sensor.sim_car_power") > 1300
+
+    await s.until("the car starts", charging, 8)
+    await asyncio.sleep(150)
+    for _ in range(10):
+        grid = await s.number("sensor.sim_grid_power")
+        battery = await s.number("sensor.sim_battery_power")
+        assert grid < 600 and battery > -600, f"grid {grid} W, battery {battery} W"
+        await asyncio.sleep(6)
+    amps = await s.number("number.sim_car_current")
+    print(f"    charging at {amps:.0f} A without buying")
+    await s.sim(cloud=1)
+
+    async def stopped() -> bool:
+        return await s.state("switch.sim_car_charge") == "off"
+
+    await s.until("the car stops when the sun goes", stopped, 15)
+
+
+async def check_car_full(s: Smoke) -> None:
+    """Charge now, whatever the price, until the target."""
+    await s.sim(cloud=1, car_soc=50, plugged=True)
+    await s.act("hecs.charge_car", device_id=s.devices[PARTS["car"]], target=60)
+
+    async def fast() -> bool:
+        return await s.number("sensor.sim_car_power") > 6000
+
+    await s.until("the car charges at full power", fast, 2)
+    await s.sim(car_soc=60.1)
+
+    async def stopped() -> bool:
+        return await s.state("switch.sim_car_charge") == "off"
+
+    await s.until("it stops at the target", stopped, 2)
+
+
+async def check_loads_follow_sun(s: Smoke) -> None:
+    """With the car gone, the pool and the hot water get the sun."""
+    await s.sim(cloud=0, soc=96, plugged=False)
+
+    async def running() -> bool:
+        if await s.state("switch.sim_pool_pump") != "on":
+            return False
+        if await s.state("switch.sim_hot_water") == "on":
+            return True
+        # Early in the day there is too little sun for both. Waiting is right then.
+        grid = await s.number("sensor.sim_grid_power")
+        battery = await s.number("sensor.sim_battery_power")
+        return max(battery, 0) - grid < 2400
+
+    await s.until("the spare sun is used", running, 12)
+    for name in ("pool_pump", "hot_water"):
+        print(f"    {name} is {await s.state(f'switch.sim_{name}')}")
+    await s.act("switch.turn_off", entity_id="switch.sim_pool_pump")
+    await asyncio.sleep(90)
+    assert await s.state("switch.sim_pool_pump") == "off", "it fought a person"
+    print("    a pump switched off by hand stays off")
+    await s.act("hecs.run_load", device_id=s.devices[PARTS["ac"]], minutes=20)
+
+    async def cooling() -> bool:
+        return await s.state("climate.sim_air_conditioner") in ("cool", "heat")
+
+    await s.until("the air conditioner runs when asked", cooling, 2)
+    await s.act("hecs.back_to_auto")
+
+
+async def check_battery_free_power(s: Smoke) -> None:
+    """Free power on a dark day fills the battery."""
+    await s.sim(cloud=1, soc=30)
+    await s.act("hecs.set_event", price=0, hours=2)
+    await s.mode_is("charge_from_grid", 8)
+    # A new event takes the place of the old one, so the free power ends here.
+    await s.act("hecs.set_event", price=0.3, hours=2)
+    await s.sim(cloud=0, soc=85)
+    await s.mode_is("auto", 12)
+
+
+async def check_battery_blind(s: Smoke) -> None:
+    """Losing the meters lets go of the battery after a few minutes."""
+    await s.act("hecs.charge_battery", target=95, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+    await s.sim(meters=False)
+    await asyncio.sleep(120)
+    assert await s.state(MODE) == "charge_from_grid", "it let go too early"
+    await s.mode_is("auto", 5)
+    await s.sim(meters=True)
+
+
+async def check_answers(s: Smoke) -> None:
+    """Everything that answers a question."""
+    best = await s.ask("best_time", minutes=90, power=1.5)
+    assert best["cost"] <= best["cost_if_started_now"] + 0.01, best
+    gain = await s.ask("what_if", battery_kwh=20)
+    assert gain["days"] >= 25, gain
+    assert len((await s.ask("compare_plans"))["plans"]) == 2
+    assert "picture-entity" in (await s.ask("get_dashboard"))["yaml"]
+    for key in ("plan", "why", "price", "cost_today", "trust", "health"):
+        assert await s.state(key) not in ("unknown", "unavailable"), key
+    print(f"    best time {best}\n    what if {gain}")
+
+
+def complaints(log: Path) -> list[str]:
+    """What HECS or Home Assistant grumbled about."""
+    skip = ("not been tested", "zlib_ng", "mutagen", "pre-release")
+    lines = log.read_text(errors="replace").splitlines()
+    return [
+        line
+        for line in lines
+        if (" ERROR " in line or ("hecs" in line and " WARNING " in line))
+        and not any(word in line for word in skip)
+    ]
+
+
+async def prepare_house(config: Path) -> None:
+    """Seed a fresh house and put HECS in it."""
+    shutil.rmtree(config, ignore_errors=True)
+    prepare(config, sunniest())
+    process = await start(config, PORT)
+    try:
+        async with aiohttp.ClientSession() as session:
+            api = Api(session, PORT)
+            await api.wait()
+            await api.login()
+            body = {"handler": "sim_house", "show_advanced_options": False}
+            await api.call("POST", "/api/config/config_entries/flow", body)
+            await api.call("POST", "/api/services/sim_house/seed_history", {"days": 40})
+            await asyncio.sleep(15)  # settings are saved with a delay
+    finally:
+        await stop(process)
+    add_hecs(config, ROOT / "dev" / "hecs_settings.json")
+
+
+async def main() -> int:
+    """Run the checks in the order they are written."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("only", nargs="*")
+    parser.add_argument("--config", type=Path, default=ROOT / "dev" / ".smoke")
+    args = parser.parse_args()
+    checks: dict[str, Check] = {
+        name.removeprefix("check_"): value
+        for name, value in globals().items()
+        if name.startswith("check_")
+        and (not args.only or any(only in name for only in args.only))
+    }
+    await prepare_house(args.config)
+    failed = 0
+    async with aiohttp.ClientSession() as session:
+        house = Smoke(Api(session, PORT), args.config)
+        await house.boot()
+        if args.only:
+            await house.act("switch.turn_on", entity_id=house.ids["control"])
+        try:
+            for name, check in checks.items():
+                print(f"{name}: {(check.__doc__ or '').strip()}", flush=True)
+                try:
+                    await house.calm_down()
+                    await check(house)
+                    print("    PASS", flush=True)
+                except (AssertionError, RuntimeError) as err:
+                    failed += 1
+                    print(f"    FAIL {err}", flush=True)
+        finally:
+            if house.process:
+                await stop(house.process)
+    log = complaints(args.config / "home-assistant.log")
+    print("\n".join(["", "Log:", *(log or ["nothing to complain about"])]))
+    print(f"\n{len(checks) - failed} of {len(checks)} passed")
+    return 1 if failed or log else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

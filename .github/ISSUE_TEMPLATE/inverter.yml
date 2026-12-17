@@ -1,0 +1,61 @@
+name: Add or confirm my inverter
+description: Tell us that your inverter works, or what is missing. No coding needed.
+title: "[Inverter] "
+labels: [inverter]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public for good.** Never paste tokens, passwords, your address, serial numbers, a VIN, or the address of your Home Assistant. Check screenshots too.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What are you telling us?
+      options:
+        - It works
+        - It is in the list but something does not work
+        - It is not in the list
+        - I use my own actions and want to share them
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Inverter and battery
+      placeholder: "Make and exact model. No serial numbers."
+    validations:
+      required: true
+  - type: input
+    id: integration
+    attributes:
+      label: Integration
+      description: The Home Assistant integration that shows your inverter, with its version and a link.
+    validations:
+      required: true
+  - type: checkboxes
+    id: modes
+    attributes:
+      label: What did you test on the real inverter?
+      description: Watch the inverter's own app while you test.
+      options:
+        - label: Charge from the grid at about the right power
+        - label: Hold, so the battery does not run down
+        - label: Sell to the grid
+        - label: Back to normal afterwards
+        - label: Back to normal after Home Assistant stops
+  - type: textarea
+    id: entities
+    attributes:
+      label: Entities that control it
+      description: "For each one: its name, what kind it is (select, number, switch) and its options or limits. You find these in Developer tools, States."
+      render: text
+  - type: textarea
+    id: actions
+    attributes:
+      label: Your own actions, if you have any
+      render: yaml
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything odd?
+      description: For example a command that stops by itself after 30 minutes.

@@ -1,0 +1,65 @@
+name: Something is wrong
+description: A number is wrong, something did not happen, or there is an error.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public for good.** Never paste tokens, passwords, your address, serial numbers, a VIN, or the address of your Home Assistant. Check screenshots too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: "At 3 pm the battery charged from the grid, although the sun was out."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What did the "What is happening and why" sensor say at that time?
+      description: You find it on the HECS device. Its history shows older answers.
+  - type: input
+    id: version
+    attributes:
+      label: HECS version
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    id: inverter
+    attributes:
+      label: Inverter and battery
+      placeholder: "Make, model, and the integration you use for it"
+  - type: dropdown
+    id: control
+    attributes:
+      label: Was Control turned on?
+      options:
+        - "Yes"
+        - "No, watching only"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: "Go to Settings, Devices and services, EWMA + HECS, the three dots, Download diagnostics. Drag the file in here. It hides names and locations, but read it first."
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines that mention hecs
+      render: text
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private details
+      options:
+        - label: I checked that there are no tokens, names, addresses or serial numbers above.
+          required: true

@@ -1,0 +1,224 @@
+"""Inverters HECS talks to itself, without another integration in between."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Iterable, Mapping
+from dataclasses import fields, replace
+from ipaddress import IPv4Network, ip_interface
+from typing import Any
+
+from homeassistant.components import network
+from homeassistant.core import HomeAssistant
+
+from .const import CONF_LINKS
+from .core.planner import SELF_USE
+from .link import Found, Link, LinkConfig, LinkError, Reading, open_link
+
+_LOGGER = logging.getLogger(__name__)
+READ_WITHIN_S = 12
+SMALLEST_SCAN = 24  # bits: look at 254 addresses around Home Assistant, not more
+QUANTITIES = tuple(f.name for f in fields(Reading))
+
+
+async def home_networks(hass: HomeAssistant) -> list[IPv4Network]:
+    """The private networks Home Assistant is on, cut to a sensible size."""
+    nets: set[IPv4Network] = set()
+    for adapter in await network.async_get_adapters(hass):
+        if not adapter["enabled"]:
+            continue
+        for ip in adapter["ipv4"]:
+            bits = max(ip["network_prefix"], SMALLEST_SCAN)
+            net = ip_interface(f"{ip['address']}/{bits}").network
+            if isinstance(net, IPv4Network) and net.is_private and not net.is_loopback:
+                nets.add(net)
+    return sorted(nets)
+
+
+async def try_out(config: LinkConfig) -> Reading:
+    """Connect, take one reading and let go again."""
+    async with asyncio.timeout(READ_WITHIN_S * 2):
+        link = await open_link(config)
+        try:
+            return await link.read()
+        finally:
+            await link.close()
+
+
+def to_option(found: Found, reading: Reading) -> dict[str, Any]:
+    """What to remember about a connected inverter."""
+    unseen = set() if found.has_solar else {"pv"}
+    if not found.has_battery:
+        unseen |= {"battery", "soc"}
+    return {
+        **found.config.as_dict(),
+        "model": found.model,
+        "note": found.note,
+        "modes": list(found.modes),
+        "capacity": found.capacity,
+        "max_charge": found.max_charge,
+        "max_discharge": found.max_discharge,
+        "reads": [
+            q for q in QUANTITIES if getattr(reading, q) is not None and q not in unseen
+        ],
+    }
+
+
+def same_place(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+    """Whether two saved connections go to the same inverter."""
+    return all(one.get(key) == other.get(key) for key in ("host", "port", "unit"))
+
+
+def covered(options: Mapping[str, Any]) -> set[str]:
+    """What the direct connections read, so the owner need not pick a sensor."""
+    return {q for saved in options.get(CONF_LINKS) or () for q in saved["reads"]}
+
+
+def controllable(options: Mapping[str, Any]) -> bool:
+    """Whether a direct connection can control a battery."""
+    return any(saved.get("modes") for saved in options.get(CONF_LINKS) or ())
+
+
+def limits(options: Mapping[str, Any]) -> dict[str, float]:
+    """Battery size and power as the inverters report them, added up."""
+    sums: dict[str, float] = {}
+    for key in ("capacity", "max_charge", "max_discharge"):
+        known = [s[key] for s in options.get(CONF_LINKS) or () if s.get(key)]
+        if known:
+            sums[key] = round(sum(known), 2)
+    return sums
+
+
+def combine(readings: Iterable[tuple[Reading, float]]) -> Reading:
+    """Add up several inverters. The second number is the battery size in kWh."""
+    rows = list(readings)
+
+    def total(name: str) -> float | None:
+        values = [getattr(r, name) for r, _ in rows]
+        known = [v for v in values if v is not None]
+        return sum(known) if known else None
+
+    def first(name: str) -> float | None:
+        return next((v for r, _ in rows if (v := getattr(r, name)) is not None), None)
+
+    levels = [(r.soc, size) for r, size in rows if r.soc is not None]
+    weight = sum(size for _, size in levels)
+    soc = sum(level * size for level, size in levels) / weight if weight else None
+    return Reading(
+        pv=total("pv"),
+        grid=first("grid"),  # there is only one grid meter
+        battery=total("battery"),
+        soc=soc,
+        load=None if len(rows) > 1 else first("load"),
+    )
+
+
+class Links:
+    """Every direct connection of one house."""
+
+    def __init__(self, options: Mapping[str, Any]) -> None:
+        """Nothing is opened until the first reading."""
+        self.saved: list[dict[str, Any]] = list(options.get(CONF_LINKS) or ())
+        self.links: list[Link | None] = [None] * len(self.saved)
+        self.reading: Reading | None = None
+        self.problem = ""
+
+    def __bool__(self) -> bool:
+        """Whether there is a direct connection."""
+        return bool(self.saved)
+
+    async def _link(self, index: int) -> Link:
+        link = self.links[index]
+        if link is None:
+            link = await open_link(LinkConfig.from_dict(self.saved[index]))
+            self.links[index] = link
+        return link
+
+    async def _read_one(self, index: int) -> Reading:
+        async with asyncio.timeout(READ_WITHIN_S):
+            return await (await self._link(index)).read()
+
+    async def async_read(self) -> Reading | None:
+        """Read every inverter. What a silent one should have read is not known.
+
+        A solar inverter that sleeps at night must not hide the battery of another one.
+        """
+        if not self.saved:
+            return None
+        self.reading = None
+        answers = await asyncio.gather(
+            *(self._read_one(i) for i in range(len(self.saved))),
+            return_exceptions=True,
+        )
+        good: list[tuple[Reading, float]] = []
+        problem = ""
+        unknown: set[str] = set()
+        for saved, answer in zip(self.saved, answers, strict=True):
+            if isinstance(answer, Reading):
+                good.append((answer, float(saved.get("capacity") or 1)))
+            elif isinstance(answer, LinkError | TimeoutError | OSError):
+                name = saved.get("model") or saved.get("driver")
+                problem = f"{name} did not answer: {answer or 'it took too long'}"
+                unknown |= set(saved["reads"])
+            elif isinstance(answer, Exception):
+                # Never let one odd answer stop the rest of the house.
+                name = saved.get("model") or saved.get("driver")
+                problem = f"{name} gave an unexpected answer ({type(answer).__name__})"
+                unknown |= set(saved["reads"])
+                if problem != self.problem:
+                    _LOGGER.warning("%s", problem, exc_info=answer)
+            elif isinstance(answer, BaseException):
+                raise answer
+        if problem and problem != self.problem:
+            _LOGGER.warning("%s", problem)
+        self.problem = problem
+        if good:
+            lost = dict.fromkeys(unknown & set(QUANTITIES))
+            self.reading = replace(combine(good), **lost)
+            if len(self.saved) > 1:
+                self.reading = replace(self.reading, load=None)
+        return self.reading
+
+    def _controllable(self) -> list[int]:
+        return [i for i, s in enumerate(self.saved) if s.get("modes")]
+
+    def can(self, mode: str) -> bool:
+        """Whether every battery can do this, and can be put back to normal."""
+        usable = self._controllable()
+        return bool(usable) and all(
+            mode in self.saved[i]["modes"] and SELF_USE in self.saved[i]["modes"]
+            for i in usable
+        )
+
+    async def async_send(
+        self, mode: str, kw: float, soc_target: float, soc_min: float, minutes: float
+    ) -> None:
+        """Send an order. Power is shared out by battery size."""
+        usable = self._controllable()
+        if not usable:
+            raise LinkError("This inverter can be read but not controlled")
+        sizes = {i: float(self.saved[i].get("capacity") or 1) for i in usable}
+        failed: LinkError | None = None
+        for i in usable:
+            share = kw * sizes[i] / sum(sizes.values())
+            try:
+                async with asyncio.timeout(READ_WITHIN_S):
+                    link = await self._link(i)
+                    await link.send(mode, share, soc_target, soc_min, minutes)
+            except LinkError as err:
+                failed = failed or err
+            except (TimeoutError, OSError) as err:
+                failed = failed or LinkError(str(err) or "it took too long")
+        if failed:
+            raise failed
+
+    async def async_close(self) -> None:
+        """Let go of every inverter, so other programs can connect."""
+        for i, link in enumerate(self.links):
+            self.links[i] = None
+            if link is not None:
+                try:
+                    await link.close()
+                except (LinkError, OSError) as err:
+                    _LOGGER.debug("Closing a connection failed: %s", err)

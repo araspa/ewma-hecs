@@ -1,0 +1,249 @@
+"""Starts a real Home Assistant with a simulated house in it.
+
+python dev/demo.py                 sunny house, HECS ready to be added in the browser
+python dev/demo.py --ready         the same, with HECS already set up
+python dev/demo.py --ready --fresh forget everything and start again
+
+Log in at http://localhost:8199 with demo / demo. Press Ctrl+C to stop.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import json
+import os
+import shutil
+import signal
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import aiohttp
+
+ROOT = Path(__file__).resolve().parent.parent
+CLIENT = "http://localhost/"
+RESTART = 100  # how Home Assistant says it wants to be started again
+CITIES = {
+    "canberra": (-35.31, 149.12, "Australia/Sydney"),
+    "new_delhi": (28.61, 77.21, "Asia/Kolkata"),
+    "pretoria": (-25.75, 28.19, "Africa/Johannesburg"),
+    "brasilia": (-15.79, -47.88, "America/Sao_Paulo"),
+    "lima": (-12.05, -77.04, "America/Lima"),
+    "honolulu": (21.31, -157.86, "Pacific/Honolulu"),
+}
+CONFIGURATION = """\
+# Written by dev/demo.py
+homeassistant:
+  name: Simulated house
+  latitude: {latitude}
+  longitude: {longitude}
+  time_zone: {zone}
+  unit_system: metric
+  currency: AUD
+  country: AU
+frontend:
+energy:
+history:
+logbook:
+my:
+sun:
+system_health:
+recorder:
+logger:
+  default: warning
+  logs:
+    custom_components.hecs: debug
+    custom_components.sim_house: debug
+"""
+
+
+def sunniest() -> str:
+    """The city where it is closest to eleven in the morning."""
+    return min(
+        CITIES,
+        key=lambda c: abs(datetime.now(ZoneInfo(CITIES[c][2])).hour - 11),
+    )
+
+
+def prepare(config: Path, city: str) -> None:
+    """Write the settings and copy both integrations in."""
+    latitude, longitude, zone = CITIES[city]
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "configuration.yaml").write_text(
+        CONFIGURATION.format(latitude=latitude, longitude=longitude, zone=zone)
+    )
+    target = config / "custom_components"
+    shutil.rmtree(target, ignore_errors=True)
+    ignore = shutil.ignore_patterns("__pycache__")
+    for source in (ROOT / "custom_components", ROOT / "dev" / "custom_components"):
+        shutil.copytree(source, target, dirs_exist_ok=True, ignore=ignore)
+
+
+def add_hecs(config: Path, options: Path) -> None:
+    """Put a finished HECS set-up where Home Assistant keeps its settings."""
+    path = config / ".storage" / "core.config_entries"
+    stored = json.loads(path.read_text())
+    entries = stored["data"]["entries"]
+    if any(e["domain"] == "hecs" for e in entries):
+        return
+    sim = next(e for e in entries if e["domain"] == "sim_house")
+    wanted = json.loads(options.read_text())
+    wanted["options"]["forecast_entries"] = [sim["entry_id"]]
+    entries.append(
+        {
+            **sim,
+            "entry_id": "demo0hecs",
+            "domain": "hecs",
+            "title": "HECS",
+            "data": {},
+            "options": wanted["options"],
+            "subentries": [
+                {**sub, "subentry_id": f"demo0{i}", "unique_id": None}
+                for i, sub in enumerate(wanted["subentries"])
+            ],
+        }
+    )
+    path.write_text(json.dumps(stored, indent=2))
+
+
+class Api:
+    """Just enough of Home Assistant's API."""
+
+    def __init__(self, session: aiohttp.ClientSession, port: int) -> None:
+        """Remember where it is."""
+        self.session, self.base = session, f"http://localhost:{port}"
+        self.headers: dict[str, str] = {}
+
+    async def call(self, method: str, path: str, body: Any = None) -> Any:
+        """One request."""
+        async with self.session.request(
+            method, self.base + path, json=body, headers=self.headers
+        ) as answer:
+            text = await answer.text()
+            if answer.status >= 400:
+                raise RuntimeError(f"{method} {path}: {answer.status} {text}")
+            return json.loads(text) if text else None
+
+    async def wait(self) -> None:
+        """Until it answers."""
+        for _ in range(240):
+            with contextlib.suppress(aiohttp.ClientError, RuntimeError):
+                await self.call("GET", "/manifest.json")
+                return
+            await asyncio.sleep(0.5)
+        raise RuntimeError("Home Assistant did not start")
+
+    async def token(self, code: str) -> None:
+        """Swap a login code for a token."""
+        form = {"client_id": CLIENT, "grant_type": "authorization_code", "code": code}
+        async with self.session.post(f"{self.base}/auth/token", data=form) as answer:
+            token = (await answer.json())["access_token"]
+        self.headers = {"Authorization": f"Bearer {token}"}
+
+    async def login(self) -> None:
+        """Create the demo user the first time, log in after that."""
+        steps: list[dict[str, Any]] = []
+        with contextlib.suppress(RuntimeError):  # gone once it is all done
+            steps = await self.call("GET", "/api/onboarding")
+        if any(s["step"] == "user" and not s["done"] for s in steps):
+            person = {"name": "Demo", "username": "demo", "password": "demo"}
+            answer = await self.call(
+                "POST",
+                "/api/onboarding/users",
+                {**person, "client_id": CLIENT, "language": "en"},
+            )
+            await self.token(answer["auth_code"])
+            await self.call("POST", "/api/onboarding/core_config")
+            await self.call("POST", "/api/onboarding/analytics")
+            await self.call(
+                "POST",
+                "/api/onboarding/integration",
+                {"client_id": CLIENT, "redirect_uri": CLIENT},
+            )
+            return
+        flow = await self.call(
+            "POST",
+            "/auth/login_flow",
+            {
+                "client_id": CLIENT,
+                "handler": ["homeassistant", None],
+                "redirect_uri": CLIENT,
+            },
+        )
+        answer = await self.call(
+            "POST",
+            f"/auth/login_flow/{flow['flow_id']}",
+            {"client_id": CLIENT, "username": "demo", "password": "demo"},
+        )
+        await self.token(answer["result"])
+
+    async def entries(self) -> set[str]:
+        """Domains that are set up."""
+        found = await self.call("GET", "/api/config/config_entries/entry")
+        return {e["domain"] for e in found}
+
+
+async def start(config: Path, port: int) -> asyncio.subprocess.Process:
+    """Run Home Assistant."""
+    return await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "homeassistant",
+        "-c",
+        str(config),
+        env={**os.environ, "SETUP_PORT": str(port)},
+    )
+
+
+async def stop(process: asyncio.subprocess.Process) -> None:
+    """Ask it to stop and wait."""
+    if process.returncode is None:
+        process.send_signal(signal.SIGINT)
+        await process.wait()
+
+
+async def main() -> None:
+    """Prepare, start, seed, and stay up."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=ROOT / "dev" / ".demo")
+    parser.add_argument("--city", choices=CITIES, default=sunniest())
+    parser.add_argument("--port", type=int, default=8199)
+    parser.add_argument("--days", type=int, default=60)
+    parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--ready", action="store_true", help="set HECS up as well")
+    args = parser.parse_args()
+    if args.fresh:
+        shutil.rmtree(args.config, ignore_errors=True)
+    prepare(args.config, args.city)
+    process = await start(args.config, args.port)
+    try:
+        async with aiohttp.ClientSession() as session:
+            api = Api(session, args.port)
+            await api.wait()
+            await api.login()
+            if "sim_house" not in await api.entries():
+                body = {"handler": "sim_house", "show_advanced_options": False}
+                await api.call("POST", "/api/config/config_entries/flow", body)
+                await api.call(
+                    "POST", "/api/services/sim_house/seed_history", {"days": args.days}
+                )
+            if args.ready and "hecs" not in await api.entries():
+                await asyncio.sleep(15)  # settings are saved with a delay
+                await stop(process)
+                add_hecs(args.config, ROOT / "dev" / "hecs_settings.json")
+                process = await start(args.config, args.port)
+                await api.wait()
+        print(f"\n  Open http://localhost:{args.port} and log in as demo / demo\n")
+        while await process.wait() == RESTART:
+            process = await start(args.config, args.port)
+    finally:
+        await stop(process)
+
+
+if __name__ == "__main__":
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(main())

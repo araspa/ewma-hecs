@@ -1,0 +1,249 @@
+# The set-up wizard, question by question
+
+The wizard asks one thing at a time and skips what you do not have. It takes about fifteen
+minutes. Have these ready:
+
+- a recent power bill
+- the size of your battery and the fastest it can charge (on the data sheet or in its app)
+- the size of your solar panels in kW, and roughly which way they face
+
+You can change any answer later with **Configure** on the integration page. Nothing is
+controlled until you turn on the **Control** switch, so a wrong answer cannot do harm during
+set-up.
+
+![The set-up wizard](images/wizard.png)
+
+## 1. What do you have?
+
+**Solar panels** and **a home battery**. Tick what applies. The rest of the wizard changes to
+suit. If you use the Energy dashboard, the boxes are already right.
+
+You add cars, pumps and air conditioning after the wizard.
+
+## 2. Connect your inverter
+
+Only if you ticked solar or a battery. HECS can talk to many inverters itself, over your home
+network, so that you need no other integration.
+
+| Choice | When |
+| --- | --- |
+| **Look for inverters on my network** | Try this first. It takes a minute or so, and only reads. Tick the ones that are yours. |
+| **Type an address** | The search found nothing, but you know the address. Pick the make if you know it. |
+| **Forget a connection** | Shown when something is connected |
+| **Continue** | You are done here, or your inverter already works in Home Assistant |
+
+If an inverter asks for a login, the wizard explains which one it wants. You can skip it and do
+it later.
+
+What a connected inverter reads, you do not have to pick again: the grid and solar pages are then
+skipped, and the battery page fills in the size and power. If you *do* pick a sensor somewhere, your
+sensor wins.
+
+**SolaX, iStore and others step by step:** [Connect your inverter directly](connect.md).
+
+## 3. Things worth having first
+
+A checklist of helpful extras. A tick means you have it. A plus sign means it would help, with
+a link to install it. You can leave any of them for later.
+
+| Extra | What it gives you |
+| --- | --- |
+| Energy dashboard | The wizard fills in most of your meters |
+| Recorder | HECS learns from up to 60 past days on its first start. Every normal installation has it. |
+| A weather forecast | Used for temperature if you turn the built-in forecast off |
+| Workday | Public holidays count as weekend days, for learning and for prices |
+| The phone app | Alerts on your phone |
+| Solcast PV Forecast | A second, very good solar forecast |
+| Forecast.Solar | Another solar forecast |
+
+If you go away and install something, come back to this step and press **Next**. It looks again.
+
+## 4. Grid
+
+**Why:** the grid meter tells HECS what you buy and sell. It is the one meter it must have.
+
+| Question | Where to find the answer |
+| --- | --- |
+| **One sensor or two?** | *One* if a single number goes positive when you buy and negative when you sell, or the other way round. *Two* if you have separate sensors for buying and selling. |
+| **Grid power** | A sensor in W or kW from your inverter, smart meter or clamp. Not kWh: that is energy, not power. |
+| **House power** (optional) | If your inverter reports what the whole house uses, pick it. Otherwise leave it empty and HECS works it out from the other meters. |
+
+You can pick more than one sensor in each box, for example one for each phase. HECS adds them
+up. If one of them goes missing, the total counts as missing, never as zero.
+
+## 5. Solar
+
+| Question | Where to find the answer |
+| --- | --- |
+| **Solar power** | The power your panels make now, in W or kW. Pick one for each inverter if you have two. |
+| **Panel strings** (optional) | Separate sensors for each string or group of panels. With two or more, HECS can tell you when one looks dead or weak. |
+| **Most the inverter can give** (optional) | The size on the inverter's label in kW. Panels are often bigger than the inverter. This stops the forecast from promising more than it can deliver. |
+
+## 6. Battery
+
+| Question | Where to find the answer |
+| --- | --- |
+| **Charge level** | The sensor in percent |
+| **One sensor or two?** | Same idea as the grid: one number with plus and minus, or separate charge and discharge |
+| **Battery power** | In W or kW |
+| **Size** | Usable kWh from the data sheet. HECS measures the real size later. |
+| **Fastest charge and discharge** | In kW. Use the lower of what the battery and the inverter allow. |
+| **Lowest level** | Where your inverter stops discharging. 10 % is common. |
+| **Round trip** | How much comes back out of every 100 you put in. Leave it at 90 % if you do not know. HECS measures it. |
+| **Wear cost** | What you think a kWh through the battery costs in wear, in cents or pence. Leave it at 0 unless you want HECS to use the battery less. |
+
+## 7. Do these numbers look right?
+
+The wizard shows your house right now in words: *buying 1.2 kW, solar making 3.4 kW, battery
+filling at 2.0 kW, house using 2.6 kW*.
+
+**This is the most important step.** Half of all meters in the world count the other way round.
+Look at your inverter's app and compare.
+
+- If it says you are *selling* but you are *buying*, tick the box that flips the grid.
+- If it says the battery is *filling* when it is *giving out*, tick the box that flips the
+  battery.
+
+When you change a box, the wizard shows the readings again so that you can check. If the numbers
+do not add up to a house that uses power, it says so.
+
+It is easiest to check in daylight with the battery charging or discharging. If the battery is
+doing nothing, come back later: **Configure**, then **Battery**.
+
+## 8. Sun forecast
+
+**Why:** HECS buys less at night when it expects sun tomorrow.
+
+| Question | Where to find the answer |
+| --- | --- |
+| **Use the built-in forecast** | Yes, unless you do not want any request to leave your house. It asks Open-Meteo and needs no account. |
+| **Other forecasts** | Shown if you have any, such as Solcast or Forecast.Solar. Tick as many as you like. HECS scores each one and trusts the good ones more. |
+| **Panel size** | In kWp. Number of panels times watts each, divided by 1000. Twenty panels of 400 W are 8 kWp. |
+| **Tilt** | How steep the panels are. Flat is 0, upright is 90. Most roofs are between 15 and 35. |
+| **Direction** | A compass bearing: 0 north, 90 east, 180 south, 270 west. The compass on your phone will do. |
+| **More panels** | Tick this if you have panels that face another way. You can enter up to six groups. |
+
+Close enough is good enough. HECS corrects for your roof within a few weeks, shade included.
+
+You need at least one forecast. See [forecasts](forecasts.md).
+
+## 9. Who controls the battery?
+
+**Why:** HECS needs a way to tell the battery what to do: the direct connection from step 2, or
+the integration for your inverter.
+
+The wizard names what it recognised. Choose the direct connection, a brand, **Something else: I will choose the
+actions**, or **Just watch: do not control my battery**.
+
+- **If you choose a brand**, the next page lists the entities it needs, with a guess for each.
+  If an entity does not have the options HECS expects, the wizard tells you which ones it looked
+  for. That usually means the wrong entity was picked.
+- **If you choose your own actions**, the next page has a box for each mode. *Self-use* must be
+  filled in, because that is the way back.
+
+See [inverters](inverters.md).
+
+## 10. Your power plan
+
+**Why:** this is what the savings come from, so it is worth getting right. Look at the bill, not
+at the advertisement. Prices should include tax if you pay it.
+
+**Which plan is closest?** Pick the nearest template. You can change everything in it.
+
+**How do you type prices?** In cents or pence (24.5), or in dollars, pounds or euros (0.245).
+Your bill probably uses the first. The wizard warns you if a price looks a hundred times too big
+or too small.
+
+### If the prices are fixed
+
+| Question | Where to find the answer |
+| --- | --- |
+| **Plan name** | Anything you like |
+| **Normal price** | What a kWh costs outside the special hours below |
+| **Feed-in price** | What you are paid for a kWh you sell, outside special hours. 0 if nothing. |
+| **Daily charge** | The fixed supply or standing charge for each day |
+
+Then the wizard goes through the special periods one at a time:
+
+| Question | Notes |
+| --- | --- |
+| **Name** | *Peak*, *Off-peak*, *Free power*. It is shown on the dashboard. |
+| **Price** | For this period |
+| **From** and **to** | A period can go over midnight, such as 23:00 to 06:00 |
+| **Days** | Every day, weekdays or weekends. Public holidays count as weekend if you have Workday. |
+| **Buying or selling** | Choose selling for a better feed-in price in some hours |
+| **Months** | Leave empty for the whole year. Pick months for summer and winter prices. |
+| **Remove this period** | If the template has one that your plan does not |
+| **Add another** | If your plan has more |
+
+If two periods overlap, the first in the list wins.
+
+### If the prices change every day
+
+| Question | Notes |
+| --- | --- |
+| **Price now** | The sensor with your buying price. HECS also reads the list of coming prices if the sensor has one. |
+| **Feed-in price now** (optional) | The same for selling |
+| **Extra per kWh** (optional) | Network charges, fees and tax that the sensor does not include |
+| **Normal price** | Used when the sensor has no price |
+| **Feed-in price** and **daily charge** | As above |
+
+See [power plans](power-plans.md).
+
+## 11. Your house
+
+Everything on this page is optional. Each answer makes the plan a little better.
+
+| Question | Why it is asked |
+| --- | --- |
+| **Weather** | Used for temperature if the built-in forecast is off |
+| **Outdoor temperature** | Heating and cooling are a big part of most homes. Your own sensor is better than a forecast. |
+| **Indoor temperature** | Needed for the air conditioning advice. Pick a few rooms and HECS uses the average. |
+| **Workday** | Knows your public holidays |
+| **Who is home** | A person, a group, a zone or a switch. HECS does not start the air conditioning in an empty house. |
+| **Storm warning** | A yes/no sensor. While it is on, HECS keeps the battery at the storm reserve. |
+| **Most you may take from the grid** | In kW. Your main breaker in amps times 230, divided by 1000, times 3 if you have three phases. A 63 A single-phase breaker is about 14 kW. Go a little lower. |
+| **Most you may send to the grid** | In kW. Many networks allow 5 kW. Your installer's paperwork says. |
+
+## 12. Alerts
+
+| Question | Notes |
+| --- | --- |
+| **Who to tell** | Phones, or anything else that can be notified. If you pick nobody, messages go to the notifications panel in Home Assistant. |
+| **About what** | See the list below |
+| **Quiet from** and **to** | 21:30 to 06:30 unless you change it. Messages in quiet hours wait and arrive together in the morning. Use the same time twice for no quiet hours. |
+| **AI second opinion** (optional) | If you have an AI Task entity, HECS can ask it to guess tomorrow. It is scored and never obeyed. See [privacy](privacy.md) for what is sent. |
+
+| Alert | When it comes | On at first |
+| --- | --- | --- |
+| **Something is wrong** | A problem has lasted half an hour. Again every six hours until it is fixed. | Yes |
+| **Battery will run low tonight** | In the three hours before sunset, if no charge is planned in time | Yes |
+| **Car** | Charged, not charging when it should, going to miss its ready-by time, or still low and not plugged in at 19:30 | Yes |
+| **Panels** | A string looks dead or weak | Yes |
+| **High use** | More than 4 kW for five minutes after sunset, with the battery under half full and power not cheap | No |
+| **Appliance finished** | With what the run used and cost | No |
+| **Morning summary** | 07:00 | No |
+| **Night summary** | 21:00 | No |
+
+## After the wizard
+
+On the integration page there are buttons to add:
+
+- **a car** or charger. See [cars and chargers](chargers.md).
+- **something that can run on spare sun**: pool pump, hot water, air conditioning or anything on
+  a switch. See [loads](loads.md).
+- **an appliance** whose running cost you want to know, such as a washing machine on a smart
+  plug. It needs only a name and a power sensor.
+- **a plan to compare** with yours. It asks the same questions as step 10.
+
+Then [make the dashboard](dashboard.md), read [safety](safety.md), and leave **Control** off for
+a few days.
+
+## Changing your answers
+
+**Settings > Devices & services > EWMA + HECS > Configure** opens a menu with each part on its
+own. The first choice is for when you have added solar or a battery since. After you change the
+grid or battery meters, HECS shows the live readings again.
+
+To change a car, a load, an appliance or a comparison plan, use the three-dot menu beside it on
+the integration page.

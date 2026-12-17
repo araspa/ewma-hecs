@@ -1,0 +1,308 @@
+# Actions and automations
+
+HECS has ten actions. Try them under **Developer tools > Actions**.
+
+> **Entity names in the examples may differ from yours.** Type `hecs` in the entity picker to see
+> the real ones. Where you see `YOUR_..._DEVICE`, use the visual editor and pick the device. It
+> fills in the code.
+
+## The actions
+
+### `hecs.best_time`
+
+Finds the cheapest time in the plan to run something without a break. Gives an answer and changes
+nothing.
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `minutes` | Yes | How long it runs, 1 to 1440 |
+| `power` | Yes | How much it uses, in kW |
+| `before` | | It must be finished by this time |
+
+The answer has `start`, `end`, `cost` and `cost_if_started_now`. The plan looks 36 hours ahead and
+works in half hours. Both costs count spare sun at what you would have sold it for.
+
+### `hecs.set_event`
+
+Tells HECS about a special buying price.
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `price` | Yes | In dollars, pounds or euros for each kWh, not cents. 0 is free. Negative means you get paid. |
+| `start` | | Now, if you leave it out |
+| `end` | | Or give `hours` |
+| `hours` | | One hour if you give neither |
+
+HECS remembers events when Home Assistant restarts, and forgets each one when it is over.
+
+### `hecs.clear_events`
+
+Forgets every special price, also those still to come. Use it when an event is cancelled or you
+typed a wrong time. It has no fields.
+
+### `hecs.charge_battery`
+
+Fills the battery from the grid now. Needs **Control** on and an inverter that HECS can charge
+with.
+
+| Field | Meaning |
+| --- | --- |
+| `target` | Stop at this level in percent. 100 if you leave it out. |
+| `power` | In kW. As fast as allowed if you leave it out. |
+| `hours` | Stop after this long in any case. 12 if you leave it out. |
+
+### `hecs.charge_car`
+
+Charges a car now at full speed. Needs **Control** on and the car plugged in.
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `device_id` | Yes | The car's device in HECS |
+| `target` | | Stop at this level, 20 to 100 percent |
+
+### `hecs.run_load`
+
+Runs a pump, heater or other load now.
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `device_id` | Yes | The load's device in HECS |
+| `minutes` | | Its daily minutes if you leave it out, or an hour if it has none |
+
+Needs **Control** on.
+
+### `hecs.back_to_auto`
+
+Ends everything you asked for by hand: battery charge, car charge and running loads. HECS goes
+back to its plan. No fields.
+
+### `hecs.compare_plans`
+
+Prices your real use on each plan you added. `days` is 7 to 365, and 30 if you leave it out. The
+answer has `days` and `plans`, a list with `plan`, `cost` and `comparable`, cheapest first. A plan with
+live prices has `comparable: false` and no `cost` when HECS did not record its real prices. See
+[power plans](power-plans.md#would-another-plan-be-cheaper).
+
+### `hecs.what_if`
+
+Replays your history with another battery or more panels. Needs at least a week of history.
+
+| Field | Meaning |
+| --- | --- |
+| `battery_kwh` | Battery size to try. Your own if you leave it out. 0 is no battery. |
+| `solar_scale` | 1 is your panels now, 2 is twice as many |
+| `days` | 7 to 365. 30 if you leave it out. |
+
+How to read the answer:
+
+| Answer | What it is |
+| --- | --- |
+| `simulated_cost` | The cost with that battery and those panels, **if every forecast had been perfect** |
+| `self_use_cost` | The cost with the same battery and panels if it only did plain self-use. This is calculated too. |
+| `difference_per_year` | The gap between those two, for a year |
+| `battery_kwh`, `days` | What was used |
+
+Real life lands between the two costs. The daily charge is left out of both.
+
+**To see what a bigger battery is worth**, run it twice, once with your size and once with the
+bigger one, and compare the same number from each. Use as many days as you have, because a month
+of summer says little about winter.
+
+### `hecs.get_dashboard`
+
+Gives you the [dashboard](dashboard.md) as text in `yaml`.
+
+## Examples
+
+### When should I start the dishwasher?
+
+```yaml
+alias: Best time for the dishwasher
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.dishwasher_door
+    to: "off"
+    for: "00:02:00"
+conditions:
+  - condition: time
+    after: "18:00:00"
+actions:
+  - action: hecs.best_time
+    data:
+      minutes: 150
+      power: 0.8
+      before: "{{ (now() + timedelta(days=1)).strftime('%Y-%m-%d 07:00:00') }}"
+    response_variable: best
+  - if: "{{ best.cost_if_started_now - best.cost > 0.1 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: notify.my_phone
+        data:
+          message: >
+            Start the dishwasher at {{ as_datetime(best.start).strftime('%H:%M') }}.
+            It costs {{ best.cost }} then, and {{ best.cost_if_started_now }} now.
+```
+
+### Start a machine by itself at the best time
+
+Only for machines that can be started from Home Assistant.
+
+```yaml
+alias: Start the washing machine at the best time
+triggers:
+  - trigger: state
+    entity_id: input_boolean.washing_is_loaded
+    to: "on"
+actions:
+  - action: hecs.best_time
+    data:
+      minutes: 120
+      power: 1
+      before: "{{ (now() + timedelta(hours=12)).strftime('%Y-%m-%d %H:%M:%S') }}"
+    response_variable: best
+  - delay:
+      seconds: "{{ [(as_timestamp(best.start) - now().timestamp()) | int, 0] | max }}"
+  - action: button.press
+    target:
+      entity_id: button.washing_machine_start
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.washing_is_loaded
+```
+
+### Tell HECS about a special price
+
+Your power company sends a message: free power on Saturday from noon to two.
+
+```yaml
+action: hecs.set_event
+data:
+  price: 0
+  start: "2027-01-16 12:00:00"
+  end: "2027-01-16 14:00:00"
+```
+
+The other way round, for a saving session in which you are paid to use less, set a high price and
+the battery will be kept for it:
+
+```yaml
+action: hecs.set_event
+data:
+  price: 2.5
+  start: "2027-01-16 17:00:00"
+  hours: 1
+```
+
+### Extra cheap slots from Intelligent Octopus Go
+
+The Octopus Energy integration from HACS has a sensor that is on while a cheap slot runs.
+
+```yaml
+alias: Tell HECS about an extra cheap slot
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.octopus_energy_intelligent_dispatching
+    to: "on"
+conditions:
+  - condition: time
+    after: "05:30:00"
+    before: "23:30:00"
+actions:
+  - action: hecs.set_event
+    data:
+      price: 0.07   # your off-peak price in pounds
+      hours: 0.5
+```
+
+### Do something while power is cheap
+
+```yaml
+alias: Boost the towel rail while power is cheap
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.hecs_power_is_cheap_now
+    to: "on"
+conditions:
+  - condition: time
+    after: "04:00:00"
+    before: "08:00:00"
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.towel_rail
+```
+
+### Away for the weekend
+
+```yaml
+alias: Tell HECS when we are away
+triggers:
+  - trigger: state
+    entity_id: zone.home
+    to: "0"
+    for: "12:00:00"
+    id: away
+  - trigger: numeric_state
+    entity_id: zone.home
+    above: 0
+    id: back
+actions:
+  - action: select.select_option
+    target:
+      entity_id: select.hecs_household
+    data:
+      option: "{{ 'away' if trigger.id == 'away' else 'normal' }}"
+```
+
+**Away** plans for a house that uses about 60 % of normal, stops heating water and stops the air
+conditioning. **Guests** plans for a quarter more. Neither changes what HECS has learned about a
+normal day.
+
+### Charge the car before a long drive
+
+Set the car to **Smart** and raise the target. HECS finds the cheap hours.
+
+```yaml
+alias: Long drive tomorrow
+triggers:
+  - trigger: state
+    entity_id: input_boolean.long_drive_tomorrow
+    to: "on"
+actions:
+  - action: number.set_value
+    target:
+      entity_id: number.my_car_charge_up_to
+    data:
+      value: 100
+  - action: time.set_value
+    target:
+      entity_id: time.my_car_ready_by
+    data:
+      time: "05:30:00"
+  - action: select.select_option
+    target:
+      entity_id: select.my_car_charging_mode
+    data:
+      option: smart
+```
+
+### A storm is coming
+
+You do not need an automation for this. Pick a yes/no sensor under **Your house > Storm
+warning**. While it is on, HECS keeps the battery at the **Storm reserve** level, and buys power
+for it if it has to. If your weather service only gives text, make a template sensor that is on
+when the text has the word *storm* or *thunder*.
+
+### Ask by voice
+
+Expose the **What is happening and why** sensor to Assist and give it the alias *energy plan*. Then
+ask *"What is the energy plan?"* and it reads out the sentence.
+
+## Good to know
+
+- The **What is happening and why** sensor has the whole plan in its attributes: `plan` is a list
+  with the time, the action, the battery level, solar, house, cars and loads, grid and price for
+  each half hour. Use it for your own cards.
+- Do not write an automation that moves the battery while **Control** is on. Ask HECS with
+  `hecs.charge_battery` instead.

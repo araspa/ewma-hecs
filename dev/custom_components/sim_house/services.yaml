@@ -1,0 +1,37 @@
+set:
+  fields:
+    soc:
+      example: 40
+      selector:
+        number:
+          min: 0
+          max: 100
+    cloud:
+      example: 0.8
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.1
+    plugged:
+      example: true
+      selector:
+        boolean:
+    car_soc:
+      example: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+    meters:
+      example: false
+      selector:
+        boolean:
+seed_history:
+  fields:
+    days:
+      example: 60
+      selector:
+        number:
+          min: 1
+          max: 365

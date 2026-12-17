@@ -1,0 +1,170 @@
+# Troubleshooting
+
+Start with the **Health** sensor. It says *All good* or tells you what is wrong, and the list in
+its `problems` attribute has one line for each problem.
+
+## It does not do anything
+
+| Look at | What it means |
+| --- | --- |
+| **What is happening and why** ends with *(advice only, control is off)* | Turn on **Control** |
+| A car or load says *Watching only: control is off* | The same |
+| **What is happening and why** says *waiting a moment after the start* | HECS waits for your meters after a restart. Give it a few minutes. |
+| **Battery action** is *self-use* all day | This is often right. With one price all day, or a lot of sun, there is nothing better to do. |
+| It never charges from the grid | Is **Charge from the grid** on? Is the gap between your prices bigger than the battery's losses? [Power plans](power-plans.md) explains this. |
+| It never sells | **Sell from the battery** is off until you turn it on. It is missing when HECS cannot make your inverter sell. |
+
+## Messages under Health
+
+### No reading from: ...
+
+A meter gives no number, or has not changed for 15 minutes.
+
+1. Open **Developer tools > States** and look at the sensor.
+2. If it is *unavailable*, the problem is in that integration. Reload it.
+3. If it has a new name, change it in the HECS settings.
+
+*Fresh readings* means that every meter stopped at once. Look at the inverter's connection.
+Solar that is unavailable at night is fine. HECS counts it as zero.
+
+### ... did not answer
+
+HECS is connected to your inverter itself, and the inverter is silent. Often it comes back within
+a few minutes. If not:
+
+- Close the maker's app and anything else that uses the inverter. Many accept one program only.
+- Its address may have changed. Give it a fixed address in your router. Then forget the
+  connection under **Configure > Connect your inverter**, and look for it again.
+- If the password was changed, do the same and type the new one.
+
+[Connect your inverter directly](connect.md#if-it-is-not-found) has more.
+
+### No new forecast for over 6 hours
+
+Open-Meteo or your forecast integration did not answer. The text in brackets says why. HECS keeps
+using the last forecast and tries again by itself. *429* means that too many questions came from
+your internet address, and HECS waits three hours.
+
+### The battery level rises when the meter says it is emptying
+
+The battery sensor counts the other way round. Open the HECS settings and flip the battery
+direction. Until then every plan is wrong, so do this first.
+
+### Energy in and out differ by ...%
+
+What goes into the house should equal what comes out. When it does not, one meter is wrong. The
+usual causes:
+
+- A power sensor with the wrong direction, often the grid
+- Solar counted twice, or one inverter missing
+- A battery or car charger that sits on the other side of the grid meter
+- A sensor that updates far less often than the others
+
+Turn on one big thing, such as a kettle, and watch **House power**. It should rise by about two
+kilowatts and nothing else should.
+
+### The battery did not charge when asked
+
+HECS gave the order and the battery did something else, five times.
+
+1. Try it by hand with the inverter's own entities. If that does not work either, the problem is in
+   that integration.
+2. Check that the inverter's own timers and AI modes are off, and that no other optimiser runs.
+3. Check that the battery is not full, cold or protecting itself.
+4. Look at your brand's notes in [Inverters](inverters.md).
+
+### The inverter did not take the order
+
+Home Assistant reported an error when HECS tried. The rest of the line says what it was.
+
+| Text | What to do |
+| --- | --- |
+| *... is not available* | The inverter's integration is off line. Reload it. |
+| *... has no option called ...* | A setting has other names on your model. Please [report it](#report-a-problem). |
+| *No actions are set for ...* | Fill in that action in the settings. See [Custom actions](inverters.md#custom-actions). |
+| *The action ... is not available* | That integration is not loaded, or the action has another name |
+
+### Check these panels
+
+One group of panels makes less than it should compared with the others: shade, dirt, a tripped
+breaker or a broken part. Look at the inverter's own app before you climb on the roof.
+
+### The car did not start charging when asked
+
+- Is the car plugged in properly, and is its own charge limit above the target?
+- Does the car or the charger have its own timer? Turn it off.
+- Some cars fall asleep and need to be woken by their own app.
+- See [Cars and chargers](chargers.md).
+
+### Could not switch it, or could not reach the charger
+
+The switch or charger did not answer. Reload its integration. Batteries in a remote switch run
+flat, and Wi-Fi plugs fall off at the far end of a garden.
+
+## Messages while you set it up
+
+| Problem | Why |
+| --- | --- |
+| No inverter answered, or the login is wrong | See [If it is not found](connect.md#if-it-is-not-found) |
+| A sensor *has no reading* | HECS cannot find it. Is its integration loaded? |
+| The price is too big or too small | Type it in dollars, pounds or euros, not in cents or pence: 0.32, not 32 |
+| Two periods start at the same time | Give each period its own start |
+| The actions are wrong | Each action needs an `action:` line. Copy one from **Developer tools > Actions**, in YAML mode. |
+| HECS needs a way back | Every inverter that can be told to charge must also be told how to go back to normal |
+| The comfort limits are in the wrong order | Cooling: *cool to* must be below *too hot*. Heating: *heat to* must be above *too cold*. |
+
+## The numbers look wrong
+
+**The solar forecast is too high or too low.** Check the size, tilt and direction of the panels
+first. After that, leave it. HECS learns your roof in one to three weeks, hour by hour.
+
+**The house forecast is wrong.** The first week is a guess. If somebody works from home only some
+days, or a heat pump runs, it needs longer. Set **Household** to *Away* or *Guests* when it
+applies, so that odd days do not teach it the wrong thing.
+
+**Cost today does not match my bill.** The bill has things that HECS does not know: levies, card
+fees, tiers, demand charges. Check that your prices include tax. Compare a whole month, not one
+day.
+
+**Saved today is negative.** On a day when HECS buys power for tomorrow, the cost is today and the
+saving is tomorrow. Look at the month.
+
+**Battery size is smaller than the label.** That is normal. HECS measures what you can really use.
+
+**Battery runs low at is unknown.** The battery lasts through the plan.
+
+## It does strange things
+
+**It buys at night although tomorrow is sunny.** It checked that too. Look at **What is happening and why**. Usually
+tomorrow's sun comes after the expensive morning.
+
+**It holds the battery while power is cheap.** It saves the battery for a more expensive hour.
+
+**The battery goes back and forth.** Another program may be sending orders. See
+[Run one optimiser](safety.md#run-one-optimiser).
+
+**A pump will not start.** Its status says why: outside its hours, already done, resting, or
+switched off by hand. **Back to automatic** clears the last one.
+
+**The air conditioning never runs.** If the house stays comfortable by itself, that is the right
+answer. See [House physics](physics.md).
+
+**A special price is gone.** HECS forgets it when it is over. Check the start and end you gave.
+
+## Start again
+
+- **Settings** can be changed at any time without losing what was learned.
+- To forget everything, remove the integration and add it again. This deletes the history as well.
+
+## Report a problem
+
+1. Go to **Settings > Devices & services > EWMA + HECS**, open the three-dot menu and choose
+   **Download diagnostics**.
+2. Open the file and **read it**. It is cleaned, but you are the best judge of what may be shared. See [Privacy](privacy.md#posting-a-bug-report).
+3. [Open an issue](https://github.com/araspa/ewma-hecs/issues/new/choose). Say what you expected,
+   what happened, and the time it happened.
+
+For more detail, turn on debug logging from the same three-dot menu, wait until it happens again,
+and turn it off. Logs are **not** cleaned, so check them for names and addresses first.
+
+Something dangerous, or a security problem? Follow [SECURITY.md](../SECURITY.md) instead.

@@ -1,0 +1,186 @@
+"""Draws the plan as an SVG. No libraries, no scripts inside."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from html import escape
+
+from .core.planner import CHARGE, EXPORT, HOLD, PlanSlot
+
+WIDTH = 800.0
+LEFT, RIGHT = 52.0, 16.0
+PANEL = 96.0
+GAP = 52.0
+TOP = 40.0
+
+_STYLE = """
+text{font:12px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;fill:#666}
+.bg{fill:#fff}.title{font-weight:600;font-size:13px;fill:#191919}
+.grid{stroke:#e6e6e6;stroke-width:1}.day{stroke:#b5b5b5;stroke-width:1}
+.battery{stroke:#008a17}.batteryf{fill:#008a17}.solar{stroke:#f2a600}
+.solarf{fill:#f2a600}.house{stroke:#257de0}.housef{fill:#257de0}.price{fill:#6a4ce2}
+.charge{fill:#257de0}.hold{fill:#9a9a9a}.export{fill:#f47230}
+.line{fill:none;stroke-width:2;stroke-linejoin:round}.soft{fill-opacity:.16}
+@media (prefers-color-scheme:dark){
+text{fill:#9c9c9c}.bg{fill:#191919}.title{fill:#efefef}
+.grid{stroke:#333}.day{stroke:#5c5c5c}
+.battery{stroke:#0aac23}.batteryf{fill:#0aac23}.solar{stroke:#d28e05}
+.solarf{fill:#d28e05}.house{stroke:#338ced}.housef{fill:#338ced}.price{fill:#9887ef}
+.charge{fill:#338ced}.hold{fill:#7d7d7d}.export{fill:#e76624}}
+"""
+
+_WORDS = {CHARGE: "Charging from the grid", HOLD: "Holding", EXPORT: "Selling"}
+
+type Scale = Callable[[float], float]
+
+
+def _scale(low: float, high: float, top: float) -> Scale:
+    span = (high - low) or 1.0
+    return lambda value: top + PANEL - (value - low) / span * PANEL
+
+
+def _text(x: float, y: float, text: str, anchor: str = "start", kind: str = "") -> str:
+    style = f' class="{kind}"' if kind else ""
+    return (
+        f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}"{style}>'
+        f"{escape(text)}</text>"
+    )
+
+
+def _steps(values: Sequence[float], edges: Sequence[float], y: Scale) -> str:
+    """A path that holds each value for its whole slot."""
+    path = f"M{edges[0]:.1f},{y(values[0]):.1f}"
+    for index, value in enumerate(values):
+        path += f"V{y(value):.1f}H{edges[index + 1]:.1f}"
+    return path
+
+
+def _nice(value: float) -> float:
+    """A round number at or above the value, for the top of an axis."""
+    for step in (0.1, 0.2, 0.3, 0.4, 0.5, 0.8, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50):
+        if value <= step:
+            return step
+    return value
+
+
+def _legend(entries: Sequence[tuple[str, str]], y: float) -> list[str]:
+    """Small swatches with words, right-aligned."""
+    parts: list[str] = []
+    x = WIDTH - RIGHT
+    for kind, words in reversed(entries):
+        x -= len(words) * 6.4
+        parts.append(_text(x, y, words))
+        x -= 15
+        parts.append(
+            f'<rect class="{kind}" x="{x:.1f}" y="{y - 9:.1f}" '
+            'width="10" height="10" rx="2"/>'
+        )
+        x -= 14
+    return parts
+
+
+def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
+    """Battery, price, and sun against house use, one under the other."""
+    panels = 3 if has_battery else 2
+    height = TOP + panels * PANEL + (panels - 1) * GAP + 34
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH:.0f} '
+        f'{height:.0f}" role="img" aria-label="Energy plan">',
+        f"<style>{_STYLE}</style>",
+        f'<rect class="bg" width="{WIDTH:.0f}" height="{height:.0f}" rx="12"/>',
+    ]
+    if len(slots) < 2:
+        out.append(_text(WIDTH / 2, height / 2, "The plan is not ready yet", "middle"))
+        return "".join([*out, "</svg>"])
+
+    begin = slots[0].start.timestamp()
+    stop = slots[-1].start.timestamp() + slots[-1].hours * 3600
+    span = stop - begin
+
+    def x(ts: float) -> float:
+        return LEFT + (ts - begin) / span * (WIDTH - LEFT - RIGHT)
+
+    edges = [x(s.start.timestamp()) for s in slots] + [x(stop)]
+    bottom = height - 34
+
+    for slot, left in zip(slots, edges, strict=False):
+        if slot.start.minute or slot.start.hour % 6:
+            continue
+        midnight = slot.start.hour == 0
+        kind = "day" if midnight else "grid"
+        # One piece for each panel, so that no line runs through the words between them.
+        for panel in range(panels):
+            above = TOP + panel * (PANEL + GAP)
+            out.append(
+                f'<line class="{kind}" x1="{left:.1f}" x2="{left:.1f}" '
+                f'y1="{above:.0f}" y2="{above + PANEL:.0f}"/>'
+            )
+        label = f"{slot.start:%A}" if midnight else f"{slot.start:%H:%M}"
+        clear_of_now = left - 4 * len(label) > LEFT + 32
+        if clear_of_now and left < WIDTH - 45:
+            out.append(_text(left, bottom + 18, label, "middle"))
+    out.append(_text(LEFT, bottom + 18, "Now"))
+
+    def frame(top: float, title: str, low: str, high: str) -> None:
+        out.append(_text(LEFT, top - 10, title, kind="title"))
+        for y_at, label in ((top, high), (top + PANEL, low)):
+            out.append(
+                f'<line class="grid" x1="{LEFT:.0f}" x2="{WIDTH - RIGHT:.0f}" '
+                f'y1="{y_at:.0f}" y2="{y_at:.0f}"/>'
+            )
+            out.append(_text(LEFT - 8, y_at + 4, label, "end"))
+
+    top = TOP
+    if has_battery:
+        frame(top, "Battery", "0%", "100%")
+        y = _scale(0, 100, top)
+        points = " L".join(
+            f"{edge:.1f},{y(s.soc):.1f}"
+            for s, edge in zip(slots, edges[1:], strict=True)
+        )
+        line = f"M{edges[0]:.1f},{y(slots[0].soc):.1f} L{points}"
+        base = top + PANEL
+        out.append(
+            f'<path class="batteryf soft" d="{line} V{base:.1f} H{edges[0]:.1f}Z"/>'
+        )
+        out.append(f'<path class="battery line" d="{line}"/>')
+        seen = []
+        for index, slot in enumerate(slots):
+            if slot.action not in _WORDS:
+                continue
+            if slot.action not in seen:
+                seen.append(slot.action)
+            out.append(
+                f'<rect class="{slot.action}" x="{edges[index]:.1f}" '
+                f'y="{base + 4:.1f}" height="6" '
+                f'width="{max(edges[index + 1] - edges[index], 1):.1f}"/>'
+            )
+        out += _legend([(a, _WORDS[a]) for a in seen], top - 10)
+        top += PANEL + GAP
+
+    prices = [s.buy for s in slots]
+    low, high = min(0.0, *prices), _nice(max(prices))
+    frame(top, "Price per kWh", f"{low:.2f}", f"{high:.2f}")
+    y = _scale(low, high, top)
+    for index, price in enumerate(prices):
+        y0, y1 = sorted((y(price), y(0)))
+        out.append(
+            f'<rect class="price" x="{edges[index] + 0.5:.1f}" y="{y0:.1f}" '
+            f'width="{max(edges[index + 1] - edges[index] - 1, 0.5):.1f}" '
+            f'height="{max(y1 - y0, 1):.1f}"/>'
+        )
+    top += PANEL + GAP
+
+    sun = [s.pv / s.hours for s in slots]
+    house = [(s.load + s.flex) / s.hours for s in slots]
+    high = _nice(max(*sun, *house, 0.1))
+    frame(top, "Sun and house (kW)", "0", f"{high:g}")
+    y = _scale(0, high, top)
+    path = _steps(sun, edges, y)
+    out.append(
+        f'<path class="solarf soft" d="{path} V{top + PANEL:.1f} H{edges[0]:.1f}Z"/>'
+    )
+    out.append(f'<path class="solar line" d="{path}"/>')
+    out.append(f'<path class="house line" d="{_steps(house, edges, y)}"/>')
+    out += _legend([("solarf", "Sun"), ("housef", "House, cars and loads")], top - 10)
+    return "".join([*out, "</svg>"])

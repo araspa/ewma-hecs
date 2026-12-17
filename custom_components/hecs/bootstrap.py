@@ -1,0 +1,207 @@
+"""Learn from the past on day one, using Home Assistant's own statistics."""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.helpers.recorder import get_instance
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_BATTERY_CHARGE,
+    CONF_BATTERY_DISCHARGE,
+    CONF_BATTERY_FLIP,
+    CONF_BATTERY_LAYOUT,
+    CONF_BATTERY_POWER,
+    CONF_BATTERY_SOC,
+    CONF_GRID_EXPORT,
+    CONF_GRID_FLIP,
+    CONF_GRID_IMPORT,
+    CONF_GRID_LAYOUT,
+    CONF_GRID_POWER,
+    CONF_KIND,
+    CONF_LOAD_POWER,
+    CONF_OUTDOOR,
+    CONF_POWER,
+    CONF_SOLAR_POWER,
+    KIND_AC,
+    LAYOUT_SPLIT,
+)
+from .core.ledger import HourRow
+from .core.savings import hour_rates
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from .coordinator import HecsCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+DAYS = 60
+
+type Means = dict[str, dict[int, float]]
+
+
+def _total(means: Means, ids: list[str] | None, hour: int) -> float | None:
+    """Sum of sensors for an hour; None when any of them has no data."""
+    if not ids:
+        return None
+    values = [means.get(i, {}).get(hour) for i in ids]
+    return None if None in values else sum(v for v in values if v is not None)
+
+
+def build_rows(
+    means: Means,
+    options: Mapping[str, Any],
+    ev_ids: list[str],
+    flex_ids: list[str],
+) -> list[HourRow]:
+    """Turn hourly averages in kW into history rows. Incomplete hours are skipped."""
+
+    def pair(
+        layout: str, net: str, flip: str, first: str, second: str, hour: int
+    ) -> tuple[float, float] | None:
+        if options.get(layout) == LAYOUT_SPLIT:
+            a = _total(means, options.get(first), hour)
+            b = _total(means, options.get(second), hour)
+            if b is None and not options.get(second):
+                b = 0.0
+            return None if a is None or b is None else (abs(a), abs(b))
+        value = _total(means, options.get(net), hour)
+        if value is None:
+            return None
+        if options.get(flip):
+            value = -value
+        return max(value, 0.0), max(-value, 0.0)
+
+    rows = []
+    hours = sorted({h for table in means.values() for h in table})
+    has_battery = bool(
+        options.get(CONF_BATTERY_POWER) or options.get(CONF_BATTERY_DISCHARGE)
+    )
+    for hour in hours:
+        grid = pair(
+            CONF_GRID_LAYOUT,
+            CONF_GRID_POWER,
+            CONF_GRID_FLIP,
+            CONF_GRID_IMPORT,
+            CONF_GRID_EXPORT,
+            hour,
+        )
+        battery: tuple[float, float] | None = (0.0, 0.0)
+        if has_battery:
+            battery = pair(
+                CONF_BATTERY_LAYOUT,
+                CONF_BATTERY_POWER,
+                CONF_BATTERY_FLIP,
+                CONF_BATTERY_CHARGE,
+                CONF_BATTERY_DISCHARGE,
+                hour,
+            )
+        pv: float | None = 0.0
+        if options.get(CONF_SOLAR_POWER):
+            pv = _total(means, options[CONF_SOLAR_POWER], hour)
+        if grid is None or battery is None or pv is None:
+            continue
+        load = _total(means, options.get(CONF_LOAD_POWER), hour)
+        if load is None:
+            load = pv + grid[0] + battery[1] - grid[1] - battery[0]
+        load = max(load, 0.0)
+        car = min(sum(means.get(i, {}).get(hour, 0.0) for i in ev_ids), load)
+        flex = min(sum(means.get(i, {}).get(hour, 0.0) for i in flex_ids), load - car)
+        rows.append(
+            HourRow(
+                ts=hour,
+                pv=max(pv, 0.0),
+                load=load,
+                ev=max(car, 0.0),
+                flex=max(flex, 0.0),
+                grid_in=grid[0],
+                grid_out=grid[1],
+                batt_in=battery[0],
+                batt_out=battery[1],
+                seconds=3600.0,
+                t_out=means.get(str(options.get(CONF_OUTDOOR)), {}).get(hour),
+                soc=means.get(str(options.get(CONF_BATTERY_SOC)), {}).get(hour),
+            )
+        )
+    return rows
+
+
+async def async_backfill(hub: HecsCoordinator) -> int:
+    """Fill the history from the recorder. Returns the number of days learned."""
+    hass, options = hub.hass, hub.options
+    if "recorder" not in hass.config.components:
+        return 0
+    # Imported here so that HECS also runs without the recorder.
+    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        statistics_during_period,
+    )
+
+    ids: set[str] = set()
+    for key in (
+        CONF_GRID_POWER,
+        CONF_GRID_IMPORT,
+        CONF_GRID_EXPORT,
+        CONF_SOLAR_POWER,
+        CONF_BATTERY_POWER,
+        CONF_BATTERY_CHARGE,
+        CONF_BATTERY_DISCHARGE,
+        CONF_LOAD_POWER,
+    ):
+        ids.update(options.get(key) or ())
+    for key in (CONF_BATTERY_SOC, CONF_OUTDOOR):
+        if options.get(key):
+            ids.add(options[key])
+    ev_ids = [c.data[CONF_POWER] for c in hub.cars.values() if c.data.get(CONF_POWER)]
+    flex_ids = [
+        x.data[CONF_POWER]
+        for x in hub.loads.values()
+        if x.data.get(CONF_POWER) and x.data.get(CONF_KIND) != KIND_AC
+    ]
+    ids.update(ev_ids, flex_ids)
+
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    found = await get_instance(hass).async_add_executor_job(
+        statistics_during_period,
+        hass,
+        end - timedelta(days=DAYS),
+        end,
+        ids,
+        "hour",
+        {"power": "kW", "temperature": "°C"},
+        {"mean"},
+    )
+    means: Means = {
+        str(name): {
+            int(row["start"]): float(mean)
+            for row in rows
+            if (mean := row.get("mean")) is not None
+        }
+        for name, rows in found.items()
+    }
+    today = dt_util.now().date()
+    by_day: dict[Any, list[HourRow]] = {}
+    for row in build_rows(means, options, ev_ids, flex_ids):
+        if row.ts in hub.ledger.rows:
+            continue
+        hub.ledger.rows[row.ts] = row
+        when = dt_util.as_local(dt_util.utc_from_timestamp(row.ts))
+        # Without a cost these hours would look free in this month's bill.
+        buy, sell = hour_rates(hub.tariff, when)
+        row.cost, row.credit = row.grid_in * buy, row.grid_out * sell
+        by_day.setdefault(when.date(), []).append(row)
+    hub.ledger.rows = dict(sorted(hub.ledger.rows.items()))
+    learned = 0
+    for day, rows in sorted(by_day.items()):
+        if day < today and len(rows) >= 20:
+            hub.learn_day(day, rows)
+            learned += 1
+    if by_day:
+        _LOGGER.info("Learned from %s days of Home Assistant history", learned)
+        hub.forget_bills()
+        hub.replan()
+        await hub.async_save()
+    return learned

@@ -1,0 +1,1682 @@
+"""The loop: read the meters, learn, plan, act, explain."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import deque
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, time, timedelta
+from functools import cached_property
+from typing import Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    CoreState,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from . import readings
+from .const import (
+    CONF_AI_TASK,
+    CONF_CAPACITY,
+    CONF_EXPORT_LIMIT,
+    CONF_HAS_BATTERY,
+    CONF_HAS_SOLAR,
+    CONF_IMPORT_LIMIT,
+    CONF_INDOOR,
+    CONF_INVERTER,
+    CONF_INVERTER_ACTIONS,
+    CONF_INVERTER_ROLES,
+    CONF_LIVE_EXPORT,
+    CONF_LIVE_IMPORT,
+    CONF_MAX_CHARGE,
+    CONF_MAX_DISCHARGE,
+    CONF_MIN_SOC,
+    CONF_OUTDOOR,
+    CONF_PLAN,
+    CONF_PLAN_TYPE,
+    CONF_POWER,
+    CONF_PRESENCE,
+    CONF_ROUND_TRIP,
+    CONF_SOLAR_STRINGS,
+    CONF_STORM,
+    CONF_WEAR,
+    CONF_WORKDAY,
+    DOMAIN,
+    HORIZON_HOURS,
+    HOUSE_AWAY,
+    HOUSE_GUESTS,
+    HOUSE_MODES,
+    HOUSE_NORMAL,
+    KIND_AC,
+    KIND_HOT_WATER,
+    PLAN_EVERY_S,
+    PLAN_LIVE,
+    SAVE_EVERY_S,
+    SLOT_MINUTES,
+    SUB_APPLIANCE,
+    SUB_CAR,
+    SUB_LOAD,
+    SUB_PLAN,
+    TICK_S,
+)
+from .core import ev, loads
+from .core.appliances import ApplianceTracker, Run
+from .core.battery import BatterySpec, CapacityLearner, Margin, round_trip
+from .core.battery_control import BatteryControl
+from .core.ewma import Ewma, clamp
+from .core.health import StringWatch, balance_error, battery_sign_ok, trust
+from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
+from .core.load import LoadModel
+from .core.planner import (
+    CHARGE,
+    EXPORT,
+    HOLD,
+    SELF_USE,
+    Booking,
+    Job,
+    Limits,
+    Plan,
+    PlanSlot,
+    Slot,
+    caution,
+    plan_battery,
+    schedule,
+    slot_cost,
+    spare_energy,
+)
+from .core.savings import Bill, bill, compare_plans, cost_gap
+from .core.solar import SolarModel
+from .core.tariff import Tariff
+from .core.thermal import Thermal, advise
+from .devices import Car, Load
+from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
+from .links import Links
+from .meters import Meters, read_meters
+from .price_feed import PriceFeed
+from .prices import build_tariff, refresh_live
+from .providers import SLOT_S, Forecasts
+
+_LOGGER = logging.getLogger(__name__)
+
+type HecsConfigEntry = ConfigEntry[HecsCoordinator]
+
+DAY_S = 86400
+HISTORY = "history"  # solar provider used when no forecast is available
+RELEASE_AFTER_S = 300.0
+HAND_BACK = "hecs_hand_back"  # the note about a battery that was left behind
+TICK_WITHIN_S = 240.0
+SEND_WITHIN_S = 60.0
+RELEASE_TRIES = 3
+RELEASE_PAUSE_S = 2.0
+SETTLE_S = 120.0  # no new battery order this soon after a start
+THERMAL_STEP_S = 1800.0
+COMPARE_EVERY_S = 6 * 3600.0
+UNUSUAL_DAY_S = 3600.0  # more time than this away or with guests spoils a day
+NO_ADVICE = "It needs an indoor temperature and a weather forecast"
+
+
+@dataclass
+class Override:
+    """Something a person asked the battery to do."""
+
+    mode: str
+    until: float
+    kw: float
+    target_soc: float
+
+
+@dataclass
+class Data:
+    """Everything the entities show."""
+
+    meters: Meters = field(default_factory=Meters)
+    ok: bool = False
+    plan: Plan = field(default_factory=Plan)
+    load_kw: float | None = None
+    base_kw: float | None = None
+    spare_kw: float | None = None
+    price: float | None = None
+    sell: float | None = None
+    period: str | None = None
+    next_change: datetime | None = None
+    cheap: bool = False
+    why: str = "Starting up"
+    action: str = SELF_USE
+    solar_today: float | None = None
+    solar_left: float | None = None
+    solar_tomorrow: float | None = None
+    load_tomorrow: float | None = None
+    today: Bill | None = None
+    month: Bill | None = None
+    gap_month: float | None = None
+    plans: list[tuple[str, float | None]] = field(default_factory=list)
+    trust: int = 0
+    problems: dict[str, str] = field(default_factory=dict)
+    throttled: bool = False
+    runs_low_at: datetime | None = None
+    t_in: float | None = None
+    t_out: float | None = None
+    coast_hours: float | None = None
+
+
+def local(ts: float) -> datetime:
+    """Local time for a timestamp."""
+    return dt_util.as_local(datetime.fromtimestamp(ts, UTC))
+
+
+def by_clock_hour(rows: list[HourRow], values: list[float]) -> dict[int, float]:
+    """Average of hourly values for each hour on the clock.
+
+    Rows are UTC hours. In Adelaide or Mumbai those start at half past, so each one
+    counts for the two clock hours that it touches.
+    """
+    total: dict[int, float] = {}
+    weight: dict[int, float] = {}
+    for row, value in zip(rows, values, strict=True):
+        when = local(row.ts)
+        late = when.minute / 60
+        for hour, share in (
+            (when.hour, 1 - late),
+            ((when + timedelta(hours=1)).hour, late),
+        ):
+            if share > 0:
+                total[hour] = total.get(hour, 0.0) + value * share
+                weight[hour] = weight.get(hour, 0.0) + share
+    return {hour: total[hour] / weight[hour] for hour in total}
+
+
+def midnight(when: datetime, days: int = 0) -> datetime:
+    """Local midnight, `days` from that day. Right across clock changes."""
+    return dt_util.start_of_local_day(when.date() + timedelta(days=days))
+
+
+class HecsCoordinator(DataUpdateCoordinator[Data]):
+    """Runs one house."""
+
+    config_entry: HecsConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: HecsConfigEntry) -> None:
+        """Build the models from the settings."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=timedelta(seconds=TICK_S),
+            always_update=True,
+        )
+        o: Mapping[str, Any] = entry.options
+        self.options = o
+        self.has_solar = bool(o.get(CONF_HAS_SOLAR))
+        self.has_battery = bool(o.get(CONF_HAS_BATTERY))
+        self.rated = float(o.get(CONF_CAPACITY) or 0) if self.has_battery else 0.0
+
+        self.store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self.history_store: Store[dict[str, Any]] = Store(
+            hass, 1, f"{DOMAIN}.{entry.entry_id}.history"
+        )
+        self.holidays: dict[date, bool] = {}
+        self.tariff = build_tariff(o.get(CONF_PLAN) or {}, self.is_holiday)
+        self.other_plans: list[Tariff] = []
+        self.forecasts = Forecasts(hass, o)
+        self.ledger = Ledger()
+        self.solar = SolarModel()
+        self.load_model = LoadModel()
+        self.thermal = Thermal()
+        self.capacity = CapacityLearner()
+        self.margin = Margin(self.rated)
+        self.strings = StringWatch()
+        self.battery = BatteryControl()
+        self.links = Links(o)
+        self.inverter = Inverter(
+            hass,
+            o.get(CONF_INVERTER) or NONE,
+            o.get(CONF_INVERTER_ROLES),
+            o.get(CONF_INVERTER_ACTIONS),
+            self.links,
+        )
+        self.cars: dict[str, Car] = {}
+        self.loads: dict[str, Load] = {}
+        self.appliances: dict[str, tuple[str, str, ApplianceTracker]] = {}
+        self._read_subentries()
+
+        # Settings people change from the dashboard. Saved, so a restart keeps them.
+        self.control = False
+        self.allow_grid_charge = True
+        self.allow_export = False
+        self.reserve_soc = max(float(o.get(CONF_MIN_SOC) or 10), 5.0)
+        self.storm_soc = 80.0
+        self.house = HOUSE_NORMAL
+
+        self.override: Override | None = None
+        self.data = Data()
+        self.slots: list[Slot] = []
+        self.bookings: dict[str, Booking] = {}
+        self.morning: dict[str, Any] = {}  # this morning's forecast, for scoring
+        self.lowest_soc: float | None = None
+        self.ai: dict[str, Any] = {}
+        self.ai_error = Ewma(alpha=0.2, low=0.0, high=5.0)
+        self.own_error = Ewma(alpha=0.2, low=0.0, high=5.0)
+        self.weak_strings: list[tuple[str, float]] = []
+        self.run_listeners: list[Callable[[str, Run], None]] = []
+        self.day_listeners: list[Callable[[], None]] = []
+
+        self._planned_at = 0.0
+        self._saved_at = 0.0
+        self._bills_at = 0.0
+        self._plans_at = 0.0
+        self._replan = True
+        self._bad_since: float | None = None
+        self._failing_since: float | None = None
+        self._running_since: float | None = None
+        self._day: date | None = None
+        self._thermal_from: (
+            tuple[float, float, str, list[tuple[float, float]]] | None
+        ) = None
+        self._recent: deque[tuple[float, float]] = deque(maxlen=10)
+        self._dead: list[str] = []
+        self._price_seen: float | None = None
+        self._unsub: list[CALLBACK_TYPE] = []
+        self._act_lock = asyncio.Lock()
+        self._closing = False
+
+    # ---------------------------------------------------------------- set-up
+
+    def _read_subentries(self) -> None:
+        for sub in self.config_entry.subentries.values():
+            if sub.subentry_type == SUB_CAR:
+                self.cars[sub.subentry_id] = Car(self.hass, sub.subentry_id, sub.data)
+            elif sub.subentry_type == SUB_LOAD:
+                self.loads[sub.subentry_id] = Load(self.hass, sub.subentry_id, sub.data)
+            elif sub.subentry_type == SUB_APPLIANCE:
+                self.appliances[sub.subentry_id] = (
+                    sub.title,
+                    sub.data[CONF_POWER],
+                    ApplianceTracker(),
+                )
+            elif sub.subentry_type == SUB_PLAN:
+                self.other_plans.append(build_tariff(sub.data, self.is_holiday))
+
+    def is_holiday(self, day: date) -> bool:
+        """Whether the Workday sensor calls a weekday a day off."""
+        return self.holidays.get(day, False)
+
+    def rest_day(self, day: date) -> bool:
+        """Weekend or holiday."""
+        return day.weekday() >= 5 or self.is_holiday(day)
+
+    async def async_load(self) -> bool:
+        """Restore what was learned. Returns whether there was any history."""
+        saved = await self.store.async_load()
+        history = await self.history_store.async_load()
+        saved = saved if isinstance(saved, dict) else {}
+        history = history if isinstance(history, dict) else {}
+        self.ledger.load(history.get("rows"))
+        self.forecasts.load(saved.get("forecasts"))
+        self.solar.load(saved.get("solar"))
+        self.load_model.load(saved.get("load"))
+        self.thermal.load(saved.get("thermal"))
+        self.capacity.load(saved.get("capacity"))
+        self.margin.load(saved.get("margin"))
+        self.strings.load(saved.get("strings"))
+        self.battery.load(saved.get("battery"))
+        self.ai_error.load(saved.get("ai_error"))
+        self.own_error.load(saved.get("own_error"))
+        if isinstance(saved.get("ai"), dict):
+            self.ai = saved["ai"]
+        if isinstance(saved.get("morning"), dict):
+            self.morning = saved["morning"]
+        self._restore_settings(saved.get("settings"))
+        self._restore_events(saved.get("events"))
+        low = saved.get("lowest_soc")
+        self.lowest_soc = float(low) if isinstance(low, int | float) else None
+        today = dt_util.now().date().isoformat()
+        if saved.get("day") == today:
+            self._day = dt_util.now().date()
+            for key, load in self.loads.items():
+                load.control.load((saved.get("loads") or {}).get(key))
+        for key, car in self.cars.items():
+            car.restore((saved.get("cars") or {}).get(key))
+        for key, (_, _, tracker) in self.appliances.items():
+            tracker.load((saved.get("appliances") or {}).get(key))
+        return bool(self.ledger.rows)
+
+    def _dump(self) -> dict[str, Any]:
+        return {
+            "day": self._day.isoformat() if self._day else None,
+            "settings": self._settings(),
+            "events": [
+                [start.isoformat(), end.isoformat(), price]
+                for start, end, price in self.tariff.events
+            ],
+            "forecasts": self.forecasts.dump(),
+            "solar": self.solar.dump(),
+            "load": self.load_model.dump(),
+            "thermal": self.thermal.dump(),
+            "capacity": self.capacity.dump(),
+            "margin": self.margin.dump(),
+            "strings": self.strings.dump(),
+            "battery": self.battery.dump(),
+            "ai": self.ai,
+            "ai_error": self.ai_error.dump(),
+            "own_error": self.own_error.dump(),
+            "morning": self.morning,
+            "lowest_soc": self.lowest_soc,
+            "loads": {k: v.control.dump() for k, v in self.loads.items()},
+            "cars": {k: v.dump() for k, v in self.cars.items()},
+            "appliances": {k: v[2].dump() for k, v in self.appliances.items()},
+        }
+
+    def _settings(self) -> dict[str, Any]:
+        """What people chose on the dashboard."""
+        return {
+            "control": self.control,
+            "grid_charge": self.allow_grid_charge,
+            "export": self.allow_export,
+            "reserve": self.reserve_soc,
+            "storm": self.storm_soc,
+            "house": self.house,
+            "cars": {
+                k: [c.before or c.mode, c.target_soc, c.ready_by.isoformat()]
+                for k, c in self.cars.items()
+            },
+            "loads": {k: v.mode for k, v in self.loads.items()},
+        }
+
+    def _restore_settings(self, data: Any) -> None:
+        if not isinstance(data, dict):
+            return
+        self.control = data.get("control") is True
+        self.allow_grid_charge = data.get("grid_charge") is not False
+        self.allow_export = data.get("export") is True
+        for field_name, key in (("reserve_soc", "reserve"), ("storm_soc", "storm")):
+            value = data.get(key)
+            if isinstance(value, int | float):
+                setattr(self, field_name, clamp(float(value), 5, 100))
+        if data.get("house") in HOUSE_MODES:
+            self.house = data["house"]
+        for key, car in self.cars.items():
+            try:
+                mode, target, ready = data["cars"][key]
+                wish = clamp(float(target), 20, 100), time.fromisoformat(ready)
+            except (KeyError, TypeError, ValueError):
+                continue  # a new car, or a damaged file
+            if mode in ev.MODES:
+                car.mode = mode
+                car.target_soc, car.ready_by = wish
+        for key, load in self.loads.items():
+            mode = (data.get("loads") or {}).get(key)
+            if mode in loads.MODES:
+                load.mode = mode
+
+    def _restore_events(self, data: Any) -> None:
+        """Special prices that are not over yet."""
+        for item in data if isinstance(data, list) else ():
+            try:
+                start, end = (dt_util.parse_datetime(x) for x in item[:2])
+                price = float(item[2])
+            except (IndexError, TypeError, ValueError):
+                continue
+            if start and end and end > dt_util.utcnow():
+                self.tariff.events.append(
+                    (dt_util.as_local(start), dt_util.as_local(end), price)
+                )
+
+    @callback
+    def forget_bills(self) -> None:
+        """Work the money out again on the next update."""
+        self._bills_at = self._plans_at = 0.0
+
+    @callback
+    def save_soon(self) -> None:
+        """Save shortly, after somebody changed a setting."""
+        self.store.async_delay_save(self._dump, 5)
+
+    async def async_save(self) -> None:
+        """Write everything learned to disk."""
+        await self.store.async_save(self._dump())
+        # A year of hours takes a moment, so not on the main loop.
+        rows = list(self.ledger.rows.values())
+        saved = await self.hass.async_add_executor_job(dump_rows, rows)
+        await self.history_store.async_save({"rows": saved})
+
+    async def async_close(self) -> None:
+        """Hand the battery back and save. Runs on stop, reload and removal."""
+        if self._closing:
+            return
+        self._closing = True
+        async with self._act_lock:
+            if self.battery.owned:
+                await self._hand_back()
+        await self.links.async_close()
+        await self.async_save()
+
+    async def _hand_back(self) -> None:
+        """Give the battery back for good. Nobody is there to try again later."""
+        problem = ""
+        for attempt in range(RELEASE_TRIES):
+            if attempt:
+                await asyncio.sleep(RELEASE_PAUSE_S)
+            try:
+                async with asyncio.timeout(SEND_WITHIN_S / RELEASE_TRIES):
+                    await self.inverter.send(self._request(SELF_USE, 0.0, 100.0))
+            except (InverterError, TimeoutError) as err:
+                problem = str(err) or "it took too long"
+                continue
+            self.battery.owned = False
+            self.battery.mode = SELF_USE
+            return
+        _LOGGER.warning("Could not hand the battery back: %s", problem)
+        persistent_notification.async_create(
+            self.hass,
+            "HECS stopped, but could not put the battery back to normal "
+            f"({problem}). Please set the inverter to self-use in its own app.",
+            title="Check your battery",
+            notification_id=HAND_BACK,
+        )
+
+    async def async_stop_devices(self) -> None:
+        """Stop the cars and loads that HECS started. For when it will not be back."""
+        now = dt_util.utcnow().timestamp()
+        for car in self.cars.values():
+            car.read()
+        for load in self.loads.values():
+            load.read()
+        self._cancel_requests()
+        try:
+            async with asyncio.timeout(SEND_WITHIN_S):
+                await self._act_blind(now, True)
+        except TimeoutError:
+            _LOGGER.warning("Stopping the cars and loads took too long")
+
+    # --------------------------------------------------------------- reading
+
+    def _throttled(self, m: Meters) -> bool:
+        """Whether the panels could make more than they are allowed to."""
+        limit = self.options.get(CONF_EXPORT_LIMIT)
+        if not self.has_solar or limit is None or m.pv is None or m.pv < 0.1:
+            return False
+        full = m.soc is None or m.soc >= 97
+        full = full or (m.batt_in or 0) >= 0.95 * float(
+            self.options.get(CONF_MAX_CHARGE) or 1e9
+        )
+        return full and (m.grid_out or 0.0) >= float(limit) - 0.2
+
+    def battery_spec(self) -> BatterySpec:
+        """The battery with its measured size, once that has been confirmed."""
+        o = self.options
+        size, confirmed = self.capacity.estimate(self.rated)
+        return BatterySpec(
+            capacity=size if confirmed else self.rated,
+            max_charge=float(o.get(CONF_MAX_CHARGE) or 3),
+            max_discharge=float(o.get(CONF_MAX_DISCHARGE) or 3),
+            min_soc=float(o.get(CONF_MIN_SOC) or 10),
+            round_trip=float(o.get(CONF_ROUND_TRIP) or 90) / 100,
+        )
+
+    @property
+    def storm(self) -> bool:
+        """Whether a storm warning is on."""
+        return bool(readings.on(self.hass, self.options.get(CONF_STORM)))
+
+    @property
+    def import_limit(self) -> float:
+        """Main breaker limit in kW."""
+        return float(self.options.get(CONF_IMPORT_LIMIT) or 100)
+
+    def limits(self) -> Limits:
+        """What the planner may use right now."""
+        export = self.options.get(CONF_EXPORT_LIMIT)
+        inverter = self.inverter
+        # Watch-only still plans as if it could act, so the advice is worth reading.
+        none = inverter.preset is None
+        return Limits(
+            import_kw=self.import_limit,
+            export_kw=100.0 if export is None else float(export),
+            allow_grid_charge=self.allow_grid_charge and (none or inverter.can(CHARGE)),
+            allow_export=self.allow_export and inverter.can(EXPORT),
+            allow_hold=none or inverter.can(HOLD),
+            wear=float(self.options.get(CONF_WEAR) or 0),
+            reserve_soc=self.reserve_soc,
+            storm_soc=self.storm_soc if self.storm else 0.0,
+        )
+
+    # --------------------------------------------------------------- the loop
+
+    async def _async_update_data(self) -> Data:
+        now = dt_util.utcnow().timestamp()
+        try:
+            async with asyncio.timeout(TICK_WITHIN_S):
+                data = await self._tick(now)
+        except Exception:
+            await self._tick_failed(now)
+            raise
+        self._failing_since = None
+        return data
+
+    async def _tick_failed(self, now: float) -> None:
+        """Let go of everything when updates keep failing, whatever the reason."""
+        if self._failing_since is None:
+            self._failing_since = now
+        later = dt_util.utcnow().timestamp()
+        if later - self._failing_since < RELEASE_AFTER_S:
+            return
+        try:
+            async with asyncio.timeout(SEND_WITHIN_S), self._act_lock:
+                if not self._closing:
+                    await self._release(now, self.data)
+                    await self._act_blind(now, True)
+        except Exception:
+            _LOGGER.exception("Could not let go of the battery and the loads")
+
+    async def _tick(self, now: float) -> Data:
+        here = local(now)
+        if self._day is None:
+            self._day = here.date()
+        elif here.date() != self._day:
+            await self._end_of_day(here)
+        if self.forecasts.due(now):
+            await self._refresh_holidays(here.date())
+            await self.forecasts.async_refresh(now)
+            self._replan = True
+        self._remember_morning(here)
+
+        meters = read_meters(self.hass, self.options, await self.links.async_read())
+        data = self.data
+        data.meters, data.ok = meters, meters.ok
+        for car in self.cars.values():
+            car.read()
+            if car.state.plugged is False:
+                car.end_now()
+        for load in self.loads.values():
+            load.read()
+            load.control.observe(now, load.is_on)
+        for feed in self._feeds:
+            await feed.async_refresh(now)
+        self._prices(here, data)
+        self._record(now, here, meters, data)
+        self._health(now, meters, data)
+        if self._replan or now - self._planned_at >= PLAN_EVERY_S:
+            await self._plan(now, here, meters, data)
+        async with self._act_lock:
+            # Checked with the lock held: the battery may just have been handed back.
+            if not self._closing:
+                await self._act(now, here, meters, data)
+        if now - self._bills_at >= PLAN_EVERY_S:
+            self._bills_at = now
+            self._money(here, data)
+        if now - self._plans_at >= COMPARE_EVERY_S:
+            self._plans_at = now
+            _, data.plans = await self.hass.async_add_executor_job(self.compare, 30)
+        if now - self._saved_at >= SAVE_EVERY_S:
+            if self._saved_at:
+                await self.async_save()
+            self._saved_at = now
+        return data
+
+    @callback
+    def replan(self) -> None:
+        """Plan again now."""
+        self._replan = True
+        self.hass.async_create_task(self.async_request_refresh(), eager_start=False)
+
+    @cached_property
+    def _feeds(self) -> list[PriceFeed]:
+        """For live prices whose coming hours have to be asked for: buy, sell."""
+        plan = self.options.get(CONF_PLAN) or {}
+        if plan.get(CONF_PLAN_TYPE) != PLAN_LIVE:
+            return []
+        return [
+            PriceFeed(self.hass, plan.get(key))
+            for key in (CONF_LIVE_IMPORT, CONF_LIVE_EXPORT)
+        ]
+
+    def _prices(self, here: datetime, data: Data) -> None:
+        if self._feeds:
+            buying, selling = (feed.table for feed in self._feeds)
+            refresh_live(
+                self.hass, self.tariff, self.options[CONF_PLAN], buying, selling
+            )
+        # An event stays until its hour is over, so that hour is billed right.
+        hour = here.replace(minute=0, second=0, microsecond=0)
+        self.tariff.events = [e for e in self.tariff.events if e[1] > hour]
+        if self.tariff.is_known(here):
+            data.problems.pop("price", None)
+        else:
+            data.problems["price"] = "There is no live price, so the fallback is used"
+        data.price = self.tariff.import_rate(here)
+        data.sell = self.tariff.export_price(here)
+        data.period = self.tariff.period_name(here)
+        if data.price != self._price_seen:
+            self._price_seen, self._replan = data.price, True
+            data.next_change = None
+        if data.next_change is None or data.next_change <= here:
+            data.next_change = self.tariff.next_change(here)
+        prices = [
+            self.tariff.import_rate(here + timedelta(minutes=30 * i)) for i in range(48)
+        ]
+        low, high = min(prices), max(prices)
+        spread = high - low
+        data.cheap = spread > 0.01 and data.price <= low + 0.2 * spread
+
+    def _record(self, now: float, here: datetime, m: Meters, data: Data) -> None:
+        """Keep history and teach the models that learn all day."""
+        o = self.options
+        data.t_out = readings.temperature(self.hass, o.get(CONF_OUTDOOR))
+        outlook = self.forecasts.outlook(now)
+        if data.t_out is None and outlook:
+            data.t_out = outlook[0]
+        data.t_in = readings.average_temperature(self.hass, o.get(CONF_INDOOR))
+        data.throttled = self._throttled(m)
+        for key, (_, entity_id, tracker) in self.appliances.items():
+            kw = readings.power(self.hass, [entity_id])
+            watts = None if kw is None else kw * 1000
+            if run := tracker.update(now, watts, data.price or 0.0):
+                for listener in self.run_listeners:
+                    listener(key, run)
+        self._learn_house(now, data)
+        strings = {
+            e: readings.power(self.hass, [e]) for e in o.get(CONF_SOLAR_STRINGS) or ()
+        }
+        self._dead = self.strings.update(now, strings, not data.throttled)
+        if m.load is None or not m.ok:
+            data.load_kw = data.base_kw = data.spare_kw = None
+            self.ledger.last = None
+            return
+        car_kw = sum(c.state.kw for c in self.cars.values())
+        flex_kw = sum(
+            x.kw for x in self.loads.values() if x.is_on and x.kind != KIND_AC
+        )
+        snap = Snapshot(
+            ts=now,
+            pv=m.pv or 0.0,
+            load=m.load,
+            grid_in=m.grid_in or 0.0,
+            grid_out=m.grid_out or 0.0,
+            batt_in=m.batt_in or 0.0,
+            batt_out=m.batt_out or 0.0,
+            soc=m.soc,
+            ev=min(car_kw, m.load),
+            flex=min(flex_kw, max(m.load - car_kw, 0.0)),
+            t_out=data.t_out,
+            t_in=data.t_in,
+            price_in=data.price or 0.0,
+            price_out=data.sell or 0.0,
+            throttled=data.throttled,
+            usual=self.house == HOUSE_NORMAL,
+            keep_price=self.tariff.keep_price(here),
+        )
+        self.ledger.add(snap)
+        data.load_kw, data.base_kw = m.load, snap.base_load
+        if self.has_battery and m.soc is not None:
+            self.capacity.update(now, m.soc, m.batt_in or 0.0, m.batt_out or 0.0)
+            # The low point of the night decides tomorrow's safety margin.
+            if here.hour >= 17 or here.hour < 9:
+                low = self.lowest_soc
+                self.lowest_soc = m.soc if low is None else min(low, m.soc)
+            elif self.lowest_soc is not None:
+                self._close_night(now)
+
+    def _close_night(self, now: float) -> None:
+        lowest, self.lowest_soc = self.lowest_soc, None
+        if lowest is None:
+            return
+        rows = self.ledger.between(now - 16 * 3600, now)
+        clean = len([r for r in rows if r.complete]) >= 14
+        self.margin.night(lowest, max(self.reserve_soc, 5.0), clean)
+
+    def _learn_house(self, now: float, data: Data) -> None:
+        """Fit the house physics from stretches where the air-con did one thing."""
+        outlook = self.forecasts.outlook(now)
+        if data.t_in is None or data.t_out is None or outlook is None:
+            self._thermal_from = None
+            return
+        mode = self._aircon_mode()
+        if mode is None:
+            self._thermal_from = None
+            return
+        begin = self._thermal_from
+        if begin is None or begin[2] != mode or now - begin[0] > 2 * THERMAL_STEP_S:
+            self._thermal_from = (now, data.t_in, mode, [(data.t_out, outlook[1])])
+            return
+        begin[3].append((data.t_out, outlook[1]))
+        if now - begin[0] < THERMAL_STEP_S:
+            return
+        start, t_start, _, samples = begin
+        t_out = sum(s[0] for s in samples) / len(samples)
+        sun = sum(s[1] for s in samples) / len(samples)
+        hours = (now - start) / 3600
+        if mode == "off":
+            self.thermal.learn_idle(t_start, data.t_in, t_out, sun, hours)
+        else:
+            self.thermal.learn_active(
+                t_start, data.t_in, t_out, sun, hours, mode == "cool"
+            )
+        self._thermal_from = (now, data.t_in, mode, [(data.t_out, outlook[1])])
+
+    def _aircon_mode(self) -> str | None:
+        """'off', 'cool', 'heat', or None when mixed or unknown."""
+        modes = set()
+        for load in self.loads.values():
+            if load.kind != KIND_AC:
+                continue
+            entity_id = load.data["entity"]
+            if load.is_on is None:
+                return None
+            if not load.is_on:
+                modes.add("off")
+                continue
+            state = self.hass.states.get(entity_id)
+            action = str((state and state.attributes.get("hvac_action")) or "")
+            text = action or (state.state if state else "")
+            if text.startswith("cool"):
+                modes.add("cool")
+            elif text.startswith("heat"):
+                modes.add("heat")
+            elif text == "idle":
+                modes.add("off")
+            elif entity_id.startswith("climate.") or load.cooling is None:
+                return None
+            else:
+                modes.add("cool" if load.cooling else "heat")
+        if not modes:
+            return "off"
+        return modes.pop() if len(modes) == 1 else None
+
+    # --------------------------------------------------------------- forecast
+
+    def solar_by_provider(self) -> dict[str, dict[int, float]]:
+        """Raw forecasts, or the last week's pattern when there are none."""
+        if not self.has_solar:
+            return {}
+        now = int(dt_util.utcnow().timestamp())
+        tables = {
+            name: table
+            for name, table in self.forecasts.solar.items()
+            if any(slot > now + 6 * 3600 for slot in table)
+        }
+        if tables:
+            return tables
+        rows = [r for r in self.ledger.between(now - 7 * DAY_S, now) if r.complete]
+        by_hour = by_clock_hour(rows, [r.pv for r in rows])
+        if not by_hour:
+            return {}
+        start = now // SLOT_S * SLOT_S
+        pattern = {}
+        for slot in range(start, start + (HORIZON_HOURS + 24) * 3600, SLOT_S):
+            kw = by_hour.get(local(slot).hour)
+            if kw is not None:
+                pattern[slot] = kw / 2
+        return {HISTORY: pattern}
+
+    def solar_slots(self) -> dict[int, float]:
+        """The corrected forecast, reshaped for this roof's shade."""
+        blended = self.solar.blend(self.solar_by_provider())
+        days: dict[date, dict[int, dict[int, float]]] = {}
+        for slot, kwh in blended.items():
+            when = local(slot)
+            days.setdefault(when.date(), {}).setdefault(when.hour, {})[slot] = kwh
+        result = {}
+        for hours in days.values():
+            before = {h: sum(t.values()) for h, t in hours.items()}
+            after = self.solar.shade.apply(before)
+            for hour, table in hours.items():
+                factor = after[hour] / before[hour] if before[hour] > 0 else 1.0
+                for slot, kwh in table.items():
+                    result[slot] = kwh * factor
+        return result
+
+    def expected_load(self, when: datetime) -> float:
+        """Expected house kW at a local time, without cars and flexible loads."""
+        outlook = self.forecasts.outlook(when.timestamp())
+        kw = self.load_model.predict(
+            when.hour, self.rest_day(when.date()), outlook[0] if outlook else None
+        )
+        factor = {HOUSE_AWAY: 0.6, HOUSE_GUESTS: 1.25}.get(self.house, 1.0)
+        return kw * factor
+
+    def build_slots(self, now: float) -> list[Slot]:
+        """Slots from now to the horizon. The first one is the rest of this one."""
+        solar = self.solar_slots()
+        pv = self.data.meters.pv
+        if pv is not None and not self.data.throttled:
+            self.solar.see(now, pv, solar.get(int(now) // SLOT_S * SLOT_S, 0.0) / 0.5)
+        solar = self.solar.live(now, solar)
+        length = SLOT_MINUTES * 60
+        first_end = (int(now) // length + 1) * length
+        if first_end - now < 120:
+            first_end += length
+        slots = []
+        start = now
+        end: float = first_end
+        while start < now + HORIZON_HOURS * 3600:
+            when = local(start)
+            hours = (end - start) / 3600
+            key = int(start) // SLOT_S * SLOT_S
+            outlook = self.forecasts.outlook(start)
+            slots.append(
+                Slot(
+                    start=when,
+                    hours=hours,
+                    pv=solar.get(key, 0.0) * hours / 0.5,
+                    load=self.expected_load(when) * hours,
+                    buy=self.tariff.import_rate(when),
+                    sell=self.tariff.export_price(when),
+                    t_out=outlook[0] if outlook else None,
+                    sun=outlook[1] if outlook else 0.0,
+                )
+            )
+            start, end = end, end + length
+        if slots and self.data.base_kw is not None and self._recent:
+            # What the house is doing right now beats the average for this hour.
+            live = sum(v for _, v in self._recent) / len(self._recent)
+            first = slots[0]
+            load = (0.6 * live + 0.4 * first.load / first.hours) * first.hours
+            slots[0] = replace(first, load=load)
+        return slots
+
+    # --------------------------------------------------------------- planning
+
+    async def _plan(
+        self, now: float, here: datetime, meters: Meters, data: Data
+    ) -> None:
+        if data.base_kw is not None:
+            self._recent.append((now, data.base_kw))
+        self._replan, self._planned_at = False, now
+        self.slots = slots = self.build_slots(now)
+        self._outlook_numbers(here, data)
+        spec, limits = self.battery_spec(), self.limits()
+        soc = meters.soc if meters.soc is not None else self.reserve_soc
+        prices = [s.buy for s in slots]
+        worst = caution(max(prices) - min(prices), min(prices) * 0.2 + 0.005)
+        share = worst / 2**0.5  # both going wrong at once is rarer than either
+        options: dict[str, Any] = {
+            "sun_short": clamp(share * self.solar.relative_std, 0.0, 0.6),
+            "load_extra": clamp(share * self.load_model.relative_std, 0.0, 0.5),
+            "margin_kwh": self.margin.value,
+            "previous": self.data.plan.action if self.data.plan.slots else None,
+        }
+        jobs = self._jobs(now, here, slots)
+
+        def work() -> tuple[Plan, list[Booking], Plan]:
+            base = self._one_plan(slots, soc, spec, limits, None, options)
+            if not jobs:
+                return base, [], base
+            bookings, flex = schedule(
+                jobs,
+                slots,
+                spare_energy(base),
+                limits.import_kw,
+                [s.grid_in for s in base.slots],
+            )
+            return (
+                base,
+                bookings,
+                self._one_plan(slots, soc, spec, limits, flex, options),
+            )
+
+        _, bookings, plan = await self.hass.async_add_executor_job(work)
+        self.bookings = {b.key: b for b in bookings}
+        data.plan = plan
+        for car in self.cars.values():
+            booking = self.bookings.get(car.key)
+            car.next_start = booking.starts(slots) if booking else None
+            car.short_kwh = booking.short if booking else 0.0
+        for load in self.loads.values():
+            booking = self.bookings.get(load.key)
+            load.next_start = booking.starts(slots) if booking else None
+        floor = max(self.reserve_soc, spec.min_soc) + 1
+        data.runs_low_at = (
+            next((s.start for s in plan.slots if s.soc <= floor), None)
+            if self.has_battery
+            else None
+        )
+
+    def _one_plan(
+        self,
+        slots: list[Slot],
+        soc: float,
+        spec: BatterySpec,
+        limits: Limits,
+        flex: list[float] | None,
+        options: dict[str, Any],
+    ) -> Plan:
+        if self.has_battery and spec.capacity > 0:
+            return plan_battery(slots, soc, spec, limits, flex=flex, **options)
+        plan = Plan(reason="There is no battery to run")
+        for index, slot in enumerate(slots):
+            extra = flex[index] if flex else 0.0
+            net = slot.pv - slot.load - extra
+            grid_out = min(max(net, 0.0), limits.export_kw * slot.hours)
+            grid_in = max(-net, 0.0)
+            plan.cost += grid_in * slot.buy - grid_out * slot.sell
+            plan.slots.append(
+                PlanSlot(
+                    slot.start,
+                    slot.hours,
+                    SELF_USE,
+                    0.0,
+                    0.0,
+                    slot.pv,
+                    slot.load,
+                    extra,
+                    grid_in,
+                    grid_out,
+                    slot.buy,
+                    slot.sell,
+                )
+            )
+        return plan
+
+    def _jobs(self, now: float, here: datetime, slots: list[Slot]) -> list[Job]:
+        """Everything that wants a time slot, most urgent first."""
+        jobs: list[Job] = []
+        for car in self.cars.values():
+            state, spec = car.state, car.control.spec
+            if state.plugged is not True or state.home is False:
+                continue
+            need = ev.energy_needed(spec.battery_kwh, state.soc, car.target_soc)
+            if need <= 0.2:
+                continue
+            kw = spec.kw(spec.max_amps)
+            if car.mode == ev.NOW:
+                jobs.append(
+                    Job(car.key, kw, need, latest=here + timedelta(hours=need / kw + 1))
+                )
+            elif car.mode == ev.SMART:
+                jobs.append(
+                    Job(car.key, kw, need, latest=self._deadline(here, car.ready_by))
+                )
+        for load in self.loads.values():
+            target = load.control.spec.daily_minutes
+            left = target - load.control.minutes_today
+            if load.mode != loads.SMART or load.kind == KIND_AC or not target:
+                continue
+            if left <= 1 or load.control.hands_off or self._house_blocks(load):
+                continue
+            kw = load.control.spec.kw
+            start, end = self._window(here, load)
+            jobs.append(Job(load.key, kw, kw * left / 60, earliest=start, latest=end))
+        return sorted(jobs, key=lambda j: j.latest or here + timedelta(days=9))
+
+    @staticmethod
+    def _deadline(here: datetime, at: time) -> datetime:
+        deadline = here.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
+        return deadline if deadline > here else deadline + timedelta(days=1)
+
+    @staticmethod
+    def _window(here: datetime, load: Load) -> tuple[datetime, datetime]:
+        """Today's allowed hours, as moments."""
+        start, end = load.window
+        day = midnight(here)
+        if start == end:
+            return day, midnight(here, 1)
+        opens, closes = day + timedelta(minutes=start), day + timedelta(minutes=end)
+        if start > end:  # overnight
+            if here < closes:
+                opens -= timedelta(days=1)
+            else:
+                closes += timedelta(days=1)
+        return opens, closes
+
+    def _house_blocks(self, load: Load) -> bool:
+        """Nobody needs cool rooms or hot water in an empty house."""
+        if load.kind in (KIND_AC, KIND_HOT_WATER) and self.house == HOUSE_AWAY:
+            return True
+        home = readings.on(self.hass, self.options.get(CONF_PRESENCE))
+        return load.kind == KIND_AC and home is False
+
+    # ---------------------------------------------------------------- control
+
+    def _request(self, mode: str, kw: float, target_soc: float) -> Request:
+        spec = self.battery_spec()
+        soc = self.data.meters.soc
+        return Request(
+            mode=mode,
+            kw=kw,
+            soc_target=target_soc,
+            soc_now=soc if soc is not None else self.reserve_soc,
+            soc_min=max(self.reserve_soc, spec.min_soc),
+            max_charge=spec.max_charge,
+            max_discharge=spec.max_discharge,
+            import_limit=min(self.import_limit, 20.0),
+        )
+
+    async def _release(self, now: float, data: Data) -> None:
+        """Put the battery back to normal without looking at the meters."""
+        if self.battery.mode == SELF_USE:
+            self.battery.check(now, 0.0, 0.0, None)
+        if self.battery.owned:
+            await self._battery(now, data, SELF_USE, 0.0, 100.0, "")
+
+    def _cancel_requests(self) -> None:
+        """Forget what people asked for, so that nothing keeps running."""
+        self.override = None
+        for load in self.loads.values():
+            load.control.run_until = None
+        for car in self.cars.values():
+            car.end_now()
+
+    async def _act(self, now: float, here: datetime, m: Meters, data: Data) -> None:
+        if not self.control:
+            self._cancel_requests()
+        if not m.ok:
+            if self._bad_since is None:
+                self._bad_since = now
+            # Blind is not the same as broken: wait a little, then let go.
+            let_go = not self.control or now - self._bad_since >= RELEASE_AFTER_S
+            if let_go:
+                await self._release(now, data)
+            data.why = f"Waiting for {', '.join(m.missing)}"
+            await self._act_blind(now, let_go)
+            return
+        self._bad_since = None
+        await self._run_battery(now, data, m)
+        grid_charge = 0.0
+        if self.battery.owned and self.battery.mode == CHARGE:
+            grid_charge = min(m.batt_in or 0.0, m.grid_in or 0.0)
+        site = ev.SiteState(
+            ts=now,
+            export_kw=m.grid_out or 0.0,
+            import_kw=m.grid_in or 0.0,
+            battery_in_kw=m.batt_in or 0.0,
+            battery_out_kw=m.batt_out or 0.0,
+            battery_soc=m.soc if self.has_battery else None,
+            battery_first_soc=self._battery_first(here),
+            import_limit_kw=self.import_limit,
+            grid_charging_kw=grid_charge,
+        )
+        flexible = sum(c.state.kw for c in self.cars.values() if c.control.ours)
+        flexible += sum(x.kw for x in self.loads.values() if x.control.ours and x.is_on)
+        spare = ev.spare_for_cars(site, flexible)
+        data.spare_kw = max(spare, 0.0)
+        spare = await self._run_cars(now, site, spare, data.cheap)
+        await self._run_loads(now, here, spare, data)
+
+    async def _act_blind(self, now: float, let_go: bool) -> None:
+        """No meters: finish what people asked for, and stop the rest after a while."""
+        site = ev.SiteState(now, 0.0, 0.0)
+        for car in self.cars.values():
+            if let_go and (car.mode != ev.NOW or not self.control or self._closing):
+                car.command = car.control.decide(ev.OFF, car.state, site, 0.0)
+                await car.apply(now, Context())
+        for load in self.loads.values():
+            if let_go or load.control.run_until is not None:
+                load.command = load.control.decide(loads.OFF, now, load.is_on, 0.0)
+                await load.apply(Context())
+
+    def _battery_first(self, here: datetime) -> float:
+        """Charge level the home battery gets before cars take the sun.
+
+        When the rest of today's sun easily fills the battery, sharing can start early.
+        """
+        left = self.data.solar_left
+        soc = self.data.meters.soc
+        if left is None or soc is None or self.rated <= 0:
+            return 80.0
+        end = midnight(here, 1)
+        use = sum(s.load for s in self.slots if s.start < end and s.pv > s.load)
+        gap = (95 - soc) / 100 * self.rated
+        return 30.0 if left * 0.8 - use > gap * 1.5 else 80.0
+
+    async def _run_battery(self, now: float, data: Data, m: Meters) -> None:
+        if not self.has_battery:
+            data.action, data.why = SELF_USE, data.plan.reason
+            return
+        self.battery.check(now, m.batt_in or 0.0, m.batt_out or 0.0, m.soc)
+        plan = data.plan
+        mode, kw, target = plan.action, plan.charge_kw, plan.target_soc or 100.0
+        reason = plan.reason
+        if self.override and self.override_over(now, m):
+            self.override = None
+            self._replan = True
+        if self.override:
+            mode, kw = self.override.mode, self.override.kw
+            target, reason = self.override.target_soc, "Because you asked"
+        if mode == EXPORT:
+            kw = self.battery_spec().max_discharge
+            export = self.options.get(CONF_EXPORT_LIMIT)
+            if export is not None:
+                kw = min(kw, float(export) + (m.load or 0.0) - (m.pv or 0.0))
+            floor = max(self.reserve_soc, self.battery_spec().min_soc)
+            if kw < 0.2:
+                mode, reason = SELF_USE, "The sun already fills the export limit"
+            elif m.soc is not None and m.soc <= floor:
+                mode, reason = SELF_USE, "The battery has sold all it can spare"
+        if mode == CHARGE:
+            others = (m.load or 0.0) - (m.pv or 0.0)
+            kw = min(kw, max(self.import_limit - others, 0.0))
+            if m.soc is not None and m.soc >= target:
+                mode, reason = HOLD, f"Reached {target:.0f}%, holding it"
+            elif kw < 0.2:
+                mode, reason = HOLD, "The house is near its power limit"
+        if mode == SELF_USE and self._at_reserve(m) and self.inverter.can(HOLD):
+            # The inverter itself only knows the owner's lowest level, not this one.
+            mode = HOLD
+            reason = "The battery is at its reserve, so the grid is running the house"
+        data.action, data.why = mode, reason
+        if self.inverter.preset is None or not self.control:
+            if mode != SELF_USE:
+                data.why = f"{reason} (advice only, control is off)"
+        elif not self.inverter.can(mode):
+            mode = SELF_USE
+        await self._battery(now, data, mode, kw, target, reason)
+
+    def _at_reserve(self, m: Meters) -> bool:
+        """Whether the house would now use power that is kept back."""
+        floor = max(self.reserve_soc, self.storm_soc if self.storm else 0.0)
+        if m.soc is None or floor <= self.battery_spec().min_soc:
+            return False
+        slack = 2.0 if self.battery.mode == HOLD else 0.0
+        return m.soc <= floor + slack and (m.load or 0.0) >= (m.pv or 0.0)
+
+    async def _battery(
+        self, now: float, data: Data, mode: str, kw: float, target: float, reason: str
+    ) -> None:
+        permitted = self.control and self.inverter.preset is not None
+        if self.hass.state is not CoreState.running:
+            return  # the inverter's own entities may not be there yet
+        if self._running_since is None:
+            self._running_since = now
+        settling = now - self._running_since < SETTLE_S and self.override is None
+        if settling and permitted and mode not in (SELF_USE, self.battery.mode):
+            data.why = f"{reason} (waiting a moment after the start)"
+            return
+        order = self.battery.want(
+            now,
+            mode,
+            kw,
+            target,
+            permitted=permitted,
+            reason=reason,
+            asked=self.override is not None,
+        )
+        if order is None:
+            return
+        _LOGGER.debug("Battery: %s %.1f kW, %s", order.mode, order.kw, order.reason)
+        # Written down first, so a power cut cannot leave an order nobody remembers.
+        await self.store.async_save(self._dump())
+        try:
+            async with asyncio.timeout(SEND_WITHIN_S):
+                await self.inverter.send(
+                    self._request(order.mode, order.kw, order.target_soc),
+                    Context(),
+                )
+        except (InverterError, TimeoutError) as err:
+            problem = str(err) or "it took too long"
+            self.battery.failed(problem)
+            data.problems["inverter"] = (
+                f"The inverter did not take the order: {problem}"
+            )
+
+    def override_over(self, now: float, m: Meters) -> bool:
+        """Whether a request from a person has been carried out."""
+        o = self.override
+        if o is None:
+            return True
+        reached = o.mode == CHARGE and m.soc is not None and m.soc >= o.target_soc
+        return now >= o.until or reached
+
+    async def _run_cars(
+        self, now: float, site: ev.SiteState, spare: float, cheap: bool
+    ) -> float:
+        order = ev.car_order(
+            [(k, c.state.soc, bool(c.state.charging)) for k, c in self.cars.items()]
+        )
+        for key in order:
+            car = self.cars[key]
+            booking = self.bookings.get(key)
+            mode = car.mode if self.control and car.controllable else ev.OFF
+            car.command = car.control.decide(
+                mode,
+                car.state,
+                site,
+                spare,
+                cheap=cheap,
+                booked=bool(booking and 0 in booking.slots),
+            )
+            if mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
+                word = "control is off" if car.controllable else "no charger control"
+                car.command = replace(car.command, reason=f"Watching only: {word}")
+            await car.apply(now, Context())
+            if car.command.on:
+                spare -= car.control.spec.kw(car.command.amps)
+        return spare
+
+    async def _run_loads(
+        self, now: float, here: datetime, spare: float, data: Data
+    ) -> None:
+        minute = here.hour * 60 + here.minute
+        for load in self.loads.values():
+            booking = self.bookings.get(load.key)
+            booked = bool(booking and 0 in booking.slots)
+            satisfied = load.done
+            allowed = load.allowed(minute) and not self._house_blocks(load)
+            sun = spare
+            mode = load.mode if self.control else loads.OFF
+            if load.kind == KIND_AC:
+                self._advise(load, spare, data)
+                advice = load.advice
+                sun = spare if advice else 0.0  # never run it blindly
+                booked = bool(advice and advice.action == "run")
+                satisfied = bool(advice and advice.action != "run")
+                if mode == loads.CHEAP:
+                    booked = booked and data.cheap
+                if mode in (loads.SMART, loads.CHEAP):
+                    mode = loads.SMART
+            load.command = load.control.decide(
+                mode,
+                now,
+                load.is_on,
+                sun,
+                cheap=data.cheap,
+                booked=booked,
+                allowed=allowed,
+                satisfied=satisfied,
+            )
+            if load.kind == KIND_AC and load.command.reason in (
+                loads.DONE,
+                loads.WAITING,
+            ):
+                load.command = replace(
+                    load.command,
+                    reason=load.advice.reason if load.advice else NO_ADVICE,
+                )
+            if not self.control and load.mode != loads.OFF and load.command.on is None:
+                load.command = replace(
+                    load.command, reason="Watching only: control is off"
+                )
+            await load.apply(Context())
+            if load.command.on or (load.is_on and load.control.ours):
+                spare -= load.control.spec.kw
+
+    def _advise(self, load: Load, spare: float, data: Data) -> None:
+        """Ask the house physics whether running the air-con now saves money."""
+        load.advice = None
+        load.choose_direction(data.t_in, data.t_out)
+        if data.t_in is None or not self.slots:
+            return
+        ahead = self.slots[1:25]
+        weather = [(s.t_out, s.sun) for s in ahead if s.t_out is not None]
+        if len(weather) != len(ahead):
+            return
+        cool_to, too_hot, heat_to, too_cold = load.comfort
+        load.cooling = max(w[0] for w in weather) - too_hot >= too_cold - min(
+            w[0] for w in weather
+        )
+        typed: list[tuple[float, float]] = [(float(t or 0), s) for t, s in weather]
+        load.advice = advise(
+            self.thermal,
+            cooling=load.cooling,
+            t_in=data.t_in,
+            comfort=too_hot if load.cooling else too_cold,
+            pre_target=cool_to if load.cooling else heat_to,
+            weather=typed,
+            prices=[s.buy for s in ahead],
+            surplus_kw=spare,
+            ac_kw=load.control.spec.kw,
+            step_h=0.5,
+            running=bool(load.is_on and load.control.ours),
+        )
+        data.coast_hours = self.thermal.coast_hours(
+            data.t_in, too_hot if load.cooling else too_cold, typed, 0.5, load.cooling
+        )
+
+    # ----------------------------------------------------- numbers for people
+
+    def _outlook_numbers(self, here: datetime, data: Data) -> None:
+        if self.has_solar:
+            solar = self.solar.live(here.timestamp(), self.solar_slots())
+            today, tomorrow = midnight(here, 1), midnight(here, 2)
+            now = here.timestamp()
+            made = sum(
+                r.pv for r in self.ledger.between(midnight(here).timestamp(), now)
+            )
+            left = 0.0
+            for slot, kwh in solar.items():
+                if slot + SLOT_S > now and slot < today.timestamp():
+                    left += kwh * min((slot + SLOT_S - now) / SLOT_S, 1.0)
+            data.solar_left = left
+            data.solar_today = made + left
+            data.solar_tomorrow = sum(
+                kwh
+                for slot, kwh in solar.items()
+                if today.timestamp() <= slot < tomorrow.timestamp()
+            )
+        day = midnight(here, 1)
+        data.load_tomorrow = sum(
+            self.expected_load(day + timedelta(hours=h)) for h in range(24)
+        )
+
+    def _money(self, here: datetime, data: Data) -> None:
+        start = midnight(here)
+        rows = self.ledger.between(
+            start.replace(day=1).timestamp(), here.timestamp() + 3600
+        )
+        today = [r for r in rows if r.ts >= start.timestamp()]
+        data.today = bill(today, self.tariff, local)
+        data.month = bill(rows, self.tariff, local)
+        data.gap_month = cost_gap(rows, self.tariff, local)
+        solar_error = self.solar.day_error.value if self.has_solar else None
+        data.trust = trust(
+            self.load_model.days_learned, solar_error, self.load_model.day_error.value
+        )
+
+    def _health(self, now: float, m: Meters, data: Data) -> None:
+        """Collect what is wrong, in plain words."""
+        problems = data.problems
+        for key in ("meters", "forecast", "inverter", "panels", "sums", "battery_sign"):
+            problems.pop(key, None)
+        if m.missing:
+            problems["meters"] = (
+                self.links.problem or f"No reading from: {', '.join(m.missing)}"
+            )
+        stale = now - self.forecasts.good_at
+        if stale > 6 * 3600 and (self.has_solar or self.forecasts.problems):
+            detail = "; ".join(f"{k}: {v}" for k, v in self.forecasts.problems.items())
+            problems["forecast"] = f"No new forecast for over 6 hours ({detail})"
+        if self.battery.problem:
+            problems["inverter"] = self.battery.problem
+        if self._dead or self.weak_strings:
+            names = [self._friendly(e) for e in self._dead]
+            names += [
+                f"{self._friendly(e)} ({drop:.0%} below normal)"
+                for e, drop in self.weak_strings
+                if e not in self._dead
+            ]
+            problems["panels"] = f"Check these panels: {', '.join(names)}"
+        rows = self.ledger.between(now - 3 * DAY_S, now)
+        error = balance_error(rows)
+        if error is not None and error > 0.15:
+            problems["sums"] = (
+                f"Energy in and out differ by {error:.0%}. A meter is wrong or flipped"
+            )
+        if self.has_battery and battery_sign_ok(rows, self.rated) is False:
+            problems["battery_sign"] = (
+                "The battery level rises when the meter says it is emptying. "
+                "Flip the battery direction in the settings"
+            )
+        for car in self.cars.values():
+            problems.pop(f"car_{car.key}", None)
+            if car.problem:
+                problems[f"car_{car.key}"] = f"{car.name}: {car.problem}"
+        for load in self.loads.values():
+            problems.pop(f"load_{load.key}", None)
+            if load.problem:
+                problems[f"load_{load.key}"] = f"{load.name}: {load.problem}"
+        self._repairs()
+
+    def _friendly(self, entity_id: str) -> str:
+        state = self.hass.states.get(entity_id)
+        return state.name if state else entity_id
+
+    def _repairs(self) -> None:
+        for key in ("sums", "battery_sign", "inverter"):
+            detail = self.data.problems.get(key)
+            if detail:
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    key,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key=key,
+                    translation_placeholders={"detail": detail},
+                )
+            else:
+                ir.async_delete_issue(self.hass, DOMAIN, key)
+
+    # ------------------------------------------------------------- once a day
+
+    def _remember_morning(self, here: datetime) -> None:
+        """Freeze the forecast early in the day, so it is judged fairly later."""
+        today = here.date().isoformat()
+        if self.morning.get("day") == today or not self.has_solar:
+            return
+        start, end = midnight(here).timestamp(), midnight(here, 1).timestamp()
+        tables: dict[str, dict[str, float]] = {}
+        for name, table in self.forecasts.solar.items():
+            hours: dict[str, float] = {}
+            for slot, kwh in table.items():
+                if start <= slot < end:
+                    key = str(local(slot).hour)
+                    hours[key] = hours.get(key, 0.0) + kwh
+            if hours:
+                tables[name] = hours
+        if tables:
+            blend = {
+                slot: kwh
+                for slot, kwh in self.solar_slots().items()
+                if start <= slot < end
+            }
+            self.morning = {
+                "day": today,
+                "fair": here.hour < 7,
+                "tables": tables,
+                "total": sum(blend.values()),
+            }
+
+    async def _end_of_day(self, here: datetime) -> None:
+        """Learn from yesterday."""
+        yesterday = self._day or here.date() - timedelta(days=1)
+        self._day = here.date()
+        start = dt_util.start_of_local_day(yesterday)
+        rows = self.ledger.between(
+            start.timestamp(), midnight(dt_util.as_local(start), 1).timestamp()
+        )
+        self.learn_day(yesterday, rows)
+        self.weak_strings = self.strings.end_day()
+        for load in self.loads.values():
+            load.control.new_day()
+        for listener in self.day_listeners:
+            listener()
+        self._replan = True
+        await self.async_save()
+
+    def learn_day(self, day: date, rows: list[HourRow]) -> None:
+        """Teach the models one finished day."""
+        good = [r for r in rows if r.complete]
+        if len(good) < 20:
+            return
+        hours = by_clock_hour(good, [r.base_load for r in good])
+        measured = [(r, r.t_out) for r in good if r.t_out is not None]
+        temps = by_clock_hour([r for r, _ in measured], [t for _, t in measured])
+        # What the house was set to on that day counts, not what it is set to now.
+        if sum(r.unusual_s for r in good) <= UNUSUAL_DAY_S:
+            self.load_model.learn_day(hours, temps, self.rest_day(day))
+        if self.morning.get("day") != day.isoformat() or not self.morning.get("fair"):
+            return
+        actual = sum(r.pv for r in good)
+        throttled = sum(r.throttled_s for r in good) > 1800
+        for name, table in self.morning["tables"].items():
+            self.solar.skill(name).score_day(sum(table.values()), actual, throttled)
+        if throttled:
+            return
+        total = float(self.morning["total"])
+        if total > 2:
+            self.solar.day_error.update(abs(actual - total) / total)
+        merged: dict[int, float] = {}
+        for table in self.morning["tables"].values():
+            for key, kwh in table.items():
+                merged[int(key)] = merged.get(int(key), 0.0) + kwh
+        self.solar.shade.learn(merged, by_clock_hour(good, [r.pv for r in good]))
+
+    async def _refresh_holidays(self, today: date) -> None:
+        """Ask the Workday sensor about the coming days."""
+        entity_id = self.options.get(CONF_WORKDAY)
+        if not entity_id or not self.hass.services.has_service("workday", "check_date"):
+            return
+        for offset in range(-1, 3):
+            day = today + timedelta(days=offset)
+            if day in self.holidays:
+                continue
+            try:
+                async with asyncio.timeout(SEND_WITHIN_S):
+                    answer = await self.hass.services.async_call(
+                        "workday",
+                        "check_date",
+                        {"entity_id": entity_id, "check_date": day.isoformat()},
+                        blocking=True,
+                        return_response=True,
+                    )
+            except (HomeAssistantError, TimeoutError, ValueError) as err:
+                _LOGGER.debug("Workday did not answer: %s", err)
+                return
+            found: Any = (answer or {}).get(entity_id)
+            if isinstance(found, dict) and "workday" in found:
+                self.holidays[day] = not found["workday"] and day.weekday() < 5
+
+    # ------------------------------------------------------ things people ask
+
+    async def async_charge_battery(
+        self, target_soc: float, kw: float | None, hours: float
+    ) -> None:
+        """Charge the battery from the grid now."""
+        if not self.has_battery or not self.inverter.can(CHARGE):
+            raise HomeAssistantError("HECS cannot charge this battery from the grid")
+        if not self.control:
+            raise HomeAssistantError("Turn on HECS control first")
+        self.override = Override(
+            CHARGE,
+            dt_util.utcnow().timestamp() + hours * 3600,
+            min(kw or 1e9, self.battery_spec().max_charge),
+            target_soc,
+        )
+        await self.async_request_refresh()
+
+    async def async_charge_car(self, key: str, target_soc: float | None) -> None:
+        """Charge a car now, whatever the price."""
+        car = self.cars[key]
+        if not self.control:
+            raise HomeAssistantError("Turn on HECS control first")
+        if car.state.plugged is False:
+            raise HomeAssistantError(f"{car.name} is not plugged in")
+        if target_soc is not None:
+            car.target_soc = target_soc
+        car.charge_now()
+        self.save_soon()
+        self.replan()
+
+    async def async_run_load(self, key: str, minutes: float | None) -> None:
+        """Run a load now for a while, then go back to its mode."""
+        load = self.loads[key]
+        if not self.control:
+            raise HomeAssistantError("Turn on HECS control first")
+        usual = load.control.spec.daily_minutes or 60
+        load.control.run_for(dt_util.utcnow().timestamp(), minutes or usual)
+        self.replan()
+
+    async def async_back_to_auto(self) -> None:
+        """Forget everything people asked for."""
+        self._cancel_requests()
+        for load in self.loads.values():
+            load.control.hands_off = False
+        self.save_soon()
+        self.replan()
+
+    def set_event(self, start: datetime, end: datetime, price: float) -> None:
+        """Use a special price for a while, such as a free-power hour."""
+        kept = [e for e in self.tariff.events if e[1] <= start or e[0] >= end]
+        self.tariff.events = [
+            *kept,
+            (dt_util.as_local(start), dt_util.as_local(end), price),
+        ]
+        self.data.next_change = None
+        self.save_soon()
+        self.replan()
+
+    def clear_events(self) -> None:
+        """Forget every special price."""
+        self.tariff.events = []
+        self.data.next_change = None
+        self.save_soon()
+        self.replan()
+
+    def best_time(
+        self, minutes: float, kw: float, before: datetime | None
+    ) -> dict[str, Any]:
+        """Cheapest unbroken time to run something."""
+        need = kw * minutes / 60
+        # A slot that starts before this moment must also end before it.
+        latest = local(before.timestamp() // SLOT_S * SLOT_S) if before else None
+        job = Job("x", kw, need, latest=latest, contiguous=True)
+        spare = spare_energy(self.data.plan)
+        if len(spare) != len(self.slots) or not self.slots:
+            raise HomeAssistantError("There is no plan yet. Try again in a minute")
+        bookings, _ = schedule([job], self.slots, spare, self.import_limit)
+        found = bookings[0].starts(self.slots)
+        if found is None:
+            raise HomeAssistantError("It does not fit before that time")
+        now_cost = 0.0
+        for slot, sun in zip(self.slots, spare, strict=True):
+            kwh = min(kw * slot.hours, need)
+            now_cost += slot_cost(slot, sun, kwh)
+            need -= kwh
+        end = local(found.timestamp() + minutes * 60)
+        return {
+            "start": found.isoformat(timespec="minutes"),
+            "end": end.isoformat(timespec="minutes"),
+            "cost": round(bookings[0].cost, 2),
+            "cost_if_started_now": round(now_cost, 2),
+        }
+
+    def priced_rows(self, days: int) -> list[HourRow]:
+        """Complete hours whose real price can still be told."""
+        now = dt_util.utcnow().timestamp()
+        return [
+            r
+            for r in self.ledger.between(now - days * DAY_S, now)
+            if r.complete and not (self.tariff.live and r.price_in is None)
+        ]
+
+    def compare(self, days: int) -> tuple[int, list[tuple[str, float | None]]]:
+        """(days of history, cost on each plan, cheapest first).
+
+        The cost is None for a plan that cannot be compared.
+        """
+        now = dt_util.utcnow().timestamp()
+        rows = self.priced_rows(days)
+        if len(rows) < 24:  # too few live prices: compare the other plans
+            rows = [
+                r for r in self.ledger.between(now - days * DAY_S, now) if r.complete
+            ]
+        own = replace(self.tariff, events=[], dynamic_import=[], dynamic_export=[])
+        return len(rows) // 24, compare_plans(
+            rows, [own, *self.other_plans], local, own
+        )
+
+    def measured_round_trip(self) -> float | None:
+        """Round-trip efficiency over the last month."""
+        now = dt_util.utcnow().timestamp()
+        rows = [r for r in self.ledger.between(now - 30 * DAY_S, now) if r.complete]
+        socs = [r.soc for r in rows if r.soc is not None]
+        if len(socs) < 48:
+            return None
+        return round_trip(
+            sum(r.batt_in for r in rows),
+            sum(r.batt_out for r in rows),
+            self.battery_spec().capacity,
+            socs[-1] - socs[0],
+        )
+
+    @property
+    def custom_inverter(self) -> bool:
+        """Whether the owner wrote the inverter actions."""
+        return self.options.get(CONF_INVERTER) == CUSTOM
+
+    @property
+    def ai_entity(self) -> str | None:
+        """The AI Task entity used for the second opinion, if any."""
+        return self.options.get(CONF_AI_TASK)

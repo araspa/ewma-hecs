@@ -1,0 +1,149 @@
+"""Looks for personal details in the files and in every commit.
+
+It knows the shape of things, not the things themselves: private network addresses,
+email addresses, login tokens, car VINs, hardware addresses and map coordinates.
+Findings are masked, because the log of a public project is public too.
+
+Keep your own list of words (names, street, car) in a file OUTSIDE the project and
+point HECS_PRIVATE_WORDS at it to look for those as well. One word per line.
+
+A line that is fine on purpose can carry the comment: privacy: ok
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+OK = "privacy: ok"
+NUMBER = r"-?\d{1,3}\.\d{3,}"
+
+PATTERNS = {
+    "private network address": re.compile(
+        r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])"
+        r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?![\d.]|/\d)"
+    ),
+    "email address": re.compile(
+        r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}"
+    ),
+    "login token": re.compile(r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"),
+    "VIN": re.compile(
+        r"(?<![A-Za-z0-9])(?=(?:[0-9]*[A-Z]){3})[A-HJ-NPR-Z0-9]{13}\d{4}(?![A-Za-z0-9])"
+    ),
+    "hardware address": re.compile(
+        r"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})(?:\1[0-9A-Fa-f]{2}){4}"
+        r"(?![0-9A-Fa-f:-])"
+    ),
+    "map coordinates": re.compile(
+        rf"(?<![\d.]){NUMBER}\s*[,;]\s*{NUMBER}(?![\d.])"
+        rf"|(?:latitude|longitude|lat|lon)[\"']?\s*[:=]\s*[\"']?{NUMBER}",
+        re.I,
+    ),
+}
+SAFE_EMAIL = re.compile(
+    r"@2x\.png$|@(?:users\.noreply\.github\.com|example\.(?:com|org|net))$|^noreply@github\.com$"
+    r"|^git@github\.com$"
+)
+# The house in the tests is made up, and so are its addresses.
+TEST_ADDRESS = re.compile(r"^10\.0\.0\.\d+$")
+# A coordinate pair and an SVG path look the same.
+NO_COORDINATES = (".svg",)
+IMAGE_METADATA = (b"eXIf", b"tEXt", b"zTXt", b"iTXt", b"Exif\x00")
+
+
+def git(*args: str) -> str:
+    """Output of a git command, or nothing when there is no history yet."""
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), *args], capture_output=True, check=False
+    )
+    return result.stdout.decode("utf-8", "replace")
+
+
+def words() -> list[re.Pattern[str]]:
+    """The private word list, when there is one."""
+    path = os.environ.get("HECS_PRIVATE_WORDS")
+    if not path:
+        return []
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    return [
+        re.compile(rf"(?<![A-Za-z]){re.escape(w.strip())}(?![A-Za-z])", re.I)
+        for w in lines
+        if w.strip()
+    ]
+
+
+def look(line: str, name: str, own: list[re.Pattern[str]]) -> Iterator[str]:
+    """Describe everything suspicious on one line."""
+    if OK in line:
+        return
+    for kind, pattern in PATTERNS.items():
+        if kind == "map coordinates" and name.endswith(NO_COORDINATES):
+            continue
+        for match in pattern.finditer(line):
+            found = match.group(0)
+            if kind == "email address" and SAFE_EMAIL.search(found):
+                continue
+            if name.startswith("tests/") and TEST_ADDRESS.match(found):
+                continue
+            yield f"{kind} ({found[:3]}...)"
+    for number, pattern in enumerate(own, 1):
+        if pattern.search(line):
+            yield f"private word number {number}"
+
+
+def in_files(own: list[re.Pattern[str]]) -> Iterator[str]:
+    """Files git knows about, and new ones it does not ignore."""
+    listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    for name in sorted(filter(None, listed.split("\0"))):
+        path = ROOT / name
+        if not path.is_file():
+            continue
+        for what in look(name, "", own):
+            yield f"{what} in the file name {name}"
+        raw = path.read_bytes()
+        if b"\0" in raw[:8192]:
+            if any(mark in raw for mark in IMAGE_METADATA):
+                yield f"{name}: the image carries hidden metadata"
+            continue
+        for number, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
+            for what in look(line, name, own):
+                yield f"{name}:{number}: {what}"
+
+
+def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
+    """Every line ever added, every message and every author."""
+    commit = name = ""
+    log = git(
+        "log",
+        "--all",
+        "-p",
+        "--no-color",
+        "--format=commit %h%n%an <%ae>%n%cn <%ce>%n%B",
+    )
+    for line in log.splitlines():
+        if line.startswith("commit "):
+            commit, name = line[7:], ""
+        elif line.startswith("+++ "):
+            name = line[6:]
+        elif not name or line.startswith("+"):
+            for what in look(line, name, own):
+                yield f"commit {commit} {name or 'message or author'}: {what}"
+
+
+def main() -> int:
+    """Print what was found. Returns the exit code."""
+    own = words()
+    found = list(dict.fromkeys([*in_files(own), *in_history(own)]))
+    for item in found:
+        print(item)
+    print(f"{len(found)} possible personal details found")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

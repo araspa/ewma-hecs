@@ -1,0 +1,375 @@
+# Inverters and batteries
+
+There are two ways to let HECS work with your battery.
+
+1. **Connect directly.** HECS talks to the inverter over your home network. There is nothing
+   else to install. It knows SolaX, iStore, Huawei, Fronius, Sungrow, Sigenergy, Victron and
+   GoodWe. Start with [Connect your inverter directly](connect.md).
+2. **Through an integration you already use.** HECS presses the same buttons you could press
+   in Home Assistant. Install the integration for your inverter, and check that you can
+   control the battery by hand with it. **The rest of this page is about this way.**
+
+If both are possible, use the one that already works for you. Only one of them should control
+the battery.
+
+> **Tested status.** Every preset on this page was written from the source code and documents of the
+> integration it uses. None has been confirmed on real hardware with this version yet. Follow
+> [Test it safely](#test-it-safely), and please open an issue to say how it went.
+
+## The four things HECS can ask for
+
+| Mode | What it means | When HECS uses it |
+| --- | --- | --- |
+| **Self-use** | The inverter's normal mode. Sun runs the house, spare sun fills the battery, the battery runs the house at night. | Most of the time |
+| **Hold** | The battery does not discharge. The house runs on the grid. | Power is cheap now and dear later, so the battery is worth saving |
+| **Charge** | The battery fills from the grid at a set power. | The sun will not be enough, and this is a cheap time |
+| **Export** | The battery sells to the grid. | Only if you turn on **Sell from the battery**, and only when it pays after losses |
+
+Your battery only needs **self-use** plus one other. HECS plans with whatever yours can do.
+
+## Pick a preset
+
+In the wizard, HECS looks at which integrations you have and suggests a preset. It then
+suggests the right entity for each part. Check every one before you go on.
+
+| Preset | Home Assistant integration | Modes | Sets the charge power | What you pick |
+| --- | --- | --- | --- | --- |
+| Fronius GEN24 or Verto | Fronius Modbus (HACS) | Charge, hold, export | Yes | Storage control mode, grid charge power, grid discharge power (optional) |
+| Fronius GEN24, hold only | Fronius (built in) | Hold | No | Battery discharge power limit, and the switch that turns the limit on |
+| Sungrow SH | Sungrow SHx Modbus package (YAML) | Charge, hold, export | Yes | EMS mode, battery forced charge/discharge, its power |
+| Sigenergy | Sigenergy Local Modbus (HACS) | Charge, hold, export | Yes, with the limits | Remote EMS switch, remote EMS control mode, maximum charging and discharging limits (optional) |
+| SolaX | SolaX Modbus (HACS) | Charge, hold, export | Yes | Remote control power control, active power, autorepeat duration, trigger button |
+| Huawei SUN2000 with LUNA2000 | Huawei Solar (HACS) | Charge, hold, export | Yes | The battery device, maximum discharging power |
+| SolarEdge StorEdge | SolarEdge Modbus (HACS) | Charge, hold, export | Yes, with the limits | Storage control mode, storage command mode, charge and discharge limits (optional) |
+| Tesla Powerwall | Teslemetry, or Tesla Fleet (both built in) | Charge, hold | No | Backup reserve, grid charging switch, operation mode (optional) |
+| Enphase IQ Battery | Enphase Envoy (built in) | Charge, hold | No | Storage mode, charge from grid, reserve battery level |
+| GoodWe ET, EH, ES | GoodWe (built in) | Charge, hold, export | No | Operation mode, depth of discharge |
+| Fox ESS H1, H3, KH | Fox ESS Modbus (HACS) | Charge, hold, export | Yes | Force charge mode, force charge power, force discharge power (optional), minimum charge on grid |
+| Deye, Sunsynk, Sol-Ark | Solarman or Sunsynk (HACS) | Charge, hold | No | The charge level and the charging choice of **all six** programs |
+| Victron ESS | Victron GX (built in) | Charge, hold | Yes | Grid setpoint, maximum charge power, ESS minimum charge |
+| Growatt MIN, MOD, MIC | Growatt Server (built in, cloud) | Charge, hold | No | The inverter device, AC charge switch |
+| Something else | Anything | Whatever you write | If you use it | [Your own actions](#custom-actions) |
+| No control | None | None | | Nothing. HECS only advises. |
+
+Export only appears when the entities that set the export power are there too. Selling without
+a power setting could empty the battery by surprise.
+
+## Notes for each brand
+
+### What happens if Home Assistant stops in the middle
+
+When HECS or Home Assistant stops in the normal way, HECS gives the battery back first. A
+power cut or a crash gives it no chance. What happens then depends on the brand:
+
+- **Goes back by itself:** Huawei charge and export orders last 30 minutes. SolaX orders are
+  sent with a repeat time of 30 minutes. HECS renews orders about every ten minutes.
+- **Stays where it was:** the others keep the last setting until something changes it. When
+  Home Assistant is back, HECS remembers what it ordered and carries on or lets go.
+
+If your Home Assistant often goes down without warning, fix that before you let anything
+control a battery.
+
+### Fronius GEN24 and Verto
+
+- Turn on Modbus TCP in the inverter's own web page, and allow control over Modbus there.
+- This is the full-control choice. **The inverter has no timer in this mode**, so a forced
+  charge goes on until something ends it.
+- The power numbers only exist while their mode is selected. HECS picks the mode first and
+  then waits up to 20 seconds for the number to appear.
+- Do not use time-of-use battery rules in the inverter's web page at the same time.
+
+### Fronius, built-in integration
+
+- Hold only. HECS sets the battery's discharge power limit to zero and turns the limit on.
+- This still helps: it saves the battery for dear hours. It cannot buy cheap power.
+
+### Sungrow
+
+- The well-known Sungrow SHx Modbus package makes these entities with YAML. Copy the whole
+  package, not only the sensors.
+- With this preset, hold uses forced mode with no charge or discharge. While it is on, spare sun
+  goes to the grid, not into the battery. HECS plans holds for times when there is little spare
+  sun. The [direct connection](connect.md) does not have this limit.
+
+### Sigenergy
+
+- HECS turns on remote EMS for an order and off again when it lets go.
+- Hold is *Standby*. The battery neither charges nor discharges.
+- Choose both limit entities if you have them. Without them the battery charges at whatever
+  power it likes.
+
+### SolaX
+
+- Use the *mode 1* remote control entities. They are often hidden by default, so you may have
+  to enable them on the device page.
+
+### Huawei
+
+- This is for iStore too. iStore inverters are made by Huawei.
+- Choose the **battery** device, not the inverter.
+- The Huawei integration needs the installer login to make these settings available. Its own
+  documents explain how.
+
+### SolarEdge
+
+- The storage settings must be switched on in the integration's options.
+- HECS uses *Remote control* as the storage control mode and puts it back to *Maximize self
+  consumption* when it lets go.
+
+### Tesla Powerwall
+
+- HECS charges by allowing grid charging and raising the backup reserve to the target. It
+  holds by setting the reserve to the present charge level.
+- Tesla decides the power. You cannot set it.
+- Some regions and some installations do not allow charging from the grid.
+- HECS uses *Self-consumption*. Do not switch to *Time-Based Control* yourself.
+- When HECS lets go, the backup reserve is set to the **Battery reserve** you chose in HECS, not to
+  the value it had before.
+
+### Enphase
+
+- Charging uses *Full backup* mode with charging from the grid allowed. Enphase decides the
+  power.
+- Changes can take some minutes to reach the battery.
+- When HECS lets go, the reserve is set to the **Battery reserve** you chose in HECS.
+
+### GoodWe
+
+- Charging uses *Eco charge* mode, holding lowers the allowed depth of discharge.
+- HECS does not set the power for the eco modes, so set it once in the integration.
+
+### Fox ESS
+
+- A Modbus connection is needed. The cloud integration cannot do this.
+- When HECS lets go, the minimum charge level is set to the **Battery reserve** you chose in HECS.
+
+### Deye, Sunsynk and Sol-Ark
+
+- These inverters follow six time programs a day. HECS writes the same setting in **all six**,
+  whatever their times are. Write down your own settings first if you want them back.
+- Turn on time-of-use in the inverter, or the programs do nothing.
+
+### Victron
+
+- Needs an ESS set-up. HECS raises the grid setpoint and limits how fast the battery may
+  charge.
+- Set your grid connection limit in HECS correctly. HECS raises the grid setpoint up to that
+  number, 20 kW at most.
+- When HECS lets go, the minimum charge level is set to the **Battery reserve** you chose in HECS.
+
+### Growatt
+
+- For MIN, MOD and MIC inverters, through Growatt's cloud. It can be slow, and it stops
+  working when the cloud does.
+- HECS uses time segment 9 and turns it off when it lets go. Keep segment 9 free.
+
+## Custom actions
+
+If your inverter is not in the list, but you can control it from Home Assistant, choose
+**Something else: I will choose the actions**. You then build a small list of actions for each
+mode, in the same editor as any automation.
+
+- **Self-use is required.** HECS will not take the battery if it cannot give it back.
+- Fill in only the modes you want. HECS plans with those.
+- HECS sends an order again about every ten minutes, so it must be safe to repeat.
+
+You can use these values in your actions:
+
+| Value | Meaning |
+| --- | --- |
+| `{{ mode }}` | `self_use`, `hold`, `charge` or `export` |
+| `{{ power_w }}` | How fast to charge or export, in watts |
+| `{{ power_kw }}` | The same in kilowatts |
+| `{{ target_soc }}` | Charge level to reach, in percent |
+| `{{ soc }}` | Charge level now, in percent |
+| `{{ min_soc }}` | Your lowest allowed level, in percent |
+| `{{ duration_min }}` | 30. Use it if your inverter's order can end by itself. |
+
+**If your inverter has a timer, use it.** Then a forced charge ends by itself if Home
+Assistant disappears.
+
+The entity names in these examples are made up. Replace them with yours.
+
+### AlphaESS
+
+The usual AlphaESS integrations give you switches for forced charge and forced discharge, and
+numbers for power, time and the level to stop at.
+
+Charge:
+
+```yaml
+- action: input_number.set_value
+  target:
+    entity_id: input_number.alphaess_force_charging_power
+  data:
+    value: "{{ power_kw }}"      # use power_w if yours is in watts
+- action: input_number.set_value
+  target:
+    entity_id: input_number.alphaess_force_charging_duration
+  data:
+    value: "{{ duration_min }}"
+- action: input_number.set_value
+  target:
+    entity_id: input_number.alphaess_force_charging_cutoff_soc
+  data:
+    value: "{{ target_soc }}"
+- action: input_boolean.turn_on
+  target:
+    entity_id: input_boolean.alphaess_force_charging
+```
+
+Self-use:
+
+```yaml
+- action: input_boolean.turn_off
+  target:
+    entity_id:
+      - input_boolean.alphaess_force_charging
+      - input_boolean.alphaess_force_discharging
+```
+
+### Solis
+
+Many Solis set-ups charge by a *timed charge* slot with a current in amps. Turn watts into
+amps by dividing by the battery voltage, here 50 V.
+
+Charge:
+
+```yaml
+- action: number.set_value
+  target:
+    entity_id: number.solis_timed_charge_current
+  data:
+    value: "{{ [(power_w / 50) | round(0), 60] | min }}"   # 60 A is this battery's limit
+- action: switch.turn_on
+  target:
+    entity_id:
+      - switch.solis_allow_grid_charge
+      - switch.solis_time_of_use
+```
+
+Set the timed charge slot to run all day first, once, by hand. HECS decides when the switch is
+on.
+
+Self-use:
+
+```yaml
+- action: switch.turn_off
+  target:
+    entity_id:
+      - switch.solis_allow_grid_charge
+      - switch.solis_time_of_use
+```
+
+### Fronius GEN24 with Home Assistant's own Modbus
+
+You can control a GEN24 without any extra integration by writing its SunSpec storage registers
+(the *int + SF* model). Home Assistant counts addresses from zero, so these are one lower than
+in the Fronius table.
+
+| Address | Name | Use |
+| --- | --- | --- |
+| 40348 | StorCtl_Mod | 0 no limits, 2 limit discharging, 3 limit both |
+| 40350 | MinRsvPct | Lowest charge level |
+| 40355 | OutWRte | Discharge limit, 10000 = 100 % |
+| 40356 | InWRte | Charge limit, 10000 = 100 % |
+| 40358 | RvrtTms | Seconds until the inverter drops the limits |
+| 40360 | ChaGriSet | 1 allows charging from the grid |
+
+The limits are a share of the battery's maximum charging power. A *negative* discharge limit
+forces the battery to charge. In the example the maximum is 10000 W, so watts and register
+numbers happen to be equal. Change `10000` in the first line to your own maximum.
+
+Charge:
+
+```yaml
+- variables:
+    raw: "{{ [(power_w / 10000 * 10000) | int, 10000] | min }}"
+- action: modbus.write_register
+  data:
+    hub: gen24
+    slave: 1
+    address: 40360
+    value: [1]
+- action: modbus.write_register
+  data:
+    hub: gen24
+    slave: 1
+    address: 40355
+    value: ["{{ 65536 - raw }}", "{{ raw }}"]
+- action: modbus.write_register
+  data:
+    hub: gen24
+    slave: 1
+    address: 40348
+    value: [3]
+```
+
+Hold:
+
+```yaml
+- action: modbus.write_register
+  data:
+    hub: gen24
+    slave: 1
+    address: 40355
+    value: [0, 10000]
+- action: modbus.write_register
+  data:
+    hub: gen24
+    slave: 1
+    address: 40348
+    value: [2]
+```
+
+Self-use:
+
+```yaml
+- action: modbus.write_register
+  data:
+    hub: gen24
+    slave: 1
+    address: 40355
+    value: [10000, 10000]
+- action: modbus.write_register
+  data:
+    hub: gen24
+    slave: 1
+    address: 40348
+    value: [0]
+```
+
+Writing registers is for people who are comfortable with it. A wrong number goes straight to
+your inverter. Read one register first and check that it matches what the inverter's web page
+says.
+
+## Test it safely
+
+Do this in daylight, while you are home and have half an hour.
+
+1. Finish the wizard and leave **Control** off for a few days. Check that the battery power on
+   the dashboard goes up when the battery charges.
+2. With your inverter's integration, try a charge **by hand** and put it back. If that does
+   not work, HECS cannot do it either.
+3. Turn on **Control**.
+4. Go to **Developer tools > Actions**, choose **HECS: Charge the battery** (`hecs.charge_battery`),
+   set the power to 1 kW and the hours to 0.5, and run it.
+5. Watch the battery power. It should start charging within a minute or two. HECS checks this
+   too. If the battery did not react, the *Health* sensor says so after a few tries.
+6. Press **Back to automatic**. The battery should return to normal.
+7. Look in your inverter's own app and check that everything is back as it was.
+8. If your inverter works, or does not, please open an issue and say so.
+
+## Numbers the wizard needs
+
+- **Size (kWh).** The usable size from the data sheet. HECS uses it until it has measured the
+  real one.
+- **Fastest charge and discharge (kW).** The lower of what the battery and the inverter can do.
+- **Lowest level (%).** The level at which your inverter stops discharging. Use the same number
+  as in the inverter's app.
+
+## Only one boss
+
+Turn off everything else that controls the battery: other automations, other energy managers,
+the smart or AI mode in the battery's app, and any virtual power plant. Two controllers will
+undo each other's work every few minutes.

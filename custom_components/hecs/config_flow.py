@@ -1,0 +1,1812 @@
+"""The set-up wizard, the settings menu, and the forms for cars, loads and plans."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import Any, Literal, cast, override
+
+import probatio as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    OptionsFlow,
+    SubentryFlowResult,
+)
+from homeassistant.const import (
+    PERCENTAGE,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfPower,
+    UnitOfTemperature,
+)
+from homeassistant.core import callback
+from homeassistant.data_entry_flow import FlowHandler
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import selector as sel
+from homeassistant.util.unit_conversion import TemperatureConverter
+
+from . import detect, readings
+from .const import (
+    ALERTS,
+    CONF_AI_TASK,
+    CONF_ALERTS,
+    CONF_ARRAYS,
+    CONF_BASE_RATE,
+    CONF_BATTERY_CHARGE,
+    CONF_BATTERY_DISCHARGE,
+    CONF_BATTERY_FLIP,
+    CONF_BATTERY_LAYOUT,
+    CONF_BATTERY_POWER,
+    CONF_BATTERY_SOC,
+    CONF_CAPACITY,
+    CONF_CAR_KWH,
+    CONF_COOL_TO,
+    CONF_CURRENT,
+    CONF_DAILY_MINUTES,
+    CONF_DEVICE,
+    CONF_DONE,
+    CONF_DRIVER,
+    CONF_ENTITY,
+    CONF_EXPORT_LIMIT,
+    CONF_EXPORT_RATE,
+    CONF_FORECAST_ENTRIES,
+    CONF_FROM,
+    CONF_GRID_EXPORT,
+    CONF_GRID_FLIP,
+    CONF_GRID_IMPORT,
+    CONF_GRID_LAYOUT,
+    CONF_GRID_POWER,
+    CONF_HAS_BATTERY,
+    CONF_HAS_SOLAR,
+    CONF_HEAT_TO,
+    CONF_HOST,
+    CONF_IMPORT_LIMIT,
+    CONF_INDOOR,
+    CONF_INVERTER,
+    CONF_INVERTER_ACTIONS,
+    CONF_INVERTER_ROLES,
+    CONF_KIND,
+    CONF_KW,
+    CONF_LINKS,
+    CONF_LIVE_EXPORT,
+    CONF_LIVE_EXTRA,
+    CONF_LIVE_IMPORT,
+    CONF_LOAD_POWER,
+    CONF_MAX_AMPS,
+    CONF_MAX_CHARGE,
+    CONF_MAX_DISCHARGE,
+    CONF_MIN_AMPS,
+    CONF_MIN_OFF,
+    CONF_MIN_ON,
+    CONF_MIN_SOC,
+    CONF_NAME,
+    CONF_NOTIFY,
+    CONF_OPEN_METEO,
+    CONF_OUTDOOR,
+    CONF_PASSWORD,
+    CONF_PHASES,
+    CONF_PLAN,
+    CONF_PLAN_NAME,
+    CONF_PLAN_TYPE,
+    CONF_PLUGGED,
+    CONF_PORT,
+    CONF_POWER,
+    CONF_PRESENCE,
+    CONF_PRICE_UNIT,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
+    CONF_ROUND_TRIP,
+    CONF_SOC,
+    CONF_SOLAR_LIMIT,
+    CONF_SOLAR_POWER,
+    CONF_SOLAR_STRINGS,
+    CONF_START,
+    CONF_STOP,
+    CONF_STORM,
+    CONF_SUPPLY,
+    CONF_SWITCH,
+    CONF_TO,
+    CONF_TOO_COLD,
+    CONF_TOO_HOT,
+    CONF_TRACKER,
+    CONF_UNIT,
+    CONF_USER,
+    CONF_VOLTS,
+    CONF_WAKE,
+    CONF_WEAR,
+    CONF_WEATHER,
+    CONF_WINDOWS,
+    CONF_WORKDAY,
+    DEFAULT_ALERTS,
+    DOMAIN,
+    KIND_AC,
+    KIND_HOT_WATER,
+    KIND_POOL,
+    KINDS,
+    LAYOUT_NET,
+    LAYOUT_SPLIT,
+    PLAN_FLAT,
+    PLAN_LIVE,
+    PLAN_TOU,
+    SUB_APPLIANCE,
+    SUB_CAR,
+    SUB_LOAD,
+    SUB_PLAN,
+    UNIT_SMALL,
+    UNIT_WHOLE,
+)
+from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from .inverters import CUSTOM, DIRECT, NONE, PRESETS, Role, Step, match_option
+from .link import (
+    DRIVERS,
+    Found,
+    LinkAuthError,
+    LinkConfig,
+    LinkError,
+    Reading,
+    probe,
+    scan,
+)
+from .links import (
+    Links,
+    controllable,
+    covered,
+    home_networks,
+    limits,
+    same_place,
+    to_option,
+    try_out,
+)
+from .meters import Meters, read_meters
+from .plans import TEMPLATES
+
+_LOGGER = logging.getLogger(__name__)
+
+Input = dict[str, Any] | None
+
+AUTO = "auto"  # find out which kind of inverter it is
+PROBE_WITHIN_S = 60
+
+CURRENT_PLAN = "current"
+DOLLARS = {"AUD", "CAD", "CHF", "EUR", "GBP", "NZD", "USD"}
+ARRAY_KEYS = ("kwp", "tilt", "azimuth")
+MAX_ARRAYS = 6
+
+
+# ------------------------------------------------------------------- selectors
+
+
+def _number(
+    low: float,
+    high: float,
+    step: float | Literal["any"] = "any",
+    unit: str | None = None,
+) -> sel.NumberSelector:
+    config = sel.NumberSelectorConfig(
+        min=low, max=high, step=step, mode=sel.NumberSelectorMode.BOX
+    )
+    if unit:
+        config["unit_of_measurement"] = unit
+    return sel.NumberSelector(config)
+
+
+def _entity(
+    *domains: str,
+    device_class: str | list[str] | None = None,
+    units: list[str] | None = None,
+    multiple: bool = False,
+) -> sel.EntitySelector:
+    """An entity picker. With a class and units, either one is enough."""
+    base: dict[str, Any] = {"domain": list(domains)} if domains else {}
+    filters: list[Any] = []
+    if device_class:
+        filters.append({**base, "device_class": device_class})
+    if units:
+        filters.append({**base, "unit_of_measurement": units})
+    if not filters and base:
+        filters.append(base)
+    return sel.EntitySelector(
+        sel.EntitySelectorConfig(filter=filters, multiple=multiple)
+    )
+
+
+def _power(*, multiple: bool = True) -> sel.EntitySelector:
+    units: list[str] = [UnitOfPower.WATT, UnitOfPower.KILO_WATT]
+    return _entity("sensor", device_class="power", units=units, multiple=multiple)
+
+
+def _temperature(other: str, *, multiple: bool = False) -> sel.EntitySelector:
+    """A thermometer, or another kind of entity that knows the temperature."""
+    return sel.EntitySelector(
+        sel.EntitySelectorConfig(
+            filter=[
+                {"domain": "sensor", "device_class": "temperature"},
+                {"domain": other},
+            ],
+            multiple=multiple,
+        )
+    )
+
+
+def _soc() -> sel.EntitySelector:
+    return _entity("sensor", device_class="battery", units=[PERCENTAGE])
+
+
+def _choice(
+    options: list[str], key: str, *, multiple: bool = False, as_list: bool = False
+) -> sel.SelectSelector:
+    """A choice whose labels are in the translations."""
+    return sel.SelectSelector(
+        sel.SelectSelectorConfig(
+            options=options,
+            translation_key=key,
+            multiple=multiple,
+            mode=sel.SelectSelectorMode.LIST
+            if as_list
+            else sel.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _labelled(
+    options: Mapping[str, str], *, multiple: bool = False, custom: bool = False
+) -> sel.SelectSelector:
+    """A choice whose labels are names, which are the same in every language."""
+    return sel.SelectSelector(
+        sel.SelectSelectorConfig(
+            options=[
+                sel.SelectOptionDict(value=value, label=label)
+                for value, label in options.items()
+            ],
+            multiple=multiple,
+            custom_value=custom,
+            mode=sel.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+YES = sel.BooleanSelector()
+PASSWORD = sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD))
+TEXT = sel.TextSelector()
+TIME = sel.TimeSelector()
+ACTIONS = sel.ActionSelector()
+
+
+def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Drop empty answers, so a missing key always means 'not set'."""
+    return {k: v for k, v in data.items() if v not in (None, "", [], {})}
+
+
+def _hhmm(value: Any) -> str:
+    return str(value)[:5]
+
+
+def _kw(value: float | None) -> str:
+    return "no reading" if value is None else f"{value:.2f} kW"
+
+
+# ------------------------------------------------------------------ power plan
+
+
+class PlanSteps(FlowHandler[Any, Any, Any]):
+    """The questions about a power plan. Used for your plan and for comparisons."""
+
+    plan: dict[str, Any]
+    _unit = UNIT_SMALL
+    _drafts: list[dict[str, Any]]
+    _kept: list[dict[str, Any]]
+
+    async def _plan_done(self) -> Any:
+        raise NotImplementedError
+
+    def _shown(self, rate: Any) -> float | None:
+        """A stored price in the unit the person types in."""
+        if rate is None:
+            return None
+        return round(float(rate) * (100 if self._unit == UNIT_SMALL else 1), 4)
+
+    def _stored(self, rate: Any) -> float:
+        return round(float(rate or 0) / (100 if self._unit == UNIT_SMALL else 1), 7)
+
+    def _check_rate(self, rate: Any) -> str | None:
+        """Catch dollars typed as cents, and the other way round."""
+        value = abs(float(rate or 0))
+        if self.hass.config.currency not in DOLLARS:
+            return None
+        if self._unit == UNIT_SMALL and 0 < value < 1:
+            return "price_too_small"
+        if self._unit == UNIT_WHOLE and value > 5:
+            return "price_too_big"
+        return None
+
+    async def async_step_plan(self, user_input: Input = None) -> Any:
+        """Pick a plan to start from."""
+        plan = getattr(self, "plan", {})
+        if user_input is not None:
+            self._unit = user_input[CONF_PRICE_UNIT]
+            choice = user_input["template"]
+            if choice != CURRENT_PLAN:
+                template = TEMPLATES[choice]
+                plan = {
+                    CONF_PLAN_TYPE: template.kind,
+                    CONF_PLAN_NAME: template.name,
+                    CONF_BASE_RATE: template.base
+                    if template.base is not None
+                    else plan.get(CONF_BASE_RATE),
+                    CONF_EXPORT_RATE: template.export,
+                    CONF_SUPPLY: template.supply,
+                    CONF_LIVE_IMPORT: plan.get(CONF_LIVE_IMPORT),
+                    CONF_WINDOWS: [p.draft() for p in template.periods],
+                }
+            self.plan = {**plan, CONF_PRICE_UNIT: self._unit}
+            if self.plan.get(CONF_PLAN_TYPE) == PLAN_LIVE:
+                return await self.async_step_plan_live()
+            return await self.async_step_plan_rates()
+        options = list(TEMPLATES)
+        if plan.get(CONF_PLAN_TYPE):
+            options.insert(0, CURRENT_PLAN)
+        default = options[0] if CURRENT_PLAN in options else "peak_offpeak"
+        unit = plan.get(CONF_PRICE_UNIT, UNIT_SMALL)
+        return self.async_show_form(
+            step_id="plan",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("template", default=default): _choice(
+                        options, "template"
+                    ),
+                    vol.Required(CONF_PRICE_UNIT, default=unit): _choice(
+                        [UNIT_SMALL, UNIT_WHOLE], "price_unit", as_list=True
+                    ),
+                }
+            ),
+        )
+
+    async def async_step_plan_live(self, user_input: Input = None) -> Any:
+        """Prices that come from another integration."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _clean(user_input)
+            if data.get(CONF_BASE_RATE) is None:
+                errors[CONF_BASE_RATE] = "price_needed"
+            elif problem := self._check_rate(data[CONF_BASE_RATE]):
+                errors[CONF_BASE_RATE] = problem
+            if not errors:
+                for key in (
+                    CONF_BASE_RATE,
+                    CONF_EXPORT_RATE,
+                    CONF_SUPPLY,
+                    CONF_LIVE_EXTRA,
+                ):
+                    data[key] = self._stored(data.get(key))
+                self.plan = {
+                    CONF_PLAN_TYPE: PLAN_LIVE,
+                    CONF_PRICE_UNIT: self._unit,
+                    CONF_WINDOWS: [],
+                    **data,
+                }
+                return await self._plan_done()
+        prices = _entity("sensor", "event", "input_number")
+        money = _number(-1000, 100000)
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_PLAN_NAME): TEXT,
+                vol.Required(CONF_LIVE_IMPORT): prices,
+                vol.Optional(CONF_LIVE_EXPORT): prices,
+                vol.Optional(CONF_LIVE_EXTRA): money,
+                vol.Optional(CONF_BASE_RATE): money,
+                vol.Optional(CONF_EXPORT_RATE): money,
+                vol.Optional(CONF_SUPPLY): money,
+            }
+        )
+        return self.async_show_form(
+            step_id="plan_live",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or self._plan_shown()
+            ),
+            errors=errors,
+        )
+
+    def _plan_shown(self) -> dict[str, Any]:
+        shown = dict(self.plan)
+        for key in (CONF_BASE_RATE, CONF_EXPORT_RATE, CONF_SUPPLY, CONF_LIVE_EXTRA):
+            shown[key] = self._shown(shown.get(key))
+        return _clean(shown)
+
+    async def async_step_plan_rates(self, user_input: Input = None) -> Any:
+        """Prices that apply outside any special period."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            for key in (CONF_BASE_RATE, CONF_EXPORT_RATE):
+                if problem := self._check_rate(user_input.get(key)):
+                    errors[key] = problem
+            if user_input.get(CONF_BASE_RATE) is None:
+                errors[CONF_BASE_RATE] = "price_needed"
+            if not errors:
+                self.plan[CONF_PLAN_NAME] = user_input[CONF_PLAN_NAME]
+                for key in (CONF_BASE_RATE, CONF_EXPORT_RATE, CONF_SUPPLY):
+                    self.plan[key] = self._stored(user_input.get(key))
+                self._drafts = list(self.plan.get(CONF_WINDOWS) or ())
+                self._kept = []
+                if self._drafts or self.plan.get(CONF_PLAN_TYPE) == PLAN_TOU:
+                    return await self.async_step_plan_window()
+                return await self._finish_windows()
+        money = _number(-1000, 100000)
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_PLAN_NAME): TEXT,
+                vol.Optional(CONF_BASE_RATE): money,
+                vol.Optional(CONF_EXPORT_RATE): money,
+                vol.Optional(CONF_SUPPLY): money,
+            }
+        )
+        return self.async_show_form(
+            step_id="plan_rates",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or self._plan_shown()
+            ),
+            errors=errors,
+        )
+
+    async def async_step_plan_window(self, user_input: Input = None) -> Any:
+        """One price period at a time."""
+        errors: dict[str, str] = {}
+        extra = not self._drafts  # a period the person is adding
+        if user_input is not None:
+            another = user_input.get("another", False)
+            if not user_input.get("remove"):
+                if user_input.get("rate") is None:
+                    errors["rate"] = "price_needed"
+                elif problem := self._check_rate(user_input["rate"]):
+                    errors["rate"] = problem
+                elif _hhmm(user_input["start"]) == _hhmm(user_input["end"]):
+                    errors["end"] = "same_time"
+                else:
+                    self._kept.append(
+                        {
+                            "name": user_input["name"],
+                            "rate": self._stored(user_input["rate"]),
+                            "start": _hhmm(user_input["start"]),
+                            "end": _hhmm(user_input["end"]),
+                            "days": user_input["days"],
+                            "months": [int(m) for m in user_input.get("months") or ()],
+                            "direction": user_input["direction"],
+                        }
+                    )
+            if not errors:
+                if self._drafts:
+                    self._drafts.pop(0)
+                if self._drafts or another:
+                    return await self.async_step_plan_window()
+                return await self._finish_windows()
+        draft: dict[str, Any] = self._drafts[0] if self._drafts else {}
+        fields: dict[Any, Any] = {
+            vol.Required("name"): TEXT,
+            vol.Optional("rate"): _number(-1000, 100000),
+            vol.Required("start"): TIME,
+            vol.Required("end"): TIME,
+            vol.Required("days", default="all"): _choice(
+                ["all", "weekdays", "weekends"], "days"
+            ),
+            vol.Required("direction", default="import"): _choice(
+                ["import", "export"], "direction"
+            ),
+            vol.Optional("months"): _choice(
+                [str(m) for m in range(1, 13)], "months", multiple=True
+            ),
+        }
+        if not extra or self._kept:
+            fields[vol.Optional("remove", default=False)] = YES
+        if len(self._drafts) <= 1:
+            fields[vol.Optional("another", default=False)] = YES
+        shown = {
+            **draft,
+            "rate": self._shown(draft.get("rate")),
+            "months": [str(m) for m in draft.get("months") or ()],
+        }
+        return self.async_show_form(
+            step_id="plan_window",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(fields),
+                user_input or {k: v for k, v in shown.items() if v is not None},
+            ),
+            errors=errors,
+            description_placeholders={"periods": self._periods()},
+        )
+
+    def _periods(self) -> str:
+        """What has been entered so far, as a Markdown list."""
+        unit = "" if self._unit == UNIT_WHOLE else " (cents or pence)"
+        if not self._kept:
+            return ""
+        rows = (
+            f"- {w['name']}: {w['start']} to {w['end']}, "
+            f"{self._shown(w['rate']):g}{unit}"
+            for w in self._kept
+        )
+        return "\n".join(["So far:", *rows]) + "\n\n"
+
+    async def _finish_windows(self) -> Any:
+        self.plan[CONF_WINDOWS] = self._kept
+        if self._kept:
+            self.plan[CONF_PLAN_TYPE] = PLAN_TOU
+        elif self.plan.get(CONF_PLAN_TYPE) == PLAN_TOU:
+            self.plan[CONF_PLAN_TYPE] = PLAN_FLAT
+        self.plan = {k: v for k, v in self.plan.items() if v is not None}
+        self.plan.pop(CONF_LIVE_IMPORT, None)
+        return await self._plan_done()
+
+
+# ---------------------------------------------------------------- house wizard
+
+
+class HouseSteps(PlanSteps):
+    """Every question about the house. `queue` holds the steps still to come."""
+
+    options: dict[str, Any]
+    queue: list[str]
+    found: dict[str, Any]
+    prefs: dict[str, Any]
+
+    async def _finish(self) -> Any:
+        raise NotImplementedError
+
+    async def _next(self) -> Any:
+        if not self.queue:
+            return await self._finish()
+        step = self.queue.pop(0)
+        return await getattr(self, f"async_step_{step}")()
+
+    def _keep(self, keys: Mapping[Any, Any], data: Mapping[str, Any]) -> None:
+        """Save the answers of one form. Emptied fields are forgotten."""
+        for key in keys:
+            self.options.pop(str(key), None)
+        self.options.update(_clean(data))
+
+    def _form(
+        self,
+        step: str,
+        schema: Any,
+        user_input: Input,
+        errors: dict[str, str],
+        **placeholders: str,
+    ) -> Any:
+        shown = {**self.found, **self.options} if user_input is None else user_input
+        return self.async_show_form(
+            step_id=step,
+            data_schema=self.add_suggested_values_to_schema(schema, shown),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    def _needs_number(self, data: Mapping[str, Any], *keys: str) -> dict[str, str]:
+        """Errors for chosen meters that do not read as a number right now."""
+        return {
+            key: "no_reading"
+            for key in keys
+            for entity_id in data.get(key) or ()
+            if not self._could_be_number(entity_id)
+        }
+
+    def _could_be_number(self, entity_id: str) -> bool:
+        """A number, or a sleeping sensor: many solar meters go quiet at night."""
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return False
+        if state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return True
+        return readings.number(self.hass, entity_id) is not None
+
+    async def _look(self) -> None:
+        """Find answers in what the owner already told Home Assistant."""
+        self.prefs = await detect.energy_preferences(self.hass)
+        self.found = detect.from_energy(self.hass, self.prefs)
+
+    # ------------------------------------------- connecting to an inverter
+
+    _scan: asyncio.Task[list[Found]] | None = None
+    _seen: tuple[Found, ...] = ()
+    _todo: tuple[Found, ...] = ()
+
+    async def async_step_connect(self, user_input: Input = None) -> Any:
+        """Let HECS talk to the inverter itself, or use what is already there."""
+        saved = self.options.get(CONF_LINKS) or ()
+        return self.async_show_menu(
+            step_id="connect",
+            menu_options=[
+                "scan",
+                "address",
+                *(["disconnect"] if saved else []),
+                "connect_done",
+            ],
+            description_placeholders={
+                "connected": "\n".join(
+                    f"- ✅ **{s['model']}** ({s['host']}): "
+                    + ("read and control" if s["modes"] else "read only")
+                    + (f". {note}" if (note := s.get("note")) else "")
+                    for s in saved
+                )
+                or "- ⬜ Nothing yet",
+                "others": detect.other_ways(self.hass),
+            },
+        )
+
+    async def async_step_connect_done(self, user_input: Input = None) -> Any:
+        """On to the next question."""
+        self._after_connect()
+        return await self._next()
+
+    def _after_connect(self) -> None:
+        """Change the questions to come to fit what was found."""
+
+    async def async_step_scan(self, user_input: Input = None) -> Any:
+        """Look for inverters on the home network."""
+        if self._scan is None:
+            networks = await home_networks(self.hass)
+            self._scan = self.hass.async_create_task(
+                scan(networks, self.async_update_progress), "hecs scan"
+            )
+        if not self._scan.done():
+            return self.async_show_progress(
+                step_id="scan", progress_action="scan", progress_task=self._scan
+            )
+        task, self._scan = self._scan, None
+        try:
+            found = task.result()
+        except (LinkError, OSError) as err:
+            _LOGGER.warning("Looking for inverters failed: %s", err)
+            found = []
+        saved = self.options.get(CONF_LINKS) or ()
+        self._seen = tuple(
+            f
+            for f in found
+            if not any(same_place(f.config.as_dict(), other) for other in saved)
+        )
+        return self.async_show_progress_done(
+            next_step_id="devices" if self._seen else "nothing"
+        )
+
+    @callback
+    def async_remove(self) -> None:
+        """Stop looking when the window is closed."""
+        if self._scan is not None:
+            self._scan.cancel()
+
+    async def async_step_nothing(self, user_input: Input = None) -> Any:
+        """The scan found no inverter."""
+        return self.async_show_menu(
+            step_id="nothing", menu_options=["scan", "address", "connect"]
+        )
+
+    async def async_step_devices(self, user_input: Input = None) -> Any:
+        """Choose which of the inverters that were found to use."""
+        names = {
+            str(i): f"{f.model} ({f.config.host})" for i, f in enumerate(self._seen)
+        }
+        # A scan that ends at once hands over the menu choice, not an answer.
+        if user_input is not None and "devices" in user_input:
+            self._todo = tuple(self._seen[int(i)] for i in user_input["devices"])
+            return await self._connect_next()
+        return self.async_show_form(
+            step_id="devices",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("devices", default=list(names)): _labelled(
+                        names, multiple=True
+                    )
+                }
+            ),
+        )
+
+    async def _connect_next(self) -> Any:
+        """Connect to the chosen inverters one by one."""
+        while self._todo:
+            if self._todo[0].needs_login:
+                return await self.async_step_login()
+            error = await self._connect(self._todo[0])
+            if error:
+                return await self.async_step_login(error=error)
+            self._todo = self._todo[1:]
+        return await self.async_step_connect()
+
+    async def _connect(self, found: Found) -> str:
+        """Take a reading and remember the inverter. Returns an error key or ''."""
+        try:
+            reading = await try_out(found.config)
+        except LinkAuthError:
+            return "wrong_login"
+        except (LinkError, TimeoutError, OSError) as err:
+            _LOGGER.warning("%s did not answer: %s", found.model, err)
+            return "no_answer"
+        new = to_option(found, reading)
+        saved = self.options.get(CONF_LINKS) or ()
+        self.options[CONF_LINKS] = [
+            *(s for s in saved if not same_place(s, new)),
+            new,
+        ]
+        return ""
+
+    async def async_step_login(
+        self, user_input: Input = None, *, error: str = ""
+    ) -> Any:
+        """The name and password of one inverter."""
+        found = self._todo[0]
+        errors = {"base": error} if error else {}
+        if user_input is not None:
+            if user_input.get("skip"):
+                self._todo = self._todo[1:]
+                return await self._connect_next()
+            config = replace(
+                found.config,
+                user=user_input.get(CONF_USER, "").strip(),
+                password=user_input.get(CONF_PASSWORD, ""),
+            )
+            result = await self._probe(config)
+            problem = result if isinstance(result, str) else await self._connect(result)
+            if not problem:
+                self._todo = self._todo[1:]
+                return await self._connect_next()
+            errors["base"] = problem
+        driver = DRIVERS.get(found.config.driver)
+        return self.async_show_form(
+            step_id="login",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_USER): sel.TextSelector(),
+                        vol.Optional(CONF_PASSWORD): PASSWORD,
+                        vol.Optional("skip", default=False): YES,
+                    }
+                ),
+                {CONF_USER: (user_input or {}).get(CONF_USER, found.config.user)},
+            ),
+            errors=errors,
+            description_placeholders={
+                "model": found.model,
+                "host": found.config.host,
+                "hint": driver.hint if driver else "",
+            },
+        )
+
+    async def _probe(self, config: LinkConfig) -> Found | str:
+        """What is at this address, or an error key."""
+        try:
+            async with asyncio.timeout(PROBE_WITHIN_S):
+                return await probe(config)
+        except LinkAuthError:
+            return "wrong_login"
+        except (LinkError, TimeoutError, OSError, ValueError) as err:
+            _LOGGER.warning("No inverter at %s: %s", config.host, err)
+            return "no_answer"
+
+    async def async_step_address(self, user_input: Input = None) -> Any:
+        """Connect to an inverter the owner knows the address of."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            result = await self._probe(
+                LinkConfig(
+                    driver=user_input[CONF_DRIVER],
+                    host=user_input[CONF_HOST].strip(),
+                    port=int(user_input.get(CONF_PORT) or 0),
+                    unit=int(user_input.get(CONF_UNIT) or 0),
+                    user=user_input.get(CONF_USER, "").strip(),
+                    password=user_input.get(CONF_PASSWORD, ""),
+                )
+            )
+            if isinstance(result, Found):
+                self._todo = (result,)
+                return await self._connect_next()
+            errors["base"] = result
+        brands = {AUTO: "Work it out for me"} | {
+            d.key: d.name for d in DRIVERS.values()
+        }
+        return self.async_show_form(
+            step_id="address",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Required(CONF_DRIVER, default=AUTO): _labelled(brands),
+                        vol.Required(CONF_HOST): sel.TextSelector(),
+                        vol.Optional(CONF_PORT): _number(1, 65535, 1),
+                        vol.Optional(CONF_UNIT): _number(1, 247, 1),
+                        vol.Optional(CONF_USER): sel.TextSelector(),
+                        vol.Optional(CONF_PASSWORD): PASSWORD,
+                    }
+                ),
+                {k: v for k, v in (user_input or {}).items() if k != CONF_PASSWORD},
+            ),
+            errors=errors,
+        )
+
+    async def async_step_disconnect(self, user_input: Input = None) -> Any:
+        """Forget a direct connection."""
+        saved = self.options.get(CONF_LINKS) or []
+        if user_input is not None:
+            gone = user_input.get("devices") or ()
+            self.options[CONF_LINKS] = [
+                s for i, s in enumerate(saved) if str(i) not in gone
+            ]
+            if self.options.get(CONF_INVERTER) == DIRECT and not controllable(
+                self.options
+            ):
+                self.options[CONF_INVERTER] = NONE
+            return await self.async_step_connect()
+        names = {str(i): f"{s['model']} ({s['host']})" for i, s in enumerate(saved)}
+        return self.async_show_form(
+            step_id="disconnect",
+            data_schema=vol.Schema(
+                {vol.Optional("devices"): _labelled(names, multiple=True)}
+            ),
+        )
+
+    async def async_step_extras(self, user_input: Input = None) -> Any:
+        """Things worth installing first."""
+        if user_input is not None:
+            await self._look()
+            return await self._next()
+        text = detect.checklist(
+            self.hass, solar=bool(self.options.get(CONF_HAS_SOLAR)), prefs=self.prefs
+        )
+        return self.async_show_form(
+            step_id="extras",
+            data_schema=vol.Schema({}),
+            description_placeholders={"checklist": text},
+        )
+
+    async def async_step_grid(self, user_input: Input = None) -> Any:
+        """Where to read the grid meter."""
+        errors: dict[str, str] = {}
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_GRID_LAYOUT, default=LAYOUT_NET): _choice(
+                    [LAYOUT_NET, LAYOUT_SPLIT], "layout", as_list=True
+                ),
+                vol.Optional(CONF_GRID_POWER): _power(),
+                vol.Optional(CONF_GRID_IMPORT): _power(),
+                vol.Optional(CONF_GRID_EXPORT): _power(),
+                vol.Optional(CONF_LOAD_POWER): _power(),
+            }
+        )
+        if user_input is not None:
+            split = user_input[CONF_GRID_LAYOUT] == LAYOUT_SPLIT
+            needed = CONF_GRID_IMPORT if split else CONF_GRID_POWER
+            if not user_input.get(needed) and "grid" not in covered(self.options):
+                errors[needed] = "meter_needed"
+            errors |= self._needs_number(
+                user_input,
+                CONF_GRID_POWER,
+                CONF_GRID_IMPORT,
+                CONF_GRID_EXPORT,
+                CONF_LOAD_POWER,
+            )
+            if not errors:
+                self._keep(schema.schema, user_input)
+                return await self._next()
+        return self._form("grid", schema, user_input, errors)
+
+    async def async_step_solar(self, user_input: Input = None) -> Any:
+        """Where to read the panels."""
+        errors: dict[str, str] = {}
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_SOLAR_POWER): _power(),
+                vol.Optional(CONF_SOLAR_STRINGS): _power(),
+                vol.Optional(CONF_SOLAR_LIMIT): _number(0.5, 500, unit="kW"),
+            }
+        )
+        if user_input is not None:
+            errors = self._needs_number(
+                user_input, CONF_SOLAR_POWER, CONF_SOLAR_STRINGS
+            )
+            if not (user_input.get(CONF_SOLAR_POWER) or "pv" in covered(self.options)):
+                errors[CONF_SOLAR_POWER] = "meter_needed"
+            if not errors:
+                self._keep(schema.schema, user_input)
+                return await self._next()
+        return self._form("solar", schema, user_input, errors)
+
+    async def async_step_battery(self, user_input: Input = None) -> Any:
+        """Where to read the battery, and how big it is."""
+        errors: dict[str, str] = {}
+        direct = {"soc", "battery"} <= covered(self.options) and not any(
+            self.options.get(key)
+            for key in (
+                CONF_BATTERY_SOC,
+                CONF_BATTERY_POWER,
+                CONF_BATTERY_CHARGE,
+                CONF_BATTERY_DISCHARGE,
+            )
+        )
+        meters: dict[Any, Any] = {
+            vol.Required(CONF_BATTERY_SOC): _soc(),
+            vol.Required(CONF_BATTERY_LAYOUT, default=LAYOUT_NET): _choice(
+                [LAYOUT_NET, LAYOUT_SPLIT], "layout", as_list=True
+            ),
+            vol.Optional(CONF_BATTERY_POWER): _power(),
+            vol.Optional(CONF_BATTERY_CHARGE): _power(),
+            vol.Optional(CONF_BATTERY_DISCHARGE): _power(),
+        }
+        schema = vol.Schema(
+            {
+                **({} if direct else meters),
+                # Not Required: Home Assistant would fill in the smallest number.
+                vol.Optional(CONF_CAPACITY): _number(0.5, 1000, unit="kWh"),
+                vol.Optional(CONF_MAX_CHARGE): _number(0.1, 500, unit="kW"),
+                vol.Optional(CONF_MAX_DISCHARGE): _number(0.1, 500, unit="kW"),
+                vol.Required(CONF_MIN_SOC, default=10): _number(0, 95, 1, "%"),
+                vol.Required(CONF_ROUND_TRIP, default=90): _number(50, 100, 1, "%"),
+                vol.Required(CONF_WEAR, default=0): _number(0, 100),
+            }
+        )
+        if user_input is not None:
+            needed: tuple[str, ...] = (CONF_BATTERY_POWER,)
+            if user_input.get(CONF_BATTERY_LAYOUT) == LAYOUT_SPLIT:
+                needed = (CONF_BATTERY_CHARGE, CONF_BATTERY_DISCHARGE)
+            sizes = (CONF_CAPACITY, CONF_MAX_CHARGE, CONF_MAX_DISCHARGE)
+            for key in sizes if direct else (*needed, *sizes):
+                if not user_input.get(key):
+                    errors[key] = "meter_needed"
+            errors |= self._needs_number(
+                user_input,
+                CONF_BATTERY_POWER,
+                CONF_BATTERY_CHARGE,
+                CONF_BATTERY_DISCHARGE,
+            )
+            if not errors:
+                # Typed in cents or pence; stored like every other price.
+                data = {**user_input, CONF_WEAR: user_input[CONF_WEAR] / 100}
+                self._keep(schema.schema, data)
+                return await self._next()
+        if user_input is None:
+            shown = {**self.found, **limits(self.options), **self.options}
+            shown[CONF_WEAR] = round(float(shown.get(CONF_WEAR) or 0) * 100, 4)
+            return self._form("battery", schema, shown, errors)
+        return self._form("battery", schema, user_input, errors)
+
+    async def async_step_check(self, user_input: Input = None) -> Any:
+        """Show the live readings, so a wrong sign is caught before it matters."""
+        net_grid = (
+            bool(self.options.get(CONF_GRID_POWER))
+            and self.options.get(CONF_GRID_LAYOUT) == LAYOUT_NET
+        )
+        net_battery = (
+            bool(self.options.get(CONF_HAS_BATTERY))
+            and bool(self.options.get(CONF_BATTERY_POWER))
+            and self.options.get(CONF_BATTERY_LAYOUT) == LAYOUT_NET
+        )
+        flips = [
+            key
+            for key, wanted in (
+                (CONF_GRID_FLIP, net_grid),
+                (CONF_BATTERY_FLIP, net_battery),
+            )
+            if wanted
+        ]
+        if user_input is not None:
+            changed = False
+            for key in flips:
+                value = bool(user_input.get(key))
+                changed = changed or value != bool(self.options.get(key))
+                self.options[key] = value
+            if not changed:
+                return await self._next()
+        else:
+            for key in flips:
+                self.options.setdefault(key, bool(self.found.get(key, False)))
+        return self.async_show_form(
+            step_id="check",
+            data_schema=vol.Schema(
+                {vol.Optional(k, default=self.options[k]): YES for k in flips}
+            ),
+            description_placeholders={
+                "readings": self._readings(await self._link_reading())
+            },
+        )
+
+    async def _link_reading(self) -> Reading | None:
+        """One reading of the direct connections."""
+        links = Links(self.options)
+        try:
+            return await links.async_read()
+        finally:
+            await links.async_close()
+
+    def _readings(self, link: Reading | None) -> str:
+        """The house right now in words, as a Markdown list."""
+        m = read_meters(self.hass, self.options, link)
+        lines = []
+        if m.grid_in is None or m.grid_out is None:
+            lines.append("- **Grid**: no reading right now")
+        elif m.grid_out > m.grid_in:
+            lines.append(f"- **Grid**: selling {_kw(m.grid_out)}")
+        else:
+            lines.append(f"- **Grid**: buying {_kw(m.grid_in)}")
+        if self.options.get(CONF_HAS_SOLAR):
+            lines.append(f"- **Solar**: making {_kw(m.pv)}")
+        if self.options.get(CONF_HAS_BATTERY):
+            level = "unknown" if m.soc is None else f"{m.soc:.0f}%"
+            if m.batt_in is None or m.batt_out is None:
+                lines.append(f"- **Battery**: {level}, no power reading right now")
+            elif m.batt_out > m.batt_in:
+                lines.append(f"- **Battery**: {level}, giving out {_kw(m.batt_out)}")
+            else:
+                lines.append(f"- **Battery**: {level}, filling at {_kw(m.batt_in)}")
+        lines.append(f"- **House**: using {_kw(m.load)}")
+        if self._sums_wrong(m):
+            lines.append(
+                "\n⚠️ These numbers do not add up to a house that uses power. "
+                "One of the boxes below probably needs to change."
+            )
+        return "\n".join(lines)
+
+    @staticmethod
+    def _sums_wrong(m: Meters) -> bool:
+        if None in (m.pv, m.grid_in, m.grid_out, m.batt_in, m.batt_out):
+            return False
+        into = (m.pv or 0) + (m.grid_in or 0) + (m.batt_out or 0)
+        return into - (m.grid_out or 0) - (m.batt_in or 0) < -0.1
+
+    async def async_step_forecast(self, user_input: Input = None) -> Any:
+        """The panels, and which forecasts to trust."""
+        errors: dict[str, str] = {}
+        entries = await detect.forecast_entries(self.hass)
+        names = {e.entry_id: await detect.label(self.hass, e) for e in entries}
+        arrays = [dict(a) for a in self.options.get(CONF_ARRAYS) or ()]
+        fields: dict[Any, Any] = {
+            vol.Required(CONF_OPEN_METEO, default=True): YES,
+        }
+        if names:
+            fields[vol.Optional(CONF_FORECAST_ENTRIES)] = _labelled(
+                names, multiple=True
+            )
+        fields |= {
+            vol.Optional("kwp"): _number(0.1, 500, unit="kWp"),
+            vol.Required("tilt", default=22): _number(0, 90, 1, "°"),
+            vol.Required(
+                "azimuth", default=0 if self.hass.config.latitude < 0 else 180
+            ): _number(0, 360, 1, "°"),
+            vol.Optional("more_panels", default=len(arrays) > 1): YES,
+        }
+        if user_input is not None:
+            picked = user_input.get(CONF_FORECAST_ENTRIES) or []
+            if not user_input[CONF_OPEN_METEO] and not picked:
+                errors["base"] = "forecast_needed"
+            elif user_input[CONF_OPEN_METEO] and not user_input.get("kwp"):
+                errors["kwp"] = "size_needed"
+            else:
+                self.options[CONF_OPEN_METEO] = user_input[CONF_OPEN_METEO]
+                self.options[CONF_FORECAST_ENTRIES] = picked
+                first = self._array(user_input, 1)
+                self.options[CONF_ARRAYS] = [first, *arrays[1:]] if first else []
+                if first and user_input.get("more_panels"):
+                    self._index = 1
+                    return await self.async_step_panels()
+                self.options[CONF_ARRAYS] = self.options[CONF_ARRAYS][:1]
+                return await self._next()
+            shown = user_input
+        else:
+            known = set(names)
+            wanted = {**self.found, **self.options}.get(CONF_FORECAST_ENTRIES)
+            shown = {
+                CONF_OPEN_METEO: self.options.get(CONF_OPEN_METEO, True),
+                CONF_FORECAST_ENTRIES: [
+                    e for e in (names if wanted is None else wanted) if e in known
+                ],
+                **(arrays[0] if arrays else {}),
+            }
+        return self._form("forecast", vol.Schema(fields), shown, errors)
+
+    _index = 1
+
+    @staticmethod
+    def _array(data: Mapping[str, Any], number: int) -> dict[str, Any] | None:
+        if not data.get("kwp"):
+            return None
+        return {
+            "name": f"Panels {number}",
+            **{key: float(data[key]) for key in ARRAY_KEYS},
+        }
+
+    async def async_step_panels(self, user_input: Input = None) -> Any:
+        """Another group of panels with its own tilt and direction."""
+        arrays = self.options[CONF_ARRAYS]
+        if user_input is not None:
+            array = self._array(user_input, self._index + 1)
+            arrays[self._index : self._index + 1] = [array] if array else []
+            if array:
+                self._index += 1
+            if user_input.get("more_panels") and array and self._index < MAX_ARRAYS:
+                return await self.async_step_panels()
+            del arrays[self._index :]
+            return await self._next()
+        schema = vol.Schema(
+            {
+                vol.Optional("kwp"): _number(0.1, 500, unit="kWp"),
+                vol.Required("tilt", default=22): _number(0, 90, 1, "°"),
+                vol.Required("azimuth", default=90): _number(0, 360, 1, "°"),
+                vol.Optional("more_panels", default=len(arrays) > self._index + 1): YES,
+            }
+        )
+        shown = arrays[self._index] if self._index < len(arrays) else {}
+        return self._form(
+            "panels", schema, dict(shown), {}, number=str(self._index + 1)
+        )
+
+    async def async_step_inverter(self, user_input: Input = None) -> Any:
+        """Who controls the battery."""
+        detected = detect.detect_preset(self.hass)
+        if user_input is not None:
+            choice = user_input[CONF_INVERTER]
+            if choice != self.options.get(CONF_INVERTER):
+                self.options.pop(CONF_INVERTER_ROLES, None)
+            self.options[CONF_INVERTER] = choice
+            if choice == CUSTOM:
+                return await self.async_step_inverter_actions()
+            if choice not in (NONE, DIRECT):
+                return await self.async_step_inverter_entities()
+            self.options.pop(CONF_INVERTER_ROLES, None)
+            return await self._next()
+        names = {NONE: "Just watch: do not control my battery"}
+        direct = controllable(self.options)
+        if direct:
+            names[DIRECT] = "The inverter HECS is connected to"
+        names |= {p.key: p.name for p in PRESETS.values()}
+        default = self.options.get(CONF_INVERTER) or (
+            DIRECT if direct else detected or NONE
+        )
+        return self.async_show_form(
+            step_id="inverter",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_INVERTER, default=default): _labelled(names)}
+            ),
+            description_placeholders={
+                "detected": PRESETS[detected].name if detected else "nothing"
+            },
+        )
+
+    @staticmethod
+    def _role_selector(role: Role, integration: str) -> Any:
+        if role.domains == ("device",):
+            return sel.DeviceSelector(sel.DeviceSelectorConfig(integration=integration))
+        return _entity(*role.domains, multiple=role.multiple)
+
+    async def async_step_inverter_entities(self, user_input: Input = None) -> Any:
+        """The entities the chosen preset works with."""
+        preset = PRESETS[self.options[CONF_INVERTER]]
+        errors: dict[str, str] = {}
+        problem = ""
+        if user_input is not None:
+            roles = _clean(user_input)
+            for step in (s for steps in preset.modes.values() for s in steps):
+                if not isinstance(step, Step) or not isinstance(step.value, tuple):
+                    continue
+                for entity_id in cv.ensure_list(roles.get(step.role)):
+                    state = self.hass.states.get(entity_id)
+                    options = state.attributes.get("options") if state else None
+                    if options and match_option(options, step.value) is None:
+                        errors[step.role] = "wrong_options"
+                        problem = (
+                            "\n\nOption names HECS looked for and did not find: "
+                            + " / ".join(step.value)
+                        )
+            if not errors:
+                self.options[CONF_INVERTER_ROLES] = roles
+                self.options.pop(CONF_INVERTER_ACTIONS, None)
+                return await self._next()
+        guess = detect.guess_roles(self.hass, preset)
+        saved = self.options.get(CONF_INVERTER_ROLES) or {}
+        schema = vol.Schema(
+            {
+                (vol.Optional if role.optional else vol.Required)(
+                    role.key
+                ): self._role_selector(role, preset.integration)
+                for role in preset.roles
+            }
+        )
+        return self.async_show_form(
+            step_id="inverter_entities",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or {**guess, **saved}
+            ),
+            errors=errors,
+            description_placeholders={
+                "inverter": preset.name,
+                "modes": ", ".join(
+                    {
+                        CHARGE: "fill from the grid",
+                        HOLD: "hold",
+                        EXPORT: "sell to the grid",
+                        SELF_USE: "normal",
+                    }[m]
+                    for m in preset.modes
+                ),
+                "wanted": problem,
+            },
+        )
+
+    async def async_step_inverter_actions(self, user_input: Input = None) -> Any:
+        """The owner's own actions for each mode."""
+        errors: dict[str, str] = {}
+        modes = (SELF_USE, HOLD, CHARGE, EXPORT)
+        if user_input is not None:
+            actions = _clean(user_input)
+            errors = _bad_actions(actions)
+            if actions and not actions.get(SELF_USE):
+                errors[SELF_USE] = "way_back_needed"
+            if not actions:
+                errors["base"] = "actions_needed"
+            if not errors:
+                self.options[CONF_INVERTER_ACTIONS] = actions
+                self.options.pop(CONF_INVERTER_ROLES, None)
+                return await self._next()
+        return self.async_show_form(
+            step_id="inverter_actions",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Optional(mode): ACTIONS for mode in modes}),
+                user_input or self.options.get(CONF_INVERTER_ACTIONS) or {},
+            ),
+            errors=errors,
+        )
+
+    async def async_step_plan(self, user_input: Input = None) -> Any:
+        """Your power plan, starting from what is already known."""
+        if user_input is None:
+            known: dict[str, Any] = {
+                k: self.found[k]
+                for k in (CONF_BASE_RATE, CONF_LIVE_IMPORT)
+                if k in self.found
+            }
+            self.plan = {**known, **(self.options.get(CONF_PLAN) or {})}
+        return await super().async_step_plan(user_input)
+
+    @override
+    async def _plan_done(self) -> Any:
+        self.options[CONF_PLAN] = self.plan
+        return await self._next()
+
+    async def async_step_house(self, user_input: Input = None) -> Any:
+        """The building, the weather and the limits of the connection."""
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_WEATHER): _entity("weather"),
+                vol.Optional(CONF_OUTDOOR): _temperature("weather"),
+                vol.Optional(CONF_INDOOR): _temperature("climate", multiple=True),
+                vol.Optional(CONF_WORKDAY): _entity("binary_sensor"),
+                vol.Optional(CONF_PRESENCE): _entity(
+                    "zone", "group", "person", "binary_sensor", "input_boolean"
+                ),
+                vol.Optional(CONF_STORM): _entity("binary_sensor", "input_boolean"),
+                vol.Optional(CONF_IMPORT_LIMIT): _number(1, 500, unit="kW"),
+                vol.Optional(CONF_EXPORT_LIMIT): _number(0, 500, unit="kW"),
+            }
+        )
+        if user_input is not None:
+            self._keep(schema.schema, user_input)
+            return await self._next()
+        guess = {
+            CONF_WEATHER: detect.first_entity(self.hass, "weather"),
+            CONF_WORKDAY: detect.first_entity(self.hass, "binary_sensor", "workday"),
+        }
+        first = not isinstance(self, OptionsFlow)
+        shown = {**_clean(guess), **self.options} if first else self.options
+        return self._form("house", schema, dict(shown), {})
+
+    async def async_step_alerts(self, user_input: Input = None) -> Any:
+        """Who to tell, about what, and when not to."""
+        skip = {"send_message", "persistent_notification", "notify"}
+        targets = {
+            f"notify.{name}": name.replace("_", " ").capitalize()
+            for name in sorted(self.hass.services.async_services_for_domain("notify"))
+            if name not in skip
+        } | {
+            state.entity_id: state.name
+            for state in self.hass.states.async_all("notify")
+        }
+        targets |= {
+            t: t for t in self.options.get(CONF_NOTIFY) or () if t not in targets
+        }
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_NOTIFY): _labelled(
+                    targets, multiple=True, custom=True
+                ),
+                vol.Optional(CONF_ALERTS): _choice(
+                    list(ALERTS), "alerts", multiple=True, as_list=True
+                ),
+                vol.Required(CONF_QUIET_START, default="21:30:00"): TIME,
+                vol.Required(CONF_QUIET_END, default="06:30:00"): TIME,
+                vol.Optional(CONF_AI_TASK): _entity("ai_task"),
+            }
+        )
+        if user_input is not None:
+            self._keep(schema.schema, user_input)
+            self.options[CONF_ALERTS] = user_input.get(CONF_ALERTS) or []
+            for key in (CONF_QUIET_START, CONF_QUIET_END):
+                self.options[key] = _hhmm(user_input[key])
+            return await self._next()
+        shown = {CONF_ALERTS: DEFAULT_ALERTS, **self.options}
+        return self._form("alerts", schema, shown, {})
+
+
+def _bad_actions(actions: Mapping[str, Any]) -> dict[str, str]:
+    """Errors for action lists that Home Assistant would refuse to run."""
+    errors = {}
+    for key, sequence in actions.items():
+        try:
+            cv.SCRIPT_SCHEMA(sequence)
+        except vol.Invalid:
+            errors[key] = "bad_actions"
+    return errors
+
+
+def _add_parts(options: dict[str, Any]) -> set[str]:
+    """Tick solar and battery when a connected inverter has them. Returns the new."""
+    reads = covered(options)
+    new = {
+        key
+        for key, quantity in ((CONF_HAS_SOLAR, "pv"), (CONF_HAS_BATTERY, "soc"))
+        if quantity in reads and not options.get(key)
+    }
+    options.update(dict.fromkeys(new, True))
+    return new
+
+
+def _steps_for(options: Mapping[str, Any], *, first: bool = False) -> list[str]:
+    """Every question that fits what the house has.
+
+    The first time, skip the meters that a direct connection already reads.
+    """
+    solar, battery = options.get(CONF_HAS_SOLAR), options.get(CONF_HAS_BATTERY)
+    known = covered(options) if first else set()
+    return [
+        *(["grid"] if "grid" not in known else []),
+        *(["solar"] if solar and "pv" not in known else []),
+        *(["battery"] if battery else []),
+        "check",
+        *(["forecast"] if solar else []),
+        *(["inverter"] if battery else []),
+        "plan",
+        "house",
+        "alerts",
+    ]
+
+
+class HecsConfigFlow(HouseSteps, ConfigFlow, domain=DOMAIN):
+    """First-time set-up."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        """Start with a blank sheet."""
+        self.options = {}
+        self.queue = []
+        self.found = {}
+        self.prefs = {}
+        self.plan = {}
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> HecsOptionsFlow:
+        """The settings menu."""
+        return HecsOptionsFlow()
+
+    @classmethod
+    @callback
+    @override
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Things there can be several of."""
+        return {
+            SUB_CAR: CarFlow,
+            SUB_LOAD: LoadFlow,
+            SUB_APPLIANCE: ApplianceFlow,
+            SUB_PLAN: PlanFlow,
+        }
+
+    async def async_step_user(self, user_input: Input = None) -> ConfigFlowResult:
+        """What the house has."""
+        if user_input is not None:
+            self.options.update(user_input)
+            solar_or_battery = any(user_input.values())
+            self.queue = ["connect"] if solar_or_battery else self._questions()
+            return cast("ConfigFlowResult", await self._next())
+        await self._look()
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(key, default=bool(self.found.get(key, True))): YES
+                    for key in (CONF_HAS_SOLAR, CONF_HAS_BATTERY)
+                }
+            ),
+        )
+
+    @override
+    def async_show_form(self, **form: Any) -> ConfigFlowResult:
+        """Label the button Next until the last page."""
+        if form["step_id"] != "alerts":
+            form["last_step"] = False
+        return super().async_show_form(**form)
+
+    def _questions(self) -> list[str]:
+        return ["extras", *_steps_for(self.options, first=True)]
+
+    @override
+    def _after_connect(self) -> None:
+        _add_parts(self.options)
+        self.queue = self._questions()
+
+    @override
+    async def _finish(self) -> ConfigFlowResult:
+        return self.async_create_entry(title="HECS", data={}, options=self.options)
+
+
+class HecsOptionsFlow(HouseSteps, OptionsFlow):
+    """Change any answer later, one section at a time."""
+
+    def __init__(self) -> None:
+        """Nothing is loaded until the menu opens."""
+        self.options = {}
+        self.queue = []
+        self.found = {}
+        self.prefs = {}
+        self.plan = {}
+
+    async def async_step_init(self, user_input: Input = None) -> ConfigFlowResult:
+        """The menu."""
+        self.options = {**self.config_entry.options}
+        menu = [s for s in _steps_for(self.options) if s != "check"]
+        return cast(
+            "ConfigFlowResult",
+            self.async_show_menu(
+                step_id="init", menu_options=["parts", "connect", *menu]
+            ),
+        )
+
+    async def async_step_parts(self, user_input: Input = None) -> ConfigFlowResult:
+        """Solar or a battery added since the first set-up."""
+        keys = (CONF_HAS_SOLAR, CONF_HAS_BATTERY)
+        if user_input is not None:
+            new = {k for k in keys if user_input[k] and not self.options.get(k)}
+            self.options.update(user_input)
+            self._ask_about(new)
+            return cast("ConfigFlowResult", await self._next())
+        schema = vol.Schema(
+            {vol.Required(k, default=bool(self.options.get(k))): YES for k in keys}
+        )
+        return cast(
+            "ConfigFlowResult",
+            self.async_show_form(step_id="parts", data_schema=schema),
+        )
+
+    def _ask_about(self, new: set[str]) -> None:
+        if CONF_HAS_SOLAR in new:
+            self.queue += ["solar", "forecast"]
+        if CONF_HAS_BATTERY in new:
+            self.queue += ["battery", "check", "inverter"]
+
+    @override
+    def _after_connect(self) -> None:
+        """Questions about new parts, or only who controls the battery."""
+        new = _add_parts(self.options)
+        self._ask_about(new)
+        if not new and controllable(self.options):
+            self.queue = ["inverter"]
+
+    @override
+    async def _link_reading(self) -> Reading | None:
+        """Most inverters talk to one program at a time, so ask HECS if it runs."""
+        hub = getattr(self.config_entry, "runtime_data", None)
+        if hub and hub.links.saved == list(self.options.get(CONF_LINKS) or ()):
+            return cast("Reading | None", hub.links.reading)
+        return await super()._link_reading()
+
+    @override
+    async def async_step_grid(self, user_input: Input = None) -> Any:
+        """The grid meter, then look at the readings again."""
+        if user_input is None:
+            self.queue = ["check"]
+        return await super().async_step_grid(user_input)
+
+    @override
+    async def async_step_battery(self, user_input: Input = None) -> Any:
+        """The battery, then look at the readings again."""
+        if user_input is None and "check" not in self.queue:
+            self.queue = ["check"]
+        return await super().async_step_battery(user_input)
+
+    @override
+    async def _finish(self) -> ConfigFlowResult:
+        return cast("ConfigFlowResult", self.async_create_entry(data=self.options))
+
+
+# ------------------------------------------------- cars, loads, appliances, plans
+
+
+class _Part(ConfigSubentryFlow):
+    """Shared by the small forms."""
+
+    data: dict[str, Any]
+
+    def __init__(self) -> None:
+        self.data = {}
+
+    def _save(self, data: dict[str, Any], title: str) -> SubentryFlowResult:
+        if self.source == "reconfigure":
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                data=data,
+            )
+        return self.async_create_entry(title=title, data=data)
+
+    def _load(self) -> None:
+        self.data = dict(self._get_reconfigure_subentry().data)
+
+
+class CarFlow(_Part):
+    """Add or change a car."""
+
+    async def async_step_user(self, user_input: Input = None) -> SubentryFlowResult:
+        """A name, and the device to look for entities on."""
+        if user_input is not None:
+            devices = user_input.get(CONF_DEVICE) or []
+            self.data = {
+                **detect.guess_car(self.hass, devices),
+                CONF_NAME: user_input[CONF_NAME],
+            }
+            return await self.async_step_charger()
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_NAME): TEXT,
+                    vol.Optional(CONF_DEVICE): sel.DeviceSelector(
+                        sel.DeviceSelectorConfig(multiple=True)
+                    ),
+                }
+            ),
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: Input = None
+    ) -> SubentryFlowResult:
+        """Change an existing car."""
+        self._load()
+        return await self.async_step_charger()
+
+    async def async_step_charger(self, user_input: Input = None) -> SubentryFlowResult:
+        """How to read, start, stop and slow the charger."""
+        errors: dict[str, str] = {}
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME): TEXT,
+                vol.Required(CONF_CAR_KWH, default=60): _number(5, 300, unit="kWh"),
+                vol.Optional(CONF_PLUGGED): _entity(
+                    "binary_sensor", "sensor", "input_boolean"
+                ),
+                vol.Optional(CONF_SWITCH): _entity("switch", "input_boolean"),
+                vol.Optional(CONF_CURRENT): _entity("number", "input_number"),
+                vol.Required(CONF_MIN_AMPS, default=6): _number(1, 32, 1, "A"),
+                vol.Required(CONF_MAX_AMPS, default=32): _number(1, 80, 1, "A"),
+                vol.Required(CONF_PHASES, default="1"): _choice(["1", "3"], "phases"),
+                vol.Required(CONF_VOLTS, default=230): _number(100, 260, 1, "V"),
+                vol.Optional(CONF_POWER): _power(multiple=False),
+                vol.Optional(CONF_SOC): _soc(),
+                vol.Optional(CONF_TRACKER): _entity(
+                    "device_tracker", "binary_sensor", "person"
+                ),
+                vol.Optional(CONF_WAKE): _entity("button", "input_button"),
+                vol.Optional(CONF_START): ACTIONS,
+                vol.Optional(CONF_STOP): ACTIONS,
+            }
+        )
+        if user_input is not None:
+            data = _clean(user_input)
+            errors = _bad_actions(
+                {k: data[k] for k in (CONF_START, CONF_STOP) if k in data}
+            )
+            if data[CONF_MIN_AMPS] > data[CONF_MAX_AMPS]:
+                errors[CONF_MIN_AMPS] = "min_above_max"
+            if bool(data.get(CONF_START)) != bool(data.get(CONF_STOP)):
+                errors[CONF_STOP] = "both_actions"
+            if not (data.get(CONF_PLUGGED) or data.get(CONF_POWER)):
+                errors[CONF_PLUGGED] = "plug_needed"
+            if not errors:
+                data[CONF_PHASES] = int(data[CONF_PHASES])
+                return self._save(data, data[CONF_NAME])
+        shown = dict(self.data)
+        if CONF_PHASES in shown:
+            shown[CONF_PHASES] = str(shown[CONF_PHASES])
+        return self.async_show_form(
+            step_id="charger",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or shown
+            ),
+            errors=errors,
+        )
+
+
+LOAD_DEFAULTS: dict[str, dict[str, Any]] = {
+    KIND_POOL: {CONF_KW: 1.0, CONF_DAILY_MINUTES: 240, CONF_MIN_ON: 30},
+    KIND_HOT_WATER: {CONF_KW: 3.0, CONF_DAILY_MINUTES: 120, CONF_MIN_ON: 15},
+    KIND_AC: {CONF_KW: 2.0, CONF_MIN_ON: 20, CONF_MIN_OFF: 10},
+}
+
+
+class LoadFlow(_Part):
+    """Add or change something that can run when there is spare sun."""
+
+    async def async_step_user(self, user_input: Input = None) -> SubentryFlowResult:
+        """What it is."""
+        if user_input is not None:
+            self.data = {**LOAD_DEFAULTS.get(user_input[CONF_KIND], {}), **user_input}
+            return await self.async_step_details()
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_NAME): TEXT,
+                    vol.Required(CONF_KIND, default=KIND_POOL): _choice(
+                        list(KINDS), "kind", as_list=True
+                    ),
+                }
+            ),
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: Input = None
+    ) -> SubentryFlowResult:
+        """Change an existing load."""
+        self._load()
+        return await self.async_step_details()
+
+    def _degrees(self, celsius: float) -> float:
+        unit = self.hass.config.units.temperature_unit
+        return round(TemperatureConverter.convert(celsius, "°C", unit), 1)
+
+    async def async_step_details(self, user_input: Input = None) -> SubentryFlowResult:
+        """How to switch it and when it may run. Air-con has its own form."""
+        if self.data[CONF_KIND] == KIND_AC:
+            return await self.async_step_aircon(user_input)
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME): TEXT,
+                vol.Required(CONF_ENTITY): _entity(
+                    "switch", "input_boolean", "light", "water_heater", "fan"
+                ),
+                vol.Required(CONF_KW, default=1): _number(0.05, 50, unit="kW"),
+                vol.Optional(CONF_POWER): _power(multiple=False),
+                vol.Required(CONF_DAILY_MINUTES, default=0): _number(0, 1440, 1, "min"),
+                vol.Required(CONF_FROM, default="00:00:00"): TIME,
+                vol.Required(CONF_TO, default="00:00:00"): TIME,
+                vol.Required(CONF_MIN_ON, default=15): _number(1, 480, 1, "min"),
+                vol.Required(CONF_MIN_OFF, default=10): _number(1, 480, 1, "min"),
+                vol.Optional(CONF_DONE): _entity("binary_sensor", "input_boolean"),
+            }
+        )
+        if user_input is not None:
+            return self._save_load(user_input)
+        return self.async_show_form(
+            step_id="details",
+            data_schema=self.add_suggested_values_to_schema(schema, self.data),
+        )
+
+    async def async_step_aircon(self, user_input: Input = None) -> SubentryFlowResult:
+        """Comfort limits for pre-cooling and pre-heating."""
+        errors: dict[str, str] = {}
+        unit = self.hass.config.units.temperature_unit
+        ends = (32, 110) if unit == UnitOfTemperature.FAHRENHEIT else (5, 40)
+        degrees = _number(*ends, 0.5, unit)
+        comfort = {
+            CONF_COOL_TO: 22.0,
+            CONF_TOO_HOT: 26.0,
+            CONF_HEAT_TO: 21.0,
+            CONF_TOO_COLD: 18.0,
+        }
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME): TEXT,
+                vol.Required(CONF_ENTITY): _entity("climate", "switch"),
+                vol.Required(CONF_KW, default=2): _number(0.05, 50, unit="kW"),
+                vol.Optional(CONF_POWER): _power(multiple=False),
+                **{vol.Required(key): degrees for key in comfort},
+                vol.Required(CONF_FROM, default="00:00:00"): TIME,
+                vol.Required(CONF_TO, default="00:00:00"): TIME,
+                vol.Required(CONF_MIN_ON, default=20): _number(1, 480, 1, "min"),
+                vol.Required(CONF_MIN_OFF, default=10): _number(1, 480, 1, "min"),
+            }
+        )
+        if user_input is not None:
+            low = user_input[CONF_TOO_COLD] < user_input[CONF_HEAT_TO]
+            high = user_input[CONF_COOL_TO] < user_input[CONF_TOO_HOT]
+            if not low or not high:
+                errors["base"] = "comfort_order"
+            else:
+                data = dict(user_input)
+                for key in comfort:
+                    data[key] = round(
+                        TemperatureConverter.convert(data[key], unit, "°C"), 2
+                    )
+                return self._save_load(data)
+        shown = {**self.data}
+        for key, value in comfort.items():
+            shown[key] = self._degrees(float(shown.get(key, value)))
+        return self.async_show_form(
+            step_id="aircon",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or shown
+            ),
+            errors=errors,
+        )
+
+    def _save_load(self, user_input: Mapping[str, Any]) -> SubentryFlowResult:
+        data = _clean(user_input)
+        data[CONF_KIND] = self.data[CONF_KIND]
+        for key in (CONF_FROM, CONF_TO):
+            data[key] = _hhmm(data[key])
+        return self._save(data, data[CONF_NAME])
+
+
+class ApplianceFlow(_Part):
+    """Add or change an appliance whose running cost you want to know."""
+
+    async def async_step_user(self, user_input: Input = None) -> SubentryFlowResult:
+        """A name and a power sensor."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if readings.power(self.hass, [user_input[CONF_POWER]]) is None:
+                errors[CONF_POWER] = "no_reading"
+            else:
+                return self._save(dict(user_input), user_input[CONF_NAME])
+        return self.async_show_form(
+            step_id="user" if self.source != "reconfigure" else "reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Required(CONF_NAME): TEXT,
+                        vol.Required(CONF_POWER): _power(multiple=False),
+                    }
+                ),
+                user_input or self.data,
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: Input = None
+    ) -> SubentryFlowResult:
+        """Change an existing appliance."""
+        self._load()
+        return await self.async_step_user(user_input)
+
+
+class PlanFlow(PlanSteps, _Part):
+    """Add or change a plan to compare yours with."""
+
+    def __init__(self) -> None:
+        """Start without a plan."""
+        super().__init__()
+        self.plan = {}
+
+    async def async_step_user(self, user_input: Input = None) -> SubentryFlowResult:
+        """Straight to the plan questions."""
+        return cast("SubentryFlowResult", await self.async_step_plan())
+
+    async def async_step_reconfigure(
+        self, user_input: Input = None
+    ) -> SubentryFlowResult:
+        """Change an existing plan."""
+        self.plan = dict(self._get_reconfigure_subentry().data)
+        return cast("SubentryFlowResult", await self.async_step_plan())
+
+    @override
+    async def _plan_done(self) -> SubentryFlowResult:
+        return self._save(self.plan, self.plan.get(CONF_PLAN_NAME) or "Plan")

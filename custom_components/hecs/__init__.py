@@ -1,0 +1,101 @@
+"""EWMA + HECS: a home energy manager that learns your house."""
+
+from __future__ import annotations
+
+from homeassistant.components import persistent_notification
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.util.hass_dict import HassKey
+
+from .alerts import Alerts
+from .bootstrap import async_backfill
+from .const import DOMAIN
+from .coordinator import HAND_BACK, HecsConfigEntry, HecsCoordinator
+from .second_opinion import SecondOpinion
+from .services import async_register
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# Kept after an unload, because only a removal has to stop the cars and loads.
+STOPPED: HassKey[dict[str, HecsCoordinator]] = HassKey(f"{DOMAIN}_stopped")
+
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.IMAGE,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.TIME,
+]
+
+
+async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
+    """Register the actions once."""
+    async_register(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool:
+    """Start running the house."""
+    coordinator = HecsCoordinator(hass, entry)
+    has_history = await coordinator.async_load()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady:
+        # It is tried again from the start, so do not keep the battery meanwhile.
+        await coordinator.async_close()
+        raise
+    persistent_notification.async_dismiss(hass, HAND_BACK)  # somebody is back
+    entry.runtime_data = coordinator
+    hass.data.setdefault(STOPPED, {}).pop(entry.entry_id, None)
+
+    async def stop(_event: Event) -> None:
+        await coordinator.async_close()
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, stop))
+    entry.async_on_unload(entry.add_update_listener(_reload))
+    Alerts(coordinator).start()
+    if coordinator.ai_entity:
+        SecondOpinion(coordinator, coordinator.ai_entity).start()
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if not has_history:
+        entry.async_create_background_task(
+            hass, async_backfill(coordinator), "hecs_backfill"
+        )
+    return True
+
+
+async def _reload(hass: HomeAssistant, entry: HecsConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool:
+    """Stop, and hand the battery back to the inverter."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    coordinator = entry.runtime_data
+    if entry.disabled_by:
+        await coordinator.async_stop_devices()
+    await coordinator.async_close()
+    hass.data.setdefault(STOPPED, {})[entry.entry_id] = coordinator
+    return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> None:
+    """Stop what is still running, and delete everything that was learned."""
+    if coordinator := hass.data.get(STOPPED, {}).pop(entry.entry_id, None):
+        await coordinator.async_stop_devices()
+    for suffix in ("", ".history"):
+        store: Store[dict[str, object]] = Store(
+            hass, 1, f"{DOMAIN}.{entry.entry_id}{suffix}"
+        )
+        await store.async_remove()
+    for key in ("sums", "battery_sign", "inverter"):
+        ir.async_delete_issue(hass, DOMAIN, key)

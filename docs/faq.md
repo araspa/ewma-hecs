@@ -1,0 +1,101 @@
+# Questions
+
+## Before you start
+
+**Do I need solar?**
+No. A battery with cheap and expensive hours is enough. So is a car or a pool pump.
+
+**Do I need a battery?**
+No. Without one, HECS still shares spare sun between cars and loads, finds cheap hours, counts
+money and tells you when to run things.
+
+**I only have a grid meter. Is it any use?**
+Yes, for costs, price periods, comparing plans and cheap hours.
+
+**Does it work with my inverter?**
+If Home Assistant can read it, HECS can read it. HECS can also
+[connect to many makes itself](connect.md), SolaX and iStore among them. Controlling it is
+another matter. [Inverters](inverters.md) has the list, and says honestly what has been tested.
+
+**Which countries?**
+Any. You type your own prices, in your own currency. [Power plans](power-plans.md) covers the
+common types.
+
+**What computer do I need?**
+Anything that runs Home Assistant well. HECS has no heavy software inside.
+
+**Does it need the internet?**
+Only for the forecast. Without it, HECS keeps the last one for a while.
+
+**What does it cost?**
+Nothing. It is free and open, under the MIT licence.
+
+## How it thinks
+
+**What does EWMA mean?**
+A moving average that trusts recent days more than old ones.
+[How it learns](how-it-learns.md) explains it with a picture.
+
+**Is it artificial intelligence?**
+No. It is averages, physics and a careful search for the cheapest path. You can read all of it. You
+can ask an AI for a second opinion on tomorrow, but HECS never obeys it.
+
+**How long before it is good?**
+It works on the first day with reasonable guesses. Give it one to three weeks to know your roof and
+your habits, and a year to see every season.
+
+**How much will I save?**
+That depends on your prices, battery and sun, and nobody can promise a number. **Saved today**
+compares with the same house without solar or a battery. **Missed savings** shows how much a perfect
+forecast would still have added.
+
+**Why does it do nothing so often?**
+Because the normal mode of a battery is already good. HECS steps in when something is clearly
+better, and it leaves a margin for mistakes.
+
+**Does it wear out the battery?**
+Every kilowatt hour through a battery costs a little of its life. Set a cost for wear in the
+battery settings, and HECS only moves energy when it earns more than that.
+
+## Living with it
+
+**Can I still press the buttons myself?**
+Yes. If you switch something on, HECS leaves it on. If you switch off something it started, it
+stays off for the day. **Back to automatic** gives everything back to HECS.
+
+**What if the power goes out?**
+Your inverter handles that, as it always did. HECS can keep a reserve for it, and more when a storm
+warning is on.
+
+**What if Home Assistant stops?**
+On a normal shutdown HECS gives the battery back first. After a crash it depends on your inverter.
+Please read [Safety](safety.md#the-one-thing-to-check-a-crash).
+
+**Can I use it beside Predbat, EMHASS or evcc?**
+Only one of them may control the battery. HECS can run in advice mode beside the others for as long
+as you like, which is a good way to compare.
+
+**Can two houses use it?**
+One Home Assistant, one house.
+
+**Will it work with a virtual power plant?**
+Not for control. Your power company already controls the battery then.
+
+**Can it handle demand charges, or prices that change after so many kWh?**
+Not yet. It treats each kWh at its own price.
+
+**Can it start my dishwasher?**
+It can tell you the best time, and an [automation](automations.md#examples) can do the rest.
+
+## Where did it come from?
+
+**Why does it exist?**
+It was made for one private house, and it grew there until it was worth sharing. The
+[README](../README.md) tells the story.
+
+**Is anything from that house in here?**
+No. See [Privacy](privacy.md#about-this-project).
+
+**Can I help?**
+Please do. The most useful thing is to tell us how it went with your inverter or charger, good or
+bad. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how.

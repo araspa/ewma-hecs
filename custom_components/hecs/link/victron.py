@@ -1,0 +1,170 @@
+"""Victron systems with a GX device, such as a Cerbo GX.
+
+Where the facts come from:
+- https://github.com/victronenergy/dbus_modbustcp (attributes.csv)
+- https://www.victronenergy.com/live/ess:ess_mode_2_and_3
+- https://github.com/evcc-io/evcc (MIT), victron-energy.yaml
+
+Registers used, all on unit 100:
+- 800 serial number, 808 to 816 solar on the AC side, 817 to 819 house, 820 to 822 grid
+  (positive is buying), 842 battery (positive is charging), 843 charge level, 850 solar
+  on the DC side.
+- 2700 what the grid meter should show, 2702 most discharge in percent, 2704 most
+  power the inverter may give to the house, 2902 kind of energy management.
+
+Register 2702 only works while DVCC is off, and the ESS page says to use 2704 instead.
+To hold the battery, both are set, so that it works with and without DVCC. 2704 counts
+in steps of 10 W, so "no limit", which is -1 W inside the system, is rounded and reads as
+0. That is why a zero is never taken to mean that the battery is already held.
+
+Victron steers the grid meter, not the battery. An order for the battery is therefore
+turned into a meter value from what the house and the sun do at that moment, and the
+battery takes up the changes until the order is given again.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+from dataclasses import replace
+
+from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from .base import Driver, Found, LinkError, ModbusLink, Reading, kw, total
+from .modbus import RefusedError, s16, text, u16
+
+SETPOINT, MOST_DISCHARGE, MOST_POWER, MANAGEMENT = 2700, 2702, 2704, 2902
+USUAL_SETPOINT = 50  # W, as Victron ships it
+FAR_OFF = 500  # W, more than anyone sets by hand
+EXTERNAL = 3
+NO_LIMIT = 0xFFFF  # any power below zero means that there is no limit
+
+
+class VictronLink(ModbusLink):
+    """One Victron system."""
+
+    _before: int | None = None  # the meter value to go back to
+    _limit = 100  # the discharge limit to go back to, in percent
+    _power = NO_LIMIT  # the inverter power limit to go back to, as it was read
+    _blocked: bool | None = None  # whether a hold set that limit to zero, if we know
+
+    async def _get(self, address: int, count: int) -> list[int] | None:
+        try:
+            return await self.client.read(self.config.unit, address, count)
+        except RefusedError:
+            return None
+
+    async def identify(self) -> Found | None:
+        """Know it by its serial number, which is a network address."""
+        regs = await self._get(800, 6)
+        serial = text(regs) if regs else ""
+        if not re.fullmatch(r"[0-9a-f]{12}", serial):
+            return None
+        battery = await self._get(840, 4)
+        has_battery = battery is not None and u16(battery, 3) not in {None, 0}
+        management = await self._get(MANAGEMENT, 1)
+        managed = management is not None and management[0] in {1, 2}
+        controlled = has_battery and managed
+        if controlled:
+            note = (
+                "Victron steers the grid meter, so the battery power moves a little "
+                "with what the house uses. This system has no time limit on orders. "
+                "If Home Assistant stops during one, set the grid setpoint and the "
+                "maximum inverter power back in the ESS menu."
+            )
+        elif management is not None and management[0] == EXTERNAL:
+            note = "Another program controls this system, so it is only read."
+        else:
+            note = "ESS is not set up on this system, so it is only read."
+        return Found(
+            config=replace(self.config, serial=serial),
+            model="Victron GX",
+            has_battery=has_battery,
+            modes=(SELF_USE, HOLD, CHARGE, EXPORT) if controlled else (),
+            note=note,
+        )
+
+    async def take(self) -> Reading:
+        """Read the values."""
+        regs = await self.client.read(self.config.unit, 808, 15)
+        battery = await self._get(840, 4)
+        direct = await self._get(850, 1)
+        return Reading(
+            pv=total(
+                *(kw(u16(regs, at)) for at in range(9)),
+                kw(u16(direct)) if direct else None,
+            ),
+            load=total(*(kw(u16(regs, at)) for at in range(9, 12))),
+            grid=total(*(kw(s16(regs, at)) for at in range(12, 15))),
+            battery=kw(s16(battery, 2)) if battery else None,
+            soc=u16(battery, 3) if battery else None,
+        )
+
+    async def order(
+        self, mode: str, watts: int, soc_target: float, soc_min: float, minutes: float
+    ) -> None:
+        """Give an order."""
+        unit, client = self.config.unit, self.client
+        regs = await client.read(unit, SETPOINT, 3)
+        now = s16(regs) or 0
+        if 0 < regs[2] <= 100:  # nothing means that the battery is held
+            self._limit = regs[2]
+        if mode in {SELF_USE, HOLD}:
+            if self._before is not None or abs(now) > FAR_OFF:
+                back = USUAL_SETPOINT if self._before is None else self._before
+                await client.write(unit, SETPOINT, back)
+                self._before = None
+            if mode == HOLD:
+                await self._block_power()
+            else:
+                await self._free_power()
+            await client.write(unit, MOST_DISCHARGE, 0 if mode == HOLD else self._limit)
+            return
+        reading = await self.take()
+        if reading.load is None:
+            raise LinkError("The system does not say what the house uses")
+        rest = round((reading.load - (reading.pv or 0.0)) * 1000)
+        wanted = rest + (watts if mode == CHARGE else -watts)
+        if self._before is None and abs(now) <= FAR_OFF:
+            self._before = now
+        await self._free_power()
+        await client.write(unit, MOST_DISCHARGE, self._limit)
+        await client.write(unit, SETPOINT, min(max(wanted, -32000), 32000))
+
+    async def _block_power(self) -> None:
+        """Stop the inverter feeding the house from the battery, also with DVCC on."""
+        if self._blocked:
+            return
+        now = await self._get(MOST_POWER, 1)
+        if now is None:
+            return  # an older GX device without this register
+        with contextlib.suppress(RefusedError):
+            await self.client.write(self.config.unit, MOST_POWER, 0)
+            self._blocked, self._power = True, now[0] or NO_LIMIT
+
+    async def _free_power(self) -> None:
+        """Give back the inverter power limit that a hold took away.
+
+        Zero reads the same for "stopped" and for "no limit", so the first order after
+        a start also clears a zero that an earlier run may have left behind.
+        """
+        if self._blocked is None:
+            now = await self._get(MOST_POWER, 1)
+            self._blocked = now is not None and now[0] == 0
+        if not self._blocked:
+            return
+        with contextlib.suppress(RefusedError):
+            await self.client.write(self.config.unit, MOST_POWER, self._power)
+        self._blocked, self._power = False, NO_LIMIT
+
+
+DRIVER = Driver(
+    key="victron",
+    name="Victron GX",
+    ports=(502,),
+    units=(100,),
+    hint=(
+        "On the GX device, open Settings, then Services or Integrations, and switch on "
+        "Modbus TCP. No name or password is needed."
+    ),
+    link=VictronLink,
+)

@@ -1,0 +1,508 @@
+"""Sensors."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfEnergy,
+    UnitOfPower,
+    UnitOfTime,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .const import KIND_AC
+from .coordinator import Data, HecsConfigEntry, HecsCoordinator
+from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from .energy import meter_sensors
+from .entity import HecsEntity, parts
+
+PARALLEL_UPDATES = 0
+MONEY = "money"
+PRICE = "price"
+
+
+@dataclass(frozen=True, kw_only=True)
+class HecsSensor(SensorEntityDescription):
+    """A sensor and how to fill it."""
+
+    value: Callable[[HecsCoordinator, Data], Any]
+    attrs: Callable[[HecsCoordinator, Data], Mapping[str, Any]] | None = None
+    when: Callable[[HecsCoordinator], bool] = lambda _hub: True
+
+
+@dataclass(frozen=True, kw_only=True)
+class PartSensor(SensorEntityDescription):
+    """A sensor of one car, load or appliance."""
+
+    value: Callable[[Any], Any]
+    attrs: Callable[[Any], Mapping[str, Any]] | None = None
+    when: Callable[[Any], bool] = field(default=lambda _part: True)
+
+
+def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    return {
+        "action": data.action,
+        "planned_action": data.plan.action,
+        "target_soc": data.plan.target_soc,
+        "plan": [
+            {
+                "start": s.start.isoformat(timespec="minutes"),
+                "action": s.action,
+                "battery": round(s.soc),
+                "solar": round(s.pv / s.hours, 2),
+                "house": round(s.load / s.hours, 2),
+                "cars_and_loads": round(s.flex / s.hours, 2),
+                "grid_in": round(s.grid_in / s.hours, 2),
+                "grid_out": round(s.grid_out / s.hours, 2),
+                "price": round(s.buy, 4),
+            }
+            for s in data.plan.slots
+        ],
+    }
+
+
+def _providers(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    return {
+        "providers": {
+            name: {
+                "correction": round(skill.multiplier, 2),
+                "say": round(skill.weight, 2),
+                "days_scored": skill.ratio.n,
+            }
+            for name, skill in hub.solar.skills.items()
+        }
+    }
+
+
+def _solar_error(hub: HecsCoordinator, _data: Data) -> float | None:
+    error = hub.solar.day_error.value
+    return None if error is None else error * 100
+
+
+def _load_error(hub: HecsCoordinator, _data: Data) -> float | None:
+    error = hub.load_model.day_error.value
+    return None if error is None else error * 100
+
+
+def _round_trip(hub: HecsCoordinator, _data: Data) -> float | None:
+    value = hub.measured_round_trip()
+    return None if value is None else value * 100
+
+
+def _ai(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    def percent(value: float | None) -> float | None:
+        return None if value is None else round(value * 100, 1)
+
+    ai = hub.ai
+    return {
+        "for_day": ai.get("day"),
+        "ai_solar": ai.get("solar"),
+        "ai_house": ai.get("load"),
+        "hecs_solar": ai.get("own_solar"),
+        "hecs_house": ai.get("own_load"),
+        "ai_typical_error": percent(hub.ai_error.value),
+        "hecs_typical_error": percent(hub.own_error.value),
+    }
+
+
+def _solar(hub: HecsCoordinator) -> bool:
+    return hub.has_solar
+
+
+def _battery(hub: HecsCoordinator) -> bool:
+    return hub.has_battery
+
+
+def _indoor(hub: HecsCoordinator) -> bool:
+    return bool(hub.options.get("indoor_temp"))
+
+
+def _saves(hub: HecsCoordinator) -> bool:
+    return hub.has_solar or hub.has_battery
+
+
+SENSORS: tuple[HecsSensor, ...] = (
+    HecsSensor(key="why", value=lambda _h, d: d.why[:255], attrs=_plan),
+    HecsSensor(
+        key="battery_action",
+        device_class=SensorDeviceClass.ENUM,
+        options=[SELF_USE, HOLD, CHARGE, EXPORT],
+        value=lambda h, _d: h.battery.mode,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="runs_low_at",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda _h, d: d.runs_low_at,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="plan_cost",
+        native_unit_of_measurement=MONEY,
+        value=lambda _h, d: d.plan.cost if d.plan.slots else None,
+    ),
+    HecsSensor(
+        key="price",
+        native_unit_of_measurement=PRICE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=4,
+        value=lambda _h, d: d.price,
+    ),
+    HecsSensor(
+        key="sell_price",
+        native_unit_of_measurement=PRICE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=4,
+        value=lambda _h, d: d.sell,
+        when=_solar,
+    ),
+    HecsSensor(key="price_period", value=lambda _h, d: d.period),
+    HecsSensor(
+        key="next_price_change",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda _h, d: d.next_change,
+    ),
+    HecsSensor(
+        key="solar_today",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda _h, d: d.solar_today,
+        attrs=_providers,
+        when=_solar,
+    ),
+    HecsSensor(
+        key="solar_left",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda _h, d: d.solar_left,
+        when=_solar,
+    ),
+    HecsSensor(
+        key="solar_tomorrow",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda _h, d: d.solar_tomorrow,
+        when=_solar,
+    ),
+    HecsSensor(
+        key="load_tomorrow",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda _h, d: d.load_tomorrow,
+    ),
+    HecsSensor(
+        key="house_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value=lambda _h, d: d.load_kw,
+    ),
+    HecsSensor(
+        key="spare_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value=lambda _h, d: d.spare_kw,
+        when=_solar,
+    ),
+    HecsSensor(
+        key="cost_today",
+        native_unit_of_measurement=MONEY,
+        value=lambda _h, d: d.today.actual if d.today else None,
+        attrs=lambda _h, d: {"supply_charge": d.today.supply} if d.today else {},
+    ),
+    HecsSensor(
+        key="saved_today",
+        native_unit_of_measurement=MONEY,
+        value=lambda _h, d: d.today.saved_total if d.today else None,
+        attrs=lambda _h, d: (
+            {"by_battery": round(d.today.saved_battery, 2)} if d.today else {}
+        ),
+        when=_saves,
+    ),
+    HecsSensor(
+        key="cost_month",
+        native_unit_of_measurement=MONEY,
+        value=lambda _h, d: d.month.actual if d.month else None,
+        attrs=lambda _h, d: (
+            {"supply_charge": round(d.month.supply, 2), "days": d.month.days}
+            if d.month
+            else {}
+        ),
+    ),
+    HecsSensor(
+        key="saved_month",
+        native_unit_of_measurement=MONEY,
+        value=lambda _h, d: d.month.saved_total if d.month else None,
+        attrs=lambda _h, d: (
+            {"by_battery": round(d.month.saved_battery, 2)} if d.month else {}
+        ),
+        when=_saves,
+    ),
+    HecsSensor(
+        key="cost_gap",
+        native_unit_of_measurement=MONEY,
+        value=lambda _h, d: d.gap_month,
+    ),
+    HecsSensor(
+        key="cheapest_plan",
+        # With only one plan that can be priced there is nothing to compare.
+        value=lambda _h, d: (
+            d.plans[0][0] if sum(c is not None for _, c in d.plans) > 1 else None
+        ),
+        attrs=lambda _h, d: {
+            "last_30_days": {
+                n: "not comparable" if c is None else round(c, 2) for n, c in d.plans
+            }
+        },
+        when=lambda h: bool(h.other_plans),
+    ),
+    HecsSensor(
+        key="capacity",
+        device_class=SensorDeviceClass.ENERGY_STORAGE,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda h, _d: h.capacity.estimate(h.rated)[0],
+        attrs=lambda h, _d: {
+            "confirmed": h.capacity.estimate(h.rated)[1],
+            "label_size": h.rated,
+            "deep_discharges_measured": len(h.capacity.drops),
+        },
+        when=_battery,
+    ),
+    HecsSensor(
+        key="round_trip",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=_round_trip,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="margin",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda h, _d: h.margin.value,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="trust",
+        native_unit_of_measurement=PERCENTAGE,
+        value=lambda _h, d: d.trust,
+        attrs=lambda h, _d: {"days_learned": h.load_model.days_learned},
+    ),
+    HecsSensor(
+        key="solar_error",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=_solar_error,
+        when=_solar,
+    ),
+    HecsSensor(
+        key="load_error",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=_load_error,
+    ),
+    HecsSensor(
+        key="house_holds",
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda h, _d: h.thermal.time_constant if h.thermal.ready else None,
+        when=_indoor,
+    ),
+    HecsSensor(
+        key="coast_time",
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        suggested_display_precision=1,
+        value=lambda h, d: d.coast_hours if h.thermal.ready else None,
+        when=_indoor,
+    ),
+    HecsSensor(
+        key="health",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda _h, d: (
+            "; ".join(d.problems.values())[:255] if d.problems else "All good"
+        ),
+        attrs=lambda _h, d: {"problems": list(d.problems.values())},
+    ),
+    HecsSensor(
+        key="second_opinion",
+        value=lambda h, _d: h.ai.get("note"),
+        attrs=_ai,
+        when=lambda h: bool(h.ai_entity),
+    ),
+)
+
+CAR_SENSORS: tuple[PartSensor, ...] = (
+    PartSensor(
+        key="car_status",
+        value=lambda c: c.command.reason[:255],
+        attrs=lambda c: {"amps": c.command.amps if c.command.on else 0},
+    ),
+    PartSensor(
+        key="next_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda c: c.next_start,
+    ),
+)
+
+LOAD_SENSORS: tuple[PartSensor, ...] = (
+    PartSensor(key="load_status", value=lambda x: x.command.reason[:255]),
+    PartSensor(
+        key="minutes_today",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_display_precision=0,
+        value=lambda x: x.control.minutes_today,
+    ),
+    PartSensor(
+        key="next_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda x: x.next_start,
+        when=lambda x: x.kind != KIND_AC,
+    ),
+    PartSensor(
+        key="comfort_advice",
+        value=lambda x: x.advice.reason[:255] if x.advice else None,
+        attrs=lambda x: {"action": x.advice.action} if x.advice else {},
+        when=lambda x: x.kind == KIND_AC,
+    ),
+)
+
+APPLIANCE_SENSORS: tuple[PartSensor, ...] = (
+    PartSensor(
+        key="last_run_cost",
+        native_unit_of_measurement=MONEY,
+        value=lambda t: t.last_run.cost if t.last_run else None,
+        attrs=lambda t: {"runs": t.runs},
+    ),
+    PartSensor(
+        key="last_run_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value=lambda t: t.last_run.kwh if t.last_run else None,
+    ),
+    PartSensor(
+        key="usual_run_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value=lambda t: t.typical_kwh.value,
+    ),
+)
+
+
+async def async_setup_entry(
+    _hass: HomeAssistant,
+    entry: HecsConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the sensors that make sense for this house."""
+    hub = entry.runtime_data
+    entities: list[Any] = [Sensor(hub, d) for d in SENSORS if d.when(hub)]
+    for key, car in hub.cars.items():
+        entities += [
+            PartEntity(hub, d, car, key, car.name) for d in CAR_SENSORS if d.when(car)
+        ]
+    for key, load in hub.loads.items():
+        entities += [
+            PartEntity(hub, d, load, key, load.name)
+            for d in LOAD_SENSORS
+            if d.when(load)
+        ]
+    for key, (name, _, tracker) in hub.appliances.items():
+        entities += [PartEntity(hub, d, tracker, key, name) for d in APPLIANCE_SENSORS]
+    entities += meter_sensors(hub)
+    for part, group in parts(hub, entities):
+        async_add_entities(group, config_subentry_id=part)
+
+
+class _Base(HecsEntity, SensorEntity):
+    """Fills in the currency."""
+
+    _unrecorded_attributes = frozenset(
+        {"plan", "providers", "last_30_days", "problems"}
+    )
+
+    def __init__(
+        self, hub: HecsCoordinator, description: SensorEntityDescription, *part: str
+    ) -> None:
+        super().__init__(hub, description, *part)
+        currency = hub.hass.config.currency
+        if description.native_unit_of_measurement == MONEY:
+            self._attr_native_unit_of_measurement = currency
+            self._attr_device_class = SensorDeviceClass.MONETARY
+            self._attr_suggested_display_precision = 2
+        elif description.native_unit_of_measurement == PRICE:
+            self._attr_native_unit_of_measurement = f"{currency}/kWh"
+
+
+class Sensor(_Base):
+    """A sensor of the house."""
+
+    entity_description: HecsSensor
+
+    @property
+    def native_value(self) -> Any:
+        """The value."""
+        return self.entity_description.value(self.hub, self.hub.data)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """More detail."""
+        attrs = self.entity_description.attrs
+        return attrs(self.hub, self.hub.data) if attrs else None
+
+
+class PartEntity(_Base):
+    """A sensor of one car, load or appliance."""
+
+    entity_description: PartSensor
+
+    def __init__(
+        self,
+        hub: HecsCoordinator,
+        description: PartSensor,
+        source: Any,
+        part: str,
+        name: str,
+    ) -> None:
+        """Keep the thing it reads from."""
+        super().__init__(hub, description, part, name)
+        self.source = source
+
+    @property
+    def native_value(self) -> Any:
+        """The value."""
+        return self.entity_description.value(self.source)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """More detail."""
+        attrs = self.entity_description.attrs
+        return attrs(self.source) if attrs else None

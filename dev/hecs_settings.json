@@ -1,0 +1,165 @@
+{
+  "options": {
+    "has_solar": true,
+    "has_battery": true,
+    "grid_layout": "net",
+    "grid_power": ["sensor.sim_grid_power"],
+    "grid_flip": false,
+    "solar_power": ["sensor.sim_solar_power"],
+    "solar_strings": ["sensor.sim_solar_north", "sensor.sim_solar_west"],
+    "battery_layout": "net",
+    "battery_power": ["sensor.sim_battery_power"],
+    "battery_flip": false,
+    "battery_soc": "sensor.sim_battery_level",
+    "capacity": 13.5,
+    "max_charge": 5,
+    "max_discharge": 5,
+    "min_soc": 10,
+    "round_trip": 90,
+    "wear": 0,
+    "inverter": "fronius_modbus",
+    "inverter_roles": {
+      "mode": "select.sim_storage_control_mode",
+      "charge_power": "number.sim_grid_charge_power",
+      "discharge_power": "number.sim_grid_discharge_power"
+    },
+    "plan": {
+      "plan_type": "tou",
+      "plan_name": "Evening peak",
+      "base_rate": 0.28,
+      "export_rate": 0.04,
+      "supply": 1.1,
+      "windows": [
+        {
+          "name": "Midday saver",
+          "rate": 0.1,
+          "start": "10:00",
+          "end": "14:00",
+          "days": "all",
+          "months": [],
+          "direction": "import"
+        },
+        {
+          "name": "Evening peak",
+          "rate": 0.52,
+          "start": "15:00",
+          "end": "21:00",
+          "days": "all",
+          "months": [],
+          "direction": "import"
+        },
+        {
+          "name": "Night",
+          "rate": 0.19,
+          "start": "23:00",
+          "end": "06:00",
+          "days": "all",
+          "months": [],
+          "direction": "import"
+        }
+      ]
+    },
+    "open_meteo": false,
+    "arrays": [
+      { "name": "North", "kwp": 5, "tilt": 22, "azimuth": 0 },
+      { "name": "West", "kwp": 5, "tilt": 22, "azimuth": 270 }
+    ],
+    "solar_limit": 10,
+    "weather": "weather.sim_weather",
+    "outdoor_temp": "sensor.sim_outdoor",
+    "indoor_temp": ["sensor.sim_indoor"],
+    "import_limit": 14,
+    "notify": [],
+    "alerts": ["health", "battery_low", "high_load", "car", "panels", "appliance", "morning", "night"],
+    "quiet_start": "22:00",
+    "quiet_end": "07:00"
+  },
+  "subentries": [
+    {
+      "subentry_type": "car",
+      "title": "My car",
+      "data": {
+        "name": "My car",
+        "plugged": "binary_sensor.sim_car_plugged",
+        "switch": "switch.sim_car_charge",
+        "current": "number.sim_car_current",
+        "power": "sensor.sim_car_power",
+        "soc": "sensor.sim_car_level",
+        "volts": 230,
+        "phases": 1,
+        "min_amps": 6,
+        "max_amps": 32,
+        "car_kwh": 60
+      }
+    },
+    {
+      "subentry_type": "load",
+      "title": "Pool pump",
+      "data": {
+        "name": "Pool pump",
+        "kind": "pool",
+        "entity": "switch.sim_pool_pump",
+        "power": "sensor.sim_pool_power",
+        "kw": 1.1,
+        "daily_minutes": 240,
+        "from": "07:00",
+        "to": "20:00",
+        "min_on": 15,
+        "min_off": 10
+      }
+    },
+    {
+      "subentry_type": "load",
+      "title": "Hot water",
+      "data": {
+        "name": "Hot water",
+        "kind": "hot_water",
+        "entity": "switch.sim_hot_water",
+        "power": "sensor.sim_hot_water_power",
+        "kw": 2.4,
+        "daily_minutes": 150,
+        "from": "00:00",
+        "to": "00:00",
+        "min_on": 15,
+        "min_off": 10
+      }
+    },
+    {
+      "subentry_type": "load",
+      "title": "Air conditioner",
+      "data": {
+        "name": "Air conditioner",
+        "kind": "ac",
+        "entity": "climate.sim_air_conditioner",
+        "power": "sensor.sim_ac_power",
+        "kw": 2.5,
+        "daily_minutes": 0,
+        "from": "06:00",
+        "to": "22:00",
+        "min_on": 20,
+        "min_off": 15,
+        "cool_to": 22,
+        "too_hot": 25,
+        "heat_to": 21,
+        "too_cold": 18
+      }
+    },
+    {
+      "subentry_type": "appliance",
+      "title": "Dishwasher",
+      "data": { "name": "Dishwasher", "power": "sensor.sim_dishwasher_power" }
+    },
+    {
+      "subentry_type": "plan",
+      "title": "One price all day",
+      "data": {
+        "plan_type": "flat",
+        "plan_name": "One price all day",
+        "base_rate": 0.31,
+        "export_rate": 0.06,
+        "supply": 1.05,
+        "windows": []
+      }
+    }
+  ]
+}

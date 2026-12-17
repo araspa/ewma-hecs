@@ -1,0 +1,182 @@
+"""Turns live power readings into hourly energy rows.
+
+A row only counts as evidence when the house was measured for nearly all of the
+hour. Gaps are left as gaps: a missing reading is never treated as zero.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any
+
+MAX_GAP_S = 180.0
+FULL_HOUR_S = 3300.0
+LATER_FIELDS = 3  # added after the first saved histories
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """One consistent reading of the site. All powers are kW and never negative."""
+
+    ts: float
+    pv: float
+    load: float
+    grid_in: float
+    grid_out: float
+    batt_in: float = 0.0
+    batt_out: float = 0.0
+    soc: float | None = None
+    ev: float = 0.0
+    flex: float = 0.0
+    t_out: float | None = None
+    t_in: float | None = None
+    price_in: float = 0.0
+    price_out: float = 0.0
+    throttled: bool = False
+    usual: bool = True  # nobody away, no guests
+    keep_price: bool = False  # the plan alone cannot tell this price later
+
+    @property
+    def base_load(self) -> float:
+        """House load without cars and flexible loads."""
+        return max(self.load - self.ev - self.flex, 0.0)
+
+
+@dataclass
+class HourRow:
+    """Energy for one clock hour. `ts` is the UTC start of the hour."""
+
+    ts: int
+    pv: float = 0.0
+    load: float = 0.0
+    ev: float = 0.0
+    flex: float = 0.0
+    grid_in: float = 0.0
+    grid_out: float = 0.0
+    batt_in: float = 0.0
+    batt_out: float = 0.0
+    cost: float = 0.0
+    credit: float = 0.0
+    seconds: float = 0.0
+    throttled_s: float = 0.0
+    t_out: float | None = None
+    soc: float | None = None
+    unusual_s: float = 0.0  # time the house was set to away or guests
+    price_in: float | None = None  # average of a live price or an event
+    price_out: float | None = None
+
+    @property
+    def complete(self) -> bool:
+        """Whether this hour is good enough to learn from."""
+        return self.seconds >= FULL_HOUR_S
+
+    @property
+    def base_load(self) -> float:
+        """House energy without cars and flexible loads."""
+        return max(self.load - self.ev - self.flex, 0.0)
+
+    def dump(self) -> list[float | None]:
+        """Compact form for storage."""
+        return [
+            round(v, 4) if isinstance(v, float) else v for v in asdict(self).values()
+        ]
+
+    @classmethod
+    def restore(cls, data: list[Any]) -> HourRow | None:
+        """Rebuild from storage; None when the record is malformed."""
+        names = [f.name for f in fields(cls)]
+        if not isinstance(data, list) or not len(names) - LATER_FIELDS <= len(
+            data
+        ) <= len(names):
+            return None
+        for name, value in zip(names, data, strict=False):
+            optional = name in ("t_out", "soc", "price_in", "price_out")
+            if value is None and optional:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                return None
+        return cls(**dict(zip(names, data, strict=False)))
+
+
+def dump_rows(rows: list[HourRow]) -> list[list[float | None]]:
+    """Compact form of many hours. Slow for a year of them."""
+    return [row.dump() for row in sorted(rows, key=lambda row: row.ts)]
+
+
+@dataclass
+class Ledger:
+    """Integrates snapshots into hours and keeps the recent history."""
+
+    keep_hours: int = 24 * 400
+    rows: dict[int, HourRow] = field(default_factory=dict)
+    last: Snapshot | None = None
+
+    def add(self, snap: Snapshot) -> list[HourRow]:
+        """Add a reading. Returns hours that have just closed."""
+        previous, self.last = self.last, snap
+        if previous is None or snap.ts <= previous.ts:
+            return []
+        if snap.ts - previous.ts <= MAX_GAP_S:
+            self._integrate(previous, snap)
+        old_hour, new_hour = int(previous.ts // 3600), int(snap.ts // 3600)
+        if new_hour == old_hour:
+            return []
+        self._trim(new_hour * 3600)
+        row = self.rows.get(old_hour * 3600)
+        return [row] if row else []
+
+    def _integrate(self, a: Snapshot, b: Snapshot) -> None:
+        start = a.ts
+        while start < b.ts:
+            hour = int(start // 3600) * 3600
+            end = min(b.ts, hour + 3600)
+            seconds = end - start
+            row = self.rows.setdefault(hour, HourRow(ts=hour))
+            hours = seconds / 3600
+            for name in ("pv", "load", "ev", "flex", "grid_in", "grid_out"):
+                mean = (getattr(a, name) + getattr(b, name)) / 2
+                setattr(row, name, getattr(row, name) + mean * hours)
+            row.batt_in += (a.batt_in + b.batt_in) / 2 * hours
+            row.batt_out += (a.batt_out + b.batt_out) / 2 * hours
+            row.cost += (a.grid_in + b.grid_in) / 2 * hours * a.price_in
+            row.credit += (a.grid_out + b.grid_out) / 2 * hours * a.price_out
+            if b.t_out is not None:
+                total = row.seconds + seconds
+                old = b.t_out if row.t_out is None else row.t_out
+                row.t_out = (old * row.seconds + b.t_out * seconds) / total
+            if b.soc is not None:
+                row.soc = b.soc
+            if b.throttled:
+                row.throttled_s += seconds
+            if not b.usual:
+                row.unusual_s += seconds
+            if a.keep_price:
+                share = seconds / (row.seconds + seconds)
+                old_in = a.price_in if row.price_in is None else row.price_in
+                old_out = a.price_out if row.price_out is None else row.price_out
+                row.price_in = old_in + (a.price_in - old_in) * share
+                row.price_out = old_out + (a.price_out - old_out) * share
+            row.seconds += seconds
+            start = end
+
+    def _trim(self, newest: int) -> None:
+        oldest = newest - self.keep_hours * 3600
+        for ts in [ts for ts in self.rows if ts < oldest]:
+            del self.rows[ts]
+
+    def between(self, start: float, end: float) -> list[HourRow]:
+        """Rows whose hour starts in start <= ts < end, oldest first."""
+        return [self.rows[ts] for ts in sorted(self.rows) if start <= ts < end]
+
+    def dump(self) -> list[list[float | None]]:
+        """Everything worth saving."""
+        return dump_rows(list(self.rows.values()))
+
+    def load(self, data: Any) -> None:
+        """Restore saved rows, dropping malformed ones."""
+        if not isinstance(data, list):
+            return
+        for item in data:
+            row = HourRow.restore(item)
+            if row is not None:
+                self.rows[int(row.ts)] = row

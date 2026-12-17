@@ -1,0 +1,48 @@
+name: Add or confirm my car charger
+description: Tell us that your charger or car works, or what is missing. No coding needed.
+title: "[Charger] "
+labels: [charger]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public for good.** Never paste tokens, passwords, your address, serial numbers, a VIN, or the address of your Home Assistant. Check screenshots too.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What are you telling us?
+      options:
+        - It works
+        - Something does not work
+        - I do not know how to set it up
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Charger and car
+      placeholder: "Make and model of both. No VIN."
+    validations:
+      required: true
+  - type: input
+    id: integration
+    attributes:
+      label: Integration
+      description: The Home Assistant integration that shows your charger or car, with a link.
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What did you test?
+      options:
+        - label: HECS knows when the car is plugged in
+        - label: It starts
+        - label: It stops
+        - label: The speed follows the sun
+        - label: The charge level of the car is right
+  - type: textarea
+    id: settings
+    attributes:
+      label: Which entities or actions did you choose?
+      render: yaml

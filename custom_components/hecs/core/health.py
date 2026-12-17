@@ -1,0 +1,130 @@
+"""Self-checks: dead panels, flipped signs and sums that do not add up."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from itertools import pairwise
+from typing import Any
+
+from .ewma import Ewma, clamp
+from .ledger import HourRow
+
+DEAD_KW = 0.02
+OTHERS_KW = 1.0
+DEAD_AFTER_S = 5400.0
+
+
+@dataclass
+class StringWatch:
+    """Compares strings of panels with each other.
+
+    Only counts minutes when the inverter is making all it can. A full battery or an
+    export limit throttles strings unevenly, which looks exactly like a fault.
+    """
+
+    dead_since: dict[str, float] = field(default_factory=dict)
+    share: dict[str, Ewma] = field(default_factory=dict)
+    today: dict[str, float] = field(default_factory=dict)
+    last_ts: float | None = None
+
+    def update(
+        self, ts: float, strings: Mapping[str, float | None], counted: bool
+    ) -> list[str]:
+        """Feed one reading in kW. Returns the names of strings that look dead."""
+        previous, self.last_ts = self.last_ts, ts
+        known = {name: kw for name, kw in strings.items() if kw is not None}
+        if not counted or len(known) < 2:
+            self.dead_since.clear()
+            return []
+        if previous is not None and 0 < ts - previous <= 180:
+            for name, kw in known.items():
+                self.today[name] = (
+                    self.today.get(name, 0.0) + kw * (ts - previous) / 3600
+                )
+        dead = []
+        for name, kw in known.items():
+            best = max(v for n, v in known.items() if n != name)
+            if kw < DEAD_KW and best >= OTHERS_KW:
+                if ts - self.dead_since.setdefault(name, ts) >= DEAD_AFTER_S:
+                    dead.append(name)
+            else:
+                self.dead_since.pop(name, None)
+        return dead
+
+    def end_day(self) -> list[tuple[str, float]]:
+        """Close the day. Returns strings well below their usual share."""
+        total = sum(self.today.values())
+        weak = []
+        if total >= 3 and len(self.today) >= 2:
+            for name, kwh in self.today.items():
+                learner = self.share.setdefault(name, _share())
+                now = kwh / total
+                usual = learner.get(now)
+                if learner.n >= 10 and now < usual * 0.75:
+                    weak.append((name, 1 - now / usual))
+                else:  # a weak day must not become the new normal
+                    learner.update(now)
+        self.today.clear()
+        return weak
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping."""
+        return {name: learner.dump() for name, learner in self.share.items()}
+
+    def load(self, data: Any) -> None:
+        """Restore saved state."""
+        if isinstance(data, dict):
+            for name, value in data.items():
+                self.share[name] = _share()
+                self.share[name].load(value)
+
+
+def _share() -> Ewma:
+    return Ewma(alpha=0.05, low=0.0, high=1.0)
+
+
+def balance_error(rows: Sequence[HourRow]) -> float | None:
+    """Share of energy that does not add up. None when there is too little data.
+
+    Everything that comes in (solar, grid, battery) has to equal everything that
+    goes out. A wrong sensor or a flipped sign shows up here first.
+    """
+    good = [r for r in rows if r.complete]
+    if len(good) < 12:
+        return None
+    came_in = sum(r.pv + r.grid_in + r.batt_out for r in good)
+    went_out = sum(r.load + r.grid_out + r.batt_in for r in good)
+    biggest = max(came_in, went_out)
+    if biggest < 2:
+        return None
+    return abs(came_in - went_out) / biggest
+
+
+def battery_sign_ok(rows: Sequence[HourRow], capacity: float) -> bool | None:
+    """Whether charge and discharge move the SoC the right way. None if unsure."""
+    agree = disagree = 0
+    for before, after in pairwise(rows):
+        if after.ts - before.ts != 3600 or before.soc is None or after.soc is None:
+            continue
+        moved = (after.soc - before.soc) / 100 * capacity
+        power = after.batt_in - after.batt_out
+        if abs(moved) < 0.3 or abs(power) < 0.3:
+            continue
+        if moved * power > 0:
+            agree += 1
+        else:
+            disagree += 1
+    if agree + disagree < 4:
+        return None
+    return agree >= disagree
+
+
+def trust(days: int, solar_error: float | None, load_error: float | None) -> int:
+    """0 to 100: how much the forecasts have earned."""
+    learned = clamp(days / 21, 0.0, 1.0)
+    errors = [e for e in (solar_error, load_error) if e is not None]
+    if not errors:
+        return round(20 * learned)
+    accuracy = clamp(1 - sum(errors) / len(errors), 0.0, 1.0)
+    return round(100 * (0.3 * learned + 0.7 * accuracy * min(1.0, 0.4 + learned)))

@@ -1,0 +1,168 @@
+"""Things that can wait for spare sun or cheap power: pool, hot water, air-con."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+OFF = "off"
+SOLAR = "solar"
+CHEAP = "cheap"
+SMART = "smart"
+MODES = (OFF, SOLAR, CHEAP, SMART)
+
+START_HOLD_S = 120.0
+STOP_HOLD_S = 300.0
+
+DONE = "Already done"
+WAITING = "Waiting for spare sun"
+
+
+@dataclass(frozen=True)
+class LoadSpec:
+    """What the owner told us about the load."""
+
+    key: str
+    name: str
+    kw: float
+    daily_minutes: float = 0.0  # 0 means no daily target: run only when it is free
+    min_on_s: float = 900.0
+    min_off_s: float = 600.0
+
+
+@dataclass(frozen=True)
+class LoadCommand:
+    """What to do. `on` None means leave it alone."""
+
+    on: bool | None
+    reason: str
+
+
+@dataclass
+class LoadController:
+    """Runs one load and respects the people in the house.
+
+    If somebody switches it off, it stays off for the rest of the day. If somebody
+    switches it on, HECS never switches it off.
+    """
+
+    spec: LoadSpec
+    ours: bool = False
+    hands_off: bool = False
+    run_until: float | None = None
+    minutes_today: float = 0.0
+    switched_at: float = float("-inf")
+    enough_since: float | None = None
+    short_since: float | None = None
+    last_ts: float | None = None
+    last_on: bool = False
+    _asked_off: bool = field(default=False, repr=False)
+
+    def new_day(self) -> None:
+        """Forget yesterday's run time and any hand-off."""
+        self.minutes_today = 0.0
+        self.hands_off = False
+
+    def observe(self, ts: float, is_on: bool | None) -> None:
+        """Track run time and notice a person taking over."""
+        if is_on is None:
+            self.last_ts = None
+            return
+        if self.last_ts is not None and self.last_on and 0 < ts - self.last_ts <= 180:
+            self.minutes_today += (ts - self.last_ts) / 60
+        if self.last_on and not is_on:
+            if self.ours and not self._asked_off:
+                self.hands_off, self.run_until = True, None
+            self.ours = self._asked_off = False
+        self.last_ts, self.last_on = ts, is_on
+
+    def run_for(self, ts: float, minutes: float) -> None:
+        """A person pressed 'run now'."""
+        self.run_until, self.hands_off = ts + minutes * 60, False
+
+    def decide(
+        self,
+        mode: str,
+        ts: float,
+        is_on: bool | None,
+        spare_kw: float,
+        *,
+        cheap: bool = False,
+        booked: bool = False,
+        allowed: bool = True,
+        satisfied: bool = False,
+    ) -> LoadCommand:
+        """One decision. spare_kw already includes what this load is using."""
+        if is_on is None:
+            return LoadCommand(None, "Not available")
+        if self.run_until is not None:
+            if ts < self.run_until:
+                return self._switch(True, is_on, ts, "Running because you asked")
+            self.run_until = None
+            return self._switch(False, is_on, ts, "The run you asked for has finished")
+        if self.hands_off:
+            return LoadCommand(None, "Switched off by hand, so leaving it off today")
+        if is_on and not self.ours:
+            return LoadCommand(None, "Switched on by hand, so leaving it on")
+        if mode == OFF:
+            return self._switch(False, is_on, ts, "Control is off")
+        if satisfied:
+            return self._hold(False, is_on, ts, DONE)
+        if not allowed:
+            return self._switch(False, is_on, ts, "Outside its allowed hours")
+        target = self.spec.daily_minutes
+        if target and self.minutes_today >= target:
+            return self._switch(False, is_on, ts, "Today's run is complete")
+        if (mode == CHEAP and cheap) or (mode == SMART and booked):
+            return self._hold(True, is_on, ts, "Running on cheap power")
+        return self._solar(is_on, ts, spare_kw)
+
+    def _solar(self, is_on: bool, ts: float, spare_kw: float) -> LoadCommand:
+        if spare_kw >= self.spec.kw * (0.5 if is_on else 1.0):
+            self.short_since = None
+            if self.enough_since is None:
+                self.enough_since = ts
+            if is_on or ts - self.enough_since >= START_HOLD_S:
+                return self._hold(True, is_on, ts, "Running on spare sun")
+            return LoadCommand(None, "Checking that the spare sun lasts")
+        self.enough_since = None
+        if self.short_since is None:
+            self.short_since = ts
+        if is_on and ts - self.short_since < STOP_HOLD_S:
+            return LoadCommand(None, "Riding through a cloud")
+        return self._hold(False, is_on, ts, WAITING)
+
+    def _hold(self, on: bool, is_on: bool, ts: float, reason: str) -> LoadCommand:
+        """Switch, but never faster than the equipment likes."""
+        wait = self.spec.min_on_s if is_on else self.spec.min_off_s
+        if on != is_on and ts - self.switched_at < wait:
+            return LoadCommand(None, "Waiting so it is not switched too often")
+        return self._switch(on, is_on, ts, reason)
+
+    def _switch(self, on: bool, is_on: bool, ts: float, reason: str) -> LoadCommand:
+        if on == is_on or (not on and not self.ours):
+            return LoadCommand(None, reason)
+        self.switched_at = ts
+        self._asked_off = not on
+        if on:
+            self.ours = True
+        return LoadCommand(on, reason)
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping across a restart on the same day."""
+        return {
+            "ours": self.ours,
+            "hands_off": self.hands_off,
+            "run_until": self.run_until,
+            "minutes_today": self.minutes_today,
+        }
+
+    def load(self, data: Any) -> None:
+        """Restore saved state."""
+        if not isinstance(data, dict):
+            return
+        self.ours = bool(data.get("ours"))
+        self.hands_off = bool(data.get("hands_off"))
+        self.minutes_today = float(data.get("minutes_today") or 0)
+        until = data.get("run_until")
+        self.run_until = float(until) if isinstance(until, int | float) else None

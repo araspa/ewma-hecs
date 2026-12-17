@@ -1,0 +1,23 @@
+{
+  "title": "Simulated house",
+  "services": {
+    "set": {
+      "name": "Change the house",
+      "description": "Sets the battery level, the clouds or the car, to see how HECS reacts.",
+      "fields": {
+        "soc": { "name": "Battery level", "description": "House battery in percent." },
+        "cloud": { "name": "Clouds", "description": "0 is a clear sky, 1 is overcast." },
+        "plugged": { "name": "Car plugged in", "description": "Whether the cable is in." },
+        "car_soc": { "name": "Car battery level", "description": "Car battery in percent." },
+        "meters": { "name": "Meters working", "description": "Off makes the power meters go quiet." }
+      }
+    },
+    "seed_history": {
+      "name": "Write a past",
+      "description": "Fills the long-term statistics so HECS can learn from them.",
+      "fields": {
+        "days": { "name": "Days", "description": "How many days to write." }
+      }
+    }
+  }
+}

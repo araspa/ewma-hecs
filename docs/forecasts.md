@@ -1,0 +1,70 @@
+# Forecasts
+
+HECS needs to know two things about tomorrow: how much sun there will be, and how hot or cold it
+will be.
+
+## The built-in forecast
+
+HECS asks [Open-Meteo](https://open-meteo.com) for the sunlight that will land on your panels,
+given their tilt and direction, and for the outdoor temperature. It turns that into kWh for your
+roof. Nothing to install, no account, no key.
+
+It asks once an hour. If Open-Meteo has a problem, HECS tries again after a quarter of an hour and
+keeps using the last good forecast.
+
+It is free for private use. Your position is rounded to about one kilometre before it is sent. See
+[privacy](privacy.md).
+
+### Getting it close on day one
+
+| Setting | Tip |
+| --- | --- |
+| **Panel size** | Panels times watts. Do not use the inverter's size here. |
+| **Tilt** | Same as the roof, unless they stand on frames |
+| **Direction** | 0 north, 90 east, 180 south, 270 west. In Australia most panels face about 0, in Europe about 180. |
+| **More panels** | One group for each direction. East and west on one roof are two groups. |
+| **Most the inverter can give** | Put it in the solar step. Without it, summer middays are promised too high. |
+
+## Adding more forecasts
+
+Any integration that can give a solar forecast to Home Assistant's Energy dashboard can give it to
+HECS. Two common ones:
+
+- **Solcast PV Forecast**, through HACS. Very good, and free for home use with an account.
+- **Forecast.Solar**, built into Home Assistant.
+
+Install it, then go to **Configure > Forecast** and tick it. If you have one entry for each group
+of panels, tick them all. HECS adds entries of the same integration together and treats them as
+one forecast.
+
+You do not need more than the built-in one. But two or three forecasts that are wrong in different
+ways are better together than any one of them.
+
+## How HECS uses them
+
+Every morning before 7 HECS writes down what each forecast says about the day. Every night it
+compares that with what your panels made.
+
+- **Correction.** A forecast that always promises too much is turned down by that much from then
+  on. If it starts being wrong by a lot, the correction learns faster.
+- **Trust.** Forecasts that have been close lately count for more in the mix.
+- **Shade.** Trees and chimneys take the same hours every day. HECS learns the shape of your day
+  and moves the energy to the right hours.
+- **Fair scoring.** When the battery is full and the grid takes no more, your panels make less than
+  they could. Those days do not count against the forecast.
+
+You can see it all in the attributes of the **Solar forecast today** sensor: for each forecast, what it
+says, its correction and how many days it has been scored. **Solar forecast error** shows how far off the
+mix has been.
+
+## If there is no forecast
+
+If every forecast fails or is turned off, HECS uses what your panels made at each hour over the
+last week. That is worse, and it tells you about it.
+
+## Temperature
+
+HECS uses your own outdoor sensor for now, and the built-in forecast for the hours ahead. If you
+turn the built-in forecast off, it uses the weather entity you picked under **Your house**. With
+neither, HECS still plans, but it cannot see a heatwave coming and the air conditioning advice
+does not work well.

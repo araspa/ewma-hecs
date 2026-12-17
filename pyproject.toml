@@ -1,0 +1,38 @@
+[tool.ruff]
+target-version = "py313"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["A", "ASYNC", "B", "C4", "D", "E", "F", "G", "I", "ICN", "N", "PERF", "PIE", "PL", "PT", "PTH", "RET", "RSE", "RUF", "S", "SIM", "T20", "TC", "TID", "TRY", "UP", "W"]
+ignore = [
+  "D105", "D107", "D203", "D213", "D401", # docstring style
+  "E501",                        # the formatter owns line length
+  "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004", # decision tables read better whole
+  "RUF012",                      # Home Assistant class attributes
+  "TC001", "TC002", "TC003",     # Home Assistant needs some types at run time
+  "TID252",                      # integrations import from their own package
+  "TRY003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "S101", "S105", "S106", "S311", "PLR2004", "SIM300"]
+"scripts/**" = ["T20", "S", "D"]
+"dev/**" = ["E402", "S101", "S311", "PT018", "T20"]
+
+[tool.ruff.lint.pylint]
+max-args = 12
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+ignore_missing_imports = true
+exclude = ["tests/", "scripts/"]
+
+[tool.coverage.run]
+source = ["custom_components/hecs"]
+branch = true
