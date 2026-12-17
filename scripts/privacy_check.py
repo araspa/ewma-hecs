@@ -131,7 +131,8 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
         elif line.startswith("+++ "):
             name = line[6:]
         elif not name or line.startswith("+"):
-            for what in look(line, name, own):
+            # Without the plus sign. With it, a decorator looks like an email address.
+            for what in look(line[1:] if name else line, name, own):
                 yield f"commit {commit} {name or 'message or author'}: {what}"
 
 
