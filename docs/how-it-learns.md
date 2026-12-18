@@ -96,16 +96,42 @@ allow it.
 
 This is the part that makes the biggest difference.
 
-Running out at 45 cents hurts. Having some 6-cent power left over hardly matters. So it is right
-to buy a bit more than the forecast says you need. How much more depends on those two prices, and
-on how wrong the forecasts have been lately.
+Running out at 45 cents hurts. Having some 6-cent power left over hardly matters. A plan that
+only looks at the expected day is too hopeful.
 
-It is the same sum a newsagent does when they decide how many papers to order. With those prices,
-HECS plans for a day worse than about seven out of eight days. If your prices are close together,
-it plans for an ordinary day. If your forecasts have been good, *worse* is not much worse.
+So HECS plans for three days at once: a poor day with less sun and more use, the expected day,
+and a good day. How far apart they are comes from how wrong the forecasts have been lately in
+your house. Every choice is judged by what it would cost on average across the three, and the
+expected day counts most. Buying a little extra tonight costs a few cents on the good day and
+saves a lot on the poor one, and the sum shows that. If your prices are close together, the three
+days cost almost the same and the plan stays near the forecast.
+
+Before version 1.2, HECS planned for one day that was worse than normal. Tried on six kinds of
+pretend house, the three-day way was never worse and was a little better in most. The numbers and
+their limits are in the [developer notes](../dev/README.md#which-way-of-being-careful-is-best).
 
 On top comes the safety margin from last night. If the battery came close to its reserve, the
 margin grows at once. After five easy nights it shrinks a little.
+
+### Hindsight
+
+Each night HECS plans the finished day one more time, now with the sun and the use that really
+came. That gives three numbers: what you paid, the least the day could have cost, and what it
+would have cost with no planning at all. This needs a home battery: without one there is nothing
+to plan again, and the three sensors below are not made.
+
+| Sensor | What it tells you |
+| --- | --- |
+| **Plan score yesterday** | How much of the saving that was possible HECS won, from 0 to 100 |
+| **Missed saving yesterday** | The gap in money. Two parts teach: lost by running short and buying dear power, and lost by buying or keeping more than the day needed. The rest has other causes, such as timing, and teaches nothing. |
+| **Review of yesterday** | The main cause in one sentence, such as *there was 30% less sun than forecast* |
+
+The split is the lesson. After days that ran short, the poor day counts for more in the next
+plans. After days where power was bought for nothing, it counts for less. One day moves this by a
+few percent at most, it has fixed limits in both directions, and a day that went well changes
+nothing. The **Plan score yesterday** sensor shows the current value as `caution`: 1 is neutral.
+
+On a flat price there is nothing to win by planning, so no score is given.
 
 ### Cars and pumps
 
@@ -136,6 +162,24 @@ HECS keeps 400 days of hourly history for this, in its own file.
 A language model is slow, costs money, and cannot tell you why it chose a number. The sums above
 take a moment on a small computer and always give the same answer to the same question.
 
-But a second opinion is cheap. If you pick an AI Task entity, HECS asks it each evening to guess
-tomorrow's sun and use. The next day it scores both guesses. The **AI second opinion** sensor shows
-who has been closer. The plan never uses the AI's number.
+So an AI never controls the battery, and HECS works the same without one. But an AI is good at
+other things. If you pick an AI Task entity in the settings, HECS uses it for these:
+
+- **A second opinion.** Each evening it guesses tomorrow's sun and use. The next day both guesses
+  are scored. The **AI second opinion** sensor shows who has been closer.
+- **A say, if it earns one.** This is off until you turn it on. After 10 scored days, and only
+  while the AI's guesses are closer than the forecast made here, its guess pulls tomorrow's
+  forecast part of the way. It never counts for more than HECS's own guess and never moves a day
+  by more than a fifth. When it stops being the better guesser, its say drops back to nothing.
+  The sensor shows how much say it has and how far it moved the forecast.
+- **Your calendar, if you pick one.** A day away looks nothing like a day at home, and no meter
+  knows which one tomorrow is. With a calendar, the AI sees tomorrow's events before it guesses.
+- **A note on yesterday.** After the nightly look back it gets the day's numbers and writes two
+  sentences: what happened, and one thing to try. They are on the **Review of yesterday** sensor.
+- **Reading a bill.** In the power plan step you can paste the text of a bill. The AI turns the
+  price lines into a plan, and you check every number before it is saved.
+- **Answering questions.** Home Assistant's Assist can ask HECS why the battery is doing what it
+  does. See [automations](automations.md#ask-by-voice).
+
+The AI's guess goes into the forecast, never into the battery. The plan is still made by the sums
+above, and you can read why on the **What is happening and why** sensor.

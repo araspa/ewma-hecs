@@ -26,6 +26,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowHandler
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector as sel
 from homeassistant.util.unit_conversion import TemperatureConverter
@@ -33,7 +34,10 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from . import detect, readings
 from .const import (
     ALERTS,
+    CONF_AI_CALENDAR,
     CONF_AI_TASK,
+    CONF_AI_VOTE,
+    CONF_ALARMS,
     CONF_ALERTS,
     CONF_ARRAYS,
     CONF_BASE_RATE,
@@ -51,11 +55,13 @@ from .const import (
     CONF_DEVICE,
     CONF_DONE,
     CONF_DRIVER,
+    CONF_EMPTY_SUN,
     CONF_ENTITY,
     CONF_EXPORT_LIMIT,
     CONF_EXPORT_RATE,
     CONF_FORECAST_ENTRIES,
     CONF_FROM,
+    CONF_FROM_BATTERY,
     CONF_GRID_EXPORT,
     CONF_GRID_FLIP,
     CONF_GRID_IMPORT,
@@ -140,6 +146,7 @@ from .const import (
     UNIT_SMALL,
     UNIT_WHOLE,
 )
+from .core import bill
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .inverters import CUSTOM, DIRECT, NONE, PRESETS, Role, Step, match_option
 from .link import (
@@ -173,6 +180,23 @@ AUTO = "auto"  # find out which kind of inverter it is
 PROBE_WITHIN_S = 60
 
 CURRENT_PLAN = "current"
+BILL_PLAN = "bill"
+_PRICE = sel.NumberSelector(sel.NumberSelectorConfig(min=-10, max=1000, step="any"))
+BILL_STRUCTURE = vol.Schema(
+    {
+        vol.Required("plan_name", description="Name of the plan"): sel.TextSelector(),
+        vol.Required(
+            "base_rate", description="Price of one kWh outside every period"
+        ): _PRICE,
+        vol.Required(
+            "export_rate", description="Price paid for one kWh sent to the grid"
+        ): _PRICE,
+        vol.Required("supply", description="Fixed charge for one day"): _PRICE,
+        vol.Required(
+            "periods", description="JSON list of the price periods"
+        ): sel.TextSelector(),
+    }
+)
 DOLLARS = {"AUD", "CAD", "CHF", "EUR", "GBP", "NZD", "USD"}
 ARRAY_KEYS = ("kwp", "tilt", "azimuth")
 MAX_ARRAYS = 6
@@ -330,6 +354,9 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         if user_input is not None:
             self._unit = user_input[CONF_PRICE_UNIT]
             choice = user_input["template"]
+            if choice == BILL_PLAN:
+                self.plan = {**plan, CONF_PRICE_UNIT: self._unit}
+                return await self.async_step_plan_bill()
             if choice != CURRENT_PLAN:
                 template = TEMPLATES[choice]
                 plan = {
@@ -348,6 +375,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 return await self.async_step_plan_live()
             return await self.async_step_plan_rates()
         options = list(TEMPLATES)
+        if self.hass.states.async_entity_ids("ai_task"):
+            options.append(BILL_PLAN)  # only offered when there is an AI to read it
         if plan.get(CONF_PLAN_TYPE):
             options.insert(0, CURRENT_PLAN)
         default = options[0] if CURRENT_PLAN in options else "peak_offpeak"
@@ -365,6 +394,60 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 }
             ),
         )
+
+    async def async_step_plan_bill(self, user_input: Input = None) -> Any:
+        """Paste a bill and let an AI find the prices. The person checks them next."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            lines = bill.rate_lines(user_input["bill"])
+            found = await self._read_bill(user_input[CONF_AI_TASK], lines)
+            if found is None:
+                errors["base"] = "bill_unread"
+            else:
+                self.plan = {
+                    **found,
+                    CONF_LIVE_IMPORT: None,
+                    CONF_PRICE_UNIT: self._unit,
+                }
+                return await self.async_step_plan_rates()
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_AI_TASK): _entity("ai_task"),
+                vol.Required("bill"): sel.TextSelector(
+                    sel.TextSelectorConfig(multiline=True)
+                ),
+            }
+        )
+        chosen = getattr(self, "options", {}).get(CONF_AI_TASK)
+        shown = user_input or ({CONF_AI_TASK: chosen} if chosen else {})
+        return self.async_show_form(
+            step_id="plan_bill",
+            data_schema=self.add_suggested_values_to_schema(schema, shown),
+            errors=errors,
+        )
+
+    async def _read_bill(self, entity_id: str, lines: str) -> dict[str, Any] | None:
+        """Ask the AI. It is sent the price lines of the bill and nothing else."""
+        if not lines:
+            return None
+        from homeassistant.components.ai_task import (  # noqa: PLC0415
+            async_generate_data,
+        )
+
+        try:
+            result = await async_generate_data(
+                self.hass,
+                task_name="HECS power plan",
+                entity_id=entity_id,
+                instructions=bill.question(lines),
+                structure=BILL_STRUCTURE,
+            )
+        except HomeAssistantError as err:
+            _LOGGER.warning("The AI could not read the bill: %s", err)
+            return None
+        if not isinstance(result.data, Mapping):
+            return None
+        return bill.read_plan(result.data, self.hass.config.currency in DOLLARS)
 
     async def async_step_plan_live(self, user_input: Input = None) -> Any:
         """Prices that come from another integration."""
@@ -1280,6 +1363,9 @@ class HouseSteps(PlanSteps):
                     "zone", "group", "person", "binary_sensor", "input_boolean"
                 ),
                 vol.Optional(CONF_STORM): _entity("binary_sensor", "input_boolean"),
+                vol.Optional(CONF_ALARMS): _entity(
+                    "binary_sensor", "input_boolean", multiple=True
+                ),
                 vol.Optional(CONF_IMPORT_LIMIT): _number(1, 500, unit="kW"),
                 vol.Optional(CONF_EXPORT_LIMIT): _number(0, 500, unit="kW"),
             }
@@ -1320,6 +1406,8 @@ class HouseSteps(PlanSteps):
                 vol.Required(CONF_QUIET_START, default="21:30:00"): TIME,
                 vol.Required(CONF_QUIET_END, default="06:30:00"): TIME,
                 vol.Optional(CONF_AI_TASK): _entity("ai_task"),
+                vol.Optional(CONF_AI_VOTE, default=False): sel.BooleanSelector(),
+                vol.Optional(CONF_AI_CALENDAR): _entity("calendar"),
             }
         )
         if user_input is not None:
@@ -1606,6 +1694,7 @@ class CarFlow(_Part):
                 vol.Optional(CONF_WAKE): _entity("button", "input_button"),
                 vol.Optional(CONF_START): ACTIONS,
                 vol.Optional(CONF_STOP): ACTIONS,
+                vol.Optional(CONF_FROM_BATTERY, default=False): sel.BooleanSelector(),
             }
         )
         if user_input is not None:
@@ -1728,6 +1817,7 @@ class LoadFlow(_Part):
                 vol.Required(CONF_TO, default="00:00:00"): TIME,
                 vol.Required(CONF_MIN_ON, default=20): _number(1, 480, 1, "min"),
                 vol.Required(CONF_MIN_OFF, default=10): _number(1, 480, 1, "min"),
+                vol.Optional(CONF_EMPTY_SUN, default=False): sel.BooleanSelector(),
             }
         )
         if user_input is not None:

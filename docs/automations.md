@@ -1,6 +1,6 @@
 # Actions and automations
 
-HECS has eleven actions. Try them under **Developer tools > Actions**.
+HECS has twelve actions. Try them under **Developer tools > Actions**.
 
 > **Entity names in the examples may differ from yours.** Type `hecs` in the entity picker to see
 > the real ones. Where you see `YOUR_..._DEVICE`, use the visual editor and pick the device. It
@@ -116,6 +116,15 @@ Gives you the [dashboard](dashboard.md) as text in `yaml`.
 
 Gives you the [control card](dashboard.md#the-control-card) as text in `yaml`: one card with the
 mode, the reason, the switches and where the power is going.
+
+### `hecs.get_report`
+
+Gives you an anonymous report. The answer is the report itself, in sections: `house`, `plan`,
+`running`, `forecast_error_percent`, `hindsight` and `ai`. It says what kind of house it is, how
+long HECS has run, how far off the forecasts are, how the nightly look back went and whether an
+AI is set up. It has no
+names, entities, addresses, places, prices or money, so it is safe to paste into an issue. It is
+not sent anywhere.
 
 ## Examples
 
@@ -318,8 +327,29 @@ when the text has the word *storm* or *thunder*.
 
 ### Ask by voice
 
-Expose the **What is happening and why** sensor to Assist and give it the alias *energy plan*. Then
-ask *"What is the energy plan?"* and it reads out the sentence.
+HECS answers five questions through Home Assistant's Assist. They only read. None of them changes
+anything.
+
+| Ask about | Example |
+| --- | --- |
+| What the battery is doing and why | *"Why is the battery charging?"* |
+| The plan for the coming hours | *"What will the battery do tonight?"* |
+| The cheapest time to run something | *"When is the cheapest time to run the dryer for two hours?"* |
+| How yesterday went | *"How did the energy plan do yesterday?"* |
+| The cars | *"Why is the car not charging?"* |
+
+**With an AI assistant.** In **Settings > Voice assistants**, open your assistant's conversation
+agent and tick **HECS energy** in the list of what it may use. The AI then picks the right
+question and puts the answer in its own words.
+
+**Without an AI.** The same five questions exist as intents, named `HecsExplainNow`,
+`HecsPlanAhead`, `HecsCheapestTime`, `HecsReviewYesterday` and `HecsCarStatus`. Give them
+sentences of your own with
+[custom sentences](https://www.home-assistant.io/voice_control/custom_sentences/). The answer is
+a plain sentence.
+
+The answers have the names you gave your cars, and go to the assistant you chose. See
+[privacy](privacy.md).
 
 ## Good to know
 

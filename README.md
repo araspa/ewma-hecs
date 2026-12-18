@@ -168,7 +168,13 @@ Most of the code exists because something went wrong once. These lessons are bui
   warmed and cooled. Adding sun through the windows explained more than half. That is why the
   air-con advice looks at the sun as well as the thermometer.
 - **AI can have an opinion, not the controls.** You can let an AI guess tomorrow. HECS
-  scores it against its own guess the next day and never obeys it.
+  scores it against its own guess the next day. It moves nothing unless you allow it, and
+  then only while it keeps beating the forecast made here. It never touches the inverter.
+- **Mark your own homework.** Every night HECS plans the finished day again, this time
+  knowing the sun and the use that really came. The gap is what a better guess would have
+  saved, and it decides how careful the next plan is.
+- **A number that looks normal can be hours old.** A weather feed that froze still shows
+  24 degrees. HECS checks when a reading last arrived, not only what it says.
 
 ## What it does
 
@@ -177,6 +183,10 @@ Most of the code exists because something went wrong once. These lessons are bui
 - Plans self-use, hold, charge and (only if you allow it) export, 36 hours ahead
 - Buys only what the sun will not cover, in the cheapest hours
 - Prefers to buy late in the cheap window, so a sunny surprise can still do it for free
+- Weighs a poor day, the expected day and a good day, and picks what is cheapest across
+  all three
+- Looks back every night at what a perfect plan would have cost, and gets more or less
+  careful from what it finds
 - Keeps your reserve, and a higher one when a storm warning is on
 - Learns the real size, the real losses and how low the battery gets overnight
 
@@ -195,6 +205,10 @@ Most of the code exists because something went wrong once. These lessons are bui
 - Charges from spare sun, changing the charge speed as clouds pass
 - Or finishes by a time you pick, using the cheapest hours
 - Handles more than one car, and will not overload your main breaker
+- If you allow it, tops a car up from the home battery, with energy the house will not need
+  before the sun is back
+- Measures the real size of the car's battery from its own charges
+- Tells you when the car's power sensor and the house meters disagree
 - Works with most chargers through your own switch, number or actions
 
 **Pool, hot water, air conditioning and anything on a switch**
@@ -214,6 +228,9 @@ Most of the code exists because something went wrong once. These lessons are bui
 - If the battery already holds enough to carry the air-con through the dear hours, it skips
   buying power to cool early. The **Spare in the battery** sensor shows what is left over.
 - Tells you whether the air-con is worth running now, later or not at all
+- Stops the air-con it started while a smoke or gas alarm you chose is on
+- Can get an empty house ready, but only on sun that would be sold and once the battery is
+  full
 
 **Money**
 
@@ -223,15 +240,30 @@ Most of the code exists because something went wrong once. These lessons are bui
   own history
 - What each appliance run cost
 
+**An AI, if you want one**
+
+- Guesses tomorrow every evening and is scored against HECS the next day
+- Earns a small say in the forecast, only if you allow it and only while it is the better
+  guesser
+- Writes two sentences about each finished day: what happened and one thing to try
+- Reads your power plan out of a bill you paste in, and shows it to you before anything is
+  saved
+- Answers questions through Assist: why the battery is charging, what the plan is, when the
+  cheapest time is, how yesterday went, why the car is not charging
+- It never controls the battery. The loop that does runs at home, on sums, and gives the
+  same answer to the same question every time.
+
 **Being useful**
 
 - Starts in learning mode and tells you when it is ready
 - Says what it is doing and why, in one sentence
 - Builds an Energy dashboard and a control card for you, using only built-in cards
 - Shows where the power is going right now, flow by flow
+- A review of yesterday in one sentence, if you have a home battery
 - Alerts for the few things worth knowing, with quiet hours
-- Eleven actions for your own automations, including "when is the cheapest time to run
+- Twelve actions for your own automations, including "when is the cheapest time to run
   this?"
+- An anonymous report you can paste into an issue: no names, entities, places or money
 
 ## What you need
 
@@ -412,10 +444,12 @@ HECS has no account, no tracking and no server. What it learns is kept in your o
 Assistant. So is the password of your inverter, if it needs one. The search for inverters runs
 only when you ask for it and stays on your home network.
 
-Only two things can leave your house, and you can turn both off: the built-in forecast asks
+Two things can leave your house, and you can turn both off. The built-in forecast asks
 Open-Meteo for the weather at a position rounded to about one kilometre, with the tilt and
-direction of your panels; and the optional AI second opinion sends a few numbers to the AI
-service you choose. Details: [privacy](docs/privacy.md).
+direction of your panels. And the optional AI gets numbers from the AI service you choose:
+energy, temperature and prices, with no names in them. It sees the names of tomorrow's
+calendar events only if you pick a calendar for it, and the price lines of a bill only if you
+paste one. Details: [privacy](docs/privacy.md).
 
 ## What it does not do
 
@@ -429,16 +463,29 @@ service you choose. Details: [privacy](docs/privacy.md).
 - It does not trade on energy markets or join a virtual power plant.
 - It does not promise savings. It shows you what it measured.
 
-### Things my own house does that are not in here yet
+### What is not in here yet
 
-I would rather tell you than have you find out:
+I would rather tell you than have you find out. Four things my own house did were missing
+until version 1.2: the home battery as fuel for the cars, measuring the car's battery, a
+smoke alarm that stops the air-con, and cooling an empty house only on spare sun. They are
+in now, and like the rest of this version they have been tested on pretend houses, not yet
+on my own.
 
-- **The home battery as fuel for the cars.** Mine buys extra in the cheap hours for a car
-  that is out, and feeds it in the evening. Here, only a car that is plugged in gets a plan.
-- **Learning the real size of the car's battery.** Here you type it in.
-- **A smoke alarm that stops the air-con.** Mine has that interlock. Here it does not.
-- **Running the air-con in an empty house only while the sun covers it.** Here it does not
-  start it when nobody is home, and that is all.
+One difference is left. My house buys extra in the cheap hours for a car that is out, and
+feeds it in the evening. Here the battery only gives a car what the plan already has spare.
+
+And these are things other systems think about that HECS does not do yet:
+
+- **How wrong the price forecast is.** With live prices, HECS trusts tomorrow's prices as
+  given. It learns how wrong the sun and the house are, not yet how wrong the prices are.
+- **Negative prices.** It does not turn the solar down when you would pay to export.
+- **An export limit that changes during the day**, which some networks now send.
+- **Hot water as a battery.** It runs the heater at good times. It does not plan how much
+  heat the tank holds.
+- **When you usually drive off.** You set a ready-by time. It does not learn your weekdays.
+- **Storm reserve from a weather warning by itself.** You give it a yes/no sensor.
+- **A grid outage as part of the plan**, or feeding the house from the car.
+- **Five-minute prices.** It plans in half hours.
 
 If one of these matters to you, open an issue. It tells me what to build next.
 

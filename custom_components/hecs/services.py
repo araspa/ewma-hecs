@@ -21,9 +21,11 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 from homeassistant.util import yaml as yaml_util
 
+from . import report
 from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
@@ -221,6 +223,11 @@ async def _control_card(call: ServiceCall) -> ServiceResponse:
     return {"yaml": yaml_util.dump(control_card(_hub(call.hass)))}
 
 
+async def _report(call: ServiceCall) -> ServiceResponse:
+    version = (await async_get_integration(call.hass, DOMAIN)).version
+    return report.build(_hub(call.hass), str(version or "unknown"))
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Register every action."""
@@ -237,3 +244,4 @@ def async_register(hass: HomeAssistant) -> None:
     add(DOMAIN, "compare_plans", _compare, COMPARE, supports_response=only)
     add(DOMAIN, "get_dashboard", _dashboard, EMPTY, supports_response=only)
     add(DOMAIN, "get_control_card", _control_card, EMPTY, supports_response=only)
+    add(DOMAIN, "get_report", _report, EMPTY, supports_response=only)

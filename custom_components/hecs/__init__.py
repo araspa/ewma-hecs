@@ -12,6 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
+from . import assist
 from .alerts import Alerts
 from .bootstrap import async_backfill
 from .const import DOMAIN
@@ -62,13 +63,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool
     entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, stop))
     entry.async_on_unload(entry.add_update_listener(_reload))
     Alerts(coordinator).start()
+    entry.async_on_unload(assist.async_start(hass))
     if coordinator.ai_entity:
         SecondOpinion(coordinator, coordinator.ai_entity).start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    if not has_history:
-        entry.async_create_background_task(
-            hass, async_backfill(coordinator), "hecs_backfill"
-        )
+
+    async def catch_up() -> None:
+        """Fill in the past once: first the meters, then the verdict on each day."""
+        if not has_history:
+            await async_backfill(coordinator)
+        if await coordinator.async_catch_up():
+            coordinator.async_update_listeners()
+
+    entry.async_create_background_task(hass, catch_up(), "hecs_catch_up")
     return True
 
 

@@ -175,6 +175,126 @@ def test_energy_needed():
     assert ev.energy_needed(60, None, 90) == pytest.approx(20)
 
 
+def test_the_home_battery_feeds_a_car_only_when_told_it_may():
+    """At night there is no sun. With a feed the car charges gently from the battery."""
+    controller = CarController(CAR)
+    log, car = drive(controller, ev.SOLAR, lambda ts: -0.5, 600)
+    assert not car.charging
+    assert log[-1][1].reason.startswith("Waiting for")
+    log, car = drive(
+        controller, ev.SOLAR, lambda ts: -0.5, 600, 600, feed_kw=ev.FEED_KW
+    )
+    assert car.charging
+    assert log[-1][1].reason == ev.FED
+    assert CAR.kw(controller.amps) <= ev.FEED_KW
+    assert CAR.kw(controller.amps + 1) > ev.FEED_KW
+    # The feed is taken away: it stops like any charge that ran out of sun.
+    log, car = drive(controller, ev.SOLAR, lambda ts: -0.5, 600, 1200, car)
+    assert not car.charging
+
+
+def test_a_feed_backs_off_when_the_battery_cannot_keep_up():
+    """Buying shows the inverter is at its limit, so the car is given less."""
+    controller = CarController(CAR)
+    car = CarState(plugged=True, charging=False, soc=50)
+    for ts in range(0, 600, 30):
+        command = controller.decide(ev.SOLAR, car, site(ts), -0.5, feed_kw=3.0)
+        if command.on:
+            car = CarState(True, True, CAR.kw(command.amps), soc=50)
+    assert controller.amps == 13
+    for ts in range(600, 900, 30):
+        command = controller.decide(ev.SOLAR, car, site(ts, imp=1.0), -1.5, feed_kw=3.0)
+        car = CarState(True, True, CAR.kw(command.amps), soc=50)
+    assert controller.amps == 8
+
+
+def test_battery_feed_needs_a_clear_amount_and_keeps_some_back():
+    assert ev.battery_feed(None, False) == 0
+    assert ev.battery_feed(ev.FEED_KEEP_KWH + 0.9, False) == 0
+    assert ev.battery_feed(ev.FEED_KEEP_KWH + 1.0, False) == ev.FEED_KW
+    assert ev.battery_feed(ev.FEED_KEEP_KWH + 0.5, True) == ev.FEED_KW
+    assert ev.battery_feed(ev.FEED_KEEP_KWH + 0.2, True) == 0
+
+
+def charge(pack, start, soc_from, soc_to, kw=7.0, real=60.0, loss=0.1):
+    """Charge a car whose battery really holds `real` kWh. Returns the end time."""
+    ts, soc = start, float(soc_from)
+    pack.update(ts, soc, 0.0, False)
+    while soc < soc_to:
+        ts += 300
+        pack.update(ts, float(int(soc)), kw, True)
+        soc += kw * (1 - loss) * 300 / 3600 / real * 100
+    pack.update(ts + 300, float(int(soc)), 0.0, False)
+    return ts + 600
+
+
+def test_a_car_battery_is_measured_from_real_charges():
+    pack = ev.PackLearner()
+    assert pack.estimate(75) == (75, False)
+    ts = 0
+    for _ in range(2):
+        ts = charge(pack, ts, 30, 80) + 3600
+    assert pack.estimate(75) == (75, False)  # two charges are not proof
+    ts = charge(pack, ts, 20, 90)
+    size, sure = pack.estimate(75)
+    assert sure
+    assert size == pytest.approx(60, rel=0.06)
+    again = ev.PackLearner()
+    again.load(pack.dump())
+    assert again.estimate(75) == pytest.approx((size, True))
+
+
+def test_a_top_up_or_a_gap_in_the_readings_is_not_counted():
+    pack = ev.PackLearner()
+    charge(pack, 0, 70, 80)  # too small to measure from whole points
+    assert pack.size.n == 0
+    pack.update(10_000, 20.0, 0.0, False)
+    pack.update(10_300, 20.0, 7.0, True)
+    pack.update(20_000, 60.0, 7.0, True)  # the readings stopped for hours
+    pack.update(20_300, 60.0, 0.0, False)
+    assert pack.size.n == 0
+
+
+def start_charge(match, ts, house, car_kw, seen):
+    """A quiet house, then a car starts. `seen` is what the house meters notice."""
+    for step in range(4):
+        match.update(ts + 30 * step, house, 0.0)
+    for step in range(4, 12):
+        match.update(ts + 30 * step, house + seen, car_kw)
+    return ts + 3600
+
+
+@pytest.mark.parametrize(
+    ("seen", "words"),
+    [(7.0, None), (6.0, None), (0.0, "0%"), (2.3, "33%"), (21.0, "300%")],
+)
+def test_the_house_meters_must_see_the_car(seen, words):
+    match, ts = ev.MeterMatch(), 0
+    for _ in range(5):
+        ts = start_charge(match, ts, 0.6, 7.0, seen)
+    assert match.problem is None  # five starts are not enough to say so
+    for _ in range(3):
+        ts = start_charge(match, ts, 0.6, 7.0, seen)
+    if words is None:
+        assert match.problem is None
+    else:
+        assert words in match.problem
+    again = ev.MeterMatch()
+    again.load(match.dump())
+    assert again.problem == match.problem
+
+
+def test_a_charge_with_no_quiet_time_before_it_is_not_judged():
+    match = ev.MeterMatch()
+    for step in range(20):
+        match.update(30 * step, 8.0, 7.0)  # already charging when first seen
+    assert match.share.n == 0
+    match.update(600, 1.0, 0.0)
+    match.update(5000, 8.0, 7.0)  # the quiet reading is over an hour old
+    match.update(5200, 8.0, 7.0)
+    assert match.share.n == 0
+
+
 POOL = LoadSpec("pool", "Pool", 1.0, daily_minutes=60)
 
 
@@ -438,3 +558,14 @@ def test_what_if_bigger_battery_is_never_worse():
         assert smart <= simple + 1e-9
         costs.append(smart)
     assert costs == sorted(costs, reverse=True)
+
+
+def test_charges_that_disagree_are_not_believed():
+    pack = ev.PackLearner()
+    ts = 0
+    for _ in range(3):
+        ts = charge(pack, ts, 30, 80) + 3600
+    size, sure = pack.estimate(75)
+    assert sure
+    pack.size.update(size * 2)  # a level reading that lagged doubles one charge
+    assert pack.estimate(75) == (75, False)

@@ -153,6 +153,11 @@ at the advertisement. Prices should include tax if you pay it.
 
 **Which plan is closest?** Pick the nearest template. You can change everything in it.
 
+**Read it from my bill, with an AI.** If Home Assistant has an AI Task entity, you can paste the text of a
+bill or of the plan's price page instead. HECS sends only the price lines, fills in the plan, and
+shows it to you on the same page as any other plan. Check every number against the bill. See
+[privacy](privacy.md) for what is left out.
+
 **How do you type prices?** In cents or pence (24.5), or in dollars, pounds or euros (0.245).
 Your bill probably uses the first. The wizard warns you if a price looks a hundred times too big
 or too small.
@@ -205,6 +210,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Workday** | Knows your public holidays |
 | **Who is home** | A person, a group, a zone or a switch. HECS does not start the air conditioning in an empty house. |
 | **Storm warning** | A yes/no sensor. While it is on, HECS keeps the battery at the storm reserve. |
+| **Smoke and gas alarms** | Yes/no sensors. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not pushed through the house. A sensor that is unavailable blocks nothing. |
 | **Most you may take from the grid** | In kW. Your main breaker in amps times 230, divided by 1000, times 3 if you have three phases. A 63 A single-phase breaker is about 14 kW. Go a little lower. |
 | **Most you may send to the grid** | In kW. Many networks allow 5 kW. Your installer's paperwork says. |
 
@@ -215,13 +221,15 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Who to tell** | Phones, or anything else that can be notified. If you pick nobody, messages go to the notifications panel in Home Assistant. |
 | **About what** | See the list below |
 | **Quiet from** and **to** | 21:30 to 06:30 unless you change it. Messages in quiet hours wait and arrive together in the morning. Use the same time twice for no quiet hours. |
-| **AI second opinion** (optional) | If you have an AI Task entity, HECS can ask it to guess tomorrow. It is scored and never obeyed. See [privacy](privacy.md) for what is sent. |
+| **AI second opinion** (optional) | If you have an AI Task entity, HECS asks it to guess tomorrow, scores it, and lets it write a short note on each finished day. See [privacy](privacy.md) for what is sent. |
+| **Let the AI adjust the forecast once it has earned it** | Off at first. On: after 10 scored days, and only while its guesses beat the forecast made here, it may move tomorrow's forecast by up to a fifth. |
+| **Calendar the AI may read** (optional) | The names and times of tomorrow's events are sent with the evening question, so the AI can tell a day away from a day at home. Leave it empty to send nothing. |
 
 | Alert | When it comes | On at first |
 | --- | --- | --- |
 | **Something is wrong** | A problem has lasted half an hour. Again every six hours until it is fixed. | Yes |
 | **Battery will run low tonight** | In the three hours before sunset, if no charge is planned in time | Yes |
-| **Car** | Charged, not charging when it should, going to miss its ready-by time, or still low and not plugged in at 19:30 | Yes |
+| **Car** | Charged, not charging when it should, going to miss its ready-by time, or still low and not plugged in at 19:30. Also: sun is being sold while the car is home, low and unplugged, at most once a day; and at 20:45, a car in solar mode with no spare sun in the forecast before tomorrow night. | Yes |
 | **Panels** | A string looks dead or weak | Yes |
 | **High use** | More than 4 kW for five minutes after sunset, with the battery under half full and power not cheap | No |
 | **Appliance finished** | With what the run used and cost | No |

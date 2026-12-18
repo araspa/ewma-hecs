@@ -246,7 +246,8 @@
           "presence": "Who is home",
           "storm": "Storm warning",
           "import_limit": "Most you may take from the grid",
-          "export_limit": "Most you may send to the grid"
+          "export_limit": "Most you may send to the grid",
+          "alarms": "Smoke and gas alarms"
         },
         "data_description": {
           "weather": "Used if the built-in forecast is off.",
@@ -256,7 +257,8 @@
           "presence": "HECS does not start the air conditioning in an empty house.",
           "storm": "While it is on, HECS keeps the battery at the storm reserve.",
           "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
-          "export_limit": "Many networks allow 5 kW."
+          "export_limit": "Many networks allow 5 kW.",
+          "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
         }
       },
       "alerts": {
@@ -267,12 +269,16 @@
           "alerts": "About what",
           "quiet_start": "Quiet from",
           "quiet_end": "Quiet until",
-          "ai_task": "AI second opinion"
+          "ai_task": "AI second opinion",
+          "ai_vote": "Let the AI adjust the forecast once it has earned it",
+          "ai_calendar": "Calendar the AI may read"
         },
         "data_description": {
           "notify": "Pick nobody and messages go to the notifications in Home Assistant.",
           "quiet_start": "Messages wait until the quiet hours are over.",
-          "ai_task": "Optional. It guesses tomorrow and is scored. It never controls anything."
+          "ai_task": "Optional. It guesses tomorrow, is scored, and writes a short note on each finished day. It never controls anything. Only numbers are sent.",
+          "ai_vote": "Off: the AI is only scored. On: after 10 scored days, and only while its guesses beat the forecast here, it may move tomorrow's forecast by up to a fifth.",
+          "ai_calendar": "Optional. The names and times of tomorrow's events are sent to the AI, so it can tell a day away from a day at home. Leave empty to send nothing."
         }
       },
       "plan": {
@@ -285,6 +291,17 @@
         "data_description": {
           "template": "A starting point. You can change every price and time in it.",
           "price_unit": "Pick the one your bill uses."
+        }
+      },
+      "plan_bill": {
+        "title": "Read the plan from a bill",
+        "description": "Paste the text of a bill or of the plan details. Only the lines about prices and times are sent to the AI. Lines that look like an address, an account, a phone number or any long number are left out first. A name on a price line can still get through, so delete what you do not want to send. You check every price on the next pages.",
+        "data": {
+          "ai_task": "AI to read it",
+          "bill": "Text of the bill"
+        },
+        "data_description": {
+          "bill": "Copy it from the PDF or the web page. A photo will not work here."
         }
       },
       "plan_live": {
@@ -351,6 +368,7 @@
       "price_too_small": "This looks a hundred times too small. Did you type dollars instead of cents, or pounds instead of pence?",
       "price_too_big": "This looks a hundred times too big. Did you type cents instead of dollars, or pence instead of pounds?",
       "price_needed": "Type a price. Use 0 if it is free.",
+      "bill_unread": "No prices were found in that text. Paste the part of the bill that lists the rates, or pick a plan from the list.",
       "same_time": "The start and the end are the same.",
       "meter_needed": "HECS needs this one.",
       "no_reading": "This is not a number. Pick a sensor that shows W or kW.",
@@ -629,7 +647,8 @@
           "presence": "Who is home",
           "storm": "Storm warning",
           "import_limit": "Most you may take from the grid",
-          "export_limit": "Most you may send to the grid"
+          "export_limit": "Most you may send to the grid",
+          "alarms": "Smoke and gas alarms"
         },
         "data_description": {
           "weather": "Used if the built-in forecast is off.",
@@ -639,7 +658,8 @@
           "presence": "HECS does not start the air conditioning in an empty house.",
           "storm": "While it is on, HECS keeps the battery at the storm reserve.",
           "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
-          "export_limit": "Many networks allow 5 kW."
+          "export_limit": "Many networks allow 5 kW.",
+          "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
         }
       },
       "alerts": {
@@ -650,12 +670,16 @@
           "alerts": "About what",
           "quiet_start": "Quiet from",
           "quiet_end": "Quiet until",
-          "ai_task": "AI second opinion"
+          "ai_task": "AI second opinion",
+          "ai_vote": "Let the AI adjust the forecast once it has earned it",
+          "ai_calendar": "Calendar the AI may read"
         },
         "data_description": {
           "notify": "Pick nobody and messages go to the notifications in Home Assistant.",
           "quiet_start": "Messages wait until the quiet hours are over.",
-          "ai_task": "Optional. It guesses tomorrow and is scored. It never controls anything."
+          "ai_task": "Optional. It guesses tomorrow, is scored, and writes a short note on each finished day. It never controls anything. Only numbers are sent.",
+          "ai_vote": "Off: the AI is only scored. On: after 10 scored days, and only while its guesses beat the forecast here, it may move tomorrow's forecast by up to a fifth.",
+          "ai_calendar": "Optional. The names and times of tomorrow's events are sent to the AI, so it can tell a day away from a day at home. Leave empty to send nothing."
         }
       },
       "plan": {
@@ -668,6 +692,17 @@
         "data_description": {
           "template": "A starting point. You can change every price and time in it.",
           "price_unit": "Pick the one your bill uses."
+        }
+      },
+      "plan_bill": {
+        "title": "Read the plan from a bill",
+        "description": "Paste the text of a bill or of the plan details. Only the lines about prices and times are sent to the AI. Lines that look like an address, an account, a phone number or any long number are left out first. A name on a price line can still get through, so delete what you do not want to send. You check every price on the next pages.",
+        "data": {
+          "ai_task": "AI to read it",
+          "bill": "Text of the bill"
+        },
+        "data_description": {
+          "bill": "Copy it from the PDF or the web page. A photo will not work here."
         }
       },
       "plan_live": {
@@ -734,6 +769,7 @@
       "price_too_small": "This looks a hundred times too small. Did you type dollars instead of cents, or pounds instead of pence?",
       "price_too_big": "This looks a hundred times too big. Did you type cents instead of dollars, or pence instead of pounds?",
       "price_needed": "Type a price. Use 0 if it is free.",
+      "bill_unread": "No prices were found in that text. Paste the part of the bill that lists the rates, or pick a plan from the list.",
       "same_time": "The start and the end are the same.",
       "meter_needed": "HECS needs this one.",
       "no_reading": "This is not a number. Pick a sensor that shows W or kW.",
@@ -787,7 +823,8 @@
             "tracker": "Where the car is",
             "wake": "Wake button",
             "start_actions": "Actions to start",
-            "stop_actions": "Actions to stop"
+            "stop_actions": "Actions to stop",
+            "from_battery": "Let the home battery charge this car"
           },
           "data_description": {
             "car_kwh": "Roughly is fine. HECS measures what it can.",
@@ -801,7 +838,8 @@
             "tracker": "Optional. Use it if the car reports its cable when it is away from home.",
             "wake": "Optional. Pressed when a sleeping car has to start.",
             "start_actions": "Only if there is no switch.",
-            "stop_actions": "Only if there is no switch."
+            "stop_actions": "Only if there is no switch.",
+            "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it."
           }
         }
       },
@@ -870,7 +908,8 @@
             "from": "Not before",
             "to": "Not after",
             "min_on": "Shortest run",
-            "min_off": "Shortest rest"
+            "min_off": "Shortest rest",
+            "empty_sun": "Run in an empty house on spare sun"
           },
           "data_description": {
             "entity": "Optional if you choose a power sensor. HECS only turns off what it turned on.",
@@ -881,7 +920,8 @@
             "heat_to": "The warmest you like when power is free.",
             "too_cold": "The coolest you accept.",
             "from": "The same time twice means any time.",
-            "min_on": "Stops it from switching on and off with every cloud."
+            "min_on": "Stops it from switching on and off with every cloud.",
+            "empty_sun": "Off unless you turn it on. When nobody is home, it may then still run to get the house ready, but only on sun that would otherwise be sold, and only once the battery is full. It needs the Who is home entity."
           }
         }
       },
@@ -949,6 +989,17 @@
             "price_unit": "Pick the one your bill uses."
           }
         },
+        "plan_bill": {
+          "title": "Read the plan from a bill",
+          "description": "Paste the text of a bill or of the plan details. Only the lines about prices and times are sent to the AI. Lines that look like an address, an account, a phone number or any long number are left out first. A name on a price line can still get through, so delete what you do not want to send. You check every price on the next pages.",
+          "data": {
+            "ai_task": "AI to read it",
+            "bill": "Text of the bill"
+          },
+          "data_description": {
+            "bill": "Copy it from the PDF or the web page. A photo will not work here."
+          }
+        },
         "plan_live": {
           "title": "Prices that change",
           "description": "Pick the sensors that hold your prices. Type the other prices in the unit you just chose.",
@@ -1013,6 +1064,7 @@
         "price_too_small": "This looks a hundred times too small. Did you type dollars instead of cents, or pounds instead of pence?",
         "price_too_big": "This looks a hundred times too big. Did you type cents instead of dollars, or pence instead of pounds?",
         "price_needed": "Type a price. Use 0 if it is free.",
+        "bill_unread": "No prices were found in that text. Paste the part of the bill that lists the rates, or pick a plan from the list.",
         "same_time": "The start and the end are the same."
       },
       "abort": {
@@ -1025,6 +1077,7 @@
       "options": {
         "flat": "One price all day",
         "own": "I will type the hours myself",
+        "bill": "Read it from my bill, with an AI",
         "current": "The plan I have now",
         "peak_offpeak": "Peak and off-peak",
         "free_midday": "Free power around midday",
@@ -1234,6 +1287,15 @@
         "state_attributes": {
           "amps": {
             "name": "Charging current"
+          },
+          "battery_kwh": {
+            "name": "Battery size"
+          },
+          "battery_measured": {
+            "name": "Battery size is measured"
+          },
+          "house_meters_see": {
+            "name": "Share of the car's power the house meters see"
           }
         }
       },
@@ -1320,6 +1382,38 @@
       "margin": {
         "name": "Safety margin"
       },
+      "missed_saving": {
+        "name": "Missed saving yesterday",
+        "state_attributes": {
+          "best_possible": {
+            "name": "Best possible cost"
+          },
+          "day": {
+            "name": "Day judged"
+          },
+          "days_judged": {
+            "name": "Days judged"
+          },
+          "from_buying_too_much": {
+            "name": "Lost by buying or holding too much"
+          },
+          "from_other_causes": {
+            "name": "Lost for other reasons, such as timing"
+          },
+          "from_running_short": {
+            "name": "Lost by running short"
+          },
+          "missed_in_those_days": {
+            "name": "Missed over the days judged"
+          },
+          "paid": {
+            "name": "What the day cost"
+          },
+          "without_planning": {
+            "name": "Cost with no planning"
+          }
+        }
+      },
       "minutes_today": {
         "name": "Time run today"
       },
@@ -1332,11 +1426,51 @@
       "plan_cost": {
         "name": "Cost of the plan ahead"
       },
+      "plan_score": {
+        "name": "Plan score yesterday",
+        "state_attributes": {
+          "caution": {
+            "name": "Caution setting learned"
+          },
+          "day": {
+            "name": "Day judged"
+          },
+          "days_caution_learned_from": {
+            "name": "Days caution has learned from"
+          },
+          "days_judged": {
+            "name": "Days judged"
+          },
+          "score_over_days_judged": {
+            "name": "Score over the days judged"
+          }
+        }
+      },
       "price": {
         "name": "Buy price"
       },
       "price_period": {
         "name": "Price period"
+      },
+      "review": {
+        "name": "Review of yesterday",
+        "state_attributes": {
+          "ai_note": {
+            "name": "AI note"
+          },
+          "ai_tip": {
+            "name": "AI tip"
+          },
+          "day": {
+            "name": "Day judged"
+          },
+          "sun_against_forecast": {
+            "name": "Sun against the forecast"
+          },
+          "use_against_forecast": {
+            "name": "House use against the forecast"
+          }
+        }
       },
       "round_trip": {
         "name": "Battery efficiency"
@@ -1372,6 +1506,9 @@
           "ai_typical_error": {
             "name": "Usual AI error"
           },
+          "days_scored": {
+            "name": "Days scored"
+          },
           "for_day": {
             "name": "For"
           },
@@ -1383,6 +1520,15 @@
           },
           "hecs_typical_error": {
             "name": "Usual HECS error"
+          },
+          "house_moved_by": {
+            "name": "House forecast moved by"
+          },
+          "say_in_the_forecast": {
+            "name": "Say in the forecast"
+          },
+          "solar_moved_by": {
+            "name": "Solar forecast moved by"
           }
         }
       },
@@ -1629,6 +1775,10 @@
     "get_control_card": {
       "name": "Get a control card",
       "description": "Writes one card with the mode, the reason, the switches and the power flows of your house, to paste into any dashboard."
+    },
+    "get_report": {
+      "name": "Get an anonymous report",
+      "description": "Writes a short report on how HECS is doing in your house: what kind of house it is, how well it forecasts and how close the plan came to the best possible. It holds no names, entities, addresses, prices or money, so it is safe to paste into a public discussion."
     },
     "get_dashboard": {
       "name": "Get a dashboard",

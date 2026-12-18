@@ -100,6 +100,24 @@ breaker or a broken part. Look at the inverter's own app before you climb on the
 - Some cars fall asleep and need to be woken by their own app.
 - See [Cars and chargers](chargers.md).
 
+### The house meters see ...% of the power this car reports
+
+HECS compared what the car's power sensor said with how much the house use rose when charging
+started, six times or more. They do not agree. Under half usually means a wrong number of phases
+or volts in the car's settings, or a power sensor in the wrong unit. Far over 100 % usually means
+the sensor reads one phase of three. Fix the car's settings and the message clears after the next
+few charges. HECS only reports this. It changes nothing by itself.
+
+### The outside temperature has not been reported for ... hours
+
+The outdoor sensor or weather feed stopped sending. HECS uses the forecast until it is back.
+Reload the integration behind the sensor.
+
+### A smoke or gas alarm is on
+
+One of the alarm sensors you chose says *on*, so the air conditioning is kept off. If there is no
+alarm, the sensor is stuck: fix it, or take it out of **Your house** in the settings.
+
 ### Could not switch it, or could not reach the charger
 
 The switch or charger did not answer. Reload its integration. Batteries in a remote switch run

@@ -32,7 +32,7 @@ itself, and your own changes are safe until you paste a new one over them.
 | **Each car** | Status, mode, target, ready-by time, charge now |
 | **Each load** | Status, mode, minutes today, run now |
 | **Each appliance** | Running or not, cost and energy of the last run |
-| **How well it knows the house** | Trust, health, forecast errors, real battery size and losses |
+| **How well it knows the house** | Trust, health, forecast errors, real battery size and losses, the plan score, the missed saving and the review of yesterday, and the AI second opinion if you set one up |
 
 Entities that you have turned off are left out.
 
@@ -84,6 +84,8 @@ Every number is an ordinary entity, so any card works. Useful ones to start with
 | **Cost today** and **Saved today** | Tiles |
 | **Power is cheap now** | A coloured tile or a light in the kitchen |
 | **Battery runs low at** | A tile. It is unknown when the battery lasts, which is good news. |
+| **Review of yesterday** | A markdown card. One sentence on how the plan did, with the AI's note in its attributes if you use one. Only with a home battery, like the plan score. |
+| **Plan score yesterday** | A gauge from 0 to 100 |
 | **Mode** | *Learning*, *Ready for control* or *In control*. Its attributes say how many days are left. |
 | **Spare in the battery** | What the battery holds beyond what the plan needs before it can fill again, in kWh |
 | **Sun to house**, **Battery to house** and the other flows | Tiles or a glance card. They always add up to your meters. |

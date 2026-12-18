@@ -147,6 +147,9 @@
       "margin": {
         "default": "mdi:shield-half-full"
       },
+      "missed_saving": {
+        "default": "mdi:cash-remove"
+      },
       "minutes_today": {
         "default": "mdi:timer-outline"
       },
@@ -159,11 +162,17 @@
       "plan_cost": {
         "default": "mdi:cash-clock"
       },
+      "plan_score": {
+        "default": "mdi:bullseye-arrow"
+      },
       "price": {
         "default": "mdi:tag-outline"
       },
       "price_period": {
         "default": "mdi:tag-text-outline"
+      },
+      "review": {
+        "default": "mdi:clipboard-text-clock-outline"
       },
       "round_trip": {
         "default": "mdi:battery-sync"
@@ -304,6 +313,9 @@
     },
     "get_dashboard": {
       "service": "mdi:view-dashboard-outline"
+    },
+    "get_report": {
+      "service": "mdi:clipboard-text-outline"
     },
     "run_load": {
       "service": "mdi:play"

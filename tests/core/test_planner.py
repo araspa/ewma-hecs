@@ -20,6 +20,7 @@ from custom_components.hecs.core.planner import (
     schedule,
     spare_energy,
     step,
+    three_days,
 )
 
 SPEC = BatterySpec(capacity=10, max_charge=5, max_discharge=5, round_trip=0.9)
@@ -246,3 +247,57 @@ def test_planning_is_quick_enough():
     start = time.perf_counter()
     plan_battery(day(pv_peak=5, hours=36), 50, SPEC, Limits(allow_export=True))
     assert time.perf_counter() - start < 2
+
+
+# ------------------------------------------------------- several possible days
+
+
+def test_three_days_weigh_the_same_when_nothing_leans() -> None:
+    poor, usual, good = three_days(0.2, 0.1)
+    assert poor[0] == pytest.approx(good[0])
+    assert poor[0] + usual[0] + good[0] == pytest.approx(1)
+    assert usual[1:] == (1.0, 1.0)
+    assert poor[1] < 1 < poor[2]  # less sun and more use
+    assert good[1] > 1 > good[2]
+
+
+def test_a_lean_makes_the_poor_day_count_for_more() -> None:
+    poor, usual, good = three_days(0.2, 0.1, lean=1.5)
+    assert poor[0] > good[0]
+    assert poor[0] + usual[0] + good[0] == pytest.approx(1)
+    assert min(poor[0], usual[0], good[0]) > 0
+    for lean in (0.01, 100.0):
+        weights = [w for w, _, _ in three_days(0.2, 0.1, lean=lean)]
+        assert min(weights) > 0
+        assert sum(weights) == pytest.approx(1)
+
+
+def test_a_forecast_is_never_taken_to_be_hopeless() -> None:
+    poor, _, good = three_days(5.0, 5.0)
+    assert poor[1] > 0.3
+    assert good[2] > 0.3
+
+
+def test_no_doubt_gives_the_plain_plan() -> None:
+    slots = day(pv_peak=3)
+    plain = plan_battery(slots, 20, SPEC, Limits())
+    same = plan_battery(slots, 20, SPEC, Limits(), scenarios=three_days(0, 0))
+    assert [s.action for s in same.slots] == [s.action for s in plain.slots]
+    assert same.cost == pytest.approx(plain.cost)
+
+
+def test_doubt_buys_more_ahead_of_a_dear_evening() -> None:
+    slots = day(pv_peak=3)
+    plain = plan_battery(slots, 20, SPEC, Limits())
+    unsure = plan_battery(slots, 20, SPEC, Limits(), scenarios=three_days(0.35, 0.35))
+    leaning = plan_battery(
+        slots, 20, SPEC, Limits(), scenarios=three_days(0.35, 0.35, lean=3)
+    )
+
+    def bought_cheap(plan: Plan) -> float:
+        low = min(s.buy for s in slots)
+        return sum(s.grid_in for s in plan.slots if s.buy == low)
+
+    assert bought_cheap(unsure) >= bought_cheap(plain)
+    assert bought_cheap(leaning) >= bought_cheap(unsure)
+    assert bought_cheap(leaning) > bought_cheap(plain)

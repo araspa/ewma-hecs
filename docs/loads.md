@@ -129,6 +129,11 @@ you can save.
   can only switch it on and off, so the unit must already be set to the right mode.
 - HECS does not run it when the house is **Away**, or when the *who is home* entity says that
   nobody is.
+- **Run in an empty house on spare sun** changes the second half of that. With it on, the unit
+  may still run when nobody is home, to have the house ready, but only on sun that would be sold
+  and only once the battery is full. It never buys power or uses the battery for an empty house.
+- While a **smoke or gas alarm** you chose is on, HECS does not start it and stops what it
+  started. See [safety](safety.md).
 - HECS never switches off air conditioning that a person turned on.
 - Air conditioning you use yourself at night, or because it is hot right now, is yours to control.
 

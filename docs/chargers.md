@@ -25,7 +25,8 @@ Check each one.
 | **Location** | Optional | A device tracker, person or yes/no sensor. Leaves the car alone when it is charging somewhere else |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |
 | **Volts, phases, lowest and highest amps** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
-| **Battery size** | Yes | To know how long a charge takes. Default 60 kWh. |
+| **Battery size** | Yes | To know how long a charge takes. Default 60 kWh. HECS measures it afterwards. |
+| **Let the home battery charge this car** | Optional, off at first | See [below](#from-the-home-battery) |
 
 If you give neither a switch nor both actions, HECS only watches the car.
 
@@ -61,6 +62,36 @@ A new car starts in **Solar** mode with a target of 80 %.
 
 The home battery goes first until it is about 80 % full. If there is easily enough sun left
 today to fill it, the car may start much earlier.
+
+### From the home battery
+
+Some evenings the home battery holds more than the house will use before the sun is back. With
+**Let the home battery charge this car** on, a car in **Solar** mode may take that energy.
+
+- At most 3 kW, and one car at a time. A car that is already charging keeps its place. After
+  that, the emptiest car goes first.
+- Only energy the plan never touches before the battery is full again, less 2 kWh and the learned
+  safety margin. If the plan does not see the battery filling again, nothing is given.
+- Not while power is cheap, and not while the battery is being held or charged.
+- If the house starts to buy from the grid, the car slows down and then stops.
+
+The car's status then reads *Charging from the home battery, which holds more than the house
+needs*. Every kWh loses a little on the way through two batteries, so this is for energy that
+would otherwise sit there, not a way to save money every night.
+
+### The real size of the car's battery
+
+The size you typed is often the one on the brochure. HECS measures the real one: on every charge
+that lifts the level by 15 points or more, it divides the energy that went in by the points
+gained. After three such charges that agree with each other, it uses its own number. The car's status sensor shows
+`battery_kwh` and whether it is `battery_measured`.
+
+### Does the car's power sensor tell the truth?
+
+When a charge starts, HECS compares what the car reports with how much the house use rose. After
+six charges it shows the result on the car's status sensor as `house_meters_see`, in percent.
+Near 100 is right. Under 50 or over 180 gives a message under **Health**, because every sum about
+this car is then wrong. See [troubleshooting](troubleshooting.md).
 
 ### Manners
 

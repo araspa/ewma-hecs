@@ -2,6 +2,37 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.2.0
+
+- **Three days, not one.** The plan now weighs a poor day, the expected day and a good day, and
+  picks what is cheapest across all three. It replaces planning for one worse-than-normal day.
+  On six kinds of pretend house it was never worse and usually a little better.
+- **Hindsight.** Every night HECS plans the finished day again with the sun and use that really
+  came. New sensors: **Plan score yesterday**, **Missed saving yesterday** and **Review of
+  yesterday**. Whether the days ran short or bought too much now decides how careful the next
+  plans are.
+- **More for an AI to do, none of it at the controls.** The optional AI now writes a short note
+  on each finished day, can read your power plan from a pasted bill, and can see tomorrow's
+  calendar if you pick one. A new switch, off at first, lets its guess move tomorrow's forecast
+  by up to a fifth, only after 10 scored days and only while it beats the forecast made here.
+- **Ask by voice.** Five questions for Assist: why the battery does what it does, the plan
+  ahead, the cheapest time to run something, how yesterday went, and the cars. They only read.
+- **The home battery can charge a car.** Off for each car until you turn it on. At most 3 kW,
+  one car at a time, and only energy the plan does not need before the sun is back.
+- **The car's battery is measured** from its own charges, and HECS tells you when the car's
+  power sensor and the house meters disagree.
+- **Smoke and gas alarms.** Choose alarm sensors, and HECS stops the air conditioning it started
+  and starts none while one is on.
+- **An empty house on spare sun.** An air conditioner can be allowed to run when nobody is home,
+  only on sun that would be sold and once the battery is full.
+- **Two more car alerts**: sun is being sold while the car sits unplugged, and a car in solar
+  mode with no spare sun in the forecast before tomorrow night.
+- **Old readings are not trusted.** An outdoor temperature that stopped reporting six hours ago
+  is replaced by the forecast, and Health says so.
+- **An anonymous report.** The action `hecs.get_report` gives a short text for issues, with no
+  names, entities, places or money.
+- Fixed: a fault in one end-of-day job could stop the update that followed it.
+
 ## 1.1.0
 
 - **Learning mode.** HECS starts in learning mode. A new **Mode** sensor counts down 7 learned

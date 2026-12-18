@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
+from . import readings
 from .const import (
     ALERT_APPLIANCE,
     ALERT_BATTERY_LOW,
@@ -23,6 +24,7 @@ from .const import (
     ALERT_PANELS,
     CONF_ALERTS,
     CONF_NOTIFY,
+    CONF_PRESENCE,
     CONF_QUIET_END,
     CONF_QUIET_START,
     DOMAIN,
@@ -35,6 +37,7 @@ from .text import clock, money
 if TYPE_CHECKING:
     from .coordinator import Data, HecsCoordinator
     from .core.appliances import Run
+    from .devices import Car
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +49,11 @@ HIGH_LOAD_WAIT = timedelta(minutes=5)
 MORNING = time(7, 0)
 NIGHT = time(21, 0)
 PLUG_IN = time(19, 30)
+DEAD_END = time(20, 45)
+SPARE_SUN_KW = 1.0
+SPARE_SUN_WAIT = timedelta(minutes=10)
+SPARE_SUN_REPEAT = timedelta(hours=20)
+SUN_ENDS = time(19, 0)
 
 
 class Alerts:
@@ -206,6 +214,61 @@ class Alerts:
                     f"{name} is at {state.soc:.0f}% and is not plugged in.",
                     day,
                 )
+            self._spare_sun(now, car)
+            if self._dead_end(now, car):
+                self._say(
+                    now,
+                    f"dead_end_{car.key}",
+                    f"{name} is at {state.soc:.0f}% and only charges on spare sun. "
+                    "The forecast has none for it before tomorrow night. "
+                    "Switch it to smart, or charge it now.",
+                    day,
+                )
+
+    def _spare_sun(self, now: datetime, car: Car) -> None:
+        """Sun is being sold while a car that could take it sits unplugged."""
+        state, hub = car.state, self.hub
+        sold = hub.data.meters.grid_out or 0.0
+        waiting = (
+            state.plugged is False
+            and state.home is not False
+            and state.soc is not None
+            and state.soc < car.target_soc - 10
+            and 8 <= now.hour < 19
+            and readings.on(hub.hass, hub.options.get(CONF_PRESENCE)) is not False
+        )
+        key = f"sun_{car.key}"
+        if self._held(now, key, waiting and sold >= SPARE_SUN_KW, SPARE_SUN_WAIT):
+            self._say(
+                now,
+                key,
+                f"{car.name} is home at {state.soc:.0f}% and {sold:.1f} kW of sun is "
+                "being sold. Plug it in to use it.",
+                SPARE_SUN_REPEAT,
+            )
+
+    def _dead_end(self, now: datetime, car: Car) -> bool:
+        """A plugged-in car on sun only, with no sun for it today or tomorrow."""
+        state, hub = car.state, self.hub
+        if not (
+            self._at(now, DEAD_END)
+            and state.plugged
+            and state.home is not False
+            and car.mode == ev.SOLAR
+            and state.soc is not None
+            and state.soc < car.target_soc - 10
+            and car.command.reason != ev.FED
+        ):
+            return False
+        # Sun mode has no leaving time, so look as far as the end of tomorrow's sun.
+        until = datetime.combine(now.date() + timedelta(days=1), SUN_ENDS, now.tzinfo)
+        spec = car.control.spec
+        need = spec.kw(spec.min_amps if spec.adjustable else spec.max_amps)
+        return bool(hub.slots) and not any(
+            s.hours > 0 and (s.pv - s.load) / s.hours >= need
+            for s in hub.slots
+            if s.start < until
+        )
 
     @callback
     def run_finished(self, key: str, run: Run) -> None:

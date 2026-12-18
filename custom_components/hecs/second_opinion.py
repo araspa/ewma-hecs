@@ -1,9 +1,17 @@
-"""Once a night an AI gives its own forecast. It is scored and never obeyed."""
+"""An AI gives its own forecast each evening and a note on each finished day.
+
+Its forecast is scored against the meters. It moves nothing unless the owner
+lets it, and then only after it has been the better one for a while. It never
+sends anything to the inverter. Only numbers go out, plus the names of
+tomorrow's calendar events when the owner chose a calendar for it.
+"""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, time, timedelta
+from math import isfinite
 from typing import TYPE_CHECKING, Any
 
 import probatio as vol
@@ -35,6 +43,100 @@ STRUCTURE = vol.Schema(
         ): selector.TextSelector(),
     }
 )
+
+
+REVIEW = vol.Schema(
+    {
+        vol.Required(
+            "note", description="One or two plain sentences on why the day went so"
+        ): selector.TextSelector(),
+        vol.Required(
+            "tip",
+            description="One thing the people could do differently, or empty text",
+        ): selector.TextSelector(),
+    }
+)
+MOST_EVENTS = 12
+CALENDAR_WAIT_S = 20
+
+
+def build_review(hub: HecsCoordinator) -> str | None:
+    """The finished day in numbers, for a short note. Nothing personal goes out."""
+    look = hub.hindsight[-1] if hub.hindsight else None
+    review = hub.review
+    if look is None or review.get("day") != look.day:
+        return None
+    day = dt_util.start_of_local_day(dt_util.parse_date(look.day))
+    rows = hub.ledger.between(day.timestamp(), (day + timedelta(days=1)).timestamp())
+    hours = [
+        f"{dt_util.as_local(dt_util.utc_from_timestamp(r.ts)):%H}: sun {r.pv:.1f}, "
+        f"house {r.base_load:.1f}, car {r.ev:.1f}, bought {r.grid_in:.1f}"
+        + (f" at {r.price_in:.2f}" if r.price_in is not None else "")
+        + f", sold {r.grid_out:.1f}"
+        + (f", battery {r.soc:.0f}%" if r.soc is not None else "")
+        for r in rows
+        if r.complete
+    ]
+
+    def miss(value: Any, name: str) -> str:
+        if not isinstance(value, int | float):
+            return f"No fair comparison of the {name} forecast."
+        return f"The {name} was {value:+.0%} against the morning forecast."
+
+    return (
+        "You are reviewing one finished day of a home battery system.\n"
+        f"Energy paid for: {look.paid:.2f}. With perfect hindsight: "
+        f"{look.perfect:.2f}. With no planning at all: {look.simple:.2f}.\n"
+        f"Of the gap, {look.short:.2f} came from running short at a dear price "
+        f"and {look.spare:.2f} from buying or keeping more than needed.\n"
+        f"{miss(review.get('sun_miss'), 'sun')} {miss(review.get('use_miss'), 'use')}\n"
+        "Each hour, in kWh and price per kWh:\n" + "\n".join(hours) + "\n"
+        "Say in one or two plain sentences why the day went the way it did. "
+        "Then give one tip the people in the house could act on, such as moving a "
+        "load to another hour. Do not suggest buying anything. Leave the tip empty "
+        "when the day was already close to the best."
+    )
+
+
+def _kwh(value: Any) -> float:
+    """An answer as energy: a real number, and not below zero."""
+    number = float(value)
+    if not isfinite(number):
+        msg = "the answer is not a number"
+        raise ValueError(msg)
+    return max(number, 0.0)
+
+
+async def calendar_lines(hub: HecsCoordinator, entity_id: str) -> str:
+    """Tomorrow's events from the one calendar the owner chose for this."""
+    start = dt_util.start_of_local_day(dt_util.now().date() + timedelta(days=1))
+    try:
+        answer = await hub.hass.services.async_call(
+            "calendar",
+            "get_events",
+            {
+                "entity_id": entity_id,
+                "start_date_time": start.isoformat(),
+                "end_date_time": (start + timedelta(days=1)).isoformat(),
+            },
+            blocking=True,
+            return_response=True,
+        )
+    except (HomeAssistantError, vol.Invalid, ValueError, TypeError, KeyError) as err:
+        _LOGGER.debug("The calendar gave no events: %s", err)
+        return ""
+    found = answer.get(entity_id) if isinstance(answer, dict) else None
+    listed = found.get("events") if isinstance(found, dict) else None
+    events = listed if isinstance(listed, list) else []
+    lines = [
+        f"{str(e.get('start', ''))[11:16] or 'all day'} to "
+        f"{str(e.get('end', ''))[11:16] or 'all day'}: {str(e.get('summary', ''))[:60]}"
+        for e in events[:MOST_EVENTS]
+        if isinstance(e, dict)
+    ]
+    if not lines:
+        return "\nThe calendar is empty tomorrow."
+    return "\nOn the calendar tomorrow:\n" + "\n".join(lines)
 
 
 def build_question(hub: HecsCoordinator) -> str:
@@ -86,6 +188,48 @@ class SecondOpinion:
         """Listen for as long as the entry is loaded."""
         self.hub.config_entry.async_on_unload(self.hub.async_add_listener(self.check))
         self.hub.day_listeners.append(self.score)
+        self.hub.day_listeners.append(self.look_back)
+
+    @callback
+    def look_back(self) -> None:
+        """Ask for a note on the day that just ended, when it was judged."""
+        question = build_review(self.hub)
+        if question:
+            self.hub.config_entry.async_create_background_task(
+                self.hub.hass, self.review(question), "hecs_review"
+            )
+
+    async def review(self, question: str) -> None:
+        """Keep the AI's note and tip next to our own review. Nothing acts on them."""
+        from homeassistant.components.ai_task import (  # noqa: PLC0415
+            async_generate_data,
+        )
+
+        hub, day = self.hub, self.hub.review.get("day")
+        try:
+            result = await async_generate_data(
+                hub.hass,
+                task_name="HECS review of the day",
+                entity_id=self.entity_id,
+                instructions=question,
+                structure=REVIEW,
+            )
+            note = str(result.data["note"]).strip()[:250]
+            tip = str(result.data.get("tip") or "").strip()[:250]
+        except (
+            HomeAssistantError,
+            KeyError,
+            TypeError,
+            ValueError,
+            AttributeError,
+        ) as err:
+            _LOGGER.warning("The AI gave no review of the day: %s", err)
+            return
+        if hub.review.get("day") != day or not note:
+            return
+        hub.review = {**hub.review, "ai_note": note, "ai_tip": tip or None}
+        hub.save_soon()
+        hub.async_update_listeners()
 
     @callback
     def check(self) -> None:
@@ -108,16 +252,23 @@ class SecondOpinion:
         hub = self.hub
         answer: dict[str, Any] = {}
         try:
+            question = build_question(hub)
+            if hub.ai_calendar:
+                try:
+                    async with asyncio.timeout(CALENDAR_WAIT_S):
+                        question += await calendar_lines(hub, hub.ai_calendar)
+                except TimeoutError:
+                    _LOGGER.debug("The calendar took too long and was left out")
             result = await async_generate_data(
                 hub.hass,
                 task_name="HECS second opinion",
                 entity_id=self.entity_id,
-                instructions=build_question(hub),
+                instructions=question,
                 structure=STRUCTURE,
             )
             answer = {
-                "solar": max(float(result.data["solar_kwh"]), 0.0),
-                "load": max(float(result.data["load_kwh"]), 0.0),
+                "solar": _kwh(result.data["solar_kwh"]),
+                "load": _kwh(result.data["load_kwh"]),
                 "note": str(result.data["note"])[:250],
             }
         except (HomeAssistantError, KeyError, TypeError, ValueError) as err:
@@ -154,5 +305,6 @@ class SecondOpinion:
         scale = max(pv + used, 1.0)
         theirs = abs(ai.get("solar", 0) - pv) + abs(ai["load"] - used)
         ours = abs((ai.get("own_solar") or 0) - pv) + abs(ai["own_load"] - used)
-        hub.ai_error.update(theirs / scale)
-        hub.own_error.update(ours / scale)
+        # A wild guess is scored as the worst there is. It is not left out.
+        hub.ai_error.update(min(theirs / scale, hub.ai_error.high))
+        hub.own_error.update(min(ours / scale, hub.own_error.high))

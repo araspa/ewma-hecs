@@ -1,0 +1,165 @@
+"""Reads a power plan out of the text of a bill.
+
+A bill is full of things nobody else should see: a name, an address, an account
+number. Only the lines about prices and times are kept, and only those are shown
+to the AI that reads them. Every number it finds is then put in front of the
+person to check, the same as a plan picked from the list.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from .tariff import DAY_GROUPS
+
+MAX_LINES = 60
+MAX_PERIODS = 12
+
+PERSONAL = re.compile(
+    r"account|customer|invoice|\bnmi\b|mpan|meter (no|num)|address|\babn\b|bpay|"
+    r"reference|\bref\b|phone|\btel\b|e-?mail|\S+@\S+\.\S+|\bdear\b|\bmrs?\b|\bms\b|"
+    r"\bcard\b|\bbsb\b|biller|direct debit|due date|payment|\bpaid\b|balance|"
+    r"amount due|\btotal\b|\bname\b|issued|statement|premises|property|occupier|"
+    r"resident|attention|\battn\b|\bmiss\b|po box|post ?code|\bzip\b|"
+    r"www\.|https?:",
+    re.IGNORECASE,
+)
+# A house number, a name and a street word: an address, even beside a price.
+STREET = re.compile(
+    r"\b\d+[a-z]?[,\s]+(?:[a-z'-]+\s+){1,3}"
+    r"(?:street|st|road|rd|avenue|ave|drive|court|place|crescent|cres|terrace|tce|"
+    r"lane|highway|hwy|parade|pde|boulevard|blvd|close|way|grove|gardens)\b",
+    re.IGNORECASE,
+)
+# A state or county code with a postcode, as Australia, Britain and America write it.
+POSTCODE = re.compile(
+    r"\b(?:NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\s+\d{4}\b"
+    r"|\b[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}\b"
+    r"|\b[A-Z]{2}\s+\d{5}\b"
+)
+# A phone number written in groups, with dots or slashes as well as spaces.
+PHONE = re.compile(r"\b\d{2,4}[.\s/-]\d{3,4}[.\s/-]\d{3,4}\b")
+# Eight digits or more, however they are spaced: accounts, phones, meter numbers.
+LONG_NUMBER = re.compile(r"\d(?:[\s-]?\d){7,}")
+# A price or a time of day. A word like "peak" alone is not enough to keep a line.
+PRICE = re.compile(
+    r"\d\s*(?:c|p|cents?|pence|kwh)\b|\d\s*¢|[¢$£€]\s*\d|(?:/|\bper)\s*(?:kwh|day)\b|"
+    r"\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:[:.]\d{2})?\s?[ap]m\b|"
+    r"\b\d{1,2}\.\d{2}\s*(?:to|until|-|\u2013)\s*\d{1,2}\.\d{2}\b",
+    re.IGNORECASE,
+)
+CLOCK = re.compile(r"^\s*(\d{1,2})[:.](\d{2})\s*$")
+
+
+def rate_lines(text: str) -> str:
+    """The lines of a bill that say what power costs, and nothing personal."""
+    kept = []
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line or len(line) > 200 or not any(c.isdigit() for c in line):
+            continue
+        if PERSONAL.search(line) or LONG_NUMBER.search(line) or PHONE.search(line):
+            continue
+        if STREET.search(line) or POSTCODE.search(line):
+            continue
+        if PRICE.search(line):
+            kept.append(line)
+    return "\n".join(kept[:MAX_LINES])
+
+
+def question(lines: str) -> str:
+    """What the AI is asked. It sees the price lines and nothing else."""
+    return (
+        "These lines are from a home electricity bill or plan. Work out the plan.\n"
+        "Give every price for one kWh in whole currency units, so 28.5 cents is "
+        "0.285. Include tax if the lines show prices both ways.\n"
+        "base_rate is the price at any time that no period covers. If every hour "
+        "is in a period, use the most common price.\n"
+        "periods is a JSON list. Each item has name, rate, start and end as HH:MM "
+        'on a 24 hour clock, days as "all", "weekdays" or "weekends", and '
+        'direction as "import" for power bought or "export" for power sold. '
+        "Use an empty list for one price all day.\n"
+        "Use 0 for anything the lines do not say. Do not guess a price.\n\n" + lines
+    )
+
+
+def _money(value: Any, most: float | None) -> float | None:
+    """A price in whole units. Above `most` it was given in cents, and is put right."""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(number) or abs(number) > 1000:
+        return None
+    if most is not None and abs(number) > most:
+        number /= 100
+    return round(number, 6)
+
+
+def _clock(value: Any) -> str | None:
+    found = CLOCK.match(str(value))
+    if not found:
+        return None
+    hour, minute = int(found[1]), int(found[2])
+    if hour == 24 and minute == 0:
+        hour = 0
+    if hour > 23 or minute > 59:
+        return None
+    return f"{hour:02d}:{minute:02d}"
+
+
+def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] | None:
+    """The AI's answer as a plan the wizard understands; None when it is no use.
+
+    `cents` says the money here has a small unit a hundred to the whole one, so a
+    price of 28 for one kWh can only have been meant as 0.28.
+    """
+    rate_most, day_most = (2.0, 5.0) if cents else (None, None)
+    base = _money(answer.get("base_rate"), rate_most)
+    periods = answer.get("periods")
+    if isinstance(periods, str):
+        try:
+            periods = json.loads(periods or "[]")
+        except ValueError:
+            periods = []
+    windows: list[dict[str, Any]] = []
+    for item in periods if isinstance(periods, list) else []:
+        if not isinstance(item, Mapping):
+            continue
+        rate = _money(item.get("rate"), rate_most)
+        start, end = _clock(item.get("start")), _clock(item.get("end"))
+        if rate is None or start is None or end is None or start == end:
+            continue
+        days = item.get("days")
+        windows.append(
+            {
+                "name": str(item.get("name") or "Period")[:40],
+                "rate": rate,
+                "start": start,
+                "end": end,
+                "days": days if days in DAY_GROUPS else "all",
+                "months": [],
+                "direction": "export"
+                if item.get("direction") == "export"
+                else "import",
+            }
+        )
+    bought = [w["rate"] for w in windows if w["direction"] == "import"]
+    if not base or base < 0:
+        if not bought:
+            return None
+        base = max(bought)
+    return {
+        "plan_type": "tou" if windows else "flat",
+        "plan_name": str(answer.get("plan_name") or "My plan")[:60],
+        "base_rate": base,
+        "export_rate": _money(answer.get("export_rate"), rate_most) or 0.0,
+        "supply": abs(_money(answer.get("supply"), day_most) or 0.0),
+        "windows": windows[:MAX_PERIODS],
+    }

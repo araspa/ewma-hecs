@@ -254,6 +254,60 @@ def _future_costs(
     return table
 
 
+def _average_costs(
+    slots: Sequence[Slot],
+    flex: Sequence[float],
+    late: Sequence[float],
+    spec: BatterySpec,
+    limits: Limits,
+    keep: float,
+    scenarios: Sequence[tuple[float, float, float]],
+    dearest: int,
+    margin_kwh: float,
+) -> list[list[float]]:
+    """Cost-to-go averaged over several possible days, by their weights."""
+    whole = sum(weight for weight, _, _ in scenarios) or 1.0
+    average = [[0.0] * (LEVELS + 1) for _ in slots]
+    for weight, sun, use in scenarios:
+        day = [
+            replace(
+                s,
+                pv=s.pv * max(sun, 0.0),
+                load=s.load * max(use, 0.0) + (margin_kwh if i == dearest else 0.0),
+            )
+            for i, s in enumerate(slots)
+        ]
+        table = _future_costs(day, flex, late, spec, limits, keep)
+        for row, costs in zip(average, table, strict=True):
+            for level, cost in enumerate(costs):
+                row[level] += cost * weight / whole
+    return average
+
+
+SPREAD = 3**0.5  # three points this far out match the spread of a bell curve
+MOST_SPREAD = 0.35  # a forecast is never taken to be wrong by more than this
+
+
+def three_days(
+    sun_std: float, load_std: float, lean: float = 1.0
+) -> list[tuple[float, float, float]]:
+    """A poor day, the expected day and a good day, for plan_battery.
+
+    sun_std and load_std are how far off the forecasts usually are, as fractions.
+    lean is how much the poor day counts against the good one. At 1 they count
+    the same. Above 1 the plan guards more against the poor day.
+    """
+    sun = clamp(sun_std, 0.0, MOST_SPREAD) * SPREAD
+    use = clamp(load_std, 0.0, MOST_SPREAD) * SPREAD
+    lean = clamp(lean, 0.25, 4.0)
+    poor, good = lean / 6, 1 / (6 * lean)
+    return [
+        (poor, 1 - sun, 1 + use),
+        (1 - poor - good, 1.0, 1.0),
+        (good, 1 + sun, 1 - use),
+    ]
+
+
 def plan_battery(
     slots: Sequence[Slot],
     soc: float,
@@ -265,11 +319,16 @@ def plan_battery(
     load_extra: float = 0.0,
     margin_kwh: float = 0.0,
     previous: str | None = None,
+    scenarios: Sequence[tuple[float, float, float]] = (),
 ) -> Plan:
     """Plan the battery over the slots.
 
     sun_short and load_extra are fractions: 0.2 plans for 20% less sun or 20% more
     load. margin_kwh is extra energy to have in hand at the highest price.
+
+    scenarios are (weight, sun factor, load factor) for several days that could
+    happen. When given, each choice is judged by its average cost over all of them
+    and the single worse day is not used.
     """
     if not slots or spec.capacity <= 0:
         return Plan()
@@ -285,7 +344,12 @@ def plan_battery(
         for i, s in enumerate(slots)
     ]
     keep = max(min(s.buy for s in slots) * spec.one_way, 0.0)
-    future = _future_costs(worse, flexes, late, spec, limits, keep)
+    if scenarios:
+        future = _average_costs(
+            slots, flexes, late, spec, limits, keep, scenarios, dearest, margin_kwh
+        )
+    else:
+        future = _future_costs(worse, flexes, late, spec, limits, keep)
     size = spec.capacity / LEVELS
     # Staying put breaks near ties, but holding needs something worth saving for.
     best_later = max(s.buy for s in slots)

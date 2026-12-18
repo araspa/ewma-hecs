@@ -53,7 +53,8 @@ A moving average that trusts recent days more than old ones.
 
 **Is it artificial intelligence?**
 No. It is averages, physics and a careful search for the cheapest path. You can read all of it. You
-can ask an AI for a second opinion on tomorrow, but HECS never obeys it.
+can ask an AI for a second opinion on tomorrow. Its guess moves the forecast only if you allow
+it and only while it is the better guesser, and it never controls the battery.
 
 **How long before it is good?**
 It works on the first day with reasonable guesses. Give it one to three weeks to know your roof and

@@ -101,12 +101,20 @@ def energy(hass: HomeAssistant, entity_id: str | None) -> float | None:
     return value
 
 
-def temperature(hass: HomeAssistant, entity_id: str | None) -> float | None:
-    """A temperature in Celsius, from a sensor, climate or weather entity."""
+def temperature(
+    hass: HomeAssistant, entity_id: str | None, max_age: float | None = None
+) -> float | None:
+    """A temperature in Celsius, from a sensor, climate or weather entity.
+
+    With max_age, a reading that old is treated as missing: a weather feed that
+    froze hours ago still shows a normal-looking number.
+    """
     if not entity_id:
         return None
     state = hass.states.get(entity_id)
     if state is None:
+        return None
+    if max_age is not None and (age(hass, [entity_id]) or 0.0) > max_age:
         return None
     domain = entity_id.partition(".")[0]
     if domain in ("climate", "weather"):

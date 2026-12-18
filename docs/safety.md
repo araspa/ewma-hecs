@@ -48,6 +48,18 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 - A switch that a person turned on is not turned off by HECS. If a person turns off
   something that HECS started, it stays off for the day.
 - Pumps and compressors have a shortest run and a shortest rest.
+- **Smoke and gas alarms.** If you chose alarm sensors in **Your house**, HECS does not start the
+  air conditioning while one is on, and stops the air conditioning it started at once, without
+  waiting for the shortest run. It does the same while the power meters cannot be read. It does not stop a unit that a person
+  started. A sensor counts as sounding in any state other than *off*. A sensor that is
+  unavailable or unknown blocks nothing, so a detector with a flat battery is not covered. This
+  is a courtesy. It is not a fire system, and it does not replace one.
+- **The home battery feeds a car only if you said so**, for each car. Then it gives at most 3 kW
+  to one car at a time, only energy that the plan does not touch before the sun has filled the
+  battery again, and it keeps 2 kWh and the learned safety margin back. It stops when the house
+  starts to buy, when power is cheap anyway, or when the battery is being held or charged.
+- **A reading has to be fresh.** An outdoor temperature that has not been reported for six hours
+  is not used. The forecast takes its place and **Health** says so.
 
 **When something goes wrong**
 

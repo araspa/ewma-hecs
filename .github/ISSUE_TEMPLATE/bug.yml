@@ -52,6 +52,12 @@ body:
     validations:
       required: true
   - type: textarea
+    id: report
+    attributes:
+      label: Anonymous report (optional)
+      description: "In Developer tools, Actions, run hecs.get_report and paste the answer. It has no names, entities, places or money in it."
+      render: text
+  - type: textarea
     id: log
     attributes:
       label: Log lines that mention hecs

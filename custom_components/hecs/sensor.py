@@ -26,6 +26,7 @@ from .const import KIND_AC
 from .coordinator import Data, HecsConfigEntry, HecsCoordinator
 from .core.flows import Flows
 from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
+from .core.hindsight import Hindsight, totals
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .energy import meter_sensors
 from .entity import HecsEntity, parts
@@ -108,6 +109,7 @@ def _ai(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
         return None if value is None else round(value * 100, 1)
 
     ai = hub.ai
+    share, sun, use = hub.ai_vote()
     return {
         "for_day": ai.get("day"),
         "ai_solar": ai.get("solar"),
@@ -116,6 +118,57 @@ def _ai(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
         "hecs_house": ai.get("own_load"),
         "ai_typical_error": percent(hub.ai_error.value),
         "hecs_typical_error": percent(hub.own_error.value),
+        "days_scored": hub.ai_error.n,
+        "say_in_the_forecast": percent(share),
+        "solar_moved_by": percent(sun - 1),
+        "house_moved_by": percent(use - 1),
+    }
+
+
+def _look(hub: HecsCoordinator) -> Hindsight | None:
+    return hub.hindsight[-1] if hub.hindsight else None
+
+
+def _missed(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    look = _look(hub)
+    if look is None:
+        return {}
+    lost, _ = totals(hub.hindsight)
+    return {
+        "day": look.day,
+        "paid": round(look.paid, 2),
+        "best_possible": round(look.perfect, 2),
+        "without_planning": round(look.simple, 2),
+        "from_running_short": round(look.short, 2),
+        "from_buying_too_much": round(look.spare, 2),
+        "from_other_causes": round(max(look.lost - look.short - look.spare, 0.0), 2),
+        "days_judged": len(hub.hindsight),
+        "missed_in_those_days": round(lost, 2),
+    }
+
+
+def _score(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    _, score = totals(hub.hindsight)
+    return {
+        "day": look.day if (look := _look(hub)) else None,
+        "score_over_days_judged": None if score is None else round(score),
+        "days_judged": len(hub.hindsight),
+        "caution": round(hub.trim.value, 2),
+        "days_caution_learned_from": hub.trim.days,
+    }
+
+
+def _review(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    def percent(value: Any) -> float | None:
+        return round(value * 100) if isinstance(value, int | float) else None
+
+    review = hub.review
+    return {
+        "day": review.get("day"),
+        "sun_against_forecast": percent(review.get("sun_miss")),
+        "use_against_forecast": percent(review.get("use_miss")),
+        "ai_note": review.get("ai_note"),
+        "ai_tip": review.get("ai_tip"),
     }
 
 
@@ -408,6 +461,27 @@ SENSORS: tuple[HecsSensor, ...] = (
         attrs=lambda _h, d: {"problems": list(d.problems.values())},
     ),
     HecsSensor(
+        key="missed_saving",
+        native_unit_of_measurement=MONEY,
+        value=lambda h, _d: look.lost if (look := _look(h)) else None,
+        attrs=_missed,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="plan_score",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        value=lambda h, _d: look.score if (look := _look(h)) else None,
+        attrs=_score,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="review",
+        value=lambda h, _d: (h.review.get("text") or "")[:255] or None,
+        attrs=_review,
+        when=_battery,
+    ),
+    HecsSensor(
         key="second_opinion",
         value=lambda h, _d: h.ai.get("note"),
         attrs=_ai,
@@ -419,7 +493,14 @@ CAR_SENSORS: tuple[PartSensor, ...] = (
     PartSensor(
         key="car_status",
         value=lambda c: c.command.reason[:255],
-        attrs=lambda c: {"amps": c.command.amps if c.command.on else 0},
+        attrs=lambda c: {
+            "amps": c.command.amps if c.command.on else 0,
+            "battery_kwh": round(c.pack_kwh, 1),
+            "battery_measured": c.pack.estimate(0.0)[1],
+            "house_meters_see": (
+                None if c.match.seen is None else round(c.match.seen * 100)
+            ),
+        },
     ),
     PartSensor(
         key="next_start",

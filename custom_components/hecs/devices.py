@@ -23,8 +23,10 @@ from .const import (
     CONF_CURRENT,
     CONF_DAILY_MINUTES,
     CONF_DONE,
+    CONF_EMPTY_SUN,
     CONF_ENTITY,
     CONF_FROM,
+    CONF_FROM_BATTERY,
     CONF_HEAT_TO,
     CONF_KIND,
     CONF_KW,
@@ -56,6 +58,8 @@ from .core.ev import (
     CarController,
     CarSpec,
     CarState,
+    MeterMatch,
+    PackLearner,
 )
 from .core.loads import LoadCommand, LoadController, LoadSpec
 from .core.tariff import parse_time
@@ -115,6 +119,8 @@ class Car:
     stopping: int = 0
     problem: str | None = None
     before: str | None = None  # the mode to go back to after "charge now"
+    pack: PackLearner = field(default_factory=PackLearner)
+    match: MeterMatch = field(default_factory=MeterMatch)
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -144,6 +150,22 @@ class Car:
         return bool(
             data.get(CONF_SWITCH) or (data.get(CONF_START) and data.get(CONF_STOP))
         )
+
+    @property
+    def pack_kwh(self) -> float:
+        """Battery size: measured once three real charges agree, else as typed."""
+        return self.pack.estimate(self.control.spec.battery_kwh)[0]
+
+    @property
+    def from_battery(self) -> bool:
+        """Whether the owner lets the home battery charge this car."""
+        return bool(self.data.get(CONF_FROM_BATTERY))
+
+    def learn(self, ts: float, house_kw: float | None) -> None:
+        """Measure the car's battery and check its power against the house meters."""
+        state = self.state
+        self.pack.update(ts, state.soc, state.kw, bool(state.charging))
+        self.match.update(ts, house_kw, state.kw)
 
     def read(self) -> CarState:
         """Read the car. Unknown stays unknown."""
@@ -187,13 +209,22 @@ class Car:
 
     def restore(self, data: Any) -> None:
         """Pick up a charge HECS started before a restart."""
-        if isinstance(data, dict) and data.get("ours"):
+        if not isinstance(data, dict):
+            return
+        self.pack.load(data.get("pack"))
+        self.match.load(data.get("match"))
+        if data.get("ours"):
             self.control.ours = self.control.seen_charging = True
             self.control.amps = int(data.get("amps") or 0)
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
-        return {"ours": self.control.ours, "amps": self.control.amps}
+        return {
+            "ours": self.control.ours,
+            "amps": self.control.amps,
+            "pack": self.pack.dump(),
+            "match": self.match.dump(),
+        }
 
     async def apply(self, ts: float, context: Context | None) -> None:
         """Carry out the last command, and try again if the car did not react."""
@@ -335,6 +366,11 @@ class Load:
     def controllable(self) -> bool:
         """False for a load HECS can only watch through its power meter."""
         return bool(self.data.get(CONF_ENTITY))
+
+    @property
+    def empty_sun(self) -> bool:
+        """Whether an empty house may still be cooled or warmed, on spare sun only."""
+        return bool(self.data.get(CONF_EMPTY_SUN))
 
     @property
     def kind(self) -> str:

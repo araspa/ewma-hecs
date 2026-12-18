@@ -84,13 +84,41 @@ fifth. Cost of 28 days, without the daily supply charge:
 | House | January | July |
 | --- | ---: | ---: |
 | Timers: the battery looks after itself, the rest runs on habit | $147.49 | $319.74 |
-| HECS runs the battery only | $147.85 | $297.87 |
-| HECS runs the battery, the car, the pool pump and the hot water | $53.03 | $175.73 |
+| HECS runs the battery only | $147.62 | $297.30 |
+| HECS runs the battery, the car, the pool pump and the hot water | $52.13 | $175.35 |
 
 The car got the same energy and the pool pump ran for the same hours in all three. On
 these prices, a battery in summer already does well by itself, and moving the big loads
 into the sun is what saves money. This is one made-up house on one made-up plan, so use
 the race to compare two versions of the code, not to predict a bill.
+
+## Which way of being careful is best
+
+```bash
+python dev/backtest.py
+```
+
+Six pretend houses live through 45 days, twice, with forecasts that are wrong the way real ones
+are. Each way of planning runs on the same days, and the score is the share of the saving a
+perfect plan would have made.
+
+| Way of planning | Share of the possible saving kept |
+| --- | ---: |
+| No planning: sun, then battery, then grid | 0.0 % |
+| Trust the forecast as it is | 95.7 % |
+| One worse day, as in 1.1 | 93.3 % |
+| One worse day, tuned by hindsight | 94.2 % |
+| Three days, as in 1.2 | 96.0 % |
+| Nine days | 95.9 % |
+| Three days, tuned by hindsight | 96.0 % |
+
+The three-day way was never behind the old way in any of the six houses. In the houses with
+cheap power at night, plain trust in the forecast was one or two points ahead of everything.
+
+Read this with care. The houses are made up. The forecast errors are the same size up and down,
+which real ones are not. The forecast is not renewed during the day, and the learned safety
+margin is left out. The whole gain is about four cents a day. It is enough to pick between two
+ways of planning, and it says nothing about a real bill.
 
 ## Take the screenshots
 

@@ -11,12 +11,14 @@ from collections.abc import Callable, Iterable
 from ipaddress import IPv4Network
 from pathlib import Path
 from string import Formatter
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hecs import config_flow
@@ -336,6 +338,107 @@ async def to_plan(hass: HomeAssistant) -> Walk:
     await walk.answer("extras")
     await walk.answer("grid", grid_power=[GRID])
     return await walk.answer("check")
+
+
+BILL = """Mrs A Example, 12 Sample Street
+Account number 123456789012
+Anytime usage 31.5 c/kWh
+Peak 3pm to 9pm weekdays 52.8 c/kWh
+Solar feed-in 4 c/kWh
+Daily supply charge 110.2 c/day
+Total amount due $182.45"""
+
+
+class Reader:
+    """A pretend AI that reads a bill."""
+
+    def __init__(self, answer: Any) -> None:
+        """Remember what to say."""
+        self.asked: list[dict[str, Any]] = []
+        self.answer = answer
+
+    async def __call__(self, _hass: HomeAssistant, **question: Any) -> Any:
+        """Answer."""
+        self.asked.append(question)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return SimpleNamespace(data=self.answer)
+
+
+async def test_bill_is_only_offered_with_an_ai(hass: HomeAssistant, place: str) -> None:
+    walk = await to_plan(hass)
+    (template,) = [k for k in walk.result["data_schema"].schema if k == "template"]
+    assert "bill" not in walk.result["data_schema"].schema[template].config["options"]
+
+
+async def test_plan_from_a_bill(
+    hass: HomeAssistant, place: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the price lines go out, and the person checks what came back."""
+    reader = Reader(
+        {
+            "plan_name": "Home plan",
+            "base_rate": 31.5,
+            "export_rate": 4,
+            "supply": 110.2,
+            "periods": json.dumps(
+                [
+                    {
+                        "name": "Peak",
+                        "rate": 52.8,
+                        "start": "15:00",
+                        "end": "21:00",
+                        "days": "weekdays",
+                        "direction": "import",
+                    }
+                ]
+            ),
+        }
+    )
+    monkeypatch.setattr("homeassistant.components.ai_task.async_generate_data", reader)
+    hass.states.async_set("ai_task.test", "unknown")
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="bill", price_unit="small")
+    await walk.answer("plan_bill", ai_task="ai_task.test", bill=BILL)
+    (question,) = reader.asked
+    assert question["entity_id"] == "ai_task.test"
+    sent = question["instructions"]
+    assert "52.8 c/kWh" in sent
+    for secret in ("Example", "Sample Street", "123456789012", "182.45"):
+        assert secret not in sent
+    assert walk.offered() == {
+        "plan_name": "Home plan",
+        "base_rate": pytest.approx(31.5),
+        "export_rate": pytest.approx(4),
+        "supply": pytest.approx(110.2),
+    }
+    await walk.answer("plan_rates")
+    shown = walk.offered()
+    assert shown["name"] == "Peak"
+    assert shown["rate"] == pytest.approx(52.8)
+    assert shown["start"] == "15:00"
+    assert shown["days"] == "weekdays"
+    await walk.answer("plan_window")
+    await walk.answer("house")
+
+
+@pytest.mark.parametrize(
+    "answer", [HomeAssistantError("Out of credit"), {}, None, {"base_rate": "dear"}]
+)
+async def test_a_bill_that_cannot_be_read(
+    hass: HomeAssistant, place: str, monkeypatch: pytest.MonkeyPatch, answer: Any
+) -> None:
+    reader = Reader(answer)
+    monkeypatch.setattr("homeassistant.components.ai_task.async_generate_data", reader)
+    hass.states.async_set("ai_task.test", "unknown")
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="bill", price_unit="small")
+    await walk.answer("plan_bill", ai_task="ai_task.test", bill=BILL)
+    assert walk.step == "plan_bill"
+    assert walk.errors == {"base": "bill_unread"}
+    await walk.answer("plan_bill", ai_task="ai_task.test", bill="Hello there")
+    assert walk.errors == {"base": "bill_unread"}
+    assert len(reader.asked) == 1  # nothing with a price in it, so nothing was sent
 
 
 async def test_ready_made_plan(hass: HomeAssistant, place: str) -> None:
@@ -824,4 +927,5 @@ def test_every_template_has_words() -> None:
     """Each ready-made plan can be chosen by name."""
     from custom_components.hecs.plans import TEMPLATES  # noqa: PLC0415
 
-    assert {*TEMPLATES, "current"} == set(EN["selector"]["template"]["options"])
+    known = {*TEMPLATES, "current", "bill"}
+    assert known == set(EN["selector"]["template"]["options"])

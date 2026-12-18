@@ -25,6 +25,7 @@ async def test_setup_and_unload(hass: HomeAssistant, house: House) -> None:
 
 
 async def test_watch_only_sends_nothing(house: House) -> None:
+    house.soc = 15
     await house.add_inverter()
     await house.start(FRONIUS)
     await house.minutes(60)

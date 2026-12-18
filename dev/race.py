@@ -42,10 +42,10 @@ from core.planner import (
     Job,
     Limits,
     Slot,
-    caution,
     plan_battery,
     schedule,
     spare_energy,
+    three_days,
 )
 from core.tariff import Tariff, Window, parse_time
 from model import (
@@ -163,11 +163,8 @@ class Racer:
     def think(self, now: datetime) -> None:
         """Make a plan, as the coordinator does."""
         slots, soc = self.slots(now), self.house.soc
-        prices = [s.buy for s in slots]
-        worst = caution(max(prices) - min(prices), min(prices) * 0.2 + 0.005) / 2**0.5
         options = {
-            "sun_short": min(max(worst * 0.1, 0), 0.6),
-            "load_extra": min(max(worst * self.learned.relative_std, 0), 0.5),
+            "scenarios": three_days(0.1, self.learned.relative_std),
             "previous": self.plan.action if self.plan else None,
         }
         self.plan = plan_battery(slots, soc, SPEC, LIMITS, **options)

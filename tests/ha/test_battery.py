@@ -124,6 +124,7 @@ async def test_no_grid_charging_when_it_is_switched_off(house: House, sky: Any) 
 
 
 async def test_switching_control_off_lets_go(house: House) -> None:
+    house.soc = 15
     await house.add_inverter()
     await house.start(FRONIUS)
     await house.control()

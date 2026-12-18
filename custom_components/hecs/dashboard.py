@@ -255,6 +255,9 @@ def build(hub: HecsCoordinator) -> Card:
                 "capacity",
                 "round_trip",
                 "house_holds",
+                "plan_score",
+                "missed_saving",
+                "review",
                 "second_opinion",
             ],
         )

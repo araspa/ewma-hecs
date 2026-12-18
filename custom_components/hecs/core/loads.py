@@ -80,6 +80,13 @@ class LoadController:
         """A person pressed 'run now'."""
         self.run_until, self.hands_off = ts + minutes * 60, False
 
+    def stop(self, ts: float, is_on: bool | None, reason: str) -> LoadCommand:
+        """Switch off what HECS started, whatever else was asked for."""
+        self.run_until = None
+        if is_on is None:
+            return LoadCommand(None, "Not available")
+        return self._switch(False, is_on, ts, reason)
+
     def decide(
         self,
         mode: str,

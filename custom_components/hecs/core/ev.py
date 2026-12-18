@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from math import floor
+from typing import Any
+
+from .ewma import Ewma
 
 OFF = "off"
 SOLAR = "solar"
@@ -21,6 +24,14 @@ HARD_IMPORT_KW = 2.0
 OUTSIDE_STOP_S = 120.0
 STEP_UP = 4
 STEP_DOWN = 6
+
+# Feeding a car from the home battery: gentle, and never the last of it.
+FEED_KW = 3.0
+FEED_KEEP_KWH = 2.0
+FEED_START_KWH = 1.0
+FEED_STOP_KWH = 0.3
+FED = "Charging from the home battery, which holds more than the house needs"
+PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
 
 
 @dataclass(frozen=True)
@@ -132,8 +143,12 @@ class CarController:
         *,
         cheap: bool = False,
         booked: bool = False,
+        feed_kw: float = 0.0,
     ) -> CarCommand:
-        """One decision. spare_kw already includes what this car is using."""
+        """One decision. spare_kw already includes what this car is using.
+
+        feed_kw is what the home battery may give this car on top of the sun.
+        """
         self._watch(mode, car, site.ts)
         charging = bool(car.charging)
         if mode == OFF:
@@ -158,7 +173,13 @@ class CarController:
             return self._run(ceiling, site, "Charging on cheap power", car)
         if mode == SMART and booked:
             return self._run(ceiling, site, "Charging in its booked cheap time", car)
-        return self._solar(charging, min(spare_kw, room), ceiling, site, car)
+        fed = feed_kw - site.import_kw + site.export_kw if feed_kw > 0 else spare_kw
+        command = self._solar(
+            charging, min(max(spare_kw, fed), room), ceiling, site, car
+        )
+        if command.on and fed > spare_kw:
+            return replace(command, reason=FED)
+        return command
 
     def _reset(self) -> None:
         # Unplugging is not a failed start, so it must not arm the restart wait.
@@ -258,6 +279,135 @@ class CarController:
         self.amps = fits if self.spec.adjustable else self.spec.max_amps
         self.changed_at, self.ours = site.ts, True
         return CarCommand(True, self.amps, "Charging on spare sun")
+
+
+def battery_feed(spare_kwh: float | None, running: bool) -> float:
+    """KW the home battery may give a car, from the kWh the plan does not need.
+
+    It starts with a clear kWh to give and stops before the keep-back is touched,
+    so a small change in the plan cannot switch the car on and off.
+    """
+    if spare_kwh is None:
+        return 0.0
+    least = FEED_STOP_KWH if running else FEED_START_KWH
+    return FEED_KW if spare_kwh - FEED_KEEP_KWH >= least else 0.0
+
+
+@dataclass
+class PackLearner:
+    """Measures a car's battery from real charges: kWh in for each point gained.
+
+    The size typed in at set-up is often the size on the brochure. A car that has
+    lost some of its battery, or one whose size was a guess, is measured here.
+    """
+
+    size: Ewma = field(default_factory=lambda: Ewma(alpha=0.2, low=5.0, high=300.0))
+    start_soc: float | None = None
+    energy: float = 0.0
+    last_ts: float | None = None
+
+    def update(
+        self, ts: float, soc: float | None, kw: float, charging: bool, loss: float = 0.1
+    ) -> bool:
+        """Feed one reading. Returns True when a charge was counted."""
+        previous, self.last_ts = self.last_ts, ts
+        if soc is None or previous is None or not 0 < ts - previous <= 600:
+            self.start_soc = None
+            return False
+        if charging:
+            if self.start_soc is None:
+                self.start_soc, self.energy = soc, 0.0
+            else:
+                self.energy += kw * (1 - loss) * (ts - previous) / 3600
+            return False
+        if self.start_soc is None:
+            return False
+        rise, energy, self.start_soc = soc - self.start_soc, self.energy, None
+        # A small rise is mostly rounding, and the top few points charge slowly.
+        if rise < 15 or energy <= 0:
+            return False
+        return self.size.update(100 * energy / rise)
+
+    def estimate(self, typed: float) -> tuple[float, bool]:
+        """(kWh, confirmed). Unconfirmed means keep using the size that was typed."""
+        size = self.size
+        if size.value is None or size.n < 3 or size.std > PACK_AGREE * size.value:
+            return typed, False  # too few charges, or charges that do not agree
+        return size.value, True
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping."""
+        return self.size.dump()
+
+    def load(self, data: Any) -> None:
+        """Restore it."""
+        self.size.load(data)
+
+
+@dataclass
+class MeterMatch:
+    """Checks that the house meters see a car's power when it starts to charge.
+
+    A car reading in the wrong unit, a charger on a circuit the house meter does
+    not cover, or three phases typed as one all look the same from here: the house
+    load does not rise by what the car says it takes. Then the car's power hides in
+    the house load, or is counted twice, and every forecast is a little wrong.
+    """
+
+    share: Ewma = field(default_factory=lambda: Ewma(alpha=0.25, low=-1.0, high=4.0))
+    base: float | None = None
+    base_ts: float = 0.0
+    since: float | None = None
+    counted: bool = False
+
+    def update(self, ts: float, house_kw: float | None, car_kw: float) -> None:
+        """Feed one reading. house_kw is everything the house uses, car included."""
+        if house_kw is None:
+            self.since = None
+            return
+        if car_kw < 1.0:
+            if car_kw < 0.1:
+                old = (
+                    house_kw
+                    if self.base is None or ts - self.base_ts > 900
+                    else self.base
+                )
+                self.base, self.base_ts = 0.5 * old + 0.5 * house_kw, ts
+            self.since, self.counted = None, False
+            return
+        if self.since is None:
+            self.since = ts
+        settled = ts - self.since >= 120
+        fresh = self.base is not None and ts - self.base_ts <= 900
+        if settled and fresh and not self.counted and self.base is not None:
+            self.counted = True
+            self.share.update(min(max((house_kw - self.base) / car_kw, -1.0), 4.0))
+
+    @property
+    def seen(self) -> float | None:
+        """Share of the car's power the house meters see, once that is clear."""
+        if self.share.value is None or self.share.n < 6:
+            return None
+        return self.share.value
+
+    @property
+    def problem(self) -> str | None:
+        """What to tell the owner, or None."""
+        seen = self.seen
+        if seen is None or 0.5 <= seen <= 1.8:
+            return None
+        return (
+            f"the house meters see {seen:.0%} of the power this car reports; "
+            "check its power sensor, volts and phases"
+        )
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping."""
+        return self.share.dump()
+
+    def load(self, data: Any) -> None:
+        """Restore it."""
+        self.share.load(data)
 
 
 def car_order(cars: Sequence[tuple[str, float | None, bool]]) -> list[str]:
