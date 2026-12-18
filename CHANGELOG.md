@@ -2,6 +2,29 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.2.1
+
+A review of everything you see and press, from the first setup screen to the guides. The full
+review, with before and after pictures, is in [docs/ux-review](docs/ux-review/progress.md).
+
+- **Problems show in Home Assistant's own warning box**, titled **Needs you**, and only while
+  there is one. Ticks and warning signs drawn with emoji are gone from every screen.
+- **Less noise on the card and the dashboard.** A flow carrying no power is hidden, and so is a
+  number HECS does not know yet.
+- **No one-tap surprises.** The control card has no switch in its heading, and tapping the icon
+  on a switch or button tile no longer turns it on or presses it. Tap the tile instead.
+- **The two buttons moved** into the Control block, next to the switches they belong with.
+- **Fits a small phone.** Shorter status words, and the card says **Reserve** and **Advice**
+  where the full names were cut off. The entities keep their full names.
+- **Clearer numbers.** Prices show three decimals (0.100, not 0.1), and the setup summary says
+  "52c per kWh". **Missed savings** is now **Missed this month**, and **Missed saving
+  yesterday** is now **Missed yesterday**.
+- **Yesterday's review is written after a restart** that missed the end of the day.
+- **The inverter repair** now says to turn off the Control switch.
+- New tests for the setup errors that had none, the appliance edit screen, every number's unit,
+  and the plain-words rules from [unslop](https://github.com/heydamir/unslop) (CC BY 4.0).
+- `python dev/ux_check.py` checks that the review still covers every part of HECS.
+
 ## 1.2.0
 
 - **Three days, not one.** The plan now weighs a poor day, the expected day and a good day, and

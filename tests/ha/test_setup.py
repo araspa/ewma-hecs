@@ -45,6 +45,61 @@ async def test_the_log_names_no_missing_translation(
     assert [e.entity_id for e in found if not e.translation_key] == []
 
 
+# Every number HECS shows, with its unit. "money" means the currency Home Assistant
+# is set to. A number with no unit cannot be explained to the person reading it.
+NUMBERS = {
+    "battery_spare": "kWh",
+    "capacity": "kWh",
+    "coast_time": "h",
+    "cost_gap": "money",
+    "cost_month": "money",
+    "cost_today": "money",
+    "flow_battery_grid": "kW",
+    "flow_battery_house": "kW",
+    "flow_grid_battery": "kW",
+    "flow_grid_house": "kW",
+    "flow_solar_battery": "kW",
+    "flow_solar_grid": "kW",
+    "flow_solar_house": "kW",
+    "house_holds": "h",
+    "house_power": "kW",
+    "load_error": "%",
+    "load_tomorrow": "kWh",
+    "margin": "kWh",
+    "missed_saving": "money",
+    "plan_cost": "money",
+    "plan_score": "%",
+    "round_trip": "%",
+    "saved_month": "money",
+    "saved_today": "money",
+    "solar_error": "%",
+    "solar_left": "kWh",
+    "solar_today": "kWh",
+    "solar_tomorrow": "kWh",
+    "spare_power": "kW",
+    "trust": "%",
+}
+
+
+async def test_every_number_has_a_unit(hass: HomeAssistant, house: House) -> None:
+    """Each number is a number, or not known yet, and carries the unit it is in."""
+    hass.states.async_set("sensor.test_indoor", "22", {"unit_of_measurement": "°C"})
+    await house.start({"indoor_temp": ["sensor.test_indoor"]})
+    await house.minutes(30)
+    for key, unit in NUMBERS.items():
+        state = hass.states.get(house.entity("sensor", key))
+        assert state is not None, key
+        want = hass.config.currency if unit == "money" else unit
+        assert state.attributes.get("unit_of_measurement") == want, key
+        if state.state != "unknown":
+            float(state.state)
+    for key in ("battery_runs_low", "solar_limited", "problem", "cheap_power"):
+        assert house.state("binary_sensor", key) in ("on", "off"), key
+    before = house.hub.data.plan
+    await house.call("button.press", house.entity("button", "replan"))
+    assert house.hub.data.plan is not before
+
+
 async def test_changed_settings_reload(hass: HomeAssistant, house: House) -> None:
     entry = await house.start()
     first = house.hub

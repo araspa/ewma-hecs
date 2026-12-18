@@ -603,7 +603,10 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
 
     def _periods(self) -> str:
         """What has been entered so far, as a Markdown list."""
-        unit = "" if self._unit == UNIT_WHOLE else " (cents or pence)"
+        # 52c per kWh, or 0.52 per kWh: the way the price was typed, with its unit.
+        unit = " per kWh"
+        if self._unit != UNIT_WHOLE:
+            unit = ("p" if self.hass.config.currency == "GBP" else "c") + unit
         if not self._kept:
             return ""
         rows = (
@@ -708,12 +711,12 @@ class HouseSteps(PlanSteps):
             ],
             description_placeholders={
                 "connected": "\n".join(
-                    f"- ✅ **{s['model']}** ({s['host']}): "
+                    f"- **{s['model']}** ({s['host']}): "
                     + ("read and control" if s["modes"] else "read only")
                     + (f". {note}" if (note := s.get("note")) else "")
                     for s in saved
                 )
-                or "- ⬜ Nothing yet",
+                or "- Nothing yet",
                 "others": detect.other_ways(self.hass),
             },
         )
@@ -1121,7 +1124,7 @@ class HouseSteps(PlanSteps):
         lines.append(f"- **House**: using {_kw(m.load)}")
         if self._sums_wrong(m):
             lines.append(
-                "\n⚠️ These numbers do not add up to a house that uses power. "
+                "\n**Check:** these numbers do not add up to a house that uses power. "
                 "One of the boxes below probably needs to change."
             )
         return "\n".join(lines)

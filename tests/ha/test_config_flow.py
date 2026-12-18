@@ -11,11 +11,15 @@ from collections.abc import Callable, Iterable
 from ipaddress import IPv4Network
 from pathlib import Path
 from string import Formatter
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    ConfigSubentry,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -227,6 +231,7 @@ async def test_whole_wizard(hass: HomeAssistant, place: str) -> None:
     await walk.answer("plan_window", rate=55)
     so_far = walk.result["description_placeholders"]["periods"]
     assert so_far.startswith("So far:\n- Peak: ")
+    assert so_far.rstrip().endswith(", 55c per kWh")
     await walk.answer("plan_window", rate=15)
     assert walk.result["last_step"] is False
     await walk.answer("house", import_limit=14)
@@ -611,6 +616,40 @@ async def test_own_actions(hass: HomeAssistant, place: str) -> None:
     assert walk.step == "plan"
 
 
+async def test_actions_home_assistant_cannot_run(
+    hass: HomeAssistant, place: str
+) -> None:
+    """An action Home Assistant would refuse is caught on the page, not later."""
+    walk = await to_inverter(hass)
+    await walk.answer("inverter", inverter="custom")
+    await walk.answer("inverter_actions", self_use=[{"not_an_action": 1}])
+    assert walk.errors == {"self_use": "bad_actions"}
+
+
+async def test_forecast_needs_a_source_and_a_size(
+    hass: HomeAssistant, place: str
+) -> None:
+    """No forecast at all is refused, and Open-Meteo needs the panel size."""
+    meters(hass)
+    walk = await to_check(await start(hass))
+    await walk.answer("check")
+    await walk.answer("forecast", open_meteo=False)
+    assert walk.errors == {"base": "forecast_needed"}
+    await walk.answer("forecast", open_meteo=True)
+    assert walk.errors == {"kwp": "size_needed"}
+    await walk.answer("forecast", open_meteo=True, kwp=5)
+    assert walk.step == "inverter"
+
+
+async def test_only_one_hecs(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """A second HECS is refused with a plain reason."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "single_instance_allowed"
+
+
 # ------------------------------------------------------- connecting directly
 
 PLACE = LinkConfig(driver="solax", host="10.0.0.20", port=502, unit=1)
@@ -899,6 +938,34 @@ async def test_add_appliance(hass: HomeAssistant, entry: MockConfigEntry) -> Non
     hass.states.async_set("sensor.washer", "4", {"unit_of_measurement": "W"})
     await walk.answer("user")
     assert walk.result["data"] == {"name": "Washer", "power": "sensor.washer"}
+
+
+async def test_change_an_appliance(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """The same page, filled in, and the change is kept."""
+    for name in ("washer", "dryer"):
+        hass.states.async_set(f"sensor.{name}", "4", {"unit_of_measurement": "W"})
+    old = ConfigSubentry(
+        data=MappingProxyType({"name": "Washer", "power": "sensor.washer"}),
+        subentry_type="appliance",
+        title="Washer",
+        unique_id=None,
+    )
+    hass.config_entries.async_add_subentry(entry, old)
+    manager = hass.config_entries.subentries
+    result = await manager.async_init(
+        (entry.entry_id, "appliance"),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": old.subentry_id},
+    )
+    walk = Walk(manager, EN["config_subentries"]["appliance"], result)
+    assert walk.offered() == {"name": "Washer", "power": "sensor.washer"}
+    await walk.answer("reconfigure", name="Dryer", power="sensor.dryer")
+    assert walk.result["type"] is FlowResultType.ABORT
+    assert walk.result["reason"] == "reconfigure_successful"
+    changed = entry.subentries[old.subentry_id]
+    assert (changed.title, dict(changed.data)) == (
+        "Dryer",
+        {"name": "Dryer", "power": "sensor.dryer"},
+    )
 
 
 async def test_add_plan_to_compare(

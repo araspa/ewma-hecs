@@ -15,13 +15,100 @@ type Card = dict[str, Any]
 # The whole width of a section
 FULL = {"grid_options": {"columns": "full"}}
 
+FLOW_KEYS = (
+    "flow_solar_house",
+    "flow_solar_battery",
+    "flow_solar_grid",
+    "flow_battery_house",
+    "flow_battery_grid",
+    "flow_grid_house",
+    "flow_grid_battery",
+)
 
-def _tile(entity_id: str) -> Card:
+
+# Less than this much power is noise, and a tile for it says nothing.
+FLOW_NOISE_KW = 0.05
+
+# Shown only when they say something. A time that never comes, or a measure not
+# learned yet, is "unknown", and a tile that says only that tells nobody anything.
+ONLY_WHEN_KNOWN = (
+    "runs_low_at",
+    "review",
+    "second_opinion",
+    "solar_error",
+    "load_error",
+    "house_holds",
+    "plan_score",
+    "missed_saving",
+    "last_run_cost",
+    "last_run_energy",
+)
+
+# Sentences, not numbers: they get the whole width so nothing is cut off.
+WIDE = ("car_status", "load_status", "comfort_advice", "review")
+
+
+# Shorter names on the card, so a slider or a long value does not cut them off on
+# a 320 px screen. The card's headings already say whose reserve and advice it is.
+def _card_name(key: str) -> str | None:
+    """The short name on the card, if this row has one."""
+    if key == "reserve":
+        return "Reserve"
+    if key.endswith("comfort_advice"):
+        return "Advice"
+    return None
+
+
+def _known(entity_id: str) -> list[Card]:
+    """A condition: the entity has a value."""
+    return [
+        {
+            "condition": "state",
+            "entity": entity_id,
+            "state_not": ["unknown", "unavailable", ""],
+        }
+    ]
+
+
+def _tile(entity_id: str, key: str = "") -> Card:
     """One tile. The heading above it already says which device it is."""
     tile: Card = {"type": "tile", "entity": entity_id, "name": {"type": "entity"}}
     if entity_id.startswith("button."):
         tile["hide_state"] = True  # it would say "unknown" until the first press
+    if entity_id.startswith(("switch.", "button.")):
+        # Home Assistant makes the icon a one-tap toggle with no name a screen reader
+        # can say. Tapping the tile still opens the switch or button on its own.
+        tile["icon_tap_action"] = {"action": "none"}
+    if key in FLOW_KEYS:
+        tile["visibility"] = [
+            {"condition": "numeric_state", "entity": entity_id, "above": FLOW_NOISE_KW}
+        ]
+    elif key and key.endswith(ONLY_WHEN_KNOWN):
+        tile["visibility"] = _known(entity_id)
+    if key and key.endswith(WIDE):
+        tile["grid_options"] = {"columns": "full"}
     return tile
+
+
+def _summary(ids: dict[str, str]) -> str:
+    """What HECS is doing, what needs you, and what it learned from yesterday."""
+    words = ""
+    if "why" in ids:
+        words += "**{{ states('" + ids["why"] + "') }}**\n"
+    if "health" in ids and "problem" in ids:
+        words += (
+            "{% if is_state('" + ids["problem"] + "', 'on') %}\n"
+            # Home Assistant's own warning box, not an emoji.
+            '<ha-alert alert-type="warning" title="Needs you">'
+            "{{ states('" + ids["health"] + "') }}</ha-alert>\n{% endif %}\n"
+        )
+    if "review" in ids:
+        review = ids["review"]
+        words += (
+            "{% if states('" + review + "') not in ['unknown', 'unavailable', ''] %}\n"
+            "Yesterday: {{ states('" + review + "') }}.\n{% endif %}\n"
+        )
+    return words
 
 
 def _ids(hub: HecsCoordinator) -> dict[str, str]:
@@ -34,16 +121,6 @@ def _ids(hub: HecsCoordinator) -> dict[str, str]:
         if e.disabled_by is None
     }
 
-
-FLOW_KEYS = (
-    "flow_solar_house",
-    "flow_solar_battery",
-    "flow_solar_grid",
-    "flow_battery_house",
-    "flow_battery_grid",
-    "flow_grid_house",
-    "flow_grid_battery",
-)
 
 STAGE_WORDS = """\
 ## {{{{ state_translated('{stage}') }}}}
@@ -69,26 +146,33 @@ def control_card(hub: HecsCoordinator) -> Card:
     ids = _ids(hub)
 
     def rows(keys: list[str]) -> list[Card]:
-        return [
-            {"entity": ids[k], "name": {"type": "entity"}} for k in keys if k in ids
-        ]
+        found: list[Card] = []
+        for k in keys:
+            if k not in ids:
+                continue
+            row: Card = {"entity": ids[k], "name": _card_name(k) or {"type": "entity"}}
+            if k.endswith(ONLY_WHEN_KNOWN):
+                row = {"type": "conditional", "conditions": _known(ids[k]), "row": row}
+            found.append(row)
+        return found
 
     def entities(title: str, keys: list[str]) -> Card | None:
         found = rows(keys)
         if not found:
             return None
-        return {"type": "entities", "title": title, "entities": found}
+        # No switch in the heading: one tap there would turn on Control, grid
+        # charging and selling from the battery all at once.
+        return {
+            "type": "entities",
+            "title": title,
+            "show_header_toggle": False,
+            "entities": found,
+        }
 
     words = ""
     if "stage" in ids:
-        words += STAGE_WORDS.format(stage=ids["stage"])
-    if "why" in ids:
-        words += "\n**{{ states('" + ids["why"] + "') }}**\n"
-    if "health" in ids and "problem" in ids:
-        words += (
-            "{% if is_state('" + ids["problem"] + "', 'on') %}\n"
-            "⚠️ {{ states('" + ids["health"] + "') }}\n{% endif %}\n"
-        )
+        words += STAGE_WORDS.format(stage=ids["stage"]) + "\n"
+    words += _summary(ids)
     cards: list[Card | None] = [{"type": "markdown", "content": words}]
     cards.append(
         entities(
@@ -100,29 +184,25 @@ def control_card(hub: HecsCoordinator) -> Card:
                 "household",
                 "reserve",
                 "storm_reserve",
+                "charge_battery",
+                "back_to_auto",
             ],
         )
     )
-    buttons = [
-        {
-            "type": "tile",
-            "entity": ids[k],
-            "name": {"type": "entity"},
-            "hide_state": True,
-        }
-        for k in ("charge_battery", "back_to_auto")
-        if k in ids
-    ]
-    if buttons:
-        cards.append({"type": "horizontal-stack", "cards": buttons})
     flows = rows(list(FLOW_KEYS))
     if flows:
+        # Only the flows that carry power, so every name is shown in full.
         cards.append(
             {
-                "type": "glance",
-                "title": "Where the power is going",
-                "columns": min(len(flows), 4),
+                "type": "entity-filter",
                 "entities": flows,
+                "conditions": [{"condition": "numeric_state", "above": FLOW_NOISE_KW}],
+                "show_empty": False,
+                "card": {
+                    "type": "entities",
+                    "title": "Where the power is going",
+                    "show_header_toggle": False,
+                },
             }
         )
     cards.append(
@@ -158,16 +238,14 @@ def build(hub: HecsCoordinator) -> Card:
     ids = _ids(hub)
 
     def tiles(title: str, icon: str, keys: list[str]) -> Card | None:
-        cards = [_tile(ids[k]) for k in keys if k in ids]
+        cards = [_tile(ids[k], k) for k in keys if k in ids]
         if not cards:
             return None
         head: Card = {"type": "heading", "heading": title, "icon": icon}
         return {"type": "grid", "cards": [head, *cards]}
 
     plan: list[Card] = [{"type": "heading", "heading": "Plan", "icon": "mdi:brain"}]
-    if "why" in ids:
-        text = "**{{ states('" + ids["why"] + "') }}**"
-        plan.append({"type": "markdown", "content": text, **FULL})
+    plan.append({"type": "markdown", "content": _summary(ids), **FULL})
     if "plan" in ids:
         plan.append(
             {

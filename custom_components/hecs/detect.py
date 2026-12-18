@@ -324,9 +324,9 @@ def other_ways(hass: HomeAssistant) -> str:
     first, rest = [], []
     for name, domain, url in _OTHER_WAYS:
         if domain in hass.config.components:
-            first.append(f"- ✅ **{name}** is set up")
+            first.append(f"- **{name}** is set up")
         elif domain in waiting:
-            first.append(f"- 🔎 Home Assistant has found **[{name}]({url})**")
+            first.append(f"- Home Assistant has found **[{name}]({url})**")
         else:
             rest.append(f"[{name}]({url})")
     if rest:
@@ -396,5 +396,6 @@ def checklist(hass: HomeAssistant, *, solar: bool, prefs: dict[str, Any]) -> str
     lines = []
     for found, name, why, url in rows:
         label = f"[{name}]({url})" if url and not found else name
-        lines.append(f"- {'✅' if found else '⬜'} **{label}**: {why}")
+        state = "set up" if found else "not added"
+        lines.append(f"- **{label}**, {state}: {why}")
     return "\n".join(lines)

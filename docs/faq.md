@@ -62,7 +62,7 @@ your habits, and a year to see every season.
 
 **How much will I save?**
 That depends on your prices, battery and sun, and nobody can promise a number. **Saved today**
-compares with the same house without solar or a battery. **Missed savings** shows how much a perfect
+compares with the same house without solar or a battery. **Missed this month** shows how much a perfect
 forecast would still have added.
 
 **Why does it do nothing so often?**

@@ -377,7 +377,7 @@
       "wrong_options": "This does not have the options HECS needs. It may be the wrong one.",
       "actions_needed": "Choose at least one action, or go back and pick Just watch.",
       "way_back_needed": "HECS must be able to put the battery back to normal.",
-      "bad_actions": "Home Assistant cannot run these actions.",
+      "bad_actions": "Home Assistant cannot run these actions. Try each one under Developer tools > Actions first.",
       "wrong_login": "The inverter did not accept this name and password.",
       "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected."
     },
@@ -778,7 +778,7 @@
       "wrong_options": "This does not have the options HECS needs. It may be the wrong one.",
       "actions_needed": "Choose at least one action, or go back and pick Just watch.",
       "way_back_needed": "HECS must be able to put the battery back to normal.",
-      "bad_actions": "Home Assistant cannot run these actions.",
+      "bad_actions": "Home Assistant cannot run these actions. Try each one under Developer tools > Actions first.",
       "wrong_login": "The inverter did not accept this name and password.",
       "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected."
     },
@@ -844,7 +844,7 @@
         }
       },
       "error": {
-        "bad_actions": "Home Assistant cannot run these actions.",
+        "bad_actions": "Home Assistant cannot run these actions. Try each one under Developer tools > Actions first.",
         "min_above_max": "The lowest current is above the highest.",
         "both_actions": "Choose actions for both start and stop.",
         "plug_needed": "Without this, HECS cannot tell whether the car is there."
@@ -926,7 +926,7 @@
         }
       },
       "error": {
-        "comfort_order": "Too cold must be below warm up to, and cool down to must be below too hot.",
+        "comfort_order": "Check the order: Too cold must be below Warm up to, and Cool down to must be below Too hot.",
         "switch_or_meter": "Choose something to switch, or a power sensor, or both."
       },
       "abort": {
@@ -1324,7 +1324,7 @@
         }
       },
       "cost_gap": {
-        "name": "Missed savings"
+        "name": "Missed this month"
       },
       "cost_month": {
         "name": "Cost this month",
@@ -1383,7 +1383,7 @@
         "name": "Safety margin"
       },
       "missed_saving": {
-        "name": "Missed saving yesterday",
+        "name": "Missed yesterday",
         "state_attributes": {
           "best_possible": {
             "name": "Best possible cost"
@@ -1696,7 +1696,7 @@
     },
     "inverter": {
       "title": "HECS could not control the inverter",
-      "description": "{detail}\n\nCheck that the inverter's own integration is working and that the settings you picked for it still exist. HECS will keep trying. If you want to stop it, turn off HECS control."
+      "description": "{detail}\n\nCheck that the inverter's own integration is working and that the settings you picked for it still exist. HECS will keep trying. To stop it, turn off the Control switch."
     },
     "sums": {
       "title": "The energy meters do not add up",

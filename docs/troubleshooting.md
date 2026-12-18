@@ -10,8 +10,8 @@ its `problems` attribute has one line for each problem.
 | **Mode** says *Learning* or *Ready for control* | HECS is in learning mode. It watches, learns and advises. Turn on **Control** when you are ready. |
 | **What is happening and why** ends with *(advice only: learning mode, control is off)* | Turn on **Control** |
 | It ends with *(advice only: no inverter control)* | You chose **Just watch** for the battery. Pick a way to control it under **Configure**. Cars and loads still run. |
-| A car or load says *Learning mode: control is off* | Turn on **Control** |
-| A car says *Watching only: no charger control* | The car has nothing HECS can switch. Add a switch, a number or actions to it. |
+| A car or load says *Learning: control is off* | Turn on **Control** |
+| A car says *Watching: no charger control* | The car has nothing HECS can switch. Add a switch, a number or actions to it. |
 | A load says *Spare sun can run it for free now* or *Power is cheap now*, and nothing happens | That load only has an energy meter. HECS tells you. You switch it on. See [loads](loads.md#only-an-energy-meter). |
 | **What is happening and why** says *waiting a moment after the start* | HECS waits for your meters after a restart. Give it a few minutes. |
 | **Battery action** is *self-use* all day | This is often right. With one price all day, or a lot of sun, there is nothing better to do. |

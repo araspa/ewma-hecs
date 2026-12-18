@@ -123,7 +123,7 @@ to plan again, and the three sensors below are not made.
 | Sensor | What it tells you |
 | --- | --- |
 | **Plan score yesterday** | How much of the saving that was possible HECS won, from 0 to 100 |
-| **Missed saving yesterday** | The gap in money. Two parts teach: lost by running short and buying dear power, and lost by buying or keeping more than the day needed. The rest has other causes, such as timing, and teaches nothing. |
+| **Missed yesterday** | The gap in money. Two parts teach: lost by running short and buying dear power, and lost by buying or keeping more than the day needed. The rest has other causes, such as timing, and teaches nothing. |
 | **Review of yesterday** | The main cause in one sentence, such as *there was 30% less sun than forecast* |
 
 The split is the lesson. After days that ran short, the poor day counts for more in the next
@@ -152,7 +152,7 @@ tonight gets corrected many times before tonight comes.
 | --- | --- |
 | **Trust in the forecasts** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. |
 | **Saved today**, **Saved this month** | What the same house would have paid without solar and battery, minus what you paid |
-| **Missed savings** | This month. How much better a perfect month would have been, with every cloud known in advance. Nobody reaches zero. |
+| **Missed this month** | How much better a perfect month would have been, with every cloud known in advance. Nobody reaches zero. |
 | **Solar forecast error**, **House forecast error** | How far off a normal day is |
 
 HECS keeps 400 days of hourly history for this, in its own file.

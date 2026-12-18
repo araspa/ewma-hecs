@@ -94,9 +94,15 @@ async def test_days_missed_while_it_was_off_are_caught_up(
     days = [look.day for look in house.hub.hindsight]
     assert days == ["2026-06-10", "2026-06-11", "2026-06-12"]
     assert house.attributes("sensor", "missed_saving")["days_judged"] == 3
-    # Catching up tells nothing about caution, and writes no review.
+    # Catching up tells nothing about caution. The newest day gets a review, so a
+    # score is never shown without words. No forecast was kept for it, so the
+    # review cannot speak about the sun or the use.
     assert house.hub.trim.days == 0
-    assert house.state("sensor", "review") == "unknown"
+    assert house.state("sensor", "review").startswith("The battery ran short")
+    review = house.attributes("sensor", "review")
+    assert review["day"] == "2026-06-12"
+    assert review["sun_against_forecast"] is None
+    assert review["use_against_forecast"] is None
 
 
 async def test_a_day_with_holes_gets_no_verdict(

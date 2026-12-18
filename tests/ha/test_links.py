@@ -215,6 +215,13 @@ async def test_read_without_any_entity(house: House, inverter: Pretend) -> None:
     assert not inverter.sent, "HECS must only watch until it is switched on"
     assert house.state("sensor", "grid_power") == "-0.5"
     assert house.state("sensor", "battery_level") == "60.0"
+    assert house.state("sensor", "solar_power") == "2.0"
+    assert house.state("sensor", "battery_power") == "1.0"
+    assert float(house.state("sensor", "solar_energy")) > 0
+    assert float(house.state("sensor", "grid_energy_out")) > 0
+    assert float(house.state("sensor", "battery_energy_in")) > 0
+    assert float(house.state("sensor", "grid_energy_in")) == 0
+    assert float(house.state("sensor", "battery_energy_out")) == 0
 
 
 async def test_own_sensor_wins(house: House, inverter: Pretend) -> None:

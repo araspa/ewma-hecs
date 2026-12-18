@@ -377,3 +377,6 @@ async def test_an_appliance_run_is_counted(house: House) -> None:
     assert float(house.state("sensor", "wash_last_run_cost")) == pytest.approx(
         0.08, abs=0.01
     )
+    assert float(house.state("sensor", "wash_usual_run_energy")) == pytest.approx(
+        1, abs=0.05
+    )

@@ -187,6 +187,84 @@ async def test_dashboard_only_uses_entities_that_exist(
     assert found <= ours
 
 
+def _cards(node: Any) -> list[dict[str, Any]]:
+    """Every card and row in a dashboard, nested ones included."""
+    found: list[dict[str, Any]] = []
+    if isinstance(node, dict):
+        found.append(node)
+        for value in node.values():
+            found += _cards(value)
+    elif isinstance(node, list):
+        for value in node:
+            found += _cards(value)
+    return found
+
+
+async def test_dashboard_shows_what_matters_first(house: House) -> None:
+    await house.start()
+    view = yaml.safe_load((await house.call("hecs.get_dashboard"))["yaml"])
+    card = yaml.safe_load((await house.call("hecs.get_control_card"))["yaml"])
+    review = house.entity("sensor", "review")
+    health = house.entity("sensor", "health")
+
+    # The top of both says what HECS is doing, what needs you and what changed.
+    plan = view["sections"][0]["cards"][1]["content"]
+    top = card["cards"][0]["content"]
+    for words in (plan, top):
+        assert review in words
+        assert health in words
+        assert "Needs you" in words
+
+    # A flow with no power, and a time that never comes, are not shown.
+    tiles = [c for c in _cards(view) if c.get("type") == "tile"]
+    shown_when = {t["entity"]: t.get("visibility") for t in tiles}
+    low = house.entity("sensor", "runs_low_at")
+    assert shown_when[low][0]["state_not"][0] == "unknown"
+    flow = shown_when[house.entity("sensor", "flow_grid_house")]
+    assert flow[0]["condition"] == "numeric_state"
+    assert flow[0]["above"] > 0
+
+    # One tap on an icon never turns control on or presses a button.
+    pressable = [t for t in tiles if t["entity"].startswith(("switch.", "button."))]
+    assert house.entity("switch", "control") in {t["entity"] for t in pressable}
+    assert all(t["icon_tap_action"] == {"action": "none"} for t in pressable)
+    rows = _cards(card)
+    assert any(
+        r.get("type") == "conditional" and r["row"]["entity"] == low for r in rows
+    )
+    filters = [r for r in rows if r.get("type") == "entity-filter"]
+    assert len(filters) == 1
+    assert filters[0]["show_empty"] is False
+
+    # No heading switch that turns every switch on at once.
+    lists = [r for r in rows if r.get("type") == "entities"]
+    assert lists
+    assert all(r["show_header_toggle"] is False for r in lists)
+
+    # Nothing that cuts names short: no glance, no row of tiles.
+    types = {c.get("type") for c in rows}
+    assert not types & {"glance", "horizontal-stack"}
+
+    # A slider row keeps a name short enough for a 320 px screen.
+    named = {r["entity"]: r.get("name") for r in rows if "entity" in r}
+    assert named[house.entity("number", "reserve")] == "Reserve"
+
+    # Every part of the page and the card is there, under its own heading.
+    headings = [c["heading"] for c in _cards(view) if c.get("type") == "heading"]
+    assert headings[0] == "Plan"
+    assert sorted(headings) == [
+        "Choices",
+        "How well it knows the house",
+        "Money",
+        "Now",
+        "Plan",
+        "Where the power is going",
+    ]
+    assert len(set(headings)) == len(headings)
+    titles = [c.get("title") or c.get("card", {}).get("title") for c in card["cards"]]
+    assert titles[1:4] == ["Control", "Where the power is going", "Now"]
+
+
 async def test_actions_without_a_running_house(
     hass: HomeAssistant, house: House
 ) -> None:

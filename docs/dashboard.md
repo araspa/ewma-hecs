@@ -24,17 +24,18 @@ itself, and your own changes are safe until you paste a new one over them.
 
 | Part | What you see |
 | --- | --- |
-| **Plan** | One sentence that says what HECS is doing and why, and a picture of the day ahead |
+| **Plan** | What HECS is doing and why, any problem that needs you, one line on how yesterday went, and a picture of the day ahead |
 | **Now** | The mode, Control, what the battery is doing, the price now and when it changes, the house, spare sun, sun still to come, what is spare in the battery, and when the battery runs low |
-| **Where the power is going** | Sun to house, sun to battery, sun to grid, battery to house, battery to grid, grid to house and grid to battery, in kW |
-| **Money** | Cost and savings today and this month, and what perfect forecasts would still have saved |
+| **Where the power is going** | Sun to house, sun to battery, sun to grid, battery to house, battery to grid, grid to house and grid to battery, in kW. Only the flows carrying power right now are shown |
+| **Money** | Cost and savings today and this month, and **Missed this month**: what perfect forecasts would still have saved |
 | **Choices** | Household, grid charging, export, reserves, charge now and back to automatic |
 | **Each car** | Status, mode, target, ready-by time, charge now |
 | **Each load** | Status, mode, minutes today, run now |
 | **Each appliance** | Running or not, cost and energy of the last run |
 | **How well it knows the house** | Trust, health, forecast errors, real battery size and losses, the plan score, the missed saving and the review of yesterday, and the AI second opinion if you set one up |
 
-Entities that you have turned off are left out.
+Entities that you have turned off are left out. So is a tile with nothing to say yet: the time the
+battery runs low when it will not run low, or a forecast error before HECS has measured one.
 
 ## The control card
 
@@ -52,10 +53,9 @@ you press.
 
 | Part | What you see |
 | --- | --- |
-| **The top lines** | The mode (learning, ready or in control), how many days are left, what HECS is doing and why, and any problem |
-| **Control** | Control, charge from the grid, sell from the battery, household, the reserves |
-| **Two buttons** | Charge the battery now, and back to automatic |
-| **Where the power is going** | The seven flows, in kW |
+| **The top lines** | The mode (learning, ready or in control), how many days are left, what HECS is doing and why, any problem that needs you, and one line on how yesterday went |
+| **Control** | Control, charge from the grid, sell from the battery, household, the reserves, and two buttons: charge the battery now, and back to automatic. There is no switch in the heading, so one tap never turns everything on |
+| **Where the power is going** | The flows carrying power right now, in kW |
 | **Now** | What the battery is doing, the price and when it changes, spare sun, spare in the battery, and when the battery runs low |
 | **Each car** | Status, mode, target, ready-by time, charge now |
 | **Each load** | Status, the advice for air conditioning, minutes today, mode, run now |
@@ -64,6 +64,11 @@ It is worked out from your house. A house with no battery has no battery rows an
 flows. A house with no solar has no sun rows. No cars, no car block. A pool pump that only has an
 energy meter shows its status and minutes, without a mode or a button, because HECS cannot switch
 it.
+
+A problem shows in Home Assistant's own yellow warning box, titled **Needs you**, and only while
+there is one. Rows with nothing to say stay hidden: a flow carrying no power, or a number HECS
+does not know yet. Two rows use a shorter name on the card so they fit on a small phone:
+**Reserve** for the battery reserve, and **Advice** for the air conditioning advice.
 
 Run the action again after you add a car or a load.
 

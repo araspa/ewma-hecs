@@ -1338,9 +1338,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 feed = 0.0  # one car at a time, so the battery is drawn gently
             if mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
                 word = (
-                    "Learning mode: control is off"
+                    "Learning: control is off"
                     if car.controllable
-                    else "Watching only: no charger control"
+                    else "Watching: no charger control"
                 )
                 car.command = replace(car.command, reason=word)
             await car.apply(now, Context())
@@ -1439,9 +1439,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     reason=load.advice.reason if load.advice else NO_ADVICE,
                 )
             if not self.control and load.mode != loads.OFF and load.command.on is None:
-                load.command = replace(
-                    load.command, reason="Learning mode: control is off"
-                )
+                load.command = replace(load.command, reason="Learning: control is off")
             await load.apply(Context())
             if load.command.on or (load.is_on and load.control.ours):
                 spare -= load.control.spec.kw
@@ -1825,6 +1823,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         today = dt_util.now().date()
         known = {look.day for look in self.hindsight}
         added = 0
+        newest = None
         for back in range(days, 0, -1):
             day = today - timedelta(days=back)
             if day.isoformat() in known:
@@ -1835,7 +1834,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             look = await self.hass.async_add_executor_job(look_back, *inputs)
             if look is not None:
                 self.hindsight = remember(self.hindsight, look)
+                newest = look
                 added += 1
+        # The score and the review describe the same day. With no forecast kept
+        # for a caught-up day, the review cannot speak about the sun or the use.
+        if newest is not None and (self.review.get("day") or "") < newest.day:
+            self.review = {
+                "day": newest.day,
+                "text": reason(newest, None, None),
+                "sun_miss": None,
+                "use_miss": None,
+            }
         return added
 
     async def _refresh_holidays(self, today: date) -> None:
