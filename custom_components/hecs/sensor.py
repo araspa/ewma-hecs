@@ -24,6 +24,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import KIND_AC
 from .coordinator import Data, HecsConfigEntry, HecsCoordinator
+from .core.flows import Flows
+from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .energy import meter_sensors
 from .entity import HecsEntity, parts
@@ -133,8 +135,64 @@ def _saves(hub: HecsCoordinator) -> bool:
     return hub.has_solar or hub.has_battery
 
 
+def _both(hub: HecsCoordinator) -> bool:
+    return hub.has_solar and hub.has_battery
+
+
+def _stage(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    return {
+        "days_to_go": data.days_to_go,
+        "days_learned": hub.load_model.days_learned,
+        "days_needed": LEARN_DAYS,
+        "days_watching_needed": WATCH_DAYS,
+        "would_do_now": data.action,
+    }
+
+
+def _flow(
+    key: str, value: Callable[[Flows], float], when: Callable[[HecsCoordinator], bool]
+) -> HecsSensor:
+    """One of the seven flows: who feeds whom right now."""
+    return HecsSensor(
+        key=f"flow_{key}",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value=lambda _h, d: None if d.flows is None else round(value(d.flows), 3),
+        when=when,
+    )
+
+
+FLOWS: tuple[HecsSensor, ...] = (
+    _flow("solar_house", lambda f: f.solar_house, _solar),
+    _flow("solar_battery", lambda f: f.solar_battery, _both),
+    _flow("solar_grid", lambda f: f.solar_grid, _solar),
+    _flow("battery_house", lambda f: f.battery_house, _battery),
+    _flow("battery_grid", lambda f: f.battery_grid, _battery),
+    _flow("grid_house", lambda f: f.grid_house, lambda _hub: True),
+    _flow("grid_battery", lambda f: f.grid_battery, _battery),
+)
+
+
 SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(key="why", value=lambda _h, d: d.why[:255], attrs=_plan),
+    HecsSensor(
+        key="stage",
+        device_class=SensorDeviceClass.ENUM,
+        options=STAGES,
+        value=lambda _h, d: d.stage,
+        attrs=_stage,
+    ),
+    *FLOWS,
+    HecsSensor(
+        key="battery_spare",
+        device_class=SensorDeviceClass.ENERGY_STORAGE,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda _h, d: d.stored_spare,
+        when=_battery,
+    ),
     HecsSensor(
         key="battery_action",
         device_class=SensorDeviceClass.ENUM,
@@ -383,7 +441,7 @@ LOAD_SENSORS: tuple[PartSensor, ...] = (
         key="next_start",
         device_class=SensorDeviceClass.TIMESTAMP,
         value=lambda x: x.next_start,
-        when=lambda x: x.kind != KIND_AC,
+        when=lambda x: x.kind != KIND_AC and x.controllable,
     ),
     PartSensor(
         key="comfort_advice",

@@ -60,6 +60,7 @@ For each air conditioner you add, HECS gives one of these. You set the comfort l
 | **Idle** | The house stays comfortable by itself | It stays inside your limits for the next twelve hours with nothing running |
 | **Idle** | Pre-cooling starts closer to the dear period | Something will be needed, but not yet |
 | **Idle** | No cheaper time to run than when it is needed | Running early would save nothing. Use your air conditioning when you need it. |
+| **Idle** | The battery covers the dear period, so no need to cool early | The battery already holds enough to run the air conditioning through the dear hours. Buying power now to cool early would only lose heat through the walls. |
 | **Idle** | Still learning this house | HECS does not run ahead of time yet. It only uses spare sun when the house is already past your limit. |
 
 In winter the same sentences talk about heating.
@@ -73,6 +74,28 @@ as it can. Cooling a house too early only cools the garden.
 
 Whether the house needs cooling or heating is decided by the forecast: which limit would it break
 first?
+
+## Where the battery fits in
+
+People ask me this one: *if the battery is full, does HECS use it to cool the house down early?*
+
+No, and the physics is why. A battery keeps its energy for hours and loses a few per cent. A house
+that was cooled early starts to warm up again straight away. So the same kilowatt-hour does more
+good left in the battery and used by the air conditioning later, when you need it.
+
+What HECS does instead:
+
+| When | What it does |
+| --- | --- |
+| There is sun to spare, after the house and what the battery still needs | Cools or heats early with it. That sun was going to be sold for little. |
+| The battery is full and the sun is still shining | The same. The house is the only place left to store it. |
+| A dear period is coming, the house will get too hot in it, and the battery cannot carry the air conditioning through it | Cools early on the cheaper power |
+| A dear period is coming and the battery holds more than enough | Nothing. The battery runs the air conditioning when it is needed. |
+
+**Spare in the battery** (a sensor, in kWh) is the number behind the last two rows. It is what the
+battery holds now, less what the plan needs from it before it can fill again. HECS skips cooling
+early on bought power when this is at least one and a half times what the air conditioning would
+need.
 
 ## Advice or control?
 

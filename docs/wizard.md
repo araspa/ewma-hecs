@@ -140,6 +140,9 @@ actions**, or **Just watch: do not control my battery**.
   for. That usually means the wrong entity was picked.
 - **If you choose your own actions**, the next page has a box for each mode. *Self-use* must be
   filled in, because that is the way back.
+- **If your battery is from another maker than your inverter**, such as BYD, LG or Pylontech,
+  choose the **inverter** it is wired to. The inverter does the charging. See
+  [BYD batteries](inverters.md#byd-batteries).
 
 See [inverters](inverters.md).
 
@@ -196,7 +199,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 
 | Question | Why it is asked |
 | --- | --- |
-| **Weather** | Used for temperature if the built-in forecast is off |
+| **Weather** | Used for temperature and the sky when the built-in forecast is off or not answering. In Australia the wizard suggests the Bureau of Meteorology integration. |
 | **Outdoor temperature** | Heating and cooling are a big part of most homes. Your own sensor is better than a forecast. |
 | **Indoor temperature** | Needed for the air conditioning advice. Pick a few rooms and HECS uses the average. |
 | **Workday** | Knows your public holidays |
@@ -236,8 +239,24 @@ On the integration page there are buttons to add:
   plug. It needs only a name and a power sensor.
 - **a plan to compare** with yours. It asks the same questions as step 10.
 
-Then [make the dashboard](dashboard.md), read [safety](safety.md), and leave **Control** off for
-a few days.
+Then [make the dashboard and the control card](dashboard.md), read [safety](safety.md), and let
+it learn.
+
+## Learning mode
+
+HECS starts in learning mode. Nothing is controlled until you turn it on. Selling battery power is
+a separate switch and is off too.
+
+The **Mode** sensor tells you where it is:
+
+| Mode | Meaning |
+| --- | --- |
+| **Learning** | It watches, learns and says what it would do. It counts down the days. |
+| **Ready for control** | 7 days learned, 3 days watched, nothing wrong. Turn on **Control** when you like. |
+| **In control** | **Control** is on |
+
+The countdown is advice and locks nothing. You can turn **Control** on sooner, and off again at
+any time. [How it learns](how-it-learns.md#learning-mode) has more.
 
 ## Changing your answers
 

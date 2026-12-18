@@ -4,7 +4,8 @@ HECS can move kilowatts. Please read this page before you turn on **Control**.
 
 ## The short version
 
-- It starts in **advice only**. Nothing moves until you turn on **Control**.
+- It starts in **learning mode**. Nothing is controlled until you turn on **Control**. Selling
+  battery power is a separate switch and is off too.
 - It uses the integration you already have. It cannot change wiring, limits or protection.
 - It only does four things to a battery: self-use, hold, charge and, if you allow it, sell.
 - When in doubt it hands the battery back to the inverter.
@@ -78,8 +79,9 @@ A small battery backup for the Home Assistant computer and the router is a good 
 
 ## Turning it on for the first time
 
-1. Leave it in advice mode for a few days. Read the **What is happening and why** sentence now and then. Does it make
-   sense?
+1. Leave it in learning mode for a few days. Read the **What is happening and why** sentence now
+   and then. Does it make sense? The **Mode** sensor says *Ready for control* after 7 learned days
+   and 3 days of watching, with nothing wrong. That is advice. You decide.
 2. Check that the battery meter goes the right way: charging must show as charging.
 3. Pick a moment when you are at home, turn on **Control**, and press **Charge battery now**.
 4. Within two minutes the battery should charge. Look at the inverter's own app, not only at HECS.

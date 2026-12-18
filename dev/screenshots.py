@@ -1,7 +1,7 @@
 """Takes the screenshots in docs/images from a running demo.
 
 python dev/demo.py --ready --fresh          in one terminal, then
-python dev/screenshots.py                   dashboard.png and plan.png
+python dev/screenshots.py                   dashboard.png, control.png and plan.png
 
 python dev/demo.py --fresh --port 8200 --config dev/.wizard
 python dev/screenshots.py --port 8200 wizard    wizard.png, and every page of it
@@ -193,6 +193,31 @@ async def dashboard(api: Api, browser: Browser) -> None:
     await page.goto(f"{api.base}/hecs-demo")
     await page.wait_for_timeout(12_000)
     await shoot(page, "hui-card", IMAGES / "dashboard.png")
+    card = await api.call(
+        "POST", "/api/services/hecs/get_control_card?return_response", {}
+    )
+    path = {"url_path": "hecs-control"}
+    view = {
+        "title": "Control",
+        "type": "panel",
+        "cards": [yaml.safe_load(card["service_response"]["yaml"])],
+    }
+    _, saved = await ask(
+        api,
+        {
+            "type": "lovelace/dashboards/create",
+            "title": "HECS control",
+            "mode": "storage",
+            "show_in_sidebar": False,
+            **path,
+        },
+        {"type": "lovelace/config/save", "config": {"views": [view]}, **path},
+    )
+    print("control card:", saved.get("error", "saved"))
+    page = await open_page(browser, api, {"width": 520, "height": 2600})
+    await page.goto(f"{api.base}/hecs-control")
+    await page.wait_for_timeout(12_000)
+    await shoot(page, "hui-card", IMAGES / "control.png", 8)
     states = await api.call("GET", "/api/states")
     image = next(s for s in states if s["entity_id"].startswith("image."))
     address = api.base + image["attributes"]["entity_picture"]

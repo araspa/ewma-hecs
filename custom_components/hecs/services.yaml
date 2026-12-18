@@ -166,3 +166,4 @@ compare_plans:
           mode: box
 
 get_dashboard:
+get_control_card:

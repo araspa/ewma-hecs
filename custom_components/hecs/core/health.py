@@ -128,3 +128,31 @@ def trust(days: int, solar_error: float | None, load_error: float | None) -> int
         return round(20 * learned)
     accuracy = clamp(1 - sum(errors) / len(errors), 0.0, 1.0)
     return round(100 * (0.3 * learned + 0.7 * accuracy * min(1.0, 0.4 + learned)))
+
+
+LEARNING, READY, IN_CONTROL = "learning", "ready", "control"
+STAGES = [LEARNING, READY, IN_CONTROL]
+LEARN_DAYS = 7  # finished days the house model has seen, history included
+WATCH_DAYS = 3  # days HECS has run here and shown its own plan
+
+
+def days_to_go(days_learned: int, days_watched: float) -> int:
+    """Whole days of learning mode that are still worth waiting for."""
+    left = max(LEARN_DAYS - days_learned, WATCH_DAYS - days_watched, 0.0)
+    return int(-(-left // 1))
+
+
+def stage(
+    *, control: bool, days_learned: int, days_watched: float, healthy: bool
+) -> str:
+    """Learning, ready for control, or in control.
+
+    Learning mode is HECS with control off: it measures, learns and shows what it
+    would do, and changes nothing. It is ready when it knows a week of this house,
+    has run here for a few days, and has nothing to complain about.
+    """
+    if control:
+        return IN_CONTROL
+    if healthy and days_to_go(days_learned, days_watched) == 0:
+        return READY
+    return LEARNING

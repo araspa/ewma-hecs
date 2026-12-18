@@ -9,7 +9,8 @@
         "cloud": { "name": "Clouds", "description": "0 is a clear sky, 1 is overcast." },
         "plugged": { "name": "Car plugged in", "description": "Whether the cable is in." },
         "car_soc": { "name": "Car battery level", "description": "Car battery in percent." },
-        "meters": { "name": "Meters working", "description": "Off makes the power meters go quiet." }
+        "meters": { "name": "Meters working", "description": "Off makes the power meters go quiet." },
+        "dark": { "name": "No sun", "description": "On means the panels make nothing, as at night." }
       }
     },
     "seed_history": {

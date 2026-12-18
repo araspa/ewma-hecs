@@ -1,6 +1,6 @@
 # Actions and automations
 
-HECS has ten actions. Try them under **Developer tools > Actions**.
+HECS has eleven actions. Try them under **Developer tools > Actions**.
 
 > **Entity names in the examples may differ from yours.** Type `hecs` in the entity picker to see
 > the real ones. Where you see `YOUR_..._DEVICE`, use the visual editor and pick the device. It
@@ -112,7 +112,29 @@ of summer says little about winter.
 
 Gives you the [dashboard](dashboard.md) as text in `yaml`.
 
+### `hecs.get_control_card`
+
+Gives you the [control card](dashboard.md#the-control-card) as text in `yaml`: one card with the
+mode, the reason, the switches and where the power is going.
+
 ## Examples
+
+### Tell me when HECS is ready
+
+```yaml
+alias: HECS is ready for control
+triggers:
+  - trigger: state
+    entity_id: sensor.hecs_mode
+    to: ready
+actions:
+  - action: notify.notify
+    data:
+      title: HECS has learned your house
+      message: >
+        It has watched for long enough and nothing is wrong. Turn on Control when you like.
+mode: single
+```
 
 ### When should I start the dishwasher?
 

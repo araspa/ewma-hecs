@@ -227,6 +227,37 @@
       },
       "battery_energy_out": {
         "default": "mdi:battery-minus"
+      },
+      "flow_solar_house": {
+        "default": "mdi:solar-power"
+      },
+      "flow_solar_battery": {
+        "default": "mdi:battery-charging"
+      },
+      "flow_solar_grid": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "flow_battery_house": {
+        "default": "mdi:home-battery"
+      },
+      "flow_battery_grid": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "flow_grid_house": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "flow_grid_battery": {
+        "default": "mdi:battery-arrow-up"
+      },
+      "battery_spare": {
+        "default": "mdi:battery-plus"
+      },
+      "stage": {
+        "default": "mdi:school",
+        "state": {
+          "ready": "mdi:check-decagram",
+          "control": "mdi:robot"
+        }
       }
     },
     "switch": {
@@ -267,6 +298,9 @@
     },
     "compare_plans": {
       "service": "mdi:scale-balance"
+    },
+    "get_control_card": {
+      "service": "mdi:gesture-tap-button"
     },
     "get_dashboard": {
       "service": "mdi:view-dashboard-outline"

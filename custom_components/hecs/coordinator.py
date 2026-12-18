@@ -76,7 +76,16 @@ from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, CapacityLearner, Margin, round_trip
 from .core.battery_control import BatteryControl
 from .core.ewma import Ewma, clamp
-from .core.health import StringWatch, balance_error, battery_sign_ok, trust
+from .core.flows import Flows, split
+from .core.health import (
+    LEARNING,
+    StringWatch,
+    balance_error,
+    battery_sign_ok,
+    days_to_go,
+    stage,
+    trust,
+)
 from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
 from .core.load import LoadModel
 from .core.planner import (
@@ -169,6 +178,10 @@ class Data:
     t_in: float | None = None
     t_out: float | None = None
     coast_hours: float | None = None
+    flows: Flows | None = None
+    stage: str = LEARNING
+    days_to_go: int = 0
+    stored_spare: float | None = None
 
 
 def local(ts: float) -> datetime:
@@ -266,6 +279,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.bookings: dict[str, Booking] = {}
         self.morning: dict[str, Any] = {}  # this morning's forecast, for scoring
         self.lowest_soc: float | None = None
+        self.since: float | None = None  # when HECS first ran in this house
         self.ai: dict[str, Any] = {}
         self.ai_error = Ewma(alpha=0.2, low=0.0, high=5.0)
         self.own_error = Ewma(alpha=0.2, low=0.0, high=5.0)
@@ -340,6 +354,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.morning = saved["morning"]
         self._restore_settings(saved.get("settings"))
         self._restore_events(saved.get("events"))
+        since = saved.get("since")
+        self.since = float(since) if isinstance(since, int | float) else None
         low = saved.get("lowest_soc")
         self.lowest_soc = float(low) if isinstance(low, int | float) else None
         today = dt_util.now().date().isoformat()
@@ -374,6 +390,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "own_error": self.own_error.dump(),
             "morning": self.morning,
             "lowest_soc": self.lowest_soc,
+            "since": self.since,
             "loads": {k: v.control.dump() for k, v in self.loads.items()},
             "cars": {k: v.dump() for k, v in self.cars.items()},
             "appliances": {k: v[2].dump() for k, v in self.appliances.items()},
@@ -418,7 +435,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 car.target_soc, car.ready_by = wish
         for key, load in self.loads.items():
             mode = (data.get("loads") or {}).get(key)
-            if mode in loads.MODES:
+            if mode in loads.MODES and load.controllable:
                 load.mode = mode
 
     def _restore_events(self, data: Any) -> None:
@@ -608,6 +625,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._prices(here, data)
         self._record(now, here, meters, data)
         self._health(now, meters, data)
+        self._stage(now, data)
         if self._replan or now - self._planned_at >= PLAN_EVERY_S:
             await self._plan(now, here, meters, data)
         async with self._act_lock:
@@ -691,13 +709,23 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             e: readings.power(self.hass, [e]) for e in o.get(CONF_SOLAR_STRINGS) or ()
         }
         self._dead = self.strings.update(now, strings, not data.throttled)
+        data.flows = split(
+            pv=m.pv if self.has_solar else 0.0,
+            load=m.load,
+            grid_in=m.grid_in,
+            grid_out=m.grid_out,
+            batt_in=m.batt_in if self.has_battery else 0.0,
+            batt_out=m.batt_out if self.has_battery else 0.0,
+        )
         if m.load is None or not m.ok:
             data.load_kw = data.base_kw = data.spare_kw = None
             self.ledger.last = None
             return
         car_kw = sum(c.state.kw for c in self.cars.values())
         flex_kw = sum(
-            x.kw for x in self.loads.values() if x.is_on and x.kind != KIND_AC
+            x.kw
+            for x in self.loads.values()
+            if x.is_on and x.kind != KIND_AC and x.controllable
         )
         snap = Snapshot(
             ts=now,
@@ -772,7 +800,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         for load in self.loads.values():
             if load.kind != KIND_AC:
                 continue
-            entity_id = load.data["entity"]
+            entity_id = str(load.data.get("entity") or "")
             if load.is_on is None:
                 return None
             if not load.is_on:
@@ -1169,7 +1197,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         data.action, data.why = mode, reason
         if self.inverter.preset is None or not self.control:
             if mode != SELF_USE:
-                data.why = f"{reason} (advice only, control is off)"
+                where = (
+                    "learning mode, control is off"
+                    if not self.control
+                    else "no inverter control"
+                )
+                data.why = f"{reason} (advice only: {where})"
         elif not self.inverter.can(mode):
             mode = SELF_USE
         await self._battery(now, data, mode, kw, target, reason)
@@ -1248,8 +1281,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 booked=bool(booking and 0 in booking.slots),
             )
             if mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
-                word = "control is off" if car.controllable else "no charger control"
-                car.command = replace(car.command, reason=f"Watching only: {word}")
+                word = (
+                    "Learning mode: control is off"
+                    if car.controllable
+                    else "Watching only: no charger control"
+                )
+                car.command = replace(car.command, reason=word)
             await car.apply(now, Context())
             if car.command.on:
                 spare -= car.control.spec.kw(car.command.amps)
@@ -1259,6 +1296,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self, now: float, here: datetime, spare: float, data: Data
     ) -> None:
         minute = here.hour * 60 + here.minute
+        data.stored_spare = self._stored_spare(data)
         for load in self.loads.values():
             booking = self.bookings.get(load.key)
             booked = bool(booking and 0 in booking.slots)
@@ -1266,6 +1304,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             allowed = load.allowed(minute) and not self._house_blocks(load)
             sun = spare
             mode = load.mode if self.control else loads.OFF
+            if not load.controllable:
+                if load.kind == KIND_AC:
+                    self._advise(load, spare, data)
+                load.command = loads.LoadCommand(None, self._tip(load, spare, data))
+                continue
             if load.kind == KIND_AC:
                 self._advise(load, spare, data)
                 advice = load.advice
@@ -1296,11 +1339,40 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 )
             if not self.control and load.mode != loads.OFF and load.command.on is None:
                 load.command = replace(
-                    load.command, reason="Watching only: control is off"
+                    load.command, reason="Learning mode: control is off"
                 )
             await load.apply(Context())
             if load.command.on or (load.is_on and load.control.ours):
                 spare -= load.control.spec.kw
+
+    @staticmethod
+    def _tip(load: Load, spare: float, data: Data) -> str:
+        """What to tell the owner of a load HECS can watch but not switch."""
+        if load.is_on is None:
+            return "No reading from its power sensor"
+        if load.kind == KIND_AC:
+            advice = load.advice
+            if advice is None:
+                return NO_ADVICE
+            if advice.action == "run" and not load.is_on:
+                return f"Worth switching on now. {advice.reason}"
+            return str(advice.reason)
+        if load.is_on:
+            return f"Running, {load.kw:.1f} kW"
+        if spare >= load.control.spec.kw:
+            return "Spare sun can run it for free now"
+        if data.cheap:
+            return "Power is cheap now"
+        return "Off. No spare sun or cheap power right now"
+
+    def _stored_spare(self, data: Data) -> float | None:
+        """KWh in the battery that the plan does not need in the next 12 hours."""
+        if not self.has_battery or not data.plan.slots:
+            return None
+        spec = self.battery_spec()
+        lowest = min(s.soc for s in data.plan.slots[:24])
+        floor = max(self.reserve_soc, spec.min_soc)
+        return max(lowest - floor, 0.0) / 100 * spec.capacity
 
     def _advise(self, load: Load, spare: float, data: Data) -> None:
         """Ask the house physics whether running the air-con now saves money."""
@@ -1329,6 +1401,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ac_kw=load.control.spec.kw,
             step_h=0.5,
             running=bool(load.is_on and load.control.ours),
+            stored_kwh=data.stored_spare,
         )
         data.coast_hours = self.thermal.coast_hours(
             data.t_in, too_hot if load.cooling else too_cold, typed, 0.5, load.cooling
@@ -1417,6 +1490,20 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if load.problem:
                 problems[f"load_{load.key}"] = f"{load.name}: {load.problem}"
         self._repairs()
+
+    def _stage(self, now: float, data: Data) -> None:
+        """Learning mode, ready for control, or in control."""
+        if self.since is None:
+            self.since = now
+        watched = (now - self.since) / DAY_S
+        learned = self.load_model.days_learned
+        data.days_to_go = days_to_go(learned, watched)
+        data.stage = stage(
+            control=self.control,
+            days_learned=learned,
+            days_watched=watched,
+            healthy=not data.problems,
+        )
 
     def _friendly(self, entity_id: str) -> str:
         state = self.hass.states.get(entity_id)
@@ -1572,6 +1659,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     async def async_run_load(self, key: str, minutes: float | None) -> None:
         """Run a load now for a while, then go back to its mode."""
         load = self.loads[key]
+        if not load.controllable:
+            raise HomeAssistantError(
+                f"HECS can only watch {load.name}. Give it a switch to run it."
+            )
         if not self.control:
             raise HomeAssistantError("Turn on HECS control first")
         usual = load.control.spec.daily_minutes or 60

@@ -13,6 +13,19 @@
   <a href="docs/troubleshooting.md">Help</a>
 </p>
 
+## What the names mean
+
+| | Stands for | What it does |
+| --- | --- | --- |
+| **EWMA** | **E**xponentially **W**eighted **M**oving **A**verage | The learning. An average that cares more about last week than last winter. It is how this learns your house. |
+| **HECS** | **H**ome **E**nergy **C**ontrol **S**ystem | The deciding. Every five minutes it plans the next 36 hours and picks the cheapest way to run your house. |
+
+EWMA learns. HECS decides. You install them as one integration.
+
+## What it is
+
+I built this for my own house, then rewrote it so it fits yours.
+
 HECS looks at your solar panels, your battery, your car, your power plan and tomorrow's
 weather. Then it answers one question, over and over: **what is the cheapest way to run
 this house for the next day and a half?**
@@ -21,14 +34,14 @@ It buys just enough cheap power to get you through, and leaves room in the batte
 sun. It charges the car and runs the pool pump when power is free or cheap. It tells you in
 plain words what it is doing and why.
 
-It runs entirely inside your own Home Assistant. There is no HECS account and no
-subscription, and nothing about your house is sent to us.
+It runs entirely inside your own Home Assistant. There is no account and no subscription,
+and nothing about your house is sent to me.
 
 ![The Energy dashboard that HECS builds for you](docs/images/dashboard.png)
 
 ## Is this for me?
 
-HECS is a good fit if you have Home Assistant and at least one of these:
+It is a good fit if you have Home Assistant and at least one of these:
 
 - solar panels
 - a home battery
@@ -36,10 +49,21 @@ HECS is a good fit if you have Home Assistant and at least one of these:
 - a power plan with cheap and expensive hours, or prices that change through the day
 - a pool pump, electric hot water or air conditioning that could run at a better time
 
-You do not need all of them. HECS asks what you have and hides the rest. It can also watch
-and advise without controlling anything, which is how it starts.
+You do not need all of them. Every house is different, so HECS works out what yours has and
+builds itself around that. Nothing you do not own shows up anywhere.
 
-It is probably **not** for you if you have a flat price, no solar and no battery. There
+| What you have | What you get |
+| --- | --- |
+| Solar, a battery and an inverter HECS can drive | Everything. The full plan, and HECS carries it out. |
+| Solar and a battery, but no way to drive the inverter | The same plan as advice. Cars and loads still run on spare sun. |
+| Solar, no battery | Spare sun goes to the car, pool, hot water and air-con. Forecasts, costs and savings. No battery entities at all. |
+| A battery, no solar | Buys in the cheap hours to cover the dear ones, when the price gap beats the battery's losses. No solar entities at all. |
+| No solar and no battery, but prices that change | The cheapest hours for the car and your loads, and an answer to "when should I start this?" |
+| No car, no pool or no air-con | Nothing about them appears. Add them later and they do. |
+| A pool pump or air-con with only an energy meter on it | HECS watches it, counts its hours and tells you when it is a good time to run it. You press the button. |
+| A car HECS cannot start or stop | It is watched, and kept out of what HECS learns about the house |
+
+It is probably **not** for you if you have one flat price, no solar and no battery. There
 would be nothing to move to a better time.
 
 ## What it looks like
@@ -48,15 +72,33 @@ would be nothing to move to a better time.
 | --- | --- |
 | ![The set-up wizard](docs/images/wizard.png) | ![The plan picture](docs/images/plan.png) |
 
-## What I built, and why
+### One card to run it
 
-This began in one ordinary house with solar panels, a big battery, electric cars, a pool
-and a power plan with three or four prices a day.
+<img src="docs/images/control.png" alt="The HECS control card" width="380" align="right">
 
-The first version was the kind of automation most people write: *charge the battery in the
-cheap hours*. It worked, and it wasted money. On sunny days the battery was already full of
-bought power when free power arrived, so the sun was sold for next to nothing. On cloudy
-days it had not bought enough, and the house ran out in the most expensive hours.
+Ask for it with one action, `hecs.get_control_card`, and paste it into any dashboard. It
+shows:
+
+- the mode it is in, and how many days of learning are left
+- what it is doing right now, and why, in one sentence
+- every switch you can press
+- where the power is going: sun to house, sun to battery, battery to house, grid to house
+- each car and each load
+
+It is built from what your house has. No battery means no battery rows. No car means no car
+rows. [How to add it](docs/dashboard.md#the-control-card).
+
+<br clear="right">
+
+## Why I built it
+
+I have an ordinary house with solar panels, a big battery, electric cars, a pool and a power
+plan with three or four prices a day.
+
+My first version was the automation most people write: *charge the battery in the cheap
+hours*. It worked, and it wasted money. On sunny days the battery was already full of bought
+power when the free power arrived, so I sold the sun for next to nothing. On cloudy days it
+had not bought enough, and the house ran out in the most expensive hours.
 
 The right amount to buy was different every night. It depended on how much sun was coming,
 how hot or cold it would be, what day of the week it was, whether the cars were home, and
@@ -65,6 +107,20 @@ how wrong the forecast usually is. No fixed rule could know that.
 So the house had to learn it.
 
 ![How HECS works](docs/images/how-it-works.svg)
+
+### My setup
+
+So you know what this grew up on:
+
+- A **Fronius GEN24** inverter with a **BYD** battery
+- **Tesla**, through the **Tessie** integration
+- A **pool pump** and **air-con** with nothing on them but energy meters. No smart switch.
+  HECS watches them, counts their hours and tells me when to run them.
+- A **time-of-use plan** from Synergy in Western Australia
+- The **Bureau of Meteorology** for the weather
+
+My house still runs the older private version that this was rewritten from. This public
+version has not driven my own gear yet. That is next, and I will say so here when it has.
 
 ### EWMA, in plain words
 
@@ -83,13 +139,14 @@ guesses have been.
 
 ### HECS, the part that decides
 
-HECS is the controller around those averages. Every five minutes it tries out the ways the
-next 36 hours could go, half an hour at a time, and picks the cheapest one that still keeps
-the house running. Then it does only the first step, looks again, and corrects itself.
+HECS stands for *home energy control system*. It is the controller around those averages.
+Every five minutes it tries out the ways the next 36 hours could go, half an hour at a time,
+and picks the cheapest one that still keeps the house running. Then it does only the first
+step, looks again, and corrects itself.
 
 ![How spare sun is shared out](docs/images/spare-sun.svg)
 
-### What one real house taught it
+### What my house taught it
 
 Most of the code exists because something went wrong once. These lessons are built in:
 
@@ -97,23 +154,21 @@ Most of the code exists because something went wrong once. These lessons are bui
   dear power in the evening. If it says too little, you waste a few cents. HECS leans to the
   safe side, and only as far as your own prices justify.
 - **Measure the house, not the meter.** A car that charged last night must not teach the
-  house that Tuesdays are huge. Cars, pool pumps and other things HECS knows about are taken
-  out before it learns.
+  house that Tuesdays are huge. Cars, pool pumps and other things HECS runs are taken out
+  before it learns.
 - **No reading is not a zero.** When a sensor goes missing, HECS says so and hands the
   battery back to the inverter. It never guesses that silence means everything is fine.
 - **An order is not a fact.** Inverters and chargers sometimes say yes and do nothing. HECS
   checks the power meter, tries again, and tells you if it still did not happen.
 - **Only switch off what you switched on.** If you start the pool pump or the car yourself,
   HECS leaves it alone.
-- **Label size is not real size.** A battery sold as 44 kWh measured 36 to 41. HECS measures
-  yours.
-- **A house stores heat.** Outdoor temperature alone explained about a fifth of how that
-  house warmed and cooled. Adding sun through the windows explained more than half. That is
-  why the air conditioning advice looks at the sun as well as the thermometer.
+- **Label size is not real size.** My battery was sold as 44 kWh and measured 36 to 41. HECS
+  measures yours.
+- **A house stores heat.** Outdoor temperature alone explained about a fifth of how my house
+  warmed and cooled. Adding sun through the windows explained more than half. That is why the
+  air-con advice looks at the sun as well as the thermometer.
 - **AI can have an opinion, not the controls.** You can let an AI guess tomorrow. HECS
   scores it against its own guess the next day and never obeys it.
-
-Then it was rewritten from scratch so it fits any house, not just that one.
 
 ## What it does
 
@@ -125,10 +180,12 @@ Then it was rewritten from scratch so it fits any house, not just that one.
 - Keeps your reserve, and a higher one when a storm warning is on
 - Learns the real size, the real losses and how low the battery gets overnight
 
-**Sun**
+**Sun and weather**
 
-- Own forecast from [Open-Meteo](https://open-meteo.com), no account needed
+- Its own forecast from [Open-Meteo](https://open-meteo.com), no account needed
 - Adds Solcast, Forecast.Solar and any other forecast your Energy dashboard can use
+- In Australia it points you at the **Bureau of Meteorology** integration, and uses it for the
+  temperature and the sky when Open-Meteo is off or not answering
 - Scores every forecast every day and trusts the good ones more
 - Learns the shade on your roof, hour by hour
 - Tells you when a panel string looks dead or weak
@@ -143,8 +200,20 @@ Then it was rewritten from scratch so it fits any house, not just that one.
 **Pool, hot water, air conditioning and anything on a switch**
 
 - Runs on spare sun, in cheap hours, or a set number of minutes a day at the best time
-- Learns how fast your house warms up and cools down, then says whether the air conditioning
-  is worth running now, later or not at all
+- No switch, only an energy meter? It still watches, counts the hours and tells you when to
+  run it
+
+**Cooling and heating the house early**
+
+- Learns how fast your house warms up and cools down, from the outdoor temperature and the
+  sun through the windows
+- Cools or heats a little early when that saves money. Spare sun first, including sun the
+  battery does not need. Then cheaper power ahead of a dear period.
+- It does not empty the battery to cool early. The same energy runs the air-con later with
+  less of it leaking out through the walls.
+- If the battery already holds enough to carry the air-con through the dear hours, it skips
+  buying power to cool early. The **Spare in the battery** sensor shows what is left over.
+- Tells you whether the air-con is worth running now, later or not at all
 
 **Money**
 
@@ -156,10 +225,13 @@ Then it was rewritten from scratch so it fits any house, not just that one.
 
 **Being useful**
 
+- Starts in learning mode and tells you when it is ready
 - Says what it is doing and why, in one sentence
-- Builds an Energy dashboard for you using only built-in cards
+- Builds an Energy dashboard and a control card for you, using only built-in cards
+- Shows where the power is going right now, flow by flow
 - Alerts for the few things worth knowing, with quiet hours
-- Ten actions for your own automations, including "when is the cheapest time to run this?"
+- Eleven actions for your own automations, including "when is the cheapest time to run
+  this?"
 
 ## What you need
 
@@ -202,26 +274,41 @@ More detail: [docs/install.md](docs/install.md).
 2. **Check the readings.** The wizard shows your live numbers. If it says you are selling
    power at midnight, tick the box to flip that meter.
 3. **Add your cars, pool pump, hot water and air conditioning** from the integration page.
-4. **Leave control off for a few days.** HECS starts in watch-only mode. It plans and
-   explains but changes nothing. Read the *Why* sensor and see whether you agree.
-5. **Turn on the Control switch** when you are happy.
-6. **Make the dashboard.** One action gives you a ready-made page.
+4. **Let it learn.** It starts in learning mode. Nothing is controlled until you turn it on.
+   Selling battery power is a separate switch and is off too.
+5. **Read what it would do.** In learning mode HECS watches your house, learns it, and says
+   what it *would* do in the *What is happening and why* sensor. See whether you agree.
+6. **Turn on the Control switch** when the **Mode** sensor says *Ready for control*, or
+   sooner if you are happy. The countdown is advice. It does not lock anything.
+7. **Make the dashboard and the control card.** One action each.
    [Here is how](docs/dashboard.md).
 
+### Learning mode
+
+| Mode | What it means |
+| --- | --- |
+| **Learning** | HECS watches and learns. It changes nothing. The sensor counts down the days. |
+| **Ready for control** | It has learned 7 days of your house, you have had 3 days to watch its plan, and nothing is wrong. Turn on **Control** when you like. |
+| **In control** | HECS runs the battery, cars and loads you gave it. Turn **Control** off and it lets go at once. |
+
 If Home Assistant has kept history for your meters, HECS learns from up to 60 past days on
-its first start. If not, it starts with careful guesses and gets better each day. Three weeks
+its first start, so the 7 days are often done on day one. The 3 days of watching are for you.
+If there is no history, it starts with careful guesses and gets better each day. Three weeks
 is about what it needs to know a house well.
 
 ## What works with it
 
-**An honest word about testing.** The idea was proven in one house, but this public version is
-a rewrite. Every inverter entry below was written from the makers' documents and the source
-code of the integrations and projects that know that inverter. **None of them has been
-confirmed on real hardware with this version yet.** Start in watch-only mode, then
-[try a short charge](docs/inverters.md#test-it-safely) while you are home. If yours works, or
-does not, please open an issue so this table can say so.
-
 ### Inverters and batteries
+
+I have a Fronius GEN24 and a BYD battery. For every brand below I followed the
+manufacturer's specs and the source code of the integrations that already drive that
+inverter. They are **untested on real hardware so far**, mine included, because my house
+still runs the older private version.
+
+So start in learning mode, then [try a short charge](docs/inverters.md#test-it-safely) while
+you are home. If yours works, or does not, please
+[open an issue](https://github.com/araspa/ewma-hecs/issues) and tell me. I would love your
+feedback, and I will update this table with what you find.
 
 **Straight over your home network, with nothing else to install.** The wizard can search for
 these and set them up. [Step by step, with SolaX and iStore guides](docs/connect.md).
@@ -261,12 +348,30 @@ AlphaESS, Solis and others work through **your own actions**. Examples are in
 [inverters](docs/inverters.md#custom-actions). You can also pick **no control**, and HECS
 will only advise.
 
+**Have a BYD battery?** So do I. A BYD Battery-Box has no controls of its own. The inverter
+it is wired to does the charging, so in the wizard you pick the **inverter** (Fronius, GoodWe,
+Victron, SMA and so on), not BYD. What to type for its size and limits is in
+[BYD batteries](docs/inverters.md#byd-batteries).
+
 ### Cars and chargers
 
 There is no fixed list. If Home Assistant can start and stop the charging, HECS can use it.
-Being able to change the charge speed makes solar charging far better. Notes for Tesla,
-Easee, Zappi, Wallbox, go-e, OpenEVSE, OCPP chargers and more are in
-[chargers](docs/chargers.md).
+Being able to change the charge speed makes solar charging far better.
+
+- **Tesla.** I use **Tessie**. Tesla Fleet and Teslemetry give the same controls: a charge
+  switch, a charge current, a wake button and the battery level.
+- **BYD cars.** The community *BYD Vehicle* integration from HACS gives the battery level. I
+  have not used it myself. Let HECS start and stop the **charger**, not the car.
+- Easee, Zappi, Wallbox, go-e, OpenEVSE, OCPP chargers and more are in
+  [chargers](docs/chargers.md).
+
+### Pool pumps and air-con on an energy meter
+
+This is my own setup. Add the load, leave *What to switch* empty and pick the power sensor.
+HECS then counts its run time, keeps it in what it learns about the house, and tells you
+when spare sun or cheap power could run it. For air-con it gives the same advice on cooling
+early as it gives a unit it can drive. Put a smart switch on it one day and HECS can run it
+for you. [More in loads](docs/loads.md#only-an-energy-meter).
 
 ### Power plans
 
@@ -280,13 +385,13 @@ Easee, Zappi, Wallbox, go-e, OpenEVSE, OCPP chargers and more are in
 | Synergy EV Add-On, Midday Saver, Home Plan A1 (Western Australia) | Yes | **Yes, checked against a real bill** |
 | Octopus Go, Intelligent Go, Cosy, Flux (UK) | Yes | You type them |
 
-Plans change. The Synergy prices are the only ones checked against a real bill. Always
-compare what the wizard shows with your own. See [power plans](docs/power-plans.md).
+Plans change. The Synergy prices are the only ones I have checked against a real bill.
+Always compare what the wizard shows with your own. See [power plans](docs/power-plans.md).
 
 ## Staying safe
 
-- **Nothing is controlled until you turn it on.** Selling battery power is a separate switch
-  and is off too.
+- **It starts in learning mode.** Nothing is controlled until you turn it on. Selling battery
+  power is a separate switch and is off too.
 - **Your inverter stays in charge of safety.** HECS sends the same kind of requests that you
   could send from Home Assistant.
 - **If HECS cannot see, it lets go.** When a needed meter is missing for five minutes, it
@@ -324,6 +429,19 @@ service you choose. Details: [privacy](docs/privacy.md).
 - It does not trade on energy markets or join a virtual power plant.
 - It does not promise savings. It shows you what it measured.
 
+### Things my own house does that are not in here yet
+
+I would rather tell you than have you find out:
+
+- **The home battery as fuel for the cars.** Mine buys extra in the cheap hours for a car
+  that is out, and feeds it in the evening. Here, only a car that is plugged in gets a plan.
+- **Learning the real size of the car's battery.** Here you type it in.
+- **A smoke alarm that stops the air-con.** Mine has that interlock. Here it does not.
+- **Running the air-con in an empty house only while the sun covers it.** Here it does not
+  start it when nobody is home, and that is all.
+
+If one of these matters to you, open an issue. It tells me what to build next.
+
 ## Documentation
 
 | | |
@@ -331,24 +449,24 @@ service you choose. Details: [privacy](docs/privacy.md).
 | [Install](docs/install.md) | HACS, by hand, updating, removing |
 | [Set-up wizard](docs/wizard.md) | Every question, why it is asked, where to find the answer |
 | [Connect directly](docs/connect.md) | Find your inverter on the network. Steps for SolaX and iStore. |
-| [Inverters](docs/inverters.md) | Each brand, its limits, and custom actions |
+| [Inverters](docs/inverters.md) | Each brand, its limits, BYD batteries, and custom actions |
 | [Cars and chargers](docs/chargers.md) | Each charger, the charging modes |
 | [Power plans](docs/power-plans.md) | Templates, live prices, comparing plans |
-| [Forecasts](docs/forecasts.md) | Open-Meteo, Solcast and others |
-| [How it learns](docs/how-it-learns.md) | EWMA and the planner |
+| [Forecasts](docs/forecasts.md) | Open-Meteo, the Bureau of Meteorology, Solcast and others |
+| [How it learns](docs/how-it-learns.md) | EWMA, learning mode and the planner |
 | [House physics](docs/physics.md) | Heat, sun and the air conditioning advice |
-| [Pool, hot water, air conditioning](docs/loads.md) | Things HECS can run for you |
+| [Pool, hot water, air conditioning](docs/loads.md) | Things HECS can run for you, or watch |
 | [Automations](docs/automations.md) | All actions, with examples |
-| [Dashboard](docs/dashboard.md) | The ready-made page and every entity |
+| [Dashboard](docs/dashboard.md) | The ready-made page, the control card and every entity |
 | [Safety](docs/safety.md) | What happens when things go wrong |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |
 | [Questions](docs/faq.md) | Short answers |
 | [Privacy](docs/privacy.md) | What is stored and what is sent |
-| [Credits](docs/credits.md) | The projects that taught us |
+| [Credits](docs/credits.md) | The projects that taught me |
 
 ## Helping
 
-Reports from real hardware are the most useful thing you can give. Open an issue and say
+Reports from real hardware are the most useful thing you can give me. Open an issue and say
 which inverter or charger you have, which integration you use, and what happened when you
 tried each mode. Attach the diagnostics file from the integration page. Names, places and
 entity ids are taken out of it, but have a look before you post it.

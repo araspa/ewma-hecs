@@ -159,7 +159,9 @@ async def async_backfill(hub: HecsCoordinator) -> int:
     flex_ids = [
         x.data[CONF_POWER]
         for x in hub.loads.values()
-        if x.data.get(CONF_POWER) and x.data.get(CONF_KIND) != KIND_AC
+        if x.data.get(CONF_POWER)
+        and x.data.get(CONF_KIND) != KIND_AC
+        and x.controllable
     ]
     ids.update(ev_ids, flex_ids)
 

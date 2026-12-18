@@ -323,11 +323,18 @@ class Load:
                 min_off_s=float(data.get(CONF_MIN_OFF) or 10) * 60,
             )
         )
+        if not self.controllable:
+            self.mode = "off"
 
     @property
     def name(self) -> str:
         """The name the owner gave it."""
         return self.control.spec.name
+
+    @property
+    def controllable(self) -> bool:
+        """False for a load HECS can only watch through its power meter."""
+        return bool(self.data.get(CONF_ENTITY))
 
     @property
     def kind(self) -> str:
@@ -347,10 +354,14 @@ class Load:
 
     def read(self) -> None:
         """Read whether it is on and what it uses."""
-        entity_id = self.data[CONF_ENTITY]
-        self.is_on = readings.on(self.hass, entity_id)
         meter = self.data.get(CONF_POWER)
         kw = readings.power(self.hass, [meter]) if meter else None
+        if self.controllable:
+            self.is_on = readings.on(self.hass, self.data[CONF_ENTITY])
+        else:
+            # Only a meter: it is on when it draws a real share of its usual power.
+            running = max(0.05, 0.1 * self.control.spec.kw)
+            self.is_on = None if kw is None else kw >= running
         if kw is None:
             kw = self.control.spec.kw if self.is_on else 0.0
         self.kw = max(kw, 0.0)
@@ -380,7 +391,7 @@ class Load:
     async def apply(self, context: Context | None) -> None:
         """Carry out the last command."""
         on = self.command.on
-        if on is None:
+        if on is None or not self.controllable:
             return
         entity_id = self.data[CONF_ENTITY]
         try:
@@ -396,7 +407,8 @@ class Load:
     def choose_direction(self, t_in: float | None, t_out: float | None) -> None:
         """Pick cooling or heating from what is measured, without a forecast."""
         if t_in is None:
-            state = self.hass.states.get(self.data[CONF_ENTITY])
+            entity_id = self.data.get(CONF_ENTITY)
+            state = self.hass.states.get(entity_id) if entity_id else None
             reading = state.attributes.get("current_temperature") if state else None
             if isinstance(reading, int | float):
                 unit = self.hass.config.units.temperature_unit

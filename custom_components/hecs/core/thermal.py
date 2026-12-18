@@ -18,6 +18,8 @@ from typing import Any
 from .ewma import Ewma, clamp
 
 FORGET = 0.998
+# The battery must hold this many times the air-con's need before buying is skipped.
+SPARE_BATTERY = 1.5
 
 
 @dataclass
@@ -190,10 +192,12 @@ def advise(
     ac_kw: float,
     step_h: float,
     running: bool = False,
+    stored_kwh: float | None = None,
 ) -> ClimateAdvice:
     """Pre-cool (or pre-heat) on cheap or spare power, then coast through peak.
 
-    weather and prices are per step, starting now.
+    weather and prices are per step, starting now. stored_kwh is what the home
+    battery holds beyond what the plan needs; None when there is no battery.
     """
     word = "cool" if cooling else "heat"
     if not weather or len(weather) != len(prices):
@@ -233,6 +237,13 @@ def advise(
         )
     if later > now_price * 1.3 and later - now_price > 0.02:
         lead = model.lead_hours(t_in, pre_target, *weather[0], cooling)
+        need = ac_kw * (2.0 if lead is None else max(lead, 0.5))
+        if stored_kwh is not None and stored_kwh >= need * SPARE_BATTERY:
+            # The same energy would run it later for nothing, and less would leak.
+            return ClimateAdvice(
+                "idle",
+                f"The battery covers the dear period, so no need to {word} early",
+            )
         dear = next(
             (i for i, p in enumerate(prices) if p > now_price * 1.3), len(prices)
         )

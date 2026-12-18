@@ -1,7 +1,8 @@
 # Dashboard
 
-HECS writes a dashboard for you, with only the devices you have. It uses the cards that come with
-Home Assistant, so there is nothing else to install.
+HECS writes two things for you, with only the devices you have: a full **Energy** page, and one
+**control card** that fits on any dashboard. Both use the cards that come with Home Assistant, so
+there is nothing else to install.
 
 ## Make it
 
@@ -24,7 +25,8 @@ itself, and your own changes are safe until you paste a new one over them.
 | Part | What you see |
 | --- | --- |
 | **Plan** | One sentence that says what HECS is doing and why, and a picture of the day ahead |
-| **Now** | Control, what the battery is doing, the price now and when it changes, the house, spare sun, sun still to come, and when the battery runs low |
+| **Now** | The mode, Control, what the battery is doing, the price now and when it changes, the house, spare sun, sun still to come, what is spare in the battery, and when the battery runs low |
+| **Where the power is going** | Sun to house, sun to battery, sun to grid, battery to house, battery to grid, grid to house and grid to battery, in kW |
 | **Money** | Cost and savings today and this month, and what perfect forecasts would still have saved |
 | **Choices** | Household, grid charging, export, reserves, charge now and back to automatic |
 | **Each car** | Status, mode, target, ready-by time, charge now |
@@ -33,6 +35,37 @@ itself, and your own changes are safe until you paste a new one over them.
 | **How well it knows the house** | Trust, health, forecast errors, real battery size and losses |
 
 Entities that you have turned off are left out.
+
+## The control card
+
+![The control card](images/control.png)
+
+This is the one I keep on my phone. It is a single card with everything you look at and everything
+you press.
+
+1. Open **Developer tools > Actions**.
+2. Choose `hecs.get_control_card` and press **Perform action**.
+3. Copy everything below the line `yaml: |`.
+4. Open any dashboard, press the pencil, then **Add card**, and choose **Manual** at the bottom of
+   the list.
+5. Replace what is there with what you copied, and save.
+
+| Part | What you see |
+| --- | --- |
+| **The top lines** | The mode (learning, ready or in control), how many days are left, what HECS is doing and why, and any problem |
+| **Control** | Control, charge from the grid, sell from the battery, household, the reserves |
+| **Two buttons** | Charge the battery now, and back to automatic |
+| **Where the power is going** | The seven flows, in kW |
+| **Now** | What the battery is doing, the price and when it changes, spare sun, spare in the battery, and when the battery runs low |
+| **Each car** | Status, mode, target, ready-by time, charge now |
+| **Each load** | Status, the advice for air conditioning, minutes today, mode, run now |
+
+It is worked out from your house. A house with no battery has no battery rows and no battery
+flows. A house with no solar has no sun rows. No cars, no car block. A pool pump that only has an
+energy meter shows its status and minutes, without a mode or a button, because HECS cannot switch
+it.
+
+Run the action again after you add a car or a load.
 
 ## The plan picture
 
@@ -51,6 +84,9 @@ Every number is an ordinary entity, so any card works. Useful ones to start with
 | **Cost today** and **Saved today** | Tiles |
 | **Power is cheap now** | A coloured tile or a light in the kitchen |
 | **Battery runs low at** | A tile. It is unknown when the battery lasts, which is good news. |
+| **Mode** | *Learning*, *Ready for control* or *In control*. Its attributes say how many days are left. |
+| **Spare in the battery** | What the battery holds beyond what the plan needs before it can fill again, in kWh |
+| **Sun to house**, **Battery to house** and the other flows | Tiles or a glance card. They always add up to your meters. |
 
 The **What is happening and why** sensor also carries the plan itself as a list. A markdown card can show the next few
 steps:
@@ -65,7 +101,8 @@ content: >
 ```
 
 For moving energy lines between sun, battery, house and grid, use Home Assistant's own energy
-cards or the popular *Power Flow Card Plus* from HACS beside these.
+cards or the popular *Power Flow Card Plus* from HACS beside these. The flow sensors above give
+them the numbers.
 
 > **Your entity ids may be different.** Pick them from the list in the card editor. If you already
 > had something called HECS, Home Assistant adds a number.

@@ -28,7 +28,7 @@ from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
 from .core.savings import what_if
-from .dashboard import build
+from .dashboard import build, control_card
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -217,6 +217,10 @@ async def _dashboard(call: ServiceCall) -> ServiceResponse:
     return {"yaml": yaml_util.dump(build(_hub(call.hass)))}
 
 
+async def _control_card(call: ServiceCall) -> ServiceResponse:
+    return {"yaml": yaml_util.dump(control_card(_hub(call.hass)))}
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Register every action."""
@@ -232,3 +236,4 @@ def async_register(hass: HomeAssistant) -> None:
     add(DOMAIN, "back_to_auto", _back_to_auto, EMPTY)
     add(DOMAIN, "compare_plans", _compare, COMPARE, supports_response=only)
     add(DOMAIN, "get_dashboard", _dashboard, EMPTY, supports_response=only)
+    add(DOMAIN, "get_control_card", _control_card, EMPTY, supports_response=only)

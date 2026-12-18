@@ -50,6 +50,7 @@ START_URL = "https://my.home-assistant.io/redirect/config_flow_start/?domain="
 HACS_URL = "https://my.home-assistant.io/redirect/hacs_repository/?category=integration"
 ISTORE_URL = f"{HACS_URL}&owner=opilot87&repository=ha-istore-solar"
 ENERGY_URL = "https://my.home-assistant.io/redirect/config_energy/"
+BOM = "bureau_of_meteorology"
 
 
 async def energy_preferences(hass: HomeAssistant) -> dict[str, Any]:
@@ -333,6 +334,20 @@ def other_ways(hass: HomeAssistant) -> str:
     return "\n".join(first)
 
 
+def _weather_row(hass: HomeAssistant) -> tuple[bool, str, str, str]:
+    """The national weather service where there is a good one, or any forecast."""
+    why = "tells HECS how hot it will be when Open-Meteo is off or not answering"
+    if hass.config.country == "AU":
+        return (
+            BOM in hass.config.components,
+            "Bureau of Meteorology",
+            f"{why} (through HACS)",
+            f"{HACS_URL}&owner=bremor&repository=bureau_of_meteorology",
+        )
+    found = bool(hass.states.async_entity_ids("weather"))
+    return (found, "A weather forecast", why, f"{START_URL}met")
+
+
 def checklist(hass: HomeAssistant, *, solar: bool, prefs: dict[str, Any]) -> str:
     """What is installed and what would help, as a Markdown list."""
     has = hass.config.components
@@ -349,12 +364,7 @@ def checklist(hass: HomeAssistant, *, solar: bool, prefs: dict[str, Any]) -> str
             "lets HECS learn from your past 60 days on day one",
             "",
         ),
-        (
-            bool(hass.states.async_entity_ids("weather")),
-            "A weather forecast",
-            "tells HECS how hot it will be when you switch Open-Meteo off",
-            f"{START_URL}met",
-        ),
+        _weather_row(hass),
         (
             "workday" in has,
             "Workday",

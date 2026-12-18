@@ -41,7 +41,7 @@ body:
       label: Was Control turned on?
       options:
         - "Yes"
-        - "No, watching only"
+        - "No, learning mode"
     validations:
       required: true
   - type: textarea

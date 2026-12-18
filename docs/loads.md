@@ -10,9 +10,9 @@ name and say what it is: pool pump, hot water, air conditioning or something els
 
 | Question | Notes |
 | --- | --- |
-| **What switches it** | A switch, or a helper. Lights, fans and water heaters work too. For air conditioning, a climate entity is best. |
+| **What switches it** (optional) | A switch, or a helper. Lights, fans and water heaters work too. For air conditioning, a climate entity is best. Leave it empty if you only have an energy meter. |
 | **Power** | What it uses when it runs, in kW. On the label or from a smart plug. |
-| **Power sensor** (optional) | If it has one. Then HECS knows what it really uses. |
+| **Power sensor** (optional) | If it has one. Then HECS knows what it really uses. You need this, the switch, or both. |
 | **Minutes a day** | How long it must run each day. 0 means only when power is free. |
 | **From** and **to** | The hours it may run. The same time twice means all day. |
 | **Shortest run** and **shortest rest** | Protects motors and compressors from being switched on and off all the time |
@@ -48,6 +48,26 @@ none. **Control** must be on.
 - **If you switch it off by hand while HECS runs it, it stays off for the rest of the day.**
 - **If you switch it on by hand, HECS does not switch it off.**
 - It waits its turn: home battery first (until it is mostly full), then cars, then loads.
+
+## Only an energy meter
+
+This is how my own pool pump and air conditioning are set up. Each has an energy meter and
+nothing that Home Assistant can switch.
+
+Add the load, leave **What switches it** empty and pick the **power sensor**. HECS then:
+
+- knows when it runs, from the meter, and counts its minutes today
+- keeps it in what it learns about the house, because it cannot move it
+- says in its **Status** when it is a good time: *Spare sun can run it for free now*, *Power is
+  cheap now* or *Off. No spare sun or cheap power right now*
+- for air conditioning, gives the same [advice](physics.md#the-advice) as for a unit it can
+  drive: *Worth switching on now*, with the reason
+
+There is no mode and no **Run now** button for it, because HECS cannot switch it. You do that, by
+hand or on its own timer. A notification when the status changes is a three-line automation.
+
+Put a smart switch or a relay on it later, open the load under **Configure**, pick the switch, and
+HECS can run it for you.
 
 ## Pool pump
 

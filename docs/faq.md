@@ -2,6 +2,10 @@
 
 ## Before you start
 
+**What do EWMA and HECS stand for?**
+EWMA is *exponentially weighted moving average*, the kind of average HECS learns with. HECS is
+*home energy control system*, the part that plans and decides.
+
 **Do I need solar?**
 No. A battery with cheap and expensive hours is enough. So is a car or a pool pump.
 
@@ -9,8 +13,19 @@ No. A battery with cheap and expensive hours is enough. So is a car or a pool pu
 No. Without one, HECS still shares spare sun between cars and loads, finds cheap hours, counts
 money and tells you when to run things.
 
+**I have a battery and no solar. Is that worth it?**
+Yes, if your prices change through the day. HECS buys in the cheap hours to cover the dear ones,
+when the gap is bigger than the battery's losses.
+
 **I only have a grid meter. Is it any use?**
 Yes, for costs, price periods, comparing plans and cheap hours.
+
+**My pool pump or air conditioning has no smart switch. Only an energy meter.**
+Same as mine. HECS watches it, counts its hours and tells you when to run it.
+[Loads](loads.md#only-an-energy-meter) shows how.
+
+**I have a BYD battery. Which brand do I pick?**
+The inverter it is wired to. See [BYD batteries](inverters.md#byd-batteries).
 
 **Does it work with my inverter?**
 If Home Assistant can read it, HECS can read it. HECS can also
@@ -59,6 +74,15 @@ battery settings, and HECS only moves energy when it earns more than that.
 
 ## Living with it
 
+**What is learning mode?**
+How HECS starts. It watches, learns and says what it would do, and controls nothing. The **Mode**
+sensor says *Ready for control* after 7 learned days and 3 days of watching. Then you turn on
+**Control**, or sooner if you are happy.
+
+**If the battery is full, does it cool the house early?**
+With spare sun, yes. From the battery, no: the energy keeps better in the battery than in the
+walls. [House physics](physics.md#where-the-battery-fits-in) explains it.
+
 **Can I still press the buttons myself?**
 Yes. If you switch something on, HECS leaves it on. If you switch off something it started, it
 stays off for the day. **Back to automatic** gives everything back to HECS.
@@ -72,7 +96,7 @@ On a normal shutdown HECS gives the battery back first. After a crash it depends
 Please read [Safety](safety.md#the-one-thing-to-check-a-crash).
 
 **Can I use it beside Predbat, EMHASS or evcc?**
-Only one of them may control the battery. HECS can run in advice mode beside the others for as long
+Only one of them may control the battery. HECS can run in learning mode beside the others for as long
 as you like, which is a good way to compare.
 
 **Can two houses use it?**

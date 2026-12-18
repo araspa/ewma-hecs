@@ -12,9 +12,11 @@ There are two ways to let HECS work with your battery.
 If both are possible, use the one that already works for you. Only one of them should control
 the battery.
 
-> **Tested status.** Every preset on this page was written from the source code and documents of the
-> integration it uses. None has been confirmed on real hardware with this version yet. Follow
-> [Test it safely](#test-it-safely), and please open an issue to say how it went.
+> **Tested status.** I have a Fronius GEN24 and a BYD battery. For every brand on this page I
+> followed the manufacturer's specs and the source code of the integration it uses. None is
+> confirmed on real hardware with this version yet, mine included. Follow
+> [Test it safely](#test-it-safely), and please open an issue to say how it went. I would love your
+> feedback.
 
 ## The four things HECS can ask for
 
@@ -347,8 +349,8 @@ says.
 
 Do this in daylight, while you are home and have half an hour.
 
-1. Finish the wizard and leave **Control** off for a few days. Check that the battery power on
-   the dashboard goes up when the battery charges.
+1. Finish the wizard and leave it in learning mode for a few days. Check that the battery power
+   on the dashboard goes up when the battery charges.
 2. With your inverter's integration, try a charge **by hand** and put it back. If that does
    not work, HECS cannot do it either.
 3. Turn on **Control**.
@@ -367,6 +369,47 @@ Do this in daylight, while you are home and have half an hour.
 - **Fastest charge and discharge (kW).** The lower of what the battery and the inverter can do.
 - **Lowest level (%).** The level at which your inverter stops discharging. Use the same number
   as in the inverter's app.
+
+## BYD batteries
+
+I have one. A BYD Battery-Box has no controls of its own that HECS could use. The inverter it is
+wired to decides when it charges, so everything goes through the inverter.
+
+**What to do**
+
+1. In the wizard, pick the **inverter**, not BYD.
+
+   | Your inverter | What HECS can do |
+   | --- | --- |
+   | Fronius GEN24 | Charge, hold and sell. [Directly](connect.md), or through Fronius Modbus. |
+   | GoodWe ET, EH, BT, BH | Charge and hold, directly. Sell through the GoodWe integration. |
+   | Victron with a GX device | Charge, hold and sell |
+   | SMA | Read only. Use **Just watch**, or your own actions. |
+   | Kostal, Solis and others | [Your own actions](#custom-actions) |
+
+2. On a Fronius, open the inverter's own web page, go to **Communication > Modbus**, turn on
+   Modbus TCP and allow inverter control. Without that it can be read and not driven.
+3. Type the **size**. It is the number of modules times the size of one.
+
+   | Battery-Box | One module | Example |
+   | --- | --- | --- |
+   | Premium HVS | 2.56 kWh | 4 modules are 10.2 kWh |
+   | Premium HVM | 2.76 kWh | 8 modules are 22.1 kWh |
+   | Premium LVS | 4 kWh | 3 modules are 12 kWh |
+
+   Two or three towers side by side add up. HECS measures the real size later and uses that.
+4. Type the **fastest charge and discharge**. Use the lower of what the battery's data sheet and
+   the inverter allow. The inverter is usually the limit.
+5. Set the **lowest level** to the same number as the inverter's own minimum, or higher. If HECS
+   plans below what the inverter allows, the last part of every plan is wrong.
+
+**Good to know**
+
+- A Fronius now and then charges a BYD battery to full to check its level, and ignores orders
+  while it does. HECS sees that the battery is not following, says so under **Health**, and waits.
+- There are community integrations that read the Battery-Box itself, for cell voltages and
+  temperatures. HECS does not need one. The inverter's battery level and power are enough.
+- Turn off time-of-use battery rules in the inverter's web page. See the next part.
 
 ## Only one boss
 

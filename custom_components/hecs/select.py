@@ -30,7 +30,9 @@ async def async_setup_entry(
     hub = entry.runtime_data
     entities: list[Any] = [Household(hub, HOUSE)]
     entities += [CarMode(hub, CAR_MODE, c) for c in hub.cars.values() if c.controllable]
-    entities += [LoadMode(hub, LOAD_MODE, x) for x in hub.loads.values()]
+    entities += [
+        LoadMode(hub, LOAD_MODE, x) for x in hub.loads.values() if x.controllable
+    ]
     for part, group in parts(hub, entities):
         async_add_entities(group, config_subentry_id=part)
 

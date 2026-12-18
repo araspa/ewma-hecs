@@ -65,6 +65,22 @@ last week. That is worse, and it tells you about it.
 ## Temperature
 
 HECS uses your own outdoor sensor for now, and the built-in forecast for the hours ahead. If you
-turn the built-in forecast off, it uses the weather entity you picked under **Your house**. With
-neither, HECS still plans, but it cannot see a heatwave coming and the air conditioning advice
-does not work well.
+turn the built-in forecast off, or Open-Meteo stops answering, it uses the weather entity you
+picked under **Your house**. With neither, HECS still plans, but it cannot see a heatwave coming
+and the air conditioning advice does not work well.
+
+### In Australia: the Bureau of Meteorology
+
+I use the Bureau of Meteorology at my house. If your Home Assistant is set to Australia, the
+wizard's list of things worth having names the *Bureau of Meteorology* integration from HACS, with
+a link. Install it, then pick its weather entity under **Your house**.
+
+HECS reads two things from it, hour by hour:
+
+- **the temperature**, for the heating and cooling part of the plan
+- **the sky**, as a word such as *sunny*, *partly cloudy* or *rainy*. HECS turns the word into a
+  rough share of full sun, for the sun through your windows in [house physics](physics.md). It is
+  not used for what your panels will make. That still needs a solar forecast.
+
+Any other weather entity works the same way: Met.no, which comes with Home Assistant, your own
+weather station, or your country's service.

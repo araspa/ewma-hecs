@@ -1679,7 +1679,7 @@ class LoadFlow(_Part):
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME): TEXT,
-                vol.Required(CONF_ENTITY): _entity(
+                vol.Optional(CONF_ENTITY): _entity(
                     "switch", "input_boolean", "light", "water_heater", "fan"
                 ),
                 vol.Required(CONF_KW, default=1): _number(0.05, 50, unit="kW"),
@@ -1692,11 +1692,17 @@ class LoadFlow(_Part):
                 vol.Optional(CONF_DONE): _entity("binary_sensor", "input_boolean"),
             }
         )
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self._save_load(user_input)
+            if user_input.get(CONF_ENTITY) or user_input.get(CONF_POWER):
+                return self._save_load(user_input)
+            errors["base"] = "switch_or_meter"
         return self.async_show_form(
             step_id="details",
-            data_schema=self.add_suggested_values_to_schema(schema, self.data),
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or self.data
+            ),
+            errors=errors,
         )
 
     async def async_step_aircon(self, user_input: Input = None) -> SubentryFlowResult:
@@ -1714,7 +1720,7 @@ class LoadFlow(_Part):
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME): TEXT,
-                vol.Required(CONF_ENTITY): _entity("climate", "switch"),
+                vol.Optional(CONF_ENTITY): _entity("climate", "switch"),
                 vol.Required(CONF_KW, default=2): _number(0.05, 50, unit="kW"),
                 vol.Optional(CONF_POWER): _power(multiple=False),
                 **{vol.Required(key): degrees for key in comfort},
@@ -1729,6 +1735,8 @@ class LoadFlow(_Part):
             high = user_input[CONF_COOL_TO] < user_input[CONF_TOO_HOT]
             if not low or not high:
                 errors["base"] = "comfort_order"
+            elif not (user_input.get(CONF_ENTITY) or user_input.get(CONF_POWER)):
+                errors["base"] = "switch_or_meter"
             else:
                 data = dict(user_input)
                 for key in comfort:

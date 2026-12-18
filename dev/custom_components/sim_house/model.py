@@ -68,6 +68,7 @@ class Switches:
     ac_target: float = 24.0
     cloud: float | None = None  # overrides the weather when set
     meters: bool = True  # off makes every power sensor unavailable
+    dark: bool = False  # on means the panels make nothing, as at night
 
 
 @dataclass
@@ -126,7 +127,7 @@ class House:
     def panels(self, when: datetime, bearing: float, kwp: float) -> float:
         """Output of one group of panels tilted at 22 degrees."""
         height, azimuth = sun(when, self.latitude, self.longitude)
-        if height <= 0:
+        if height <= 0 or self.switches.dark:
             return 0.0
         h, tilt = radians(height), radians(22)
         facing = cos(radians(azimuth - bearing))

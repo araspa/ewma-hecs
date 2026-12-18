@@ -53,8 +53,8 @@ You can add HECS once per Home Assistant. One house, one plan.
 
 - HECS reads your meters every 30 seconds and makes a new plan every five minutes.
 - If the recorder has history for your meters, HECS learns from up to 60 past days.
-- **It controls nothing** until you turn on the **Control** switch. Read
-  [safety](safety.md) first.
+- **It starts in learning mode.** It controls nothing until you turn on the **Control** switch.
+  The **Mode** sensor says when it is ready. Read [safety](safety.md) first.
 
 ## Change your answers
 

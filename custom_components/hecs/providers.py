@@ -31,6 +31,24 @@ from .core.solar import SolarArray, panel_power
 
 _LOGGER = logging.getLogger(__name__)
 
+# Percent of the sky covered, for weather services that give a word and no number.
+CLOUD_BY_CONDITION = {
+    "sunny": 5.0,
+    "clear-night": 5.0,
+    "windy": 20.0,
+    "partlycloudy": 45.0,
+    "windy-variant": 60.0,
+    "fog": 70.0,
+    "cloudy": 85.0,
+    "rainy": 90.0,
+    "snowy": 90.0,
+    "snowy-rainy": 90.0,
+    "hail": 90.0,
+    "lightning": 90.0,
+    "lightning-rainy": 95.0,
+    "pouring": 95.0,
+}
+
 OPEN_METEO = "open_meteo"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 SLOT_S = 1800
@@ -149,7 +167,10 @@ class Forecasts:
             self.good_at = now  # nothing to wait for
         if self._entries:
             await self._guard("solar_forecasts", now, self._refresh_platforms)
-        if self._weather_entity and not self._open_meteo:
+        # The weather entity stands in when Open-Meteo is off, and when it is down.
+        if self._weather_entity and (
+            not self._open_meteo or OPEN_METEO in self.problems
+        ):
             await self._guard("weather", now, self._refresh_weather)
         oldest = now - 2 * 86400
         self.weather = {k: v for k, v in self.weather.items() if k >= oldest}
@@ -243,7 +264,11 @@ class Forecasts:
                 continue
             t_c = TemperatureConverter.convert(float(t_air), unit, "°C")
             cloud = item.get("cloud_coverage")
-            cloud = float(cloud) if isinstance(cloud, int | float) else 40.0
+            if not isinstance(cloud, int | float):
+                # Some services, the Bureau of Meteorology among them, only say
+                # "sunny" or "cloudy". That still beats one guess for every hour.
+                cloud = CLOUD_BY_CONDITION.get(str(item.get("condition")), 40.0)
+            cloud = float(cloud)
             start = int(when.timestamp()) // 3600 * 3600
             table[start] = (t_c, self._clear_sky(start) * (1 - 0.7 * cloud / 100))
         if not table:

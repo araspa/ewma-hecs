@@ -111,7 +111,7 @@ class Smoke:
     async def calm_down(self) -> None:
         """Every check starts with the battery in its normal mode."""
         await self.api.login()  # a login lasts half an hour
-        await self.sim(meters=True, plugged=True, cloud=0, soc=85)
+        await self.sim(meters=True, plugged=True, cloud=0, soc=85, dark=False)
         # Dear enough that buying never pays, whatever time of day this runs.
         await self.act("hecs.set_event", price=DEAR, hours=3)
         await self.act("hecs.back_to_auto")
@@ -235,7 +235,8 @@ async def check_car_follows_sun(s: Smoke) -> None:
         await asyncio.sleep(6)
     amps = await s.number("number.sim_car_current")
     print(f"    charging at {amps:.0f} A without buying")
-    await s.sim(cloud=1)
+    # Full cloud at a summer noon still leaves about 2 kW, enough for the car.
+    await s.sim(cloud=1, dark=True)
 
     async def stopped() -> bool:
         return await s.state("switch.sim_car_charge") == "off"
@@ -320,6 +321,8 @@ async def check_answers(s: Smoke) -> None:
     assert gain["days"] >= 25, gain
     assert len((await s.ask("compare_plans"))["plans"]) == 2
     assert "picture-entity" in (await s.ask("get_dashboard"))["yaml"]
+    assert "vertical-stack" in (await s.ask("get_control_card"))["yaml"]
+    assert await s.state("stage") in ("learning", "ready", "control")
     for key in ("plan", "why", "price", "cost_today", "trust", "health"):
         assert await s.state(key) not in ("unknown", "unavailable"), key
     print(f"    best time {best}\n    what if {gain}")

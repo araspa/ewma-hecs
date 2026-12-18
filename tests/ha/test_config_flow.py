@@ -764,6 +764,20 @@ async def test_add_load(hass: HomeAssistant, entry: MockConfigEntry, kind: str) 
     assert walk.result["data"]["kind"] == kind
 
 
+async def test_add_load_with_only_a_meter(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """A switch, a power sensor, or both. Nothing at all is refused."""
+    walk = await part(hass, entry, "load")
+    await walk.answer("user", name="Pump", kind="pool")
+    await walk.answer("details")
+    assert walk.errors == {"base": "switch_or_meter"}
+    await walk.answer("details", power="sensor.pump_power")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert "entity" not in walk.result["data"]
+    assert walk.result["data"]["power"] == "sensor.pump_power"
+
+
 async def test_add_aircon(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     """Comfort limits have to make sense."""
     walk = await part(hass, entry, "load")

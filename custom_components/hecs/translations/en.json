@@ -184,7 +184,7 @@
       },
       "inverter": {
         "title": "Who controls the battery?",
-        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.",
+        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.\n\nIs your battery from another maker than your inverter, such as BYD, LG or Pylontech? Choose the inverter it is wired to.",
         "data": {
           "inverter": "Control the battery through"
         },
@@ -567,7 +567,7 @@
       },
       "inverter": {
         "title": "Who controls the battery?",
-        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.",
+        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.\n\nIs your battery from another maker than your inverter, such as BYD, LG or Pylontech? Choose the inverter it is wired to.",
         "data": {
           "inverter": "Control the battery through"
         },
@@ -832,7 +832,7 @@
         },
         "details": {
           "title": "How to run it",
-          "description": "Nothing is switched until you choose a mode for it and turn on the Control switch.",
+          "description": "Nothing is switched until you choose a mode for it and turn on the Control switch. No switch, only a power meter? Leave the switch empty and pick the power sensor. HECS then watches it, counts its run time and tells you when it is a good time to run it.",
           "data": {
             "name": "Name",
             "entity": "What to switch",
@@ -846,9 +846,9 @@
             "done": "Finished"
           },
           "data_description": {
-            "entity": "HECS only turns off what it turned on.",
+            "entity": "Optional if you choose a power sensor. HECS only turns off what it turned on.",
             "kw": "Roughly. On the label or in the manual.",
-            "power": "Optional. Better than the number above.",
+            "power": "Optional if you chose a switch. Better than the number above.",
             "daily_minutes": "HECS finishes this in the cheapest hours if the sun does not. 0 for only when there is spare sun.",
             "from": "The same time twice means any time.",
             "min_on": "Stops it from switching on and off with every cloud.",
@@ -857,7 +857,7 @@
         },
         "aircon": {
           "title": "Cooling and heating",
-          "description": "HECS can cool or heat a little early, with spare sun or cheap power, so that the house needs less when power is dear.",
+          "description": "HECS can cool or heat a little early, with spare sun or cheap power, so that the house needs less when power is dear. No control of the air-con, only a power meter? Leave the switch empty and pick the power sensor. HECS then tells you when cooling or heating early is worth it, and you press the button.",
           "data": {
             "name": "Name",
             "entity": "What to switch",
@@ -873,9 +873,9 @@
             "min_off": "Shortest rest"
           },
           "data_description": {
-            "entity": "HECS only turns off what it turned on.",
+            "entity": "Optional if you choose a power sensor. HECS only turns off what it turned on.",
             "kw": "Roughly. On the label or in the manual.",
-            "power": "Optional. Better than the number above.",
+            "power": "Optional if you chose a switch. Better than the number above.",
             "cool_to": "The coolest you like when power is free.",
             "too_hot": "The warmest you accept.",
             "heat_to": "The warmest you like when power is free.",
@@ -886,7 +886,8 @@
         }
       },
       "error": {
-        "comfort_order": "Too cold must be below warm up to, and cool down to must be below too hot."
+        "comfort_order": "Too cold must be below warm up to, and cool down to must be below too hot.",
+        "switch_or_meter": "Choose something to switch, or a power sensor, or both."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1474,6 +1475,55 @@
       },
       "battery_energy_out": {
         "name": "Energy out of the battery"
+      },
+      "flow_solar_house": {
+        "name": "Sun to house"
+      },
+      "flow_solar_battery": {
+        "name": "Sun to battery"
+      },
+      "flow_solar_grid": {
+        "name": "Sun to grid"
+      },
+      "flow_battery_house": {
+        "name": "Battery to house"
+      },
+      "flow_battery_grid": {
+        "name": "Battery to grid"
+      },
+      "flow_grid_house": {
+        "name": "Grid to house"
+      },
+      "flow_grid_battery": {
+        "name": "Grid to battery"
+      },
+      "battery_spare": {
+        "name": "Spare in the battery"
+      },
+      "stage": {
+        "name": "Mode",
+        "state": {
+          "learning": "Learning",
+          "ready": "Ready for control",
+          "control": "In control"
+        },
+        "state_attributes": {
+          "days_to_go": {
+            "name": "Days of learning to go"
+          },
+          "days_learned": {
+            "name": "Days learned"
+          },
+          "days_needed": {
+            "name": "Days needed"
+          },
+          "days_watching_needed": {
+            "name": "Days of watching needed"
+          },
+          "would_do_now": {
+            "name": "Would do now"
+          }
+        }
       }
     },
     "switch": {
@@ -1575,6 +1625,10 @@
           "description": "How many days of history to use."
         }
       }
+    },
+    "get_control_card": {
+      "name": "Get a control card",
+      "description": "Writes one card with the mode, the reason, the switches and the power flows of your house, to paste into any dashboard."
     },
     "get_dashboard": {
       "name": "Get a dashboard",

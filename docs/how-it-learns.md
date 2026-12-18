@@ -20,6 +20,26 @@ at all. HECS adds a few rules that a real house needs:
 - **Score first, learn second.** HECS writes down how wrong it was *before* it learns from the
   answer. Otherwise every model looks perfect.
 
+## Learning mode
+
+HECS starts in learning mode. Nothing is controlled until you turn it on. Selling battery power is
+a separate switch and is off too.
+
+In learning mode it does everything except act. It reads your meters, learns your hours, scores the
+forecasts, makes the plan and tells you what it would do. The **Mode** sensor shows where it is:
+
+| Mode | When |
+| --- | --- |
+| **Learning** | Fewer than 7 days learned, or fewer than 3 days since you installed it, or something is wrong |
+| **Ready for control** | 7 days learned, 3 days watched, and **Health** says all good |
+| **In control** | You turned **Control** on |
+
+The 7 days can be done on the first day, because HECS reads up to 60 days of history from Home
+Assistant when it starts. The 3 days are for you, to read the plan and see whether you agree.
+
+Nothing is locked. Turn **Control** on sooner if you like. Turn it off and HECS lets go of the
+battery at once and goes back to advising.
+
 ## What it learns
 
 | What | How |

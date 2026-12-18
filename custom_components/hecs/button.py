@@ -58,7 +58,11 @@ async def async_setup_entry(
         for c in hub.cars.values()
         if c.controllable
     ]
-    entities += [Button(hub, RUN_NOW, x.key, x.name) for x in hub.loads.values()]
+    entities += [
+        Button(hub, RUN_NOW, x.key, x.name)
+        for x in hub.loads.values()
+        if x.controllable
+    ]
     for part, group in parts(hub, entities):
         async_add_entities(group, config_subentry_id=part)
 

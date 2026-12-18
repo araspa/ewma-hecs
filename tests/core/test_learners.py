@@ -254,6 +254,35 @@ def test_thermal_advice():
     assert advise(house, t_in=22, prices=prices, surplus_kw=4, **mild).action == "idle"
 
 
+def test_a_battery_that_covers_the_peak_makes_early_cooling_pointless():
+    """Buying now to cool early saves nothing when stored power runs it later."""
+    house = Thermal(k=1 / 12, g=0.8, n=100)
+    for _ in range(5):
+        house.learn_active(26, 23, 35, 0.5, 1, cooling=True)
+    common = {
+        "cooling": True,
+        "t_in": 24.5,
+        "comfort": 26.0,
+        "pre_target": 22.0,
+        "weather": [(38.0, 0.9)] * 4 + [(37.0, 0.5)] * 12,
+        "prices": [0.09] * 3 + [0.55] * 13,
+        "ac_kw": 2.5,
+        "step_h": 0.5,
+    }
+    covered = advise(house, surplus_kw=0, stored_kwh=30, **common)
+    assert covered.action == "idle"
+    assert "battery covers" in covered.reason
+    # A battery with little to spare, or none at all, still pre-cools on cheap power.
+    for stored in (1.0, 0.0, None):
+        short = advise(house, surplus_kw=0, stored_kwh=stored, **common)
+        assert short.action == "run", stored
+        assert "cheaper" in short.reason
+    # Spare sun is free either way.
+    sunny = advise(house, surplus_kw=4, stored_kwh=30, **common)
+    assert sunny.action == "run"
+    assert "sun" in sunny.reason
+
+
 def test_lead_time_out_of_reach():
     weak = Thermal(k=0.3, g=2.0)
     assert weak.lead_hours(26, 20, 44, 1, cooling=True) is None
