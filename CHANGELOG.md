@@ -2,6 +2,20 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.4.2
+
+Two fixes, found on my own house minutes after 1.4.1 went on.
+
+- **A plan made before the battery level could be read is made again as soon as it can.** After
+  a restart the first plan can run before the battery sensor is ready. HECS then planned as if
+  the battery sat at its reserve and kept that plan for up to five minutes. In that time it said
+  "The battery is at its reserve, so the grid is running the house" while the battery ran the
+  house, and "Battery runs low at" showed the present time. Close to sunset that could also send
+  a false battery warning. Now the plan is made again on the first good reading, and a plan made
+  on a guessed level never sets "Battery will run low".
+- At night the sentence reads "The battery is running the house". It used to say "Solar and
+  battery are running the house" with no sun at all.
+
 ## 1.4.1
 
 A bug hunt through the sums and the Home Assistant side, after the first run on my own house in

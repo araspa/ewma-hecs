@@ -435,6 +435,8 @@ def explain(plan: Plan, limits: Limits) -> str:
         return "Solar is running the house and filling the battery"
     if first.load > 0 and first.grid_in > first.load * 0.5:
         return "The battery is at its reserve, so the grid is running the house"
+    if first.pv < first.load * 0.05:
+        return "The battery is running the house"
     return "Solar and battery are running the house"
 
 

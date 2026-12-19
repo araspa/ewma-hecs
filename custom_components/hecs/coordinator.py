@@ -328,6 +328,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.day_listeners: list[Callable[[], None]] = []
 
         self._planned_at = 0.0
+        self._planned_blind = False
         self._saved_at = 0.0
         self._bills_at = 0.0
         self._plans_at = 0.0
@@ -745,6 +746,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._record(now, here, meters, data)
         self._health(now, meters, data)
         self._stage(now, data)
+        if self._planned_blind and meters.soc is not None:
+            # The last plan had to guess the battery level. Now it can be read.
+            self._replan = True
         if self._replan or now - self._planned_at >= PLAN_EVERY_S:
             await self._plan(now, here, meters, data)
         async with self._act_lock:
@@ -1081,6 +1085,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if data.base_kw is not None:
             self._recent.append((now, data.base_kw))
         self._replan, self._planned_at = False, now
+        self._planned_blind = blind = self.has_battery and meters.soc is None
         self.slots = slots = self.build_slots(now)
         self._outlook_numbers(here, data)
         spec, limits = self.battery_spec(), self.limits()
@@ -1127,7 +1132,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             load.next_start = booking.starts(slots) if booking else None
         floor = max(self.reserve_soc, spec.min_soc) + 1
         # Emptying the battery on purpose while power is cheapest is not running low.
-        data.runs_low_at = runs_low_at(plan, floor) if self.has_battery else None
+        # Nor is a plan that had to guess the level a warning about tonight.
+        known = self.has_battery and not blind
+        data.runs_low_at = runs_low_at(plan, floor) if known else None
 
     def _one_plan(
         self,

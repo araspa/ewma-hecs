@@ -130,6 +130,21 @@ def test_flat_tariff_never_grid_charges():
     assert {s.action for s in plan.slots} == {SELF_USE}
 
 
+def test_the_sentence_leaves_the_sun_out_at_night():
+    def flat(pv: float) -> list[Slot]:
+        return [
+            Slot(START + timedelta(minutes=30 * i), 0.5, pv, 0.5, 0.33, 0.03)
+            for i in range(48)
+        ]
+
+    night = plan_battery(flat(0.0), 50, SPEC, Limits())
+    assert night.reason == "The battery is running the house"
+    dusk = plan_battery(flat(0.2), 50, SPEC, Limits())
+    assert dusk.reason == "Solar and battery are running the house"
+    empty = plan_battery(flat(0.0), 0, SPEC, Limits())
+    assert empty.reason.startswith("The battery is at its reserve")
+
+
 def test_export_only_when_allowed_and_worth_it():
     slots = day(start_hour=9, hours=30, load=0.2)
     slots = [

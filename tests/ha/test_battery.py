@@ -336,6 +336,31 @@ async def test_a_lost_meter_lets_the_battery_go(
     assert "Waiting" not in house.state("sensor", "why")
 
 
+async def test_a_plan_made_without_the_battery_level_is_made_again(
+    hass: HomeAssistant, house: House
+) -> None:
+    """After a restart the battery level can arrive just after the first plan."""
+    house.soc = 70
+    real = house.report
+
+    def not_yet(seconds: float = 0) -> None:
+        real(seconds)
+        hass.states.async_set(SOC, "unavailable")
+
+    house.report = not_yet
+    await house.start({"plan": FLAT})
+    hub = house.hub
+    assert house.state("sensor", "why") == "Waiting for battery charge level"
+    # A guessed level says nothing about tonight.
+    assert hub.data.runs_low_at is None
+    assert house.state("binary_sensor", "battery_runs_low") == "off"
+    house.report = real
+    await house.tick()
+    assert hub.data.plan.slots[0].soc > 60
+    assert "Waiting" not in house.state("sensor", "why")
+    assert "reserve" not in house.state("sensor", "why")
+
+
 async def test_frozen_meters_let_the_battery_go(house: House) -> None:
     await house.add_inverter()
     await house.start({**FRONIUS, "plan": FLAT})
