@@ -47,6 +47,28 @@ async def test_best_time_is_the_cheap_night(house: House) -> None:
     assert answer["cost_if_started_now"] == pytest.approx(4 * 0.60, abs=0.01)
 
 
+async def test_a_question_asked_while_a_plan_is_made_gets_an_answer(
+    house: House,
+) -> None:
+    """The slots and the plan change together, never one before the other."""
+    await house.start({"plan": TOU})
+    hub = house.hub
+    before = len(hub.slots)
+    answers: list[dict[str, Any]] = []
+    real = hub._one_plan
+
+    def asked_meanwhile(*args: Any) -> Any:
+        answers.append(hub.best_time(60, 1.0, None))
+        return real(*args)
+
+    hub._one_plan = asked_meanwhile  # type: ignore[method-assign]
+    # Under two minutes before the half hour the first slot joins the next one.
+    await house.jump(at("2026-06-10T01:28:30"))
+    assert len(hub.slots) != before
+    assert answers
+    assert all("start" in answer for answer in answers)
+
+
 async def test_best_time_before_a_deadline(house: House) -> None:
     await house.start({"has_solar": False, "has_battery": False})
     await house.jump(at("2026-06-10T16:00"))

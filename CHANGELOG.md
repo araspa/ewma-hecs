@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.4.3
+
+One fix, found by the simulated-house test of 1.4.2.
+
+- **A question asked while a plan is being made gets an answer.** "Best time to run" could
+  answer "There is no plan yet. Try again in a minute" when it landed in the instant a new plan
+  was being worked out, most often just after the meters came back. The new time slots and the
+  new plan now change over together.
+
 ## 1.4.2
 
 Two fixes, found on my own house minutes after 1.4.1 went on.

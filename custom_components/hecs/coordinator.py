@@ -1086,7 +1086,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._recent.append((now, data.base_kw))
         self._replan, self._planned_at = False, now
         self._planned_blind = blind = self.has_battery and meters.soc is None
-        self.slots = slots = self.build_slots(now)
+        slots = self.build_slots(now)
         self._outlook_numbers(here, data)
         spec, limits = self.battery_spec(), self.limits()
         soc = meters.soc if meters.soc is not None else self.reserve_soc
@@ -1121,6 +1121,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             )
 
         _, bookings, plan = await self.hass.async_add_executor_job(work)
+        # Together, so that a question asked meanwhile never reads new slots
+        # against the old plan.
+        self.slots = slots
         self.bookings = {b.key: b for b in bookings}
         data.plan = plan
         for car in self.cars.values():
