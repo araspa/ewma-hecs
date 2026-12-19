@@ -47,8 +47,13 @@ Learning mode ends when you turn on **Control**. **Watch only** never ends. Turn
 *Your house* when something else runs the battery, such as Amber SmartShift or the battery's own
 app. Then:
 
+- HECS hands back, once, anything it started itself. The battery goes back to self-use, and a
+  car or load that HECS switched on is switched off. After that HECS sends nothing at all.
 - **Control** cannot be turned on. HECS says why if you try.
 - The **Mode** sensor says *Watching only*.
+- Every car and load status starts with *Watching only*, and says what HECS would have done, for
+  example *Watching only: spare sun could charge it now*. Advice for the battery ends with
+  *(advice only: watching only)*.
 - Everything else goes on: learning, the plan, the advice, the nightly score and the plan
   comparison.
 
@@ -106,6 +111,11 @@ winning, and that is worth an issue.
 **Until it has learned**, HECS assumes a house that uses 18 kWh a day and a forecast that is 25 %
 off. If your recorder has history, HECS reads up to 60 past days on its first start and skips most
 of this.
+
+Those past days come from hourly averages. If one sensor measures the grid in both directions,
+buying and selling inside the same hour cancel out, so the cost of a past day can read a few
+per cent low. On my house it was 2 %. From the first start on, HECS reads the meters every 30
+seconds and adds the two directions up apart.
 
 ### Learning the battery
 

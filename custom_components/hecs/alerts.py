@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
@@ -364,5 +363,5 @@ class Alerts:
                         {"entity_id": target, **data},
                         blocking=True,
                     )
-            except HomeAssistantError as err:
-                _LOGGER.warning("Could not notify %s: %s", target, err)
+            except Exception as err:  # one broken target must not stop the rest
+                _LOGGER.warning("Could not notify %s: %s", target, err or type(err))

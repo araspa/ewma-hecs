@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .ewma import clamp, saved_number
 from .planner import CHARGE, EXPORT, HOLD, SELF_USE
 
 CONFIRM_AFTER_S = 120.0
@@ -153,12 +154,22 @@ class BatteryControl:
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping, so a restart still knows what it started."""
-        return {"mode": self.mode, "kw": self.kw, "owned": self.owned}
+        return {
+            "mode": self.mode,
+            "kw": self.kw,
+            "target_soc": self.target_soc,
+            "owned": self.owned,
+        }
 
     def load(self, data: Any) -> None:
-        """Restore. An owned command is marked unconfirmed, so it gets re-checked."""
+        """Restore. An owned command is marked unconfirmed, so it gets re-checked.
+
+        Saved before the target was kept, a charge or sale has the full default.
+        """
         if isinstance(data, dict) and data.get("owned"):
             mode = data.get("mode")
             if mode in _WORDS:
                 self.mode, self.owned, self.confirmed = mode, True, False
-                self.kw = float(data.get("kw") or 0)
+                self.kw = max(saved_number(data.get("kw"), 0.0), 0.0)
+                target = saved_number(data.get("target_soc"), self.target_soc)
+                self.target_soc = clamp(target, 0.0, 100.0)

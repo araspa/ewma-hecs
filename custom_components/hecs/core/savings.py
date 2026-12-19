@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .battery import BatterySpec
+from .ewma import clamp
 from .ledger import HourRow
 from .planner import SELF_USE, Limits, Slot, plan_battery, step
 from .tariff import Tariff
@@ -169,6 +170,11 @@ def what_if(
 
     Returns (cost of simple self-use, cost with perfect foresight). The real result
     lands between the two, which is why both are reported.
+
+    Each run of unbroken hours starts with the battery as it really was, and the
+    energy it ends with is valued against what the real battery ended with. So the
+    cost as run and the best case are on the same footing, and a battery that
+    started the day full is not made to buy that charge again.
     """
     slots = []
     for row in rows:
@@ -179,22 +185,54 @@ def what_if(
     if not slots:
         return 0.0, 0.0
     floor = spec.capacity * max(limits.reserve_soc, spec.min_soc) / 100
-    # Energy still in the battery at the end is credited at the cheapest price.
+    # Energy in the battery is valued at the cheapest price, at the start and the end.
     refund = spec.one_way * min(s.buy for s in slots)
-    simple, energy = 0.0, floor
-    for slot in slots:
-        energy, grid_in, grid_out, _, _ = step(
-            slot, 0.0, energy, SELF_USE, 0.0, spec, limits
-        )
-        simple += grid_in * slot.buy - grid_out * slot.sell
-    simple -= (energy - floor) * refund
+    simple = smart = 0.0
+    first = 0
+    for run in _runs(rows):
+        part = slots[first : first + len(run)]
+        first += len(run)
+        start = _energy_before(run[0], spec)
+        start = floor if start is None else start
+        # Where the real battery ended; unknown, where this run began.
+        end = run[-1].soc
+        mark = start if end is None else spec.capacity * clamp(end, 0.0, 100.0) / 100
+        energy = start
+        for slot in part:
+            energy, grid_in, grid_out, _, _ = step(
+                slot, 0.0, energy, SELF_USE, 0.0, spec, limits
+            )
+            simple += grid_in * slot.buy - grid_out * slot.sell
+        simple -= (energy - mark) * refund
+        if spec.capacity <= 0:
+            continue
+        soc = 100 * start / spec.capacity
+        for index in range(0, len(part), 24):
+            plan = plan_battery(part[index : index + 36], soc, spec, limits)
+            day = plan.slots[:24]
+            smart += sum(s.grid_in * s.buy - s.grid_out * s.sell for s in day)
+            soc = day[-1].soc
+        smart -= (soc / 100 * spec.capacity - mark) * refund
     if spec.capacity <= 0:
         return simple, simple
-    smart, soc = 0.0, 100 * floor / spec.capacity
-    for index in range(0, len(slots), 24):
-        plan = plan_battery(slots[index : index + 36], soc, spec, limits)
-        day = plan.slots[:24]
-        smart += sum(s.grid_in * s.buy - s.grid_out * s.sell for s in day)
-        soc = day[-1].soc
-    smart -= (soc / 100 * spec.capacity - floor) * refund
     return simple, min(smart, simple)
+
+
+def _runs(rows: Sequence[HourRow]) -> list[list[HourRow]]:
+    """The rows cut where an hour is missing, so no battery is carried over a gap."""
+    runs: list[list[HourRow]] = []
+    for row in rows:
+        if runs and row.ts - runs[-1][-1].ts == 3600:
+            runs[-1].append(row)
+        else:
+            runs.append([row])
+    return runs
+
+
+def _energy_before(row: HourRow, spec: BatterySpec) -> float | None:
+    """KWh in the battery as this hour began, from the level at its end."""
+    if row.soc is None or spec.capacity <= 0:
+        return None
+    eff = spec.one_way
+    energy = spec.capacity * row.soc / 100 - row.batt_in * eff + row.batt_out / eff
+    return clamp(energy, 0.0, spec.capacity * spec.max_soc / 100)

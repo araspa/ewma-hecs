@@ -7,6 +7,7 @@ from math import isfinite
 
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
+    STATE_HOME,
     STATE_OFF,
     STATE_ON,
     STATE_UNAVAILABLE,
@@ -146,8 +147,11 @@ def average_temperature(
 def on(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     """True, False, or None when unknown."""
     raw = text(hass, entity_id)
-    if raw is None:
+    if raw is None or entity_id is None:
         return None
+    if entity_id.startswith(("person.", "device_tracker.")):
+        # A person in another zone, such as work, is not at home.
+        return raw.lower() == STATE_HOME
     return raw.lower() not in (STATE_OFF, "false", "0", "not_home", "idle", "closed")
 
 

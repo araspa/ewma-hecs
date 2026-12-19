@@ -159,7 +159,7 @@ class Links:
                 good.append((answer, float(saved.get("capacity") or 1)))
             elif isinstance(answer, LinkError | TimeoutError | OSError):
                 name = saved.get("model") or saved.get("driver")
-                problem = f"{name} did not answer: {answer or 'it took too long'}"
+                problem = f"{name} did not answer: {str(answer) or 'it took too long'}"
                 unknown |= set(saved["reads"])
             elif isinstance(answer, Exception):
                 # Never let one odd answer stop the rest of the house.

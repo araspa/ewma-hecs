@@ -10,6 +10,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
+from custom_components.hecs import readings
 from custom_components.hecs.const import DOMAIN
 
 from .common import House, at, part
@@ -87,6 +88,45 @@ async def test_watch_only_never_switches(house: House) -> None:
     await house.minutes(10)
     assert house.sent() == []
     assert "control is off" in house.state("sensor", "pump_load_status")
+
+
+async def test_watch_only_says_it_is_only_watching(house: House) -> None:
+    """In Watch only the status says so, and what HECS would have done."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.pv, house.soc = 4.0, 100
+    await house.start({"watch_only": True}, [pump()])
+    await house.minutes(10)
+    assert house.sent() == []
+    status = house.state("sensor", "pump_load_status")
+    assert status == "Watching only: spare sun could run it now"
+    await house.call("input_boolean.turn_on", PUMP)
+    house.calls.clear()
+    await house.minutes(2)
+    status = house.state("sensor", "pump_load_status")
+    assert status == "Watching only: running, 1.0 kW"
+    assert house.sent() == []
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "state", "home"),
+    [
+        ("person.someone", "home", True),
+        ("person.someone", "Work", False),
+        ("person.someone", "not_home", False),
+        ("device_tracker.phone", "Gym", False),
+        ("zone.home", "0", False),
+        ("zone.home", "2", True),
+        ("group.family", "home", True),
+        ("group.family", "not_home", False),
+    ],
+)
+async def test_who_is_home(
+    hass: HomeAssistant, entity_id: str, state: str, home: bool
+) -> None:
+    """A person in another zone is away, not at home."""
+    hass.states.async_set(entity_id, state)
+    assert readings.on(hass, entity_id) is home
 
 
 async def test_smart_mode_gets_its_minutes_in_the_cheap_time(house: House) -> None:

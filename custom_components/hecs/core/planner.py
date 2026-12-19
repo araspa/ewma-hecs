@@ -495,11 +495,15 @@ def schedule(
                 continue
             if job.earliest and slot.start < job.earliest:
                 continue
+            # A slot that ends after the deadline only counts up to the deadline.
+            hours = slot.hours
+            if job.latest:
+                hours = min(hours, (job.latest - slot.start).total_seconds() / 3600)
             headroom = max(import_kw * slot.hours - used[index], 0.0) + left[index]
-            kwh = min(job.kw * slot.hours, headroom)
+            kwh = min(job.kw * hours, headroom)
             if job.solar_only:
                 kwh = min(kwh, left[index])
-                if kwh < job.kw * slot.hours * 0.5:
+                if kwh < job.kw * hours * 0.5:
                     continue
             if kwh <= 0:
                 continue
@@ -548,6 +552,30 @@ def _best_run(
         if left <= 1e-6 and cost < best_cost - 1e-9:
             best, best_cost = run, cost
     return best
+
+
+def runs_low_at(plan: Plan, floor_soc: float) -> datetime | None:
+    """When the plan first leaves the battery at its reserve with dearer power to buy.
+
+    A time of use plan often empties the battery on purpose while power is at its
+    cheapest, and buys that cheap power for the house. That is the plan working,
+    not the battery running low, so it is not counted. On one price all day,
+    reaching the reserve always counts.
+    """
+    if not plan.slots:
+        return None
+    cheapest = min(s.buy for s in plan.slots)
+    # Cheap means not dear by the same rule the review of yesterday uses.
+    cheap = cheapest + abs(cheapest) * 0.15 + 0.005
+    varies = any(s.buy > cheap for s in plan.slots)
+    return next(
+        (
+            s.start
+            for s in plan.slots
+            if s.soc <= floor_soc and not (varies and s.buy <= cheap)
+        ),
+        None,
+    )
 
 
 def spare_energy(plan: Plan) -> list[float]:

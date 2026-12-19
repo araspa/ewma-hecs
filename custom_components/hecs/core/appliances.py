@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isnan, nan
 from typing import Any
 
-from .ewma import Ewma
+from .ewma import Ewma, saved_number
 
 
 @dataclass(frozen=True)
@@ -85,9 +86,11 @@ class ApplianceTracker:
         """Restore saved state."""
         if not isinstance(data, dict):
             return
-        self.runs = int(data.get("runs") or 0)
+        self.runs = max(int(saved_number(data.get("runs"), 0)), 0)
         last = data.get("last")
         if isinstance(last, list) and len(last) == 4:
-            self.last_run = Run(*(float(v) for v in last))
+            values = [saved_number(v, nan) for v in last]
+            if not any(isnan(v) for v in values):
+                self.last_run = Run(*values)
         self.typical_kwh.load(data.get("typical_kwh"))
         self.typical_s.load(data.get("typical_s"))

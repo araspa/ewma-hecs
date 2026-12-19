@@ -54,6 +54,35 @@ class PartSensor(SensorEntityDescription):
     when: Callable[[Any], bool] = field(default=lambda _part: True)
 
 
+# Another plan is only named as cheapest when it would save more than both of
+# these over the 30 days. A smaller gap is within what a month can change.
+SWITCH_SHARE = 0.02  # of the cost on the house's own plan
+SWITCH_LEAST = 1.0  # in the house's currency
+
+
+def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:
+    """What the cheapest other plan would have saved over the house's own plan."""
+    costs = {n: c for n, c in data.plans if c is not None}
+    own = costs.pop(hub.tariff.name, None)
+    if own is None or not costs:
+        return None
+    return max(own - min(costs.values()), 0.0)
+
+
+def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
+    """The house's own plan, unless another would clearly have cost less."""
+    priced = [n for n, c in data.plans if c is not None]
+    if len(priced) < 2:
+        return None  # with only one plan that can be priced, nothing to compare
+    own = dict(data.plans).get(hub.tariff.name)
+    saving = _switch_saving(hub, data)
+    if own is None or saving is None:
+        return priced[0]
+    if saving > SWITCH_SHARE * abs(own) and saving > SWITCH_LEAST:
+        return priced[0]
+    return hub.tariff.name
+
+
 def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     return {
         "action": data.action,
@@ -382,11 +411,11 @@ SENSORS: tuple[HecsSensor, ...] = (
     ),
     HecsSensor(
         key="cheapest_plan",
-        # With only one plan that can be priced there is nothing to compare.
-        value=lambda _h, d: (
-            d.plans[0][0] if sum(c is not None for _, c in d.plans) > 1 else None
-        ),
-        attrs=lambda _h, d: {
+        value=_cheapest_plan,
+        attrs=lambda h, d: {
+            "switch_would_save": (
+                None if (s := _switch_saving(h, d)) is None else round(s, 2)
+            ),
             "last_30_days": {
                 n: "not comparable" if c is None else round(c, 2) for n, c in d.plans
             },
@@ -438,6 +467,7 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="trust",
         native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
         value=lambda _h, d: d.trust,
         attrs=lambda h, _d: {
             "days_learned": h.load_model.days_learned,
@@ -465,7 +495,7 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="house_holds",
         native_unit_of_measurement=UnitOfTime.HOURS,
-        suggested_display_precision=0,
+        suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
         value=lambda h, _d: h.thermal.time_constant if h.thermal.ready else None,
         when=_indoor,

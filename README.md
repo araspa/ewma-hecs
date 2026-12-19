@@ -119,8 +119,10 @@ So you know what this grew up on:
 - A **time-of-use plan** from Synergy in Western Australia
 - The **Bureau of Meteorology** for the weather
 
-My house still runs the older private version that this was rewritten from. This public
-version has not driven my own gear yet. That is next, and I will say so here when it has.
+My house still runs the older private version that this was rewritten from. Since December
+2026 this public version runs beside it in **Watch only**: it reads the same meters, plans and
+keeps score, and controls nothing. It has not driven my own gear yet. That is next, and I will
+say so here when it has.
 
 ### EWMA, in plain words
 
@@ -298,13 +300,15 @@ Assistant.
 
 ## Install
 
-**With HACS (easiest)**
+**From the Marketplace or HACS (easiest)**
 
-[![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration)
+[![Open this repository in the Marketplace or HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration)
 
-1. Press the button, or in HACS open the three-dot menu, choose **Custom repositories**, add
-   `https://github.com/araspa/ewma-hecs` and pick **Integration**.
-2. Download **EWMA + HECS** and restart Home Assistant.
+1. Press the button. On Home Assistant 2026.11 and newer it opens the built-in **Marketplace**;
+   on 2026.10 it opens HACS. Or add the link yourself: in the Marketplace choose
+   **Add from link**, in HACS open the three-dot menu and choose **Custom repositories**. The
+   link is `https://github.com/araspa/ewma-hecs` and the type is **Integration**.
+2. Install **EWMA + HECS**. HACS needs a restart of Home Assistant after the download.
 3. Add the integration:
 
    [![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hecs)
@@ -519,7 +523,7 @@ If one of these matters to you, open an issue. It tells me what to build next.
 
 | | |
 | --- | --- |
-| [Install](docs/install.md) | HACS, by hand, updating, removing |
+| [Install](docs/install.md) | Marketplace or HACS, by hand, updating, removing |
 | [Set-up wizard](docs/wizard.md) | Every question, why it is asked, where to find the answer |
 | [Connect directly](docs/connect.md) | Find your inverter on the network. Steps for SolaX and iStore. |
 | [Inverters](docs/inverters.md) | Each brand, its limits, BYD batteries, and custom actions |

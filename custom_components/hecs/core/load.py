@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,8 +16,10 @@ HEAT_FROM_C = 16.0
 DAY_TRUST = 4.0
 SUNDAY = 6
 WEEKDAYS = frozenset("0123456")
+CLOCK_HOURS = frozenset(str(h) for h in range(24))
 # The rest of today is judged from the morning, up to this clock hour.
 SPLIT_HOUR = 13
+MORNING_HOURS = 10  # measured hours before the split that the correction needs
 
 
 def day_index(weekday: int, rest_day: bool) -> int:
@@ -257,7 +260,7 @@ class InDay:
         """Try the correction on a finished day. Needs most of the hours."""
         morning = [h for h in actual if h < SPLIT_HOUR and h in predicted]
         later = [h for h in actual if h >= SPLIT_HOUR and h in predicted]
-        if len(morning) < 10 or len(later) < 8:
+        if len(morning) < MORNING_HOURS or len(later) < 8:
             return False
         ratio = self.ratio(
             sum(actual[h] for h in morning),
@@ -295,15 +298,44 @@ class Skill:
     model: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
     simple: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
     last: dict[str, float] = field(default_factory=dict)
+    # Last week's kWh for each clock hour, so days are compared over the same hours.
+    hours: dict[str, dict[str, float]] = field(default_factory=dict)
 
-    def score(self, weekday: int, actual: float, predicted: float) -> None:
-        """Score one finished day, total kWh."""
+    def score(
+        self,
+        weekday: int,
+        actual: Mapping[int, float] | float,
+        predicted: Mapping[int, float] | float,
+    ) -> None:
+        """Score one finished day: kWh by clock hour, or day totals.
+
+        By hour, only the hours measured on both days count, so a day with a gap in
+        it is not held against a whole day. Totals cannot do that.
+        """
         key = str(weekday)
+        if isinstance(actual, Mapping) and isinstance(predicted, Mapping):
+            before = self.hours.get(key, {})
+            common = [h for h in actual if h in predicted and str(h) in before]
+            if len(common) >= 20:
+                self._judge(
+                    sum(actual[h] for h in common),
+                    sum(predicted[h] for h in common),
+                    sum(before[str(h)] for h in common),
+                )
+            self.hours[key] = {str(h): float(kwh) for h, kwh in actual.items()}
+            self.last.pop(key, None)
+            return
+        if isinstance(actual, Mapping) or isinstance(predicted, Mapping):
+            return
         guess = self.last.get(key)
-        if guess is not None and actual > 0.5:
+        if guess is not None:
+            self._judge(actual, predicted, guess)
+        self.last[key] = actual
+
+    def _judge(self, actual: float, predicted: float, guess: float) -> None:
+        if actual > 0.5:
             self.model.update(abs(actual - predicted) / actual)
             self.simple.update(abs(actual - guess) / actual)
-        self.last[key] = actual
 
     @property
     def value(self) -> float | None:
@@ -318,6 +350,7 @@ class Skill:
             "model": self.model.dump(),
             "simple": self.simple.dump(),
             "last": dict(self.last),
+            "hours": {k: dict(v) for k, v in self.hours.items()},
         }
 
     def load(self, data: Any) -> None:
@@ -332,4 +365,18 @@ class Skill:
                 str(k): float(v)
                 for k, v in last.items()
                 if isinstance(v, int | float) and str(k) in WEEKDAYS
+            }
+        # Saved before days were kept by the hour there is none of this.
+        hours = data.get("hours")
+        if isinstance(hours, dict):
+            self.hours = {
+                str(k): {
+                    str(h): float(kwh)
+                    for h, kwh in day.items()
+                    if str(h) in CLOCK_HOURS
+                    and not isinstance(kwh, bool)
+                    and isinstance(kwh, int | float)
+                }
+                for k, day in hours.items()
+                if str(k) in WEEKDAYS and isinstance(day, dict)
             }

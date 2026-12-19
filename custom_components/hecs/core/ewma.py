@@ -21,6 +21,13 @@ def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
+def saved_number(value: Any, default: float) -> float:
+    """A number read back from storage, or the default when it is not one."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return default
+    return float(value) if isfinite(value) else default
+
+
 @dataclass
 class Ewma:
     """A bounded moving average that also tracks its own error."""
@@ -84,13 +91,12 @@ class Ewma:
         """Restore state, ignoring anything malformed or out of bounds."""
         if not isinstance(data, dict):
             return
-        value = data.get("value")
-        if not isinstance(value, int | float) or not self.low <= value <= self.high:
+        value = saved_number(data.get("value"), float("nan"))
+        if not self.low <= value <= self.high:
             return
-        self.value = float(value)
-        self.n = max(1, int(data.get("n") or 1))
+        self.value = value
+        # A damaged count falls back on its own; the rest is still restored.
+        self.n = max(1, int(saved_number(data.get("n"), 1)))
         for key in ("var", "err", "bias"):
-            number = data.get(key)
-            if isinstance(number, int | float) and isfinite(number):
-                setattr(self, key, float(number))
-        self.rejected = int(data.get("rejected") or 0)
+            setattr(self, key, saved_number(data.get(key), getattr(self, key)))
+        self.rejected = max(0, int(saved_number(data.get("rejected"), 0)))

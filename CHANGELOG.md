@@ -2,6 +2,71 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.4.1
+
+A bug hunt through the sums and the Home Assistant side, after the first run on my own house in
+Watch only. Nothing here changes how you set HECS up.
+
+Safety and limits
+
+- **Solar car charging drops to the breaker limit at once.** It used to step down 6 A every 45
+  seconds, even when the house was over its import limit.
+- **An export limit from a sensor is now used everywhere.** It counts for "solar limited", so
+  held-back sun is not learned as a weak day, and it caps the battery when it sells.
+- **The export limit sensor must read in W, kW or MW.** Any other unit is left out, the fixed
+  limit is used, and a new repair says why.
+- **A lowest battery level of 0 % is kept.** It used to turn into 10 %.
+- A job with a deadline inside a half hour books only the time before the deadline.
+
+Watch only
+
+- **The control card says what Watch only means.** It used to say HECS was running the house.
+  It also says so when HECS is not reporting.
+- Car and load statuses start with "Watching only" and say what HECS would do, such as
+  "Watching only: spare sun could charge it now". Battery advice ends "(advice only: watching
+  only)".
+- The docs now say that turning Watch only on hands back, once, what HECS itself had started,
+  and then sends nothing.
+
+Money
+
+- **Half hours that cross a price change pay both prices**, by time, on the local clock. This
+  also holds when live prices come in UTC.
+- **"Cheapest power plan" stays on your own plan** unless another is cheaper by more than 2 %
+  and more than 1.00. It used to flip on a difference of cents. New attribute
+  `switch_would_save`.
+- The best case in the plan comparison starts from the real battery level and carries nothing
+  over a gap in the history. It can no longer come out worse than what really happened.
+- An export price typed in cents, such as 1.5, is read as 1.5 cents.
+- Price lists whose key names the unit (`price_ct_per_kwh`) are read in that unit.
+- A small negative price in cents no longer trips the "price too small" check.
+- A kept live price is averaged over the minutes it applied.
+
+Learning
+
+- **The load forecast score compares the same hours on both days.** A day with a gap used to
+  make the forecast look better than it was.
+- The today-so-far correction is used only from 13:00, with at least ten morning hours
+  measured. That is how it was tested before being switched on.
+- History read on the first start treats a power statistic with no unit as W.
+- A person in another named zone, such as work, counts as away.
+
+Smaller
+
+- "Battery will run low" leaves out the battery reaching its reserve while power is at its
+  cheapest.
+- The battery charge target survives a restart.
+- A damaged field in the saved state no longer stops the rest from loading.
+- A plan period left at its defaults keeps its days and direction.
+- The dashboard and control card leave out parts the house no longer has.
+- One broken notify target no longer stops messages to the others.
+- An inverter that does not answer says "it took too long".
+- Trust shows whole per cent; "house holds" shows hours to one decimal place.
+- Old public holiday answers are dropped after two months.
+- Docs: install from the **Marketplace** on Home Assistant 2026.11 and newer, or HACS on
+  2026.10; past days read from hourly history can cost a few per cent low on a single grid
+  sensor; backup time leaves out cars and switchable loads.
+
 ## 1.4.0
 
 Asked for: weekends use power differently, so learn every day of the week.

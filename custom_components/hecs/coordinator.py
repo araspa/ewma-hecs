@@ -101,7 +101,7 @@ from .core.hindsight import (
     remember,
 )
 from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
-from .core.load import InDay, LoadModel, Skill
+from .core.load import MORNING_HOURS, SPLIT_HOUR, InDay, LoadModel, Skill
 from .core.planner import (
     CHARGE,
     EXPORT,
@@ -114,6 +114,7 @@ from .core.planner import (
     PlanSlot,
     Slot,
     plan_battery,
+    runs_low_at,
     schedule,
     slot_cost,
     spare_energy,
@@ -160,7 +161,10 @@ THERMAL_STEP_S = 1800.0
 COMPARE_EVERY_S = 6 * 3600.0
 UNUSUAL_DAY_S = 3600.0  # more time than this away or with guests spoils a day
 NO_ADVICE = "It needs an indoor temperature and a weather forecast"
+WATCHING_ONLY = "Watching only"  # Watch only: HECS never sends anything
 DEMAND_WINDOW = "Amber says the demand window is on, so the battery runs the house"
+POWER_UNITS = {"W": 0.001, "kW": 1.0, "MW": 1000.0}  # to kW
+HOLIDAY_KEEP_DAYS = 62  # how long a public holiday answer is kept
 
 
 @dataclass
@@ -301,7 +305,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.control = False
         self.allow_grid_charge = True
         self.allow_export = False
-        self.reserve_soc = max(float(o.get(CONF_MIN_SOC) or 10), 5.0)
+        self.reserve_soc = max(self.min_soc, 5.0)
         self.storm_soc = 80.0
         self.house = HOUSE_NORMAL
 
@@ -577,14 +581,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     def _throttled(self, m: Meters) -> bool:
         """Whether the panels could make more than they are allowed to."""
-        limit = self.options.get(CONF_EXPORT_LIMIT)
-        if not self.has_solar or limit is None or m.pv is None or m.pv < 0.1:
+        o = self.options
+        limited = o.get(CONF_EXPORT_LIMIT) is not None or o.get(
+            CONF_EXPORT_LIMIT_ENTITY
+        )
+        if not self.has_solar or not limited or m.pv is None or m.pv < 0.1:
             return False
         full = m.soc is None or m.soc >= 97
-        full = full or (m.batt_in or 0) >= 0.95 * float(
-            self.options.get(CONF_MAX_CHARGE) or 1e9
-        )
-        return full and (m.grid_out or 0.0) >= float(limit) - 0.2
+        most = o.get(CONF_MAX_CHARGE)
+        full = full or (m.batt_in or 0) >= 0.95 * float(1e9 if most is None else most)
+        # The limit now: a flexible-export sensor can lower it through the day.
+        return full and (m.grid_out or 0.0) >= self.export_limit - 0.2
 
     def battery_spec(self) -> BatterySpec:
         """The battery with its measured size, once that has been confirmed."""
@@ -594,9 +601,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             capacity=size if confirmed else self.rated,
             max_charge=float(o.get(CONF_MAX_CHARGE) or 3),
             max_discharge=float(o.get(CONF_MAX_DISCHARGE) or 3),
-            min_soc=float(o.get(CONF_MIN_SOC) or 10),
+            min_soc=self.min_soc,
             round_trip=float(o.get(CONF_ROUND_TRIP) or 90) / 100,
         )
+
+    @property
+    def min_soc(self) -> float:
+        """The owner's lowest battery level. 0 is a real choice, not a blank."""
+        value = self.options.get(CONF_MIN_SOC)
+        return 10.0 if value is None else float(value)
 
     @property
     def watch_only(self) -> bool:
@@ -627,20 +640,31 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         return 100.0 if fixed is None else float(fixed)
 
     def _export_limit_now(self) -> float | None:
+        """The flexible-export limit in kW, or None to use the fixed number.
+
+        Only a reading in W, kW or MW counts. A percentage or a bare number could
+        mean anything, so it is left out and Health says why.
+        """
         entity_id = self.options.get(CONF_EXPORT_LIMIT_ENTITY)
         value = readings.number(self.hass, entity_id)
         if not entity_id or value is None or value < 0:
             return None
-        state = self.hass.states.get(entity_id)
+        scale = POWER_UNITS.get(self._export_limit_unit() or "")
+        return None if scale is None else value * scale
+
+    def _export_limit_unit(self) -> str | None:
+        """The unit the export-limit sensor reports in, if it has one."""
+        entity_id = self.options.get(CONF_EXPORT_LIMIT_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
         unit = state.attributes.get("unit_of_measurement") if state else None
-        if unit == "W" or (unit is None and value > 200):
-            value /= 1000
-        elif unit == "MW":
-            value *= 1000
-        return value
+        return str(unit) if unit else None
 
     def backup_hours(self) -> float | None:
-        """How long the battery would carry the house at today's use, cars left out."""
+        """How long the battery would carry the house at the use right now.
+
+        Cars, and loads HECS can switch other than air-con, are left out: they can
+        wait for the power to come back.
+        """
         soc, kw = self.data.meters.soc, self.data.base_kw
         if not self.has_battery or soc is None or kw is None:
             return None
@@ -1102,11 +1126,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             booking = self.bookings.get(load.key)
             load.next_start = booking.starts(slots) if booking else None
         floor = max(self.reserve_soc, spec.min_soc) + 1
-        data.runs_low_at = (
-            next((s.start for s in plan.slots if s.soc <= floor), None)
-            if self.has_battery
-            else None
-        )
+        # Emptying the battery on purpose while power is cheapest is not running low.
+        data.runs_low_at = runs_low_at(plan, floor) if self.has_battery else None
 
     def _one_plan(
         self,
@@ -1324,10 +1345,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             mode, kw = self.override.mode, self.override.kw
             target, reason = self.override.target_soc, "Because you asked"
         if mode == EXPORT:
-            kw = self.battery_spec().max_discharge
-            export = self.options.get(CONF_EXPORT_LIMIT)
-            if export is not None:
-                kw = min(kw, float(export) + (m.load or 0.0) - (m.pv or 0.0))
+            # The limit now, so a flexible-export sensor that lowers it is obeyed.
+            room = self.export_limit + (m.load or 0.0) - (m.pv or 0.0)
+            kw = min(self.battery_spec().max_discharge, room)
             floor = max(self.reserve_soc, self.battery_spec().min_soc)
             if kw < 0.2:
                 mode, reason = SELF_USE, "The sun already fills the export limit"
@@ -1357,11 +1377,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         data.action, data.why = mode, reason
         if self.inverter.preset is None or not self.control:
             if mode != SELF_USE:
-                where = (
-                    "learning mode, control is off"
-                    if not self.control
-                    else "no inverter control"
-                )
+                if self.watch_only:
+                    where = "watching only"
+                elif not self.control:
+                    where = "learning mode, control is off"
+                else:
+                    where = "no inverter control"
                 data.why = f"{reason} (advice only: {where})"
         elif not self.inverter.can(mode):
             mode = SELF_USE
@@ -1444,7 +1465,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             )
             if car.command.reason == ev.FED:
                 feed = 0.0  # one car at a time, so the battery is drawn gently
-            if mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
+            if self.watch_only and not car.command.on:
+                booked = bool(booking and 0 in booking.slots)
+                word = self._car_watch(car, booked, spare, cheap)
+                car.command = replace(car.command, reason=word)
+            elif mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
                 word = (
                     "Learning: control is off"
                     if car.controllable
@@ -1455,6 +1480,42 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if car.command.on:
                 spare -= car.control.spec.kw(car.command.amps)
         return spare
+
+    @staticmethod
+    def _car_watch(car: Car, booked: bool, spare: float, cheap: bool) -> str:
+        """A car's status in Watch only: what HECS would do, and that it will not."""
+        state, spec = car.state, car.control.spec
+        if state.home is False:
+            return f"{WATCHING_ONLY}: car is away"
+        if state.plugged is False:
+            return f"{WATCHING_ONLY}: not plugged in"
+        if car.mode == ev.OFF:
+            return WATCHING_ONLY
+        least = spec.min_amps if spec.adjustable else spec.max_amps
+        if booked or (car.mode == ev.CHEAP and cheap):
+            return f"{WATCHING_ONLY}: would charge now"
+        if spare >= spec.kw(least):
+            return f"{WATCHING_ONLY}: spare sun could charge it now"
+        return WATCHING_ONLY
+
+    @staticmethod
+    def _load_watch(
+        load: Load, booked: bool, spare: float, cheap: bool, wanted: bool = True
+    ) -> str:
+        """A load's status in Watch only: what HECS would do, and that it will not."""
+        if load.is_on is None:
+            return f"{WATCHING_ONLY}: no reading from it"
+        if load.is_on:
+            return f"{WATCHING_ONLY}: running, {load.kw:.1f} kW"
+        if not wanted or (load.controllable and load.mode == loads.OFF):
+            return WATCHING_ONLY
+        if booked:
+            return f"{WATCHING_ONLY}: would run now"
+        if spare >= load.control.spec.kw:
+            return f"{WATCHING_ONLY}: spare sun could run it now"
+        if cheap:
+            return f"{WATCHING_ONLY}: power is cheap now"
+        return WATCHING_ONLY
 
     def _car_feed(self) -> float:
         """KW the home battery may give a car now.
@@ -1510,7 +1571,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if not load.controllable:
                 if load.kind == KIND_AC:
                     self._advise(load, spare, data)
-                load.command = loads.LoadCommand(None, self._tip(load, spare, data))
+                tip = self._tip(load, spare, data)
+                if self.watch_only:
+                    tip = f"{WATCHING_ONLY}. {tip}"
+                load.command = loads.LoadCommand(None, tip)
                 continue
             if load.kind == KIND_AC:
                 self._advise(load, spare, data)
@@ -1546,7 +1610,18 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     load.command,
                     reason=load.advice.reason if load.advice else NO_ADVICE,
                 )
-            if not self.control and load.mode != loads.OFF and load.command.on is None:
+            if self.watch_only and not load.command.on:
+                word = self._load_watch(
+                    load,
+                    booked,
+                    sun,
+                    data.cheap and load.kind != KIND_AC,
+                    wanted=allowed and not satisfied,
+                )
+                load.command = replace(load.command, reason=word)
+            elif (
+                not self.control and load.mode != loads.OFF and load.command.on is None
+            ):
                 load.command = replace(load.command, reason="Learning: control is off")
             await load.apply(Context())
             if load.command.on or (load.is_on and load.control.ours):
@@ -1678,8 +1753,18 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "battery_sign",
             "outdoor",
             "alarm",
+            "export_limit",
         ):
             problems.pop(key, None)
+        limit_sensor = self.options.get(CONF_EXPORT_LIMIT_ENTITY)
+        unit = self._export_limit_unit()
+        if readings.number(self.hass, limit_sensor) is not None and (
+            unit not in POWER_UNITS
+        ):
+            problems["export_limit"] = (
+                f"The export limit sensor reads in {unit or 'no unit'}, not W, kW "
+                "or MW, so the fixed export limit is used instead"
+            )
         outdoor = self.options.get(CONF_OUTDOOR)
         old = readings.age(self.hass, [outdoor] if outdoor else None)
         if old is not None and old > OUTDOOR_MAX_AGE_S:
@@ -1753,7 +1838,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         return state.name if state else entity_id
 
     def _repairs(self) -> None:
-        for key in ("sums", "battery_sign", "inverter"):
+        for key in ("sums", "battery_sign", "inverter", "export_limit"):
             detail = self.data.problems.get(key)
             if detail:
                 ir.async_create_issue(
@@ -1821,13 +1906,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         await self.async_save()
 
     def _today_ratio(self, now: float) -> float:
-        """How far the house has run from its forecast since midnight."""
+        """How far the house has run from its forecast since midnight.
+
+        1 until the day looks like the ones the correction was tested on: from
+        the split hour on, with most of the morning measured.
+        """
         here = local(now)
+        if here.hour < SPLIT_HOUR:
+            return 1.0
         start = dt_util.start_of_local_day(here.date()).timestamp()
         good = [r for r in self.ledger.between(start, now) if r.complete]
-        if len(good) < 3:
-            return 1.0
         hours = by_clock_hour(good, [r.base_load for r in good])
+        if len([h for h in hours if h < SPLIT_HOUR]) < MORNING_HOURS:
+            return 1.0
         measured = [r for r in good if r.t_out is not None]
         temps = by_clock_hour(measured, [float(r.t_out or 0) for r in measured])
         rest, weekday = self.rest_day(here.date()), here.weekday()
@@ -1854,9 +1945,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             # Scored before learning, so the day is a fair test of the forecast.
             if self.load_model.days_learned >= 7:
                 self.in_day.score(hours, predicted)
-                self.load_skill.score(
-                    weekday, sum(hours.values()), sum(predicted.values())
-                )
+                # By hour, so only hours measured on both days are compared.
+                self.load_skill.score(weekday, hours, predicted)
             self.load_model.learn_day(hours, temps, rest, weekday)
         if self.morning.get("day") != day.isoformat() or not self.morning.get("fair"):
             return
@@ -1989,6 +2079,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     async def _refresh_holidays(self, today: date) -> None:
         """Ask the Workday sensor about the coming days."""
+        # Bills look back two months at most, so older days are dropped.
+        oldest = today - timedelta(days=HOLIDAY_KEEP_DAYS)
+        self.holidays = {d: v for d, v in self.holidays.items() if d >= oldest}
         entity_id = self.options.get(CONF_WORKDAY)
         if not entity_id or not self.hass.services.has_service("workday", "check_date"):
             return

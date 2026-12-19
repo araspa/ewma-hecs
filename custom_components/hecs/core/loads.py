@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .ewma import saved_number
+
 OFF = "off"
 SOLAR = "solar"
 CHEAP = "cheap"
@@ -170,6 +172,6 @@ class LoadController:
             return
         self.ours = bool(data.get("ours"))
         self.hands_off = bool(data.get("hands_off"))
-        self.minutes_today = float(data.get("minutes_today") or 0)
+        self.minutes_today = max(saved_number(data.get("minutes_today"), 0.0), 0.0)
         until = data.get("run_until")
         self.run_until = float(until) if isinstance(until, int | float) else None

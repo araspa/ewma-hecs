@@ -173,6 +173,11 @@ around it. See [automations](automations.md#tell-hecs-about-a-special-price).
 2. Add as many as you like.
 3. The **Cheapest power plan** sensor shows the best one for the last 30 days. Open it to see them all.
 
+The sensor stays on your own plan unless another plan would have cost less by more than 2 % of
+your cost and by more than 1.00 in your currency. A smaller gap can turn around next month, so it
+is no reason to switch. The `switch_would_save` attribute shows what the cheapest other plan would
+have saved, even when the gap is too small to name it.
+
 **Plans HECS adds by itself.** HECS knows the checked plans of some companies. If your house is in
 their area (it reads the time zone in Home Assistant's settings), they are compared without you
 adding them. Today that is the three Synergy plans for houses on Perth time. They are marked

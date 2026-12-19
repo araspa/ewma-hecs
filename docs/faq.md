@@ -76,7 +76,8 @@ counts as a Sunday.
 
 **How long would the battery last in a blackout?**
 The **Backup time left** sensor says how many hours the battery would carry the house at the use
-right now, with the cars left out. Only a battery with backup wiring keeps the lights on.
+right now. Cars are left out, and so are loads HECS can switch, such as a pool pump or hot water,
+because they can wait. Air-con is counted. Only a battery with backup wiring keeps the lights on.
 
 **Does it wear out the battery?**
 Every kilowatt hour through a battery costs a little of its life. Set a cost for wear in the

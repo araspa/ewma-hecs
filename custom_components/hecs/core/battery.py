@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from math import sqrt
+from math import isnan, nan, sqrt
 from statistics import mean, stdev
 from typing import Any
 
-from .ewma import Ewma, clamp
+from .ewma import Ewma, clamp, saved_number
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,12 @@ class BatterySpec:
     @property
     def one_way(self) -> float:
         """Efficiency of charging, or of discharging."""
-        return sqrt(clamp(self.round_trip, 0.5, 1.0))
+        return one_way(self.round_trip)
+
+
+def one_way(round_trip: float) -> float:
+    """Efficiency of charging, or of discharging, from the round trip."""
+    return sqrt(clamp(round_trip, 0.5, 1.0))
 
 
 @dataclass
@@ -79,11 +84,12 @@ class CapacityLearner:
     def load(self, data: Any) -> None:
         """Restore saved state."""
         if isinstance(data, list):
-            self.drops = [
-                (float(item[0]), float(item[1]))
+            pairs = [
+                (saved_number(item[0], nan), saved_number(item[1], nan))
                 for item in data
                 if isinstance(item, list | tuple) and len(item) == 2
-            ][-30:]
+            ]
+            self.drops = [p for p in pairs if not isnan(p[0] + p[1])][-30:]
 
 
 def round_trip(

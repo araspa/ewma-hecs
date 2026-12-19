@@ -16,19 +16,31 @@ If you want HECS to control your battery, look at [Connect your inverter directl
 first. If yours is not there, install the integration for your inverter and make sure you can
 control the battery by hand with it. [Inverters](inverters.md) says which one to use.
 
-## With HACS
+## From the Marketplace or HACS
 
-[HACS](https://hacs.xyz) is the usual way to add community integrations.
+Home Assistant 2026.11 and newer has the **Marketplace** built in, under **Settings**. It
+took over from [HACS](https://hacs.xyz). On Home Assistant 2026.10 you use HACS. The button
+below opens the right one.
 
 1. Press this button:
 
-   [![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration)
+   [![Open this repository in the Marketplace or HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration)
 
-   If the button does not work: open HACS, open the three-dot menu at the top right, choose
-   **Custom repositories**, paste `https://github.com/araspa/ewma-hecs`, choose the type
-   **Integration** and press **Add**. Then search for **EWMA + HECS**.
-2. Press **Download**.
-3. Restart Home Assistant.
+2. Add and install it:
+
+   - **Marketplace (2026.11 and newer).** If the button does not work: open
+     **Settings > Marketplace**, choose **Add from link** and paste
+     `https://github.com/araspa/ewma-hecs`. The Marketplace asks you to connect GitHub the first
+     time you add a link. You approve that on GitHub; it reads public information only. Then
+     press **Install**. Home Assistant takes you straight to the set-up. If it asks for a
+     restart instead, restart first.
+   - **HACS (2026.10).** If the button does not work: open HACS, open the three-dot menu at
+     the top right, choose **Custom repositories**, paste
+     `https://github.com/araspa/ewma-hecs`, choose the type **Integration** and press **Add**.
+     Then search for **EWMA + HECS**, press **Download** and restart Home Assistant.
+
+HACS cannot be installed on Home Assistant 2026.11 or newer. If you had it, Home Assistant
+moved what you installed to the Marketplace by itself.
 
 ## By hand
 
@@ -66,7 +78,8 @@ the buttons on the same page.
 
 ## Update
 
-With HACS: press **Update** when it offers one, then restart Home Assistant.
+From the Marketplace or HACS: Home Assistant shows the update under **Settings**. Press
+**Update**, then restart Home Assistant.
 By hand: replace the `hecs` folder with the new one and restart.
 
 Your settings and everything HECS learned are kept.
@@ -77,4 +90,5 @@ Your settings and everything HECS learned are kept.
 2. Open the three-dot menu and choose **Delete**. If HECS was controlling the battery, it
    hands it back to the inverter first.
 3. Look at your inverter's own app and make sure the battery is in its normal mode.
-4. Remove the download in HACS, or delete the `custom_components/hecs` folder, and restart.
+4. Uninstall it in the Marketplace or HACS, or delete the `custom_components/hecs` folder,
+   and restart.

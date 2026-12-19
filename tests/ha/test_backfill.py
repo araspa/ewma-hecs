@@ -22,7 +22,7 @@ def _our_integration(recorder_mock: Any, enable_custom_integrations: None) -> No
 
 
 async def add_statistics(
-    hass: HomeAssistant, entity_id: str, unit: str, rows: dict[int, float]
+    hass: HomeAssistant, entity_id: str, unit: str | None, rows: dict[int, float]
 ) -> None:
     """Hourly averages, as the recorder keeps them."""
     async_import_statistics(
@@ -33,7 +33,7 @@ async def add_statistics(
             "name": None,
             "source": "recorder",
             "statistic_id": entity_id,
-            "unit_class": "power",
+            "unit_class": "power" if unit else None,
             "unit_of_measurement": unit,
         },
         [
@@ -70,3 +70,27 @@ async def test_the_first_start_learns_from_the_recorder(
         expected, abs=0.25
     )
     assert float(house.state("sensor", "saved_month")) > 9 * 6 * 0.30 * 0.9
+
+
+async def test_a_power_history_with_no_unit_is_in_watts(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The same as a live reading with no unit."""
+    first = int(at("2026-06-08T00:00").timestamp())
+    grid = dict.fromkeys(
+        range(first, int(at("2026-06-10T01:00").timestamp()), 3600), 800.0
+    )
+    await add_statistics(hass, GRID, None, grid)
+    await house.start(
+        {
+            "has_battery": False,
+            "has_solar": False,
+            "solar_power": [],
+            "battery_power": [],
+            "battery_soc": None,
+        }
+    )
+    await house.minutes(6)
+    rows = [r for r in house.hub.ledger.rows.values() if r.seconds > 3500]
+    assert rows
+    assert all(r.load == pytest.approx(0.8) for r in rows)

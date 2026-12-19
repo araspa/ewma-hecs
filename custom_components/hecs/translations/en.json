@@ -260,7 +260,7 @@
           "storm": "While it is on, HECS keeps the battery at the storm reserve.",
           "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
           "export_limit": "Many networks allow 5 kW.",
-          "export_limit_entity": "Only if your network changes the limit through the day (flexible exports). HECS uses the lower of this and the number above.",
+          "export_limit_entity": "Only if your network changes the limit through the day (flexible exports). HECS uses the lower of this and the number above. It must read in W, kW or MW.",
           "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
           "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran."
         }
@@ -665,7 +665,7 @@
           "storm": "While it is on, HECS keeps the battery at the storm reserve.",
           "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
           "export_limit": "Many networks allow 5 kW.",
-          "export_limit_entity": "Only if your network changes the limit through the day (flexible exports). HECS uses the lower of this and the number above.",
+          "export_limit_entity": "Only if your network changes the limit through the day (flexible exports). HECS uses the lower of this and the number above. It must read in W, kW or MW.",
           "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
           "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran."
         }
@@ -1325,6 +1325,9 @@
           },
           "last_30_days": {
             "name": "Cost over the last 30 days"
+          },
+          "switch_would_save": {
+            "name": "Switching would have saved"
           }
         }
       },
@@ -1739,6 +1742,10 @@
     "battery_sign": {
       "title": "The battery direction looks wrong",
       "description": "{detail}.\n\nHECS cannot plan well until this is fixed. Open HECS in the integrations list, choose Configure, then the meters, and tick the box that flips the battery direction."
+    },
+    "export_limit": {
+      "title": "HECS cannot read the export limit sensor",
+      "description": "{detail}.\n\nPick a sensor that gives the limit as power, in W, kW or MW. Open HECS in the integrations list, choose Configure, then House, weather and limits, and pick another export limit sensor or clear it."
     },
     "inverter": {
       "title": "HECS could not control the inverter",

@@ -16,7 +16,13 @@ from custom_components.hecs.core.health import (
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.loads import LoadController, LoadSpec
 from custom_components.hecs.core.planner import CHARGE, HOLD, SELF_USE, Limits
-from custom_components.hecs.core.savings import bill, compare_plans, cost_gap, what_if
+from custom_components.hecs.core.savings import (
+    bill,
+    compare_plans,
+    cost_gap,
+    retimed_costs,
+    what_if,
+)
 from custom_components.hecs.core.tariff import Tariff, Window
 
 CAR = CarSpec("car", "Car")
@@ -83,6 +89,18 @@ def test_now_is_absolute_but_respects_the_breaker():
         spare_kw=-9,
     )
     assert busy.on is False
+
+
+def test_solar_charging_drops_to_the_breaker_limit_at_once():
+    """The house turned on an oven just after the charge current went up."""
+    controller = CarController(
+        CAR, ours=True, seen_charging=True, amps=32, changed_at=0.0
+    )
+    car = CarState(True, True, kw=CAR.kw(32), soc=50)
+    near_limit = site(10, imp=17.6, import_limit_kw=15)
+    command = controller.decide(ev.SOLAR, car, near_limit, spare_kw=8.0)
+    assert command.on
+    assert command.amps == 20  # what fits under the breaker, without waiting
 
 
 def test_only_stops_what_it_started():
@@ -433,6 +451,33 @@ def test_restart_remembers_ownership_but_not_confirmation():
     assert not never.owned
 
 
+def test_restart_keeps_the_charge_target():
+    c = BatteryControl()
+    c.want(0, CHARGE, 5, 80, permitted=True)
+    after = BatteryControl()
+    after.load(c.dump())
+    assert (after.mode, after.kw, after.target_soc) == (CHARGE, 5, 80)
+    # Saved by 1.4 without a target: the full default, as before.
+    older = BatteryControl()
+    older.load({"mode": CHARGE, "kw": 5, "owned": True})
+    assert older.target_soc == 100
+    damaged = BatteryControl()
+    damaged.load({"mode": CHARGE, "kw": "x", "target_soc": "y", "owned": True})
+    assert (damaged.owned, damaged.kw, damaged.target_soc) == (True, 0.0, 100)
+
+
+def test_damaged_saved_state_does_not_stop_the_restore():
+    pool = LoadController(POOL)
+    pool.load({"ours": True, "minutes_today": "x"})
+    assert (pool.ours, pool.minutes_today) == (True, 0.0)
+    tracker = ApplianceTracker()
+    tracker.load({"runs": "x", "last": [1, "x", 3, 4]})
+    assert (tracker.runs, tracker.last_run) == (0, None)
+    tracker.load({"runs": 3.0, "last": [1, 2, 3, 4]})
+    assert tracker.runs == 3
+    assert tracker.last_run is not None
+
+
 def test_never_flips_modes_quickly():
     c = BatteryControl()
     c.want(0, HOLD, 0, 80, permitted=True)
@@ -558,6 +603,39 @@ def test_what_if_bigger_battery_is_never_worse():
         assert smart <= simple + 1e-9
         costs.append(smart)
     assert costs == sorted(costs, reverse=True)
+
+
+def test_best_case_starts_with_the_battery_as_it_was():
+    """A battery that began the evening full is not made to buy that charge again."""
+    spec = BatterySpec(10, 5, 5, round_trip=1.0)
+    flat = Tariff("Flat", 0.30)
+    rows = [
+        HourRow(ts=i * 3600, load=1.0, batt_out=1.0, soc=90.0 - 10 * i, seconds=3600)
+        for i in range(8)
+    ]
+    as_run = dict(compare_plans(rows, [flat], clock))["Flat"]
+    best = retimed_costs(rows, [flat], spec, Limits(), clock)["Flat"]
+    assert as_run == pytest.approx(0.0)
+    assert best is not None
+    assert best <= as_run + 1e-9
+    assert what_if(rows, flat, spec, Limits(), clock)[0] == pytest.approx(0.0)
+
+
+def test_best_case_carries_no_battery_over_a_gap():
+    """The sun filled the battery, then twelve hours went unrecorded."""
+    spec = BatterySpec(10, 5, 5, round_trip=1.0)
+    flat = Tariff("Flat", 0.30)
+    sunny = [
+        HourRow(ts=i * 3600, pv=2.0, batt_in=2.0, soc=40.0 + 20 * i, seconds=3600)
+        for i in range(4)
+    ]
+    empty = [
+        HourRow(ts=(16 + i) * 3600, load=1.0, grid_in=1.0, soc=10.0, seconds=3600)
+        for i in range(3)
+    ]
+    simple, smart = what_if(sunny + empty, flat, spec, Limits(), clock)
+    assert simple == pytest.approx(0.9)
+    assert smart == pytest.approx(0.9)
 
 
 def test_charges_that_disagree_are_not_believed():

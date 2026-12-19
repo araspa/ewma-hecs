@@ -72,6 +72,19 @@ def test_an_hour_remembers_its_average_live_price():
     assert row.unusual_s == pytest.approx(900, abs=60)
 
 
+def test_a_kept_price_is_averaged_over_its_own_minutes():
+    """A free-power event starts half way through the hour."""
+    ledger = Ledger()
+    for minute in range(61):
+        if minute < 30:
+            ledger.add(snap(minute))
+        else:
+            price = 0.0 if minute < 45 else 0.2
+            ledger.add(snap(minute, price_in=price, keep_price=True))
+    row = ledger.rows[int(DAY.timestamp())]
+    assert row.price_in == pytest.approx(0.1)
+
+
 def test_an_hour_on_the_fallback_price_keeps_none():
     ledger = Ledger()
     for minute in range(61):

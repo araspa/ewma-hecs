@@ -124,36 +124,45 @@ class Tariff:
         the time each price lasts inside it, not by the price at its first minute.
         """
         return self._over(
-            self.import_rate, (self.events, self.dynamic_import), start, end
+            self.import_rate,
+            (self.events, self.dynamic_import),
+            self.windows,
+            start,
+            end,
         )
 
     def export_over(self, start: datetime, end: datetime) -> float:
         """Average price paid for exports from start to end."""
-        return self._over(self.export_price, (self.dynamic_export,), start, end)
+        return self._over(
+            self.export_price, (self.dynamic_export,), self.export_windows, start, end
+        )
 
     @staticmethod
     def _over(
         rate: Callable[[datetime], float],
         tables: Iterable[Iterable[tuple[datetime, datetime, float]]],
+        windows: Iterable[Window],
         start: datetime,
         end: datetime,
     ) -> float:
-        cuts = sorted(
-            {
-                start,
-                *(
-                    edge
-                    for table in tables
-                    for row in table
-                    for edge in row[:2]
-                    if start < edge < end
-                ),
-            }
-        )
+        # Fixed windows change price on the local clock, and so can the day itself.
+        minutes = {0, *(m for window in windows for m in (window.start, window.end))}
+        day = datetime.combine(start.date(), time(), start.tzinfo)
+        edges = []
+        while day < end:
+            edges += [day + timedelta(minutes=m) for m in minutes]
+            day += timedelta(days=1)
+        edges += [edge for table in tables for row in table for edge in row[:2]]
+        cuts = sorted({start, *(edge for edge in edges if start < edge < end)})
         if len(cuts) == 1:
             return rate(start)
         cuts.append(end)
-        paid = sum(rate(a) * (b - a).total_seconds() for a, b in pairwise(cuts))
+        zone = start.tzinfo
+        paid = sum(
+            # Live price edges may be in UTC; the windows must read the local clock.
+            rate(a if zone is None else a.astimezone(zone)) * (b - a).total_seconds()
+            for a, b in pairwise(cuts)
+        )
         return paid / (end - start).total_seconds()
 
     def period_name(self, when: datetime) -> str:

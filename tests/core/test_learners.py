@@ -39,6 +39,22 @@ def test_ewma_rejects_nonsense_and_survives_reload():
         assert fresh.value is None
 
 
+def test_a_damaged_saved_field_does_not_stop_the_restore():
+    e = Ewma(low=0, high=10)
+    e.load({"value": 1.0, "n": "3.5", "rejected": "x", "var": "y", "err": True})
+    assert (e.value, e.n, e.rejected, e.var, e.err) == (1.0, 1, 0, 0.0, 0.0)
+    e.load({"value": 2.0, "n": 4, "rejected": -3})
+    assert (e.value, e.n, e.rejected) == (2.0, 4, 0)
+    saved = LoadModel().dump()
+    saved["day_error"] = {"value": 0.1, "n": 6, "rejected": "x"}
+    model = LoadModel()
+    model.load(saved)
+    assert model.day_error.value == 0.1
+    learner = CapacityLearner()
+    learner.load([[50.0, "x"], [40.0, 4.0], ["y", 1.0]])
+    assert learner.drops == [(40.0, 4.0)]
+
+
 def test_ewma_step_caps():
     e = Ewma(alpha=1.0, max_drop=0.2, max_rise=0.5)
     e.update(10)

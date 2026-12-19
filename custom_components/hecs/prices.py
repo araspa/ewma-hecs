@@ -51,6 +51,9 @@ PRICE_KEYS = (
     "rate",
     "price_ct_per_kwh",
 )
+# Keys that carry their own unit. Their prices are in that unit, whatever the
+# state of the sensor is measured in.
+KEY_UNITS = {"price_ct_per_kwh": "ct/kWh"}
 
 
 def build_windows(items: Any, direction: str) -> list[Window]:
@@ -107,11 +110,19 @@ def _pick(item: Mapping[str, Any], keys: tuple[str, ...]) -> Any:
     return next((lowered[k] for k in keys if lowered.get(k) is not None), None)
 
 
+def _pick_price(item: Mapping[str, Any]) -> tuple[str | None, Any]:
+    """The price in a record, and the key it was found under."""
+    lowered = {str(k).lower(): v for k, v in item.items()}
+    key = next((k for k in PRICE_KEYS if lowered.get(k) is not None), None)
+    return key, lowered[key] if key else None
+
+
 def parse_table(source: Any, scale: float = 1.0, extra: float = 0.0) -> Table:
     """Find every price list inside an attribute dictionary or service response.
 
     Integrations name things differently, so this looks for lists of records that
-    have something like a start time and something like a price.
+    have something like a start time and something like a price. `scale` is for
+    prices in the sensor's own unit. A key that names its unit uses that unit.
     """
     found: dict[datetime, tuple[datetime | None, float]] = {}
 
@@ -127,7 +138,9 @@ def parse_table(source: Any, scale: float = 1.0, extra: float = 0.0) -> Table:
         for item in node:
             if not isinstance(item, Mapping):
                 return
-            start, price = moment(_pick(item, START_KEYS)), _pick(item, PRICE_KEYS)
+            start = moment(_pick(item, START_KEYS))
+            key, price = _pick_price(item)
+            factor = unit_scale(KEY_UNITS[key]) if key in KEY_UNITS else scale
             if isinstance(price, str):
                 try:
                     price = float(price)
@@ -137,7 +150,7 @@ def parse_table(source: Any, scale: float = 1.0, extra: float = 0.0) -> Table:
                 continue
             if isinstance(price, int | float):
                 found.setdefault(
-                    start, (moment(_pick(item, END_KEYS)), price * scale + extra)
+                    start, (moment(_pick(item, END_KEYS)), price * factor + extra)
                 )
 
     walk(source, 0)

@@ -34,6 +34,39 @@ async def test_watch_only_sends_nothing(house: House) -> None:
     assert "control is off" in house.state("sensor", "why")
 
 
+async def test_watch_only_says_so_in_the_reason(house: House) -> None:
+    house.soc = 15
+    await house.add_inverter()
+    await house.start({**FRONIUS, "watch_only": True})
+    await house.minutes(60)
+    assert house.sent() == []
+    why = house.state("sensor", "why")
+    assert "watching only" in why
+    assert "control is off" not in why
+
+
+async def test_watch_only_hands_back_once_then_sends_nothing(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Turning Watch only on gives back what HECS started, once, then sends nothing."""
+    house.soc = 15
+    await house.add_inverter()
+    entry = await house.start(FRONIUS)
+    await house.control()
+    await house.minutes(10)
+    assert house.hub.battery.owned
+    house.calls.clear()
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "watch_only": True}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert house.sent()  # the battery goes back to self-use
+    assert not house.hub.battery.owned
+    house.calls.clear()
+    await house.minutes(60)
+    assert house.sent() == []
+
+
 async def test_the_log_names_no_missing_translation(
     hass: HomeAssistant, house: House
 ) -> None:
@@ -81,16 +114,25 @@ NUMBERS = {
 }
 
 
+# The places each kind of number is shown with.
+PLACES = {"money": {2}, "kWh": {1, 2}, "kW": {2, 3}, "%": {0, 1}, "h": {1}}
+
+
 async def test_every_number_has_a_unit(hass: HomeAssistant, house: House) -> None:
     """Each number is a number, or not known yet, and carries the unit it is in."""
     hass.states.async_set("sensor.test_indoor", "22", {"unit_of_measurement": "°C"})
     await house.start({"indoor_temp": ["sensor.test_indoor"]})
     await house.minutes(30)
+    registry = er.async_get(hass)
     for key, unit in NUMBERS.items():
         state = hass.states.get(house.entity("sensor", key))
         assert state is not None, key
         want = hass.config.currency if unit == "money" else unit
         assert state.attributes.get("unit_of_measurement") == want, key
+        # Shown rounded, stored as it is.
+        shown = registry.async_get(state.entity_id)
+        assert shown is not None
+        assert shown.options["sensor"]["suggested_display_precision"] in PLACES[unit]
         if state.state != "unknown":
             float(state.state)
     for key in ("battery_runs_low", "solar_limited", "problem", "cheap_power"):

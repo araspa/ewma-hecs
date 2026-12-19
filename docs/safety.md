@@ -7,7 +7,9 @@ HECS can move kilowatts. Please read this page before you turn on **Control**.
 - It starts in **learning mode**. Nothing is controlled until you turn on **Control**. Selling
   battery power is a separate switch and is off too.
 - **Watch only**, under *Your house*, keeps **Control** locked off for good. Use it when another
-  program runs the battery.
+  program runs the battery. When you turn it on, HECS hands back, once, anything it started
+  itself: the battery goes back to self-use and a car or load HECS switched on is switched off.
+  After that it sends nothing at all.
 - It uses the integration you already have. It cannot change wiring, limits or protection.
 - It only does four things to a battery: self-use, hold, charge and, if you allow it, sell.
 - When in doubt it hands the battery back to the inverter.

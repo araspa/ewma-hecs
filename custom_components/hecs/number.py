@@ -13,7 +13,7 @@ from homeassistant.const import PERCENTAGE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_MIN_SOC, CONF_STORM
+from .const import CONF_STORM
 from .coordinator import HecsConfigEntry, HecsCoordinator
 from .devices import Car
 from .entity import HecsEntity, parts
@@ -41,7 +41,7 @@ async def async_setup_entry(
     hub = entry.runtime_data
     entities: list[Any] = []
     if hub.has_battery:
-        low = max(float(hub.options.get(CONF_MIN_SOC) or 10), 5.0)
+        low = max(hub.min_soc, 5.0)
         entities.append(Level(hub, _percent("reserve", low), "reserve_soc"))
         if hub.options.get(CONF_STORM):
             entities.append(Level(hub, _percent("storm_reserve", low), "storm_soc"))

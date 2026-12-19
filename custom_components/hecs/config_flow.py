@@ -242,6 +242,14 @@ def _entity(
     )
 
 
+# A flexible-export limit is read as power. Anything else is ignored.
+LIMIT_UNITS: list[str] = [
+    UnitOfPower.WATT,
+    UnitOfPower.KILO_WATT,
+    UnitOfPower.MEGA_WATT,
+]
+
+
 def _power(*, multiple: bool = True) -> sel.EntitySelector:
     units: list[str] = [UnitOfPower.WATT, UnitOfPower.KILO_WATT]
     return _entity("sensor", device_class="power", units=units, multiple=multiple)
@@ -342,12 +350,13 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
 
     def _check_rate(self, rate: Any) -> str | None:
         """Catch dollars typed as cents, and the other way round."""
-        value = abs(float(rate or 0))
+        value = float(rate or 0)
         if self.hass.config.currency not in DOLLARS:
             return None
+        # A small negative price in cents is real: a few hours of paid-to-use power.
         if self._unit == UNIT_SMALL and 0 < value < 1:
             return "price_too_small"
-        if self._unit == UNIT_WHOLE and value > 5:
+        if self._unit == UNIT_WHOLE and abs(value) > 5:
             return "price_too_big"
         return None
 
@@ -584,17 +593,20 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                     return await self.async_step_plan_window()
                 return await self._finish_windows()
         draft: dict[str, Any] = self._drafts[0] if self._drafts else {}
+        # The period's own days and direction are the defaults, not only the
+        # suggestions: a client that leaves them out must not turn a buyback
+        # period into an import one.
         fields: dict[Any, Any] = {
             vol.Required("name"): TEXT,
             vol.Optional("rate"): _number(-1000, 100000),
             vol.Required("start"): TIME,
             vol.Required("end"): TIME,
-            vol.Required("days", default="all"): _choice(
+            vol.Required("days", default=draft.get("days") or "all"): _choice(
                 ["all", "weekdays", "weekends"], "days"
             ),
-            vol.Required("direction", default="import"): _choice(
-                ["import", "export"], "direction"
-            ),
+            vol.Required(
+                "direction", default=draft.get("direction") or "import"
+            ): _choice(["import", "export"], "direction"),
             vol.Optional("months"): _choice(
                 [str(m) for m in range(1, 13)], "months", multiple=True
             ),
@@ -1388,7 +1400,9 @@ class HouseSteps(PlanSteps):
                 ),
                 vol.Optional(CONF_IMPORT_LIMIT): _number(1, 500, unit="kW"),
                 vol.Optional(CONF_EXPORT_LIMIT): _number(0, 500, unit="kW"),
-                vol.Optional(CONF_EXPORT_LIMIT_ENTITY): _entity("sensor", "number"),
+                vol.Optional(CONF_EXPORT_LIMIT_ENTITY): _entity(
+                    "sensor", "number", device_class="power", units=LIMIT_UNITS
+                ),
                 vol.Optional(CONF_WATCH_ONLY, default=False): YES,
             }
         )

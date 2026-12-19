@@ -93,6 +93,36 @@ def test_money_without_cents_is_left_alone():
     assert plan["supply"] == 120
 
 
+def _sold(answer: dict, **kw) -> float:
+    plan = read_plan({"periods": [], **answer}, **kw)
+    assert plan is not None
+    return plan["export_rate"]
+
+
+def test_a_small_export_price_in_cents_is_put_right():
+    """Power is never sold for more than it is bought, so 1.5 means 1.5 cents."""
+    assert _sold({"base_rate": 28.5, "export_rate": 1.5}) == 0.015
+    assert _sold({"base_rate": 0.285, "export_rate": 1.5}) == 0.015
+    assert _sold({"base_rate": 0.30, "export_rate": 0.05}) == 0.05
+    assert _sold({"base_rate": 31, "export_rate": 5}, cents=False) == 5
+    plan = read_plan(
+        {
+            "base_rate": 30,
+            "periods": [
+                {
+                    "name": "Sell",
+                    "rate": 1.5,
+                    "start": "15:00",
+                    "end": "21:00",
+                    "direction": "export",
+                },
+            ],
+        }
+    )
+    assert plan is not None
+    assert [w["rate"] for w in plan["windows"]] == [0.015]
+
+
 def test_one_price_all_day():
     plan = read_plan({"base_rate": 0.31, "periods": []})
     assert plan is not None

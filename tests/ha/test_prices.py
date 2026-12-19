@@ -17,7 +17,7 @@ from custom_components.hecs.coordinator import DEMAND_WINDOW
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.price_feed import suggest_live
 
-from .common import CHARGING, FRONIUS, HOLDING, TOU, House, at, hours, part
+from .common import CHARGING, FLAT, FRONIUS, HOLDING, TOU, House, at, hours, part
 
 PRICE = "sensor.test_price"
 LIVE: dict[str, Any] = {
@@ -103,6 +103,22 @@ async def test_price_units(
     hass.states.async_set(PRICE, "25", {"unit_of_measurement": unit})
     await house.start({"plan": LIVE})
     assert float(house.state("sensor", "price")) == pytest.approx(25 * factor)
+
+
+@pytest.mark.parametrize("unit", ["EUR/kWh", "ct/kWh", None])
+async def test_a_key_that_names_its_unit(
+    hass: HomeAssistant, house: House, unit: str | None
+) -> None:
+    """A list in cents stays in cents, whatever unit the sensor itself is in."""
+    rows = curve(at("2026-06-10T01:00"), 6)
+    listed = [
+        {"start": s.isoformat(), "end": e.isoformat(), "price_ct_per_kwh": p * 100}
+        for s, e, p in rows
+    ]
+    hass.states.async_set(PRICE, "1", {"unit_of_measurement": unit, "prices": listed})
+    await house.start({"plan": LIVE})
+    for start, _, price in rows:
+        assert rate(house, start) == pytest.approx(price)
 
 
 async def test_selling_prices_and_negative_prices(
@@ -433,6 +449,28 @@ async def test_a_live_plan_without_recorded_prices_says_so(
     assert shown["Live plan"] == "not comparable"
     with pytest.raises(ServiceValidationError, match="live prices"):
         await house.call("hecs.what_if", battery_kwh=20)
+
+
+@pytest.mark.parametrize(
+    ("rate", "shown", "saving"),
+    [
+        (0.295, "Test plan", 1.2),  # more than 1.00, but under 2 % of the cost
+        (0.29, "Cheaper", 2.4),  # more than both
+    ],
+)
+async def test_another_plan_must_be_clearly_cheaper(
+    house: House, rate: float, shown: str, saving: float
+) -> None:
+    other = part(
+        "plan", "p1", "Cheaper", {**FLAT, "plan_name": "Cheaper", "base_rate": rate}
+    )
+    await house.start({"plan": FLAT}, [other])
+    remember(house, 10, None)
+    house.hub.forget_bills()
+    await house.tick()
+    assert house.state("sensor", "cheapest_plan") == shown
+    attrs = house.attributes("sensor", "cheapest_plan")
+    assert attrs["switch_would_save"] == pytest.approx(saving, abs=0.05)
 
 
 async def test_another_live_plan_cannot_be_compared(house: House) -> None:

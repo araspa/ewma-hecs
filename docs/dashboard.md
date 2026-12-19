@@ -88,7 +88,7 @@ Every number is an ordinary entity, so any card works. Useful ones to start with
 | **Plan** | A picture entity card |
 | **Cost today** and **Saved today** | Tiles |
 | **Power is cheap now** | A coloured tile or a light in the kitchen |
-| **Battery runs low at** | A tile. It is unknown when the battery lasts, which is good news. |
+| **Battery runs low at** | A tile. It is unknown when the battery lasts, which is good news. The battery reaching its reserve while power is at its cheapest does not count: on a time of use plan that is the plan buying cheap power on purpose. |
 | **Review of yesterday** | A markdown card. One sentence on how the plan did, with the AI's note in its attributes if you use one. Only with a home battery, like the plan score. |
 | **Plan score yesterday** | A gauge from 0 to 100 |
 | **Mode** | *Learning*, *Ready for control* or *In control*. Its attributes say how many days are left. |

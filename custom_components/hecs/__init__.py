@@ -104,5 +104,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> Non
             hass, 1, f"{DOMAIN}.{entry.entry_id}{suffix}"
         )
         await store.async_remove()
-    for key in ("sums", "battery_sign", "inverter"):
+    for key in ("sums", "battery_sign", "inverter", "export_limit"):
         ir.async_delete_issue(hass, DOMAIN, key)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.recorder import get_instance
@@ -137,6 +138,7 @@ async def async_backfill(hub: HecsCoordinator) -> int:
         return 0
     # Imported here so that HECS also runs without the recorder.
     from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        get_metadata,
         statistics_during_period,
     )
 
@@ -165,6 +167,15 @@ async def async_backfill(hub: HecsCoordinator) -> int:
     ]
     ids.update(ev_ids, flex_ids)
 
+    # A power statistic with no unit is in W, as a live reading with no unit is.
+    # The recorder cannot convert it, so it comes back as it was kept.
+    powers = ids - {options.get(CONF_BATTERY_SOC), options.get(CONF_OUTDOOR)}
+    meta = await get_instance(hass).async_add_executor_job(
+        partial(get_metadata, hass, statistic_ids=powers)
+    )
+    in_watts = {
+        name for name, (_, data) in meta.items() if not data.get("unit_of_measurement")
+    }
     end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
     found = await get_instance(hass).async_add_executor_job(
         statistics_during_period,
@@ -178,7 +189,7 @@ async def async_backfill(hub: HecsCoordinator) -> int:
     )
     means: Means = {
         str(name): {
-            int(row["start"]): float(mean)
+            int(row["start"]): float(mean) / (1000 if name in in_watts else 1)
             for row in rows
             if (mean := row.get("mean")) is not None
         }

@@ -9,6 +9,7 @@ import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.template import Template
 
 from custom_components.hecs.core.ledger import HourRow
 
@@ -263,6 +264,43 @@ async def test_dashboard_shows_what_matters_first(house: House) -> None:
     assert len(set(headings)) == len(headings)
     titles = [c.get("title") or c.get("card", {}).get("title") for c in card["cards"]]
     assert titles[1:4] == ["Control", "Where the power is going", "Now"]
+
+
+STAGES = [
+    ("learning", "watching and learning"),
+    ("ready", "Turn on **Control** when you are ready"),
+    ("control", "Turn off **Control** to take it back"),
+    ("watching", "HECS only watches"),
+    ("unavailable", "HECS is not reporting right now"),
+]
+
+
+@pytest.mark.parametrize(("stage", "words"), STAGES)
+async def test_the_card_says_what_each_stage_means(
+    hass: HomeAssistant, house: House, stage: str, words: str
+) -> None:
+    await house.start()
+    card = yaml.safe_load((await house.call("hecs.get_control_card"))["yaml"])
+    hass.states.async_set(house.entity("sensor", "stage"), stage, {"days_to_go": 3})
+    text = Template(card["cards"][0]["content"], hass).async_render(parse_result=False)
+    assert words in text
+    assert [w for s, w in STAGES if s != stage and w in text] == []
+
+
+async def test_the_card_leaves_out_what_the_house_no_longer_has(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The registry keeps old battery rows. The card and the page do not show them."""
+    entry = await house.start()
+    reserve = house.entity("number", "reserve")
+    assert reserve in (await house.call("hecs.get_control_card"))["yaml"]
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "has_battery": False}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert er.async_get(hass).async_get(reserve)  # still in the registry
+    assert reserve not in (await house.call("hecs.get_control_card"))["yaml"]
+    assert reserve not in (await house.call("hecs.get_dashboard"))["yaml"]
 
 
 async def test_actions_without_a_running_house(

@@ -183,6 +183,23 @@ async def test_watch_only_never_touches_the_car(house: House, car: Charger) -> N
         await house.call("button.press", house.entity("button", "car_charge_now"))
 
 
+async def test_watch_only_says_it_is_only_watching(house: House, car: Charger) -> None:
+    """In Watch only the status says so, and what HECS would have done."""
+    house.pv = 5.0
+    house.freezer.move_to(at("2026-06-10T11:00"))
+    parts = [part("car", "car", "Test car", CAR)]
+    await house.start({"plan": FLAT, "watch_only": True}, parts)
+    house.calls.clear()
+    await house.minutes(5)
+    assert car.said() == []
+    status = house.state("sensor", "car_car_status")
+    assert status == "Watching only: spare sun could charge it now"
+    car.plugged = False
+    await house.minutes(2)
+    assert house.state("sensor", "car_car_status") == "Watching only: not plugged in"
+    assert car.said() == []
+
+
 async def test_off_leaves_a_charge_it_did_not_start(house: House, car: Charger) -> None:
     await begin(house, "2026-06-10T11:00", "off")
     await house.call("input_boolean.turn_on", SWITCH)

@@ -110,6 +110,9 @@ class Ledger:
     keep_hours: int = 24 * 400
     rows: dict[int, HourRow] = field(default_factory=dict)
     last: Snapshot | None = None
+    # Seconds of each open hour that had a price worth keeping. Not saved: after a
+    # restart in the middle of such an hour, the whole hour so far is used instead.
+    kept_s: dict[int, float] = field(default_factory=dict, repr=False)
 
     def add(self, snap: Snapshot) -> list[HourRow]:
         """Add a reading. Returns hours that have just closed."""
@@ -151,7 +154,11 @@ class Ledger:
             if not b.usual:
                 row.unusual_s += seconds
             if a.keep_price:
-                share = seconds / (row.seconds + seconds)
+                # The average covers only the time the price was kept, not the hour.
+                so_far = row.seconds if row.price_in is not None else 0.0
+                kept = self.kept_s.get(hour, so_far)
+                self.kept_s[hour] = kept + seconds
+                share = seconds / (kept + seconds)
                 old_in = a.price_in if row.price_in is None else row.price_in
                 old_out = a.price_out if row.price_out is None else row.price_out
                 row.price_in = old_in + (a.price_in - old_in) * share
@@ -163,6 +170,7 @@ class Ledger:
         oldest = newest - self.keep_hours * 3600
         for ts in [ts for ts in self.rows if ts < oldest]:
             del self.rows[ts]
+        self.kept_s = {h: s for h, s in self.kept_s.items() if h >= newest - 3600}
 
     def between(self, start: float, end: float) -> list[HourRow]:
         """Rows whose hour starts in start <= ts < end, oldest first."""

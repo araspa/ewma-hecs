@@ -113,6 +113,32 @@ async def test_selling_stays_under_the_export_limit(house: House, sky: Any) -> N
     assert sold >= 1500
 
 
+async def test_selling_stays_under_a_lower_sensor_limit(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """Flexible exports: the limit the sensor gives now caps what the battery sells."""
+    house.soc = 100
+    house.pv, house.load = 2.0, 1.0
+    plan = {**FLAT, "export_rate": 2.0, "base_rate": 0.1}
+    house.freezer.move_to(at("2026-06-10T12:00:10"))
+    hass.states.async_set("sensor.dynamic_export", "2", {"unit_of_measurement": "kW"})
+    await house.add_inverter()
+    await house.start(
+        {
+            **FRONIUS,
+            "plan": plan,
+            "export_limit": 5,
+            "export_limit_entity": "sensor.dynamic_export",
+        }
+    )
+    await house.control()
+    await house.call("switch.turn_on", house.entity("switch", "battery_export"))
+    await house.minutes(8)
+    assert house.mode == SELLING
+    sold = float(house.hass.states.get(DISCHARGE_POWER).state)
+    assert sold + (house.pv - house.load) * 1000 <= 2000
+
+
 async def test_no_grid_charging_when_it_is_switched_off(house: House, sky: Any) -> None:
     sky.peak = 0
     house.soc = 15
@@ -204,6 +230,28 @@ async def test_the_reserve_is_kept(house: House, sky: Any) -> None:
     await house.tick(60, seconds=120)
     assert house.soc >= 38.5
     assert house.mode == HOLDING
+
+
+async def test_the_reserve_in_the_cheap_night_is_not_running_low(
+    house: House, sky: Any
+) -> None:
+    """On time of use the plan may empty the battery while power is cheapest."""
+    house.soc = 11
+    await house.start({"plan": TOU})
+    await house.call("switch.turn_off", house.entity("switch", "grid_charging"))
+    await house.tick()
+    hub = house.hub
+    slots = hub.data.plan.slots
+    floor = max(hub.reserve_soc, hub.battery_spec().min_soc) + 1
+    cheapest = min(s.buy for s in slots)
+    # At the reserve now, in the cheapest power of the day: that is the plan working.
+    assert slots[0].soc <= floor
+    assert slots[0].buy == pytest.approx(cheapest)
+    low = hub.data.runs_low_at
+    assert low != slots[0].start
+    if low is not None:
+        when = next(s for s in slots if s.start == low)
+        assert when.buy > cheapest * 1.15 + 0.005
 
 
 # ------------------------------------------------------------------- faults

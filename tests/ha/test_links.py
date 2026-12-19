@@ -193,6 +193,20 @@ async def test_sleeping_solar_does_not_hide_the_battery(
     assert "asleep" in pair.problem
 
 
+async def test_a_silent_inverter_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A timeout has no words of its own, so Health still says what happened."""
+    slow = Pretend()
+    slow.reading = TimeoutError()
+
+    async def open_link(config: LinkConfig) -> Link:
+        return slow
+
+    monkeypatch.setattr(links, "open_link", open_link)
+    one = Links({"links": [SAVED]})
+    assert await one.async_read() is None
+    assert one.problem.endswith("did not answer: it took too long")
+
+
 def test_must_be_able_to_go_back() -> None:
     """An inverter that can not be put back to normal is not controlled."""
     assert Links({"links": [SAVED]}).can("charge")

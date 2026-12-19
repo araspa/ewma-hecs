@@ -267,14 +267,18 @@ async def test_without_a_phone_it_stays_in_home_assistant(
     assert "sun today" in notes(hass)["hecs_message"]
 
 
+@pytest.mark.parametrize("error", [HomeAssistantError, ValueError, KeyError])
 async def test_notify_entities_and_a_dead_phone(
-    hass: HomeAssistant, house: House, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant,
+    house: House,
+    caplog: pytest.LogCaptureFixture,
+    error: type[Exception],
 ) -> None:
-    """One phone that fails must not keep the message from the other."""
+    """One phone that fails, in any way, must not keep the message from the other."""
     got: list[Any] = []
 
     async def dead(_call: ServiceCall) -> None:
-        raise HomeAssistantError("Phone is off")
+        raise error("Phone is off")
 
     async def send(call: ServiceCall) -> None:
         got.append((call.data["entity_id"], call.data["title"]))

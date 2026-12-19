@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.const import DOMAIN
@@ -166,6 +168,51 @@ async def test_a_sensor_can_set_the_export_limit(
     assert house.hub.limits().export_kw == 5.0  # the fixed number still caps it
     hass.states.async_set("sensor.dynamic_export", "unavailable")
     assert house.hub.limits().export_kw == 5.0
+
+
+async def test_a_sensor_limit_alone_can_hold_the_panels_back(
+    hass: HomeAssistant, house: House
+) -> None:
+    """With no fixed limit, the sensor's limit still counts as a limit."""
+    hass.states.async_set("sensor.dynamic_export", "1.5", {"unit_of_measurement": "kW"})
+    await house.start({"export_limit_entity": "sensor.dynamic_export"})
+    hub = house.hub
+    meters = replace(hub.data.meters, pv=4.0, soc=100.0, grid_out=1.45)
+    assert hub._throttled(meters)
+    hass.states.async_set("sensor.dynamic_export", "5", {"unit_of_measurement": "kW"})
+    assert not hub._throttled(meters)
+
+
+async def test_an_export_limit_in_percent_is_left_out(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A percentage could mean anything. The fixed limit is used and Repairs says why."""
+    hass.states.async_set("sensor.dynamic_export", "50", {"unit_of_measurement": "%"})
+    await house.start(
+        {"export_limit": 5.0, "export_limit_entity": "sensor.dynamic_export"}
+    )
+    await house.tick()
+    assert house.hub.limits().export_kw == 5.0
+    assert "not W, kW or MW" in house.hub.data.problems["export_limit"]
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "export_limit")
+    assert issue is not None
+    assert issue.translation_key == "export_limit"
+    hass.states.async_set("sensor.dynamic_export", "2", {"unit_of_measurement": "kW"})
+    await house.tick()
+    assert house.hub.limits().export_kw == 2.0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "export_limit") is None
+
+
+async def test_a_lowest_level_of_zero_is_kept(house: House) -> None:
+    """0 % is a real choice, not a blank that falls back to 10 %."""
+    await house.start({"min_soc": 0})
+    hub = house.hub
+    assert hub.min_soc == 0.0
+    assert hub.battery_spec().min_soc == 0.0
+    assert hub.reserve_soc == 5.0
+    reserve = house.hass.states.get(house.entity("number", "reserve"))
+    assert reserve is not None
+    assert reserve.attributes["min"] == 5.0
 
 
 async def test_backup_time_and_week_attributes(

@@ -488,6 +488,14 @@ async def test_price_mistakes(hass: HomeAssistant, place: str) -> None:
     assert plan["windows"][1]["months"] == [12, 1]
 
 
+async def test_a_small_negative_price_in_cents(hass: HomeAssistant, place: str) -> None:
+    """Being paid half a cent to send power out is a real price, not a typo."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="own", price_unit="small")
+    await walk.answer("plan_rates", base_rate=31, export_rate=-0.5)
+    assert walk.step == "plan_window"
+
+
 async def test_price_in_the_wrong_unit(hass: HomeAssistant, place: str) -> None:
     """Thirty-one dollars for a kWh is not right."""
     walk = await to_plan(hass)
@@ -920,6 +928,49 @@ async def test_settings_keep_the_plan(
     await walk.answer("plan_window")
     await walk.answer("plan_window")
     assert entry.options["plan"] == {**TOU, "price_unit": "small"}
+
+
+async def _bare_windows(walk: Walk, count: int) -> None:
+    """Answer each period with only the fields that must be there, as an app might."""
+    for _ in range(count):
+        given = walk.offered()
+        await walk._go({k: given[k] for k in ("name", "rate", "start", "end")})
+
+
+async def test_a_period_left_alone_keeps_its_direction(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A buyback period stays an export one when the form leaves it out."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="synergy_ev", price_unit="small")
+    await walk.answer("plan_rates")
+    await _bare_windows(walk, 4)
+    await walk.answer("house")
+    await walk.answer("alerts")
+    windows = walk.done["plan"]["windows"]
+    assert windows[-1]["name"] == "Evening buyback"
+    assert windows[-1]["direction"] == "export"
+
+
+async def test_settings_keep_a_period_left_alone(
+    hass: HomeAssistant, place: str
+) -> None:
+    """The same in the settings, for the days as well as the direction."""
+    sold = {
+        **TOU["windows"][1],
+        "name": "Buyback",
+        "days": "weekdays",
+        "direction": "export",
+    }
+    plan = {**TOU, "windows": [TOU["windows"][0], sold]}
+    entry = MockConfigEntry(domain=DOMAIN, options={**BASE, "plan": plan})
+    entry.add_to_hass(hass)
+    walk = await (await settings(hass, entry)).choose("init", "plan")
+    await walk.answer("plan")
+    await walk.answer("plan_rates")
+    await _bare_windows(walk, 2)
+    saved = entry.options["plan"]["windows"][1]
+    assert (saved["days"], saved["direction"]) == ("weekdays", "export")
 
 
 # ------------------------------------------- cars, loads, appliances, plans

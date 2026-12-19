@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
+
+from .const import DOMAIN
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -112,13 +115,23 @@ def _summary(ids: dict[str, str]) -> str:
 
 
 def _ids(hub: HecsCoordinator) -> dict[str, str]:
-    """The entities this house really has, by their key. Nothing else is shown."""
+    """The entities this house really has, by their key. Nothing else is shown.
+
+    The registry keeps entities a house no longer has, such as the battery rows
+    after the battery was taken out. Only the ones HECS still provides count.
+    """
     entry_id = hub.config_entry.entry_id
     registry = er.async_get(hub.hass)
+    live = {
+        entity_id
+        for platform in entity_platform.async_get_platforms(hub.hass, DOMAIN)
+        if platform.config_entry and platform.config_entry.entry_id == entry_id
+        for entity_id in platform.entities
+    }
     return {
         e.unique_id.removeprefix(f"{entry_id}_"): e.entity_id
         for e in er.async_entries_for_config_entry(registry, entry_id)
-        if e.disabled_by is None
+        if e.disabled_by is None and e.entity_id in live
     }
 
 
@@ -131,8 +144,12 @@ HECS is watching and learning, and changes nothing.
 {{% else %}}It has learned enough, but something needs your attention first.{{% endif %}}
 {{% elif is_state('{stage}', 'ready') %}}
 HECS knows this house well enough. Turn on **Control** when you are ready.
-{{% else %}}
+{{% elif is_state('{stage}', 'control') %}}
 HECS is running the house. Turn off **Control** to take it back.
+{{% elif is_state('{stage}', 'watching') %}}
+HECS only watches. Something else runs the house, and HECS never takes control.
+{{% else %}}
+HECS is not reporting right now.
 {{% endif %}}
 """
 

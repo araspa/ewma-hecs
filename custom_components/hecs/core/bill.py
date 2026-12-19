@@ -122,6 +122,8 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
     """
     rate_most, day_most = (2.0, 5.0) if cents else (None, None)
     base = _money(answer.get("base_rate"), rate_most)
+    # Prices as given, to tell later which unit the export price was given in.
+    given = [_money(answer.get("base_rate"), None)]
     periods = answer.get("periods")
     if isinstance(periods, str):
         try:
@@ -132,11 +134,15 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
     for item in periods if isinstance(periods, list) else []:
         if not isinstance(item, Mapping):
             continue
-        rate = _money(item.get("rate"), rate_most)
+        export = item.get("direction") == "export"
+        # An export price is put in whole units below, once the import side is known.
+        rate = _money(item.get("rate"), None if export else rate_most)
         start, end = _clock(item.get("start")), _clock(item.get("end"))
         if rate is None or start is None or end is None or start == end:
             continue
         days = item.get("days")
+        if not export:
+            given.append(_money(item.get("rate"), None))
         windows.append(
             {
                 "name": str(item.get("name") or "Period")[:40],
@@ -145,9 +151,7 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
                 "end": end,
                 "days": days if days in DAY_GROUPS else "all",
                 "months": [],
-                "direction": "export"
-                if item.get("direction") == "export"
-                else "import",
+                "direction": "export" if export else "import",
             }
         )
     bought = [w["rate"] for w in windows if w["direction"] == "import"]
@@ -155,11 +159,32 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
         if not bought:
             return None
         base = max(bought)
+    # Power is never sold for more than it is bought. So an export price above the
+    # dearest import price, or given when every import price was in cents, is in
+    # cents too, however small: 1.5 for selling is 1.5 cents.
+    known = [g for g in given if g]
+    most = rate_most or 0.0
+    in_cents = bool(known) and all(abs(g) > most for g in known)
+    dearest = max([base, *bought])
+
+    def sold(value: Any) -> float | None:
+        number = _money(value, None)
+        if (
+            number is not None
+            and rate_most is not None
+            and (in_cents or abs(number) > dearest)
+        ):
+            number = round(number / 100, 6)
+        return number
+
+    for window in windows:
+        if window["direction"] == "export":
+            window["rate"] = sold(window["rate"])
     return {
         "plan_type": "tou" if windows else "flat",
         "plan_name": str(answer.get("plan_name") or "My plan")[:60],
         "base_rate": base,
-        "export_rate": _money(answer.get("export_rate"), rate_most) or 0.0,
+        "export_rate": sold(answer.get("export_rate")) or 0.0,
         "supply": abs(_money(answer.get("supply"), day_most) or 0.0),
         "windows": windows[:MAX_PERIODS],
     }

@@ -14,9 +14,11 @@ from custom_components.hecs.core.planner import (
     Job,
     Limits,
     Plan,
+    PlanSlot,
     Slot,
     caution,
     plan_battery,
+    runs_low_at,
     schedule,
     spare_energy,
     step,
@@ -236,6 +238,49 @@ def test_job_reports_what_did_not_fit():
     slots = day(hours=2)
     bookings, _ = schedule([Job("car", 2, 50)], slots, [0.0] * 4)
     assert bookings[0].short == pytest.approx(46)
+
+
+def test_a_deadline_inside_a_slot_books_only_the_time_before_it():
+    slots = day(hours=2, start_hour=6)[:4]  # 06:00 to 08:00, cheapest from 07:00
+    slots[2] = replace(slots[2], buy=0.05)
+    latest = slots[2].start + timedelta(minutes=15)
+    bookings, total = schedule([Job("wash", 2.0, 2.0, latest=latest)], slots, [0.0] * 4)
+    assert total[2] == pytest.approx(0.5)  # 2 kW for the 15 minutes left
+    assert total[3] == 0.0
+    assert bookings[0].short == pytest.approx(0.0)
+
+
+def _plan(points: list[tuple[float, float]]) -> Plan:
+    """A plan from (soc at the end of the slot, price to buy) pairs."""
+    return Plan(
+        slots=[
+            PlanSlot(
+                START + timedelta(minutes=30 * i),
+                0.5,
+                SELF_USE,
+                0.0,
+                soc,
+                0.0,
+                0.5,
+                0.0,
+                0.0,
+                0.0,
+                buy,
+                0.0,
+            )
+            for i, (soc, buy) in enumerate(points)
+        ]
+    )
+
+
+def test_reaching_the_reserve_on_the_cheapest_power_is_not_running_low():
+    planned = _plan([(50, 0.30), (20, 0.30), (11, 0.08), (11, 0.08), (40, 0.08)])
+    assert runs_low_at(planned, 11) is None
+    flat = _plan([(50, 0.30), (11, 0.30), (11, 0.30)])
+    assert runs_low_at(flat, 11) == flat.slots[1].start
+    dear = _plan([(50, 0.08), (11, 0.08), (11, 0.55), (30, 0.08)])
+    assert runs_low_at(dear, 11) == dear.slots[2].start
+    assert runs_low_at(Plan(), 11) is None
 
 
 def test_spare_energy_ignores_battery_exports():

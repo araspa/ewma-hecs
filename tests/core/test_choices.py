@@ -1,6 +1,7 @@
 """Five-minute prices, who ran the battery, and plans compared with the battery re-timed."""
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -52,6 +53,40 @@ def test_an_event_inside_a_slot_counts_for_its_minutes():
         "Plan", 0.30, events=[(minutes(10), minutes(20), 0.0)], dynamic_import=[]
     )
     assert tariff.import_over(minutes(0), minutes(30)) == pytest.approx(0.20)
+
+
+LOCAL = ZoneInfo("Australia/Perth")
+
+
+def test_a_slot_across_a_window_edge_pays_both_prices():
+    start = datetime(2026, 6, 10, 14, 45, tzinfo=LOCAL)
+    end = start + timedelta(minutes=30)
+    peak = Tariff("Plan", 0.30, [Window("Peak", 0.60, 900, 1260)])
+    assert peak.import_over(start, end) == pytest.approx(0.45)
+    selling = Tariff(
+        "Plan", 0.30, export_rate=0.02, export_windows=[Window("Dusk", 0.1, 900, 960)]
+    )
+    assert selling.export_over(start, end) == pytest.approx(0.06)
+    # Midnight starts a new day, which can change the price on its own.
+    weekend = Tariff("Plan", 0.30, [Window("Weekend", 0.1, 0, 0, days="weekends")])
+    friday = datetime(2026, 6, 12, 23, 45, tzinfo=LOCAL)
+    later = friday + timedelta(minutes=30)
+    assert weekend.import_over(friday, later) == pytest.approx(0.2)
+
+
+def test_live_prices_in_utc_leave_the_windows_on_the_local_clock():
+    start = datetime(2026, 6, 10, 15, 0, tzinfo=LOCAL)  # 07:00 in UTC
+    spot = (
+        datetime(2026, 6, 10, 7, 15, tzinfo=UTC),
+        datetime(2026, 6, 10, 7, 20, tzinfo=UTC),
+        0.10,
+    )
+    tariff = Tariff(
+        "Plan", 0.30, [Window("Peak", 0.50, 900, 1260)], dynamic_import=[spot]
+    )
+    assert tariff.import_over(start, start + timedelta(minutes=30)) == pytest.approx(
+        (15 * 0.5 + 5 * 0.1 + 10 * 0.5) / 30
+    )
 
 
 def test_records_say_who_ran_the_battery():

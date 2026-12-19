@@ -121,6 +121,45 @@ async def test_forecasters_are_scored_against_the_day(
     assert float(house.state("sensor", "solar_tomorrow")) < before * 0.95
 
 
+async def test_the_forecast_is_scored_over_the_same_hours(house: House) -> None:
+    """A day with a gap is compared with last week over the hours both days have."""
+    await house.start()
+    hub = house.hub
+    for back in range(14, 6, -1):  # eight full days, the last a Wednesday
+        day = date(2026, 6, 10) - timedelta(days=back)
+        hub.learn_day(day, saved_day(day, load=1.0, grid_in=1.0))
+    assert hub.load_model.days_learned >= 7
+    gap = saved_day(date(2026, 6, 10), load=1.0, grid_in=1.0)[:-3]
+    hub.learn_day(date(2026, 6, 10), gap)
+    # Same use in the same hours as last Wednesday: last week's guess was exact.
+    assert hub.load_skill.simple.n == 1
+    assert hub.load_skill.simple.value == pytest.approx(0.0)
+
+
+async def test_the_day_so_far_waits_for_the_afternoon(house: House) -> None:
+    """The in-day correction is only used on days like those it was tested on."""
+    house.freezer.move_to(at("2026-06-10T12:30"))
+    await house.start()
+    hub = house.hub
+    rows = saved_day(date(2026, 6, 10), load=4.0, grid_in=4.0)
+    for row in rows[:13]:
+        hub.ledger.rows[row.ts] = row
+    assert hub._today_ratio(at("2026-06-10T12:30").timestamp()) == 1.0
+    afternoon = at("2026-06-10T13:30").timestamp()
+    assert hub._today_ratio(afternoon) != 1.0
+    for row in rows[:4]:  # nine morning hours are too few
+        del hub.ledger.rows[row.ts]
+    assert hub._today_ratio(afternoon) == 1.0
+
+
+async def test_old_holiday_answers_are_dropped(house: House) -> None:
+    await house.start()
+    hub = house.hub
+    hub.holidays = {date(2026, 1, 1): True, date(2026, 6, 9): False}
+    await hub._refresh_holidays(date(2026, 6, 10))
+    assert hub.holidays == {date(2026, 6, 9): False}
+
+
 # -------------------------------------------------------------- persistence
 
 

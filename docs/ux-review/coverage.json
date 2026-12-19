@@ -718,6 +718,16 @@
    "notes": ""
   },
   {
+   "id": "issue:export_limit",
+   "kind": "repair",
+   "source": "translations/en.json issues.export_limit",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_hindsight.py::test_an_export_limit_in_percent_is_left_out"
+   ],
+   "notes": ""
+  },
+  {
    "id": "issue:inverter",
    "kind": "repair",
    "source": "translations/en.json issues.inverter",

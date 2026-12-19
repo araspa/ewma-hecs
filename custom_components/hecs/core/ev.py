@@ -244,8 +244,11 @@ class CarController:
             limit = IMPORT_STOP_S / 2 if hard else IMPORT_STOP_S
             if site.ts - self.short_since >= limit:
                 return self._stop(site, "Stopped: not enough spare sun")
-        if self.spec.adjustable and site.ts - self.changed_at >= CHANGE_WAIT_S:
-            now = self.amps or self.spec.amps(car.kw) or least
+        now = self.amps or self.spec.amps(car.kw) or least
+        if self.spec.adjustable and now > ceiling:
+            # Going down protects the breaker, so it is instant, as in `_run`.
+            self.amps, self.changed_at = ceiling, site.ts
+        elif self.spec.adjustable and site.ts - self.changed_at >= CHANGE_WAIT_S:
             want = max(min(self.spec.amps(spare_kw), ceiling), least)
             # One more amp has to be covered by real spare sun, so it never hunts.
             if want > now and spare_kw < self.spec.kw(now + 1) + 0.1:

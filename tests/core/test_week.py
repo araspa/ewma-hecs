@@ -123,3 +123,25 @@ def test_the_load_forecast_is_scored_against_the_same_day_last_week():
     assert again.value == skill.value
     again.load({"last": {"9": 1.0, "0": "x"}})
     assert "9" not in again.last
+
+
+def test_a_day_with_a_gap_is_compared_over_the_same_hours():
+    """Totals would hold 20 measured hours against last week's 24."""
+    by_hour, by_total = Skill(), Skill()
+    for week in range(10):
+        hours = dict.fromkeys(range(20 if week % 2 else 24), 1.0)
+        by_hour.score(MONDAY, hours, dict(hours))  # the forecast was exact
+        by_total.score(MONDAY, sum(hours.values()), sum(hours.values()))
+    # Both days were the same, so last week's guess was exact too.
+    assert by_hour.simple.value == 0.0
+    assert by_hour.value is None  # nothing to beat, so no score
+    assert by_total.value == 1.0  # the old totals made the forecast look perfect
+    again = Skill()
+    again.load(by_hour.dump())
+    assert again.hours == by_hour.hours
+    # Saved by 1.4: no hours yet, and the next day starts them.
+    older = Skill()
+    older.load({k: v for k, v in by_hour.dump().items() if k != "hours"})
+    assert older.hours == {}
+    older.load({"hours": {"0": {"3": 1.0, "30": 2.0, "4": "x", "5": True}, "9": {}}})
+    assert older.hours == {"0": {"3": 1.0}}
