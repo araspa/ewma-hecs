@@ -247,7 +247,8 @@
           "storm": "Storm warning",
           "import_limit": "Most you may take from the grid",
           "export_limit": "Most you may send to the grid",
-          "alarms": "Smoke and gas alarms"
+          "alarms": "Smoke and gas alarms",
+          "watch_only": "Watch only (monitoring mode)"
         },
         "data_description": {
           "weather": "Used if the built-in forecast is off.",
@@ -258,7 +259,8 @@
           "storm": "While it is on, HECS keeps the battery at the storm reserve.",
           "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
           "export_limit": "Many networks allow 5 kW.",
-          "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
+          "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
+          "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran."
         }
       },
       "alerts": {
@@ -285,11 +287,11 @@
         "title": "Your power plan",
         "description": "The savings come from this, so it is worth getting right. Use your latest bill, not the advertisement. Include tax if you pay it.",
         "data": {
-          "template": "Which plan is closest?",
+          "template": "Who sells you power, and which plan?",
           "price_unit": "How do you type prices?"
         },
         "data_description": {
-          "template": "A starting point. You can change every price and time in it.",
+          "template": "A starting point. You can change every price and time in it. A company with prices that change fills in its own price sensors when its integration is installed.",
           "price_unit": "Pick the one your bill uses."
         }
       },
@@ -317,7 +319,7 @@
           "supply": "Daily charge"
         },
         "data_description": {
-          "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there.",
+          "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there. For Amber, the forecast sensor for general use. If Amber SmartShift or another app runs your battery, let only one of them do it: turn HECS control off, or turn the other one off.",
           "live_export": "The same for power you sell.",
           "live_extra": "Network charges, fees and tax that the sensor leaves out.",
           "base_rate": "Used when the sensor has no price.",
@@ -648,7 +650,8 @@
           "storm": "Storm warning",
           "import_limit": "Most you may take from the grid",
           "export_limit": "Most you may send to the grid",
-          "alarms": "Smoke and gas alarms"
+          "alarms": "Smoke and gas alarms",
+          "watch_only": "Watch only (monitoring mode)"
         },
         "data_description": {
           "weather": "Used if the built-in forecast is off.",
@@ -659,7 +662,8 @@
           "storm": "While it is on, HECS keeps the battery at the storm reserve.",
           "import_limit": "Main breaker in amps times 230, divided by 1000, times 3 for three phases. Go a little lower.",
           "export_limit": "Many networks allow 5 kW.",
-          "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
+          "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
+          "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran."
         }
       },
       "alerts": {
@@ -686,11 +690,11 @@
         "title": "Your power plan",
         "description": "The savings come from this, so it is worth getting right. Use your latest bill, not the advertisement. Include tax if you pay it.",
         "data": {
-          "template": "Which plan is closest?",
+          "template": "Who sells you power, and which plan?",
           "price_unit": "How do you type prices?"
         },
         "data_description": {
-          "template": "A starting point. You can change every price and time in it.",
+          "template": "A starting point. You can change every price and time in it. A company with prices that change fills in its own price sensors when its integration is installed.",
           "price_unit": "Pick the one your bill uses."
         }
       },
@@ -718,7 +722,7 @@
           "supply": "Daily charge"
         },
         "data_description": {
-          "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there.",
+          "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there. For Amber, the forecast sensor for general use. If Amber SmartShift or another app runs your battery, let only one of them do it: turn HECS control off, or turn the other one off.",
           "live_export": "The same for power you sell.",
           "live_extra": "Network charges, fees and tax that the sensor leaves out.",
           "base_rate": "Used when the sensor has no price.",
@@ -1085,10 +1089,14 @@
         "synergy_ev": "Synergy EV Add-On (Western Australia)",
         "synergy_midday": "Synergy Midday Saver (Western Australia)",
         "synergy_a1": "Synergy Home Plan A1 (Western Australia)",
+        "amber": "Amber Electric: prices every 5 minutes (not in Western Australia)",
         "octopus_go": "Octopus Go (UK)",
         "octopus_intelligent_go": "Intelligent Octopus Go (UK)",
         "octopus_cosy": "Cosy Octopus (UK)",
-        "octopus_flux": "Octopus Flux (UK)"
+        "octopus_flux": "Octopus Flux (UK)",
+        "octopus_agile": "Agile Octopus: prices every half hour (UK)",
+        "tibber": "Tibber: prices every hour or quarter hour",
+        "nordpool": "Nord Pool spot price (Nordic and Baltic countries)"
       }
     },
     "price_unit": {
@@ -1302,6 +1310,12 @@
       "cheapest_plan": {
         "name": "Cheapest power plan",
         "state_attributes": {
+          "added_by_hecs": {
+            "name": "Plans added by HECS"
+          },
+          "battery_retimed_best_case": {
+            "name": "Best case with the battery timed for each plan"
+          },
           "last_30_days": {
             "name": "Cost over the last 30 days"
           }
@@ -1443,6 +1457,18 @@
           },
           "score_over_days_judged": {
             "name": "Score over the days judged"
+          },
+          "score_when_hecs_ran": {
+            "name": "Score on days HECS ran the battery"
+          },
+          "days_hecs_ran": {
+            "name": "Days HECS ran the battery"
+          },
+          "score_when_others_ran": {
+            "name": "Score on days something else ran it"
+          },
+          "days_others_ran": {
+            "name": "Days something else ran it"
           }
         }
       },
@@ -1651,7 +1677,8 @@
         "state": {
           "learning": "Learning",
           "ready": "Ready for control",
-          "control": "In control"
+          "control": "In control",
+          "watching": "Watching only"
         },
         "state_attributes": {
           "days_to_go": {

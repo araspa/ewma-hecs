@@ -151,7 +151,10 @@ See [inverters](inverters.md).
 **Why:** this is what the savings come from, so it is worth getting right. Look at the bill, not
 at the advertisement. Prices should include tax if you pay it.
 
-**Which plan is closest?** Pick the nearest template. You can change everything in it.
+**Who sells you power, and which plan?** Pick your company and plan, or the nearest template.
+You can change everything in it. For Amber, Agile Octopus, Tibber and Nord Pool, HECS fills in the
+price sensors when that integration is already installed. See
+[power plans](power-plans.md#companies-with-prices-that-change).
 
 **Read it from my bill, with an AI.** If Home Assistant has an AI Task entity, you can paste the text of a
 bill or of the plan's price page instead. HECS sends only the price lines, fills in the plan, and
@@ -213,6 +216,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Smoke and gas alarms** | Yes/no sensors. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not pushed through the house. A sensor that is unavailable blocks nothing. |
 | **Most you may take from the grid** | In kW. Your main breaker in amps times 230, divided by 1000, times 3 if you have three phases. A 63 A single-phase breaker is about 14 kW. Go a little lower. |
 | **Most you may send to the grid** | In kW. Many networks allow 5 kW. Your installer's paperwork says. |
+| **Watch only (monitoring mode)** | HECS measures, learns, plans and scores, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. See [how it learns](how-it-learns.md#watch-only-monitoring-mode). |
 
 ## 12. Alerts
 
@@ -262,6 +266,7 @@ The **Mode** sensor tells you where it is:
 | **Learning** | It watches, learns and says what it would do. It counts down the days. |
 | **Ready for control** | 7 days learned, 3 days watched, nothing wrong. Turn on **Control** when you like. |
 | **In control** | **Control** is on |
+| **Watching only** | **Watch only** is on, so **Control** stays off |
 
 The countdown is advice and locks nothing. You can turn **Control** on sooner, and off again at
 any time. [How it learns](how-it-learns.md#learning-mode) has more.

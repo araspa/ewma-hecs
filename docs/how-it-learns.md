@@ -33,12 +33,29 @@ forecasts, makes the plan and tells you what it would do. The **Mode** sensor sh
 | **Learning** | Fewer than 7 days learned, or fewer than 3 days since you installed it, or something is wrong |
 | **Ready for control** | 7 days learned, 3 days watched, and **Health** says all good |
 | **In control** | You turned **Control** on |
+| **Watching only** | **Watch only** is on. See below. |
 
 The 7 days can be done on the first day, because HECS reads up to 60 days of history from Home
 Assistant when it starts. The 3 days are for you, to read the plan and see whether you agree.
 
 Nothing is locked. Turn **Control** on sooner if you like. Turn it off and HECS lets go of the
 battery at once and goes back to advising.
+
+### Watch only (monitoring mode)
+
+Learning mode ends when you turn on **Control**. **Watch only** never ends. Turn it on under
+*Your house* when something else runs the battery, such as Amber SmartShift or the battery's own
+app. Then:
+
+- **Control** cannot be turned on. HECS says why if you try.
+- The **Mode** sensor says *Watching only*.
+- Everything else goes on: learning, the plan, the advice, the nightly score and the plan
+  comparison.
+
+The **Plan score yesterday** sensor keeps two averages: `score_when_hecs_ran` with
+`days_hecs_ran`, and `score_when_others_ran` with `days_others_ran`. A day counts for HECS only
+if **Control** was on when the day began and still on when it was scored. So you can run SmartShift for a month, HECS for a month, and
+compare the two scores.
 
 ## What it learns
 

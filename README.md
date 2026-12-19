@@ -237,7 +237,8 @@ Most of the code exists because something went wrong once. These lessons are bui
 - Today's and this month's cost, and what the solar and battery saved
 - How far you were from a perfect month
 - "What if I had a bigger battery?" and "Would another plan be cheaper?", answered from your
-  own history
+  own history. With a battery it also shows what each plan could cost with the battery timed
+  for that plan, and in Perth the Synergy plans are compared without you adding them.
 - What each appliance run cost
 
 **An AI, if you want one**
@@ -256,6 +257,9 @@ Most of the code exists because something went wrong once. These lessons are bui
 **Being useful**
 
 - Starts in learning mode and tells you when it is ready
+- **Watch only** (monitoring mode) if Amber SmartShift or another app runs the battery: HECS
+  plans and scores every day without taking control, and keeps the scores apart so you can
+  compare
 - Says what it is doing and why, in one sentence
 - Builds an Energy dashboard and a control card for you, using only built-in cards
 - Shows where the power is going right now, flow by flow
@@ -413,7 +417,8 @@ for you. [More in loads](docs/loads.md#only-an-energy-meter).
 | Your own time-of-use plan | You type them | You type them |
 | Peak and off-peak | A starting point | You type them |
 | Free midday power (Australian Solar Sharer plans) | Yes, check your state | The free hours |
-| Live prices (Amber, Octopus, Nord Pool, ENTSO-e and others) | From a sensor | From a sensor |
+| Amber Electric, Agile Octopus, Tibber, Nord Pool | From the company's integration, filled in for you | Live, every 5 minutes for Amber |
+| Live prices (ENTSO-e, Localvolts and others) | From a sensor | From a sensor |
 | Synergy EV Add-On, Midday Saver, Home Plan A1 (Western Australia) | Yes | **Yes, checked against a real bill** |
 | Octopus Go, Intelligent Go, Cosy, Flux (UK) | Yes | You type them |
 

@@ -23,6 +23,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hecs import config_flow
@@ -548,6 +549,50 @@ async def test_live_prices(hass: HomeAssistant, place: str) -> None:
     assert plan["live_extra"] == pytest.approx(0.02)
 
 
+async def test_a_company_fills_in_its_own_sensors(
+    hass: HomeAssistant, place: str
+) -> None:
+    """Amber's integration is installed: it is offered first, with its sensors."""
+    amber = MockConfigEntry(domain="amberelectric", title="Amber")
+    amber.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for unique_id, name in (
+        ("01SITE-forecasts-general", "general_forecast"),
+        ("01SITE-forecasts-feed_in", "feed_in_forecast"),
+        ("01SITE-current-general", "general_price"),
+    ):
+        registry.async_get_or_create(
+            "sensor",
+            "amberelectric",
+            unique_id,
+            suggested_object_id=name,
+            config_entry=amber,
+        )
+    walk = await to_plan(hass)
+    assert walk.offered()["template"] == "amber"
+    await walk.answer("plan", price_unit="small")
+    shown = walk.offered()
+    assert shown["plan_name"] == "Amber Electric"
+    assert shown["live_import"] == "sensor.general_forecast"
+    assert shown["live_export"] == "sensor.feed_in_forecast"
+    await walk.answer("plan_live", base_rate=30)
+    await walk.answer("house")
+    await walk.answer("alerts")
+    plan = walk.done["plan"]
+    assert plan["plan_type"] == "live"
+    assert plan["live_export"] == "sensor.feed_in_forecast"
+
+
+async def test_a_company_without_its_integration_asks(
+    hass: HomeAssistant, place: str
+) -> None:
+    walk = await to_plan(hass)
+    assert walk.offered()["template"] == "peak_offpeak"
+    await walk.answer("plan", template="octopus_agile", price_unit="small")
+    assert walk.step == "plan_live"
+    assert "live_import" not in walk.offered()
+
+
 async def test_period_can_be_removed(hass: HomeAssistant, place: str) -> None:
     """A template period that the plan does not have."""
     walk = await to_plan(hass)
@@ -826,6 +871,17 @@ async def test_settings_change_one_thing(
     await walk.answer("house", export_limit=5)
     assert walk.result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {**BASE, "export_limit": 5}
+
+
+async def test_watch_only_is_kept_and_off_is_forgotten(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    walk = await (await settings(hass, entry)).choose("init", "house")
+    await walk.answer("house", watch_only=True)
+    assert entry.options == {**BASE, "watch_only": True}
+    walk = await (await settings(hass, entry)).choose("init", "house")
+    await walk.answer("house", watch_only=False)
+    assert entry.options == BASE
 
 
 async def test_settings_meters_show_the_check(

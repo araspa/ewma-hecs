@@ -131,7 +131,8 @@ def trust(days: int, solar_error: float | None, load_error: float | None) -> int
 
 
 LEARNING, READY, IN_CONTROL = "learning", "ready", "control"
-STAGES = [LEARNING, READY, IN_CONTROL]
+WATCHING = "watching"  # monitoring mode: set to never control
+STAGES = [LEARNING, READY, IN_CONTROL, WATCHING]
 LEARN_DAYS = 7  # finished days the house model has seen, history included
 WATCH_DAYS = 3  # days HECS has run here and shown its own plan
 
@@ -143,14 +144,23 @@ def days_to_go(days_learned: int, days_watched: float) -> int:
 
 
 def stage(
-    *, control: bool, days_learned: int, days_watched: float, healthy: bool
+    *,
+    control: bool,
+    days_learned: int,
+    days_watched: float,
+    healthy: bool,
+    watch_only: bool = False,
 ) -> str:
     """Learning, ready for control, or in control.
 
     Learning mode is HECS with control off: it measures, learns and shows what it
     would do, and changes nothing. It is ready when it knows a week of this house,
     has run here for a few days, and has nothing to complain about.
+    Watching is monitoring mode, chosen in the settings: learning that never ends
+    in control, because something else runs the house.
     """
+    if watch_only:
+        return WATCHING
     if control:
         return IN_CONTROL
     if healthy and days_to_go(days_learned, days_watched) == 0:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from itertools import pairwise
 
 DAY_GROUPS: dict[str, frozenset[int]] = {
     "all": frozenset(range(7)),
@@ -115,6 +116,45 @@ class Tariff:
             if window.covers(when, holiday):
                 return window.rate
         return self.export_rate
+
+    def import_over(self, start: datetime, end: datetime) -> float:
+        """Average price to buy from start to end.
+
+        Live prices can change every five minutes, so a half-hour slot is priced by
+        the time each price lasts inside it, not by the price at its first minute.
+        """
+        return self._over(
+            self.import_rate, (self.events, self.dynamic_import), start, end
+        )
+
+    def export_over(self, start: datetime, end: datetime) -> float:
+        """Average price paid for exports from start to end."""
+        return self._over(self.export_price, (self.dynamic_export,), start, end)
+
+    @staticmethod
+    def _over(
+        rate: Callable[[datetime], float],
+        tables: Iterable[Iterable[tuple[datetime, datetime, float]]],
+        start: datetime,
+        end: datetime,
+    ) -> float:
+        cuts = sorted(
+            {
+                start,
+                *(
+                    edge
+                    for table in tables
+                    for row in table
+                    for edge in row[:2]
+                    if start < edge < end
+                ),
+            }
+        )
+        if len(cuts) == 1:
+            return rate(start)
+        cuts.append(end)
+        paid = sum(rate(a) * (b - a).total_seconds() for a, b in pairwise(cuts))
+        return paid / (end - start).total_seconds()
 
     def period_name(self, when: datetime) -> str:
         """Name of the price period in force."""

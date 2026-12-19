@@ -16,15 +16,20 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .prices import Table, parse_table
+from .prices import Table, moment, parse_table
 
 _LOGGER = logging.getLogger(__name__)
 
 EVERY_S = 3600
+# Amber's own integration asks Amber every minute. Reading its answer costs nothing.
+AMBER_EVERY_S = 60
+AMBER_FRESH_S = 900  # older than this, the sensor's own list is trusted again
+AMBER_CHANNELS = ("general", "controlled_load", "feed_in")
 RETRY_S = 600
 WAIT_S = 60  # the other integration may still be starting
 TIMEOUT_S = 30  # the battery must not wait for a slow price service
 NORDPOOL_ZONE = "Europe/Oslo"  # its price day, wherever the house is
+SELLING_WORDS = ("export", "feed", "earn", "sell")
 
 
 @dataclass
@@ -35,15 +40,26 @@ class PriceFeed:
     entity_id: str | None
     table: Table = field(default_factory=list)
     _due: float = 0.0
+    _lead_until: float = 0.0
+
+    def leads(self, now: float) -> bool:
+        """Whether this table beats the price list on the sensor itself.
+
+        Amber's forecast through its action carries Amber's own better guess, so
+        it wins while it is fresh.
+        """
+        return now < self._lead_until
 
     async def async_refresh(self, now: float) -> None:
         """Ask again when it is time. Old prices stay when there is no answer."""
         if not self.entity_id or now < self._due:
             return
         entry = er.async_get(self.hass).async_get(self.entity_id)
-        ask = {"nordpool": self._nordpool, "tibber": self._tibber}.get(
-            entry.platform if entry else ""
-        )
+        ask = {
+            "nordpool": self._nordpool,
+            "tibber": self._tibber,
+            "amberelectric": self._amber,
+        }.get(entry.platform if entry else "")
         if entry is None or ask is None:
             self._due = now + EVERY_S
             return
@@ -66,7 +82,11 @@ class PriceFeed:
             self._due = now + WAIT_S
             return
         self.table = found or self.table
-        self._due = now + (EVERY_S if found else RETRY_S)
+        amber = entry.platform == "amberelectric"
+        if found and amber:
+            self._lead_until = now + AMBER_FRESH_S
+        every = AMBER_EVERY_S if amber else EVERY_S
+        self._due = now + (every if found else min(RETRY_S, every * 5))
 
     async def _ask(self, domain: str, service: str, data: dict[str, Any]) -> Any:
         return await self.hass.services.async_call(
@@ -120,3 +140,130 @@ class PriceFeed:
             device = devices.async_get(entry.device_id) if entry.device_id else None
             homes = {k: v for k, v in homes.items() if device and k == device.name}
         return parse_table(homes)
+
+    async def _amber(self, entry: er.RegistryEntry) -> Table | None:
+        if not self.hass.services.has_service("amberelectric", "get_forecasts"):
+            return None
+        site, channel = amber_site(entry)
+        if channel not in AMBER_CHANNELS:
+            return []
+        answer = await self._ask(
+            "amberelectric",
+            "get_forecasts",
+            {"config_entry_id": entry.config_entry_id, "channel_type": channel},
+        )
+        table: Table = []
+        now_row = self._amber_now(entry, site, channel)
+        if now_row:
+            table.append(now_row)
+        for item in (answer or {}).get("forecasts") or ():
+            start, end = moment(item.get("start_time")), moment(item.get("end_time"))
+            price = item.get("advanced_price_predicted")
+            if not _is_number(price):
+                price = item.get("per_kwh")
+            if start and end and end > start and _is_number(price):
+                table.append((start, end, float(price)))
+        return sorted(table)
+
+    def _amber_now(
+        self, entry: er.RegistryEntry, site: str, channel: str
+    ) -> tuple[Any, Any, float] | None:
+        """The price of the five minutes now, from the site's price sensor.
+
+        The forecast starts with the next five minutes, and the forecast sensor shows
+        that next price, so the price now has to come from the price sensor.
+        """
+        found = amber_entity(self.hass, entry, f"{site}-current-{channel}")
+        state = self.hass.states.get(found) if found else None
+        if state is None:
+            return None
+        try:
+            price = float(state.state)
+        except ValueError:
+            return None
+        start = moment(state.attributes.get("start_time"))
+        end = moment(state.attributes.get("end_time"))
+        return (start, end, price) if start and end and end > start else None
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def amber_site(entry: er.RegistryEntry) -> tuple[str, str]:
+    """(site, channel) of an Amber sensor. Its id is site-kind-channel."""
+    site, _, rest = entry.unique_id.partition("-")
+    return site, rest.rpartition("-")[2]
+
+
+def amber_entity(
+    hass: HomeAssistant, entry: er.RegistryEntry, unique_id: str
+) -> str | None:
+    """Another entity of the same Amber site, by its id."""
+    registry = er.async_get(hass)
+    for domain in ("sensor", "binary_sensor"):
+        found = registry.async_get_entity_id(domain, "amberelectric", unique_id)
+        if found:
+            return found
+    return None
+
+
+def suggest_live(hass: HomeAssistant, source: str) -> tuple[str | None, str | None]:
+    """The price entities a company's integration made: buying, then selling.
+
+    Each integration names them its own way. A guess here only fills the form in;
+    the person sees it and can change it.
+    """
+    registry = er.async_get(hass)
+    mine = sorted(
+        (
+            e
+            for e in registry.entities.values()
+            if e.platform == source and e.disabled_by is None
+        ),
+        key=lambda e: e.entity_id,
+    )
+    if source == "amberelectric":
+        return (
+            _first(
+                e.entity_id for e in mine if e.unique_id.endswith("-forecasts-general")
+            ),
+            _first(
+                e.entity_id for e in mine if e.unique_id.endswith("-forecasts-feed_in")
+            ),
+        )
+    if source == "octopus_energy":
+        found = [
+            e.entity_id for e in mine if e.entity_id.endswith("_current_day_rates")
+        ]
+    else:
+        found = [
+            e.entity_id
+            for e in mine
+            if e.domain == "sensor"
+            and str(
+                getattr(hass.states.get(e.entity_id), "attributes", {}).get(
+                    "unit_of_measurement"
+                )
+                or ""
+            ).endswith("/kWh")
+        ]
+    found.sort(key=lambda i: ("current" not in i, len(i)))
+    selling = [i for i in found if any(w in i for w in SELLING_WORDS)]
+    buying = [i for i in found if i not in selling]
+    return _first(buying), _first(selling)
+
+
+def _first(items: Any) -> str | None:
+    return next(iter(items), None)
+
+
+def amber_demand_window(hass: HomeAssistant, price_entity: str | None) -> bool:
+    """Whether Amber says the network's demand window is on now."""
+    entry = er.async_get(hass).async_get(price_entity) if price_entity else None
+    if entry is None or entry.platform != "amberelectric":
+        return False
+    site, _ = amber_site(entry)
+    found = amber_entity(hass, entry, f"{site}-demand_window")
+    state = hass.states.get(found) if found else None
+    return state is not None and state.state == "on"

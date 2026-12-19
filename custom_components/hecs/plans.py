@@ -9,7 +9,19 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .const import PLAN_FLAT, PLAN_LIVE, PLAN_TOU
+from .const import (
+    CONF_BASE_RATE,
+    CONF_EXPORT_RATE,
+    CONF_PLAN_NAME,
+    CONF_PLAN_TYPE,
+    CONF_SUPPLY,
+    CONF_WINDOWS,
+    PLAN_FLAT,
+    PLAN_LIVE,
+    PLAN_TOU,
+)
+
+PERTH = "Australia/Perth"  # Synergy sells to homes in the south-west of WA
 
 
 @dataclass(frozen=True)
@@ -48,6 +60,22 @@ class Template:
     supply: float | None = None
     periods: tuple[Period, ...] = field(default=())
     checked: bool = False
+    # The Home Assistant integration that brings this company's prices, if any.
+    source: str | None = None
+    # Where the plan is sold, as a time zone. Checked plans for the house's own
+    # zone are added to the plan comparison by themselves.
+    zone: str | None = None
+
+    def options(self) -> dict[str, Any]:
+        """The plan in the same shape as the options use."""
+        return {
+            CONF_PLAN_TYPE: self.kind,
+            CONF_PLAN_NAME: self.name,
+            CONF_BASE_RATE: self.base,
+            CONF_EXPORT_RATE: self.export,
+            CONF_SUPPLY: self.supply,
+            CONF_WINDOWS: [p.draft() for p in self.periods],
+        }
 
 
 _SYNERGY_EXPORT = Period("Evening buyback", "15:00", "21:00", 0.10, direction="export")
@@ -90,6 +118,7 @@ TEMPLATES: dict[str, Template] = {
                 _SYNERGY_EXPORT,
             ),
             checked=True,
+            zone=PERTH,
         ),
         Template(
             "synergy_midday",
@@ -99,6 +128,7 @@ TEMPLATES: dict[str, Template] = {
             supply=1.327806,
             periods=(*_SYNERGY_DAY, _SYNERGY_EXPORT),
             checked=True,
+            zone=PERTH,
         ),
         Template(
             "synergy_a1",
@@ -108,6 +138,19 @@ TEMPLATES: dict[str, Template] = {
             supply=1.192419,
             periods=(_SYNERGY_EXPORT,),
             checked=True,
+            zone=PERTH,
+        ),
+        Template(
+            "amber",
+            "Amber Electric",
+            PLAN_LIVE,
+            source="amberelectric",
+        ),
+        Template(
+            "octopus_agile",
+            "Agile Octopus",
+            PLAN_LIVE,
+            source="octopus_energy",
         ),
         Template(
             "octopus_go",
@@ -139,5 +182,16 @@ TEMPLATES: dict[str, Template] = {
                 Period("Peak export", "16:00", "19:00", direction="export"),
             ),
         ),
+        Template("tibber", "Tibber", PLAN_LIVE, source="tibber"),
+        Template("nordpool", "Nord Pool spot price", PLAN_LIVE, source="nordpool"),
     )
 }
+
+
+def company_plans(time_zone: str, taken: set[str]) -> list[dict[str, Any]]:
+    """Checked plans sold where the house is, that it is not already compared on."""
+    return [
+        t.options()
+        for t in TEMPLATES.values()
+        if t.checked and t.zone == time_zone and t.name not in taken
+    ]

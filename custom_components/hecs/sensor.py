@@ -26,7 +26,7 @@ from .const import KIND_AC
 from .coordinator import Data, HecsConfigEntry, HecsCoordinator
 from .core.flows import Flows
 from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
-from .core.hindsight import Hindsight, totals
+from .core.hindsight import HECS_RAN, OTHERS_RAN, Hindsight, by_runner, totals
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .energy import meter_sensors
 from .entity import HecsEntity, parts
@@ -149,10 +149,17 @@ def _missed(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
 
 def _score(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     _, score = totals(hub.hindsight)
+    split = by_runner(hub.hindsight)
+    hecs_days, hecs_score = split[HECS_RAN]
+    other_days, other_score = split[OTHERS_RAN]
     return {
         "day": look.day if (look := _look(hub)) else None,
         "score_over_days_judged": None if score is None else round(score),
         "days_judged": len(hub.hindsight),
+        "score_when_hecs_ran": None if hecs_score is None else round(hecs_score),
+        "days_hecs_ran": hecs_days,
+        "score_when_others_ran": None if other_score is None else round(other_score),
+        "days_others_ran": other_days,
         "caution": round(hub.trim.value, 2),
         "days_caution_learned_from": hub.trim.days,
     }
@@ -382,9 +389,13 @@ SENSORS: tuple[HecsSensor, ...] = (
         attrs=lambda _h, d: {
             "last_30_days": {
                 n: "not comparable" if c is None else round(c, 2) for n, c in d.plans
-            }
+            },
+            "battery_retimed_best_case": {
+                n: round(c, 2) for n, c in d.plans_retimed.items() if c is not None
+            },
+            "added_by_hecs": d.plans_added,
         },
-        when=lambda h: bool(h.other_plans),
+        when=lambda h: bool(h.other_plans or h.company_plans),
     ),
     HecsSensor(
         key="capacity",

@@ -8,6 +8,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import HecsConfigEntry, HecsCoordinator
@@ -76,6 +77,11 @@ class Switch(HecsEntity, SwitchEntity):
         self._set(value=False)
 
     def _set(self, *, value: bool) -> None:
+        if value and self.entity_description.key == "control" and self.hub.watch_only:
+            raise HomeAssistantError(
+                "HECS is set to watch only. Turn Watch only off under Settings, "
+                "Your house, to let it take control."
+            )
         setattr(self.hub, self.entity_description.field, value)
         self.async_write_ha_state()
         self.hub.save_soon()

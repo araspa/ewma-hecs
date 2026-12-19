@@ -99,6 +99,9 @@ control a battery.
 - Hold is *Standby*. The battery neither charges nor discharges.
 - Choose both limit entities if you have them. Without them the battery charges at whatever
   power it likes.
+- **Remote EMS and Amber SmartShift exclude each other.** Turning on remote EMS for Home Assistant
+  turns SmartShift off. If you want SmartShift to keep running the battery, set HECS to **Watch
+  only** under *Your house*. See [Amber Electric](power-plans.md#amber-electric).
 
 ### SolaX
 

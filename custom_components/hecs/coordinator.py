@@ -54,6 +54,7 @@ from .const import (
     CONF_ROUND_TRIP,
     CONF_SOLAR_STRINGS,
     CONF_STORM,
+    CONF_WATCH_ONLY,
     CONF_WEAR,
     CONF_WORKDAY,
     DOMAIN,
@@ -89,7 +90,15 @@ from .core.health import (
     stage,
     trust,
 )
-from .core.hindsight import Hindsight, Trim, look_back, reason, remember
+from .core.hindsight import (
+    HECS_RAN,
+    OTHERS_RAN,
+    Hindsight,
+    Trim,
+    look_back,
+    reason,
+    remember,
+)
 from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
 from .core.load import LoadModel
 from .core.planner import (
@@ -109,7 +118,14 @@ from .core.planner import (
     spare_energy,
     three_days,
 )
-from .core.savings import Bill, bill, compare_plans, cost_gap, row_rates
+from .core.savings import (
+    Bill,
+    bill,
+    compare_plans,
+    cost_gap,
+    retimed_costs,
+    row_rates,
+)
 from .core.solar import SolarModel
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
@@ -117,7 +133,8 @@ from .devices import Car, Load
 from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
 from .links import Links
 from .meters import Meters, read_meters
-from .price_feed import PriceFeed
+from .plans import company_plans
+from .price_feed import PriceFeed, amber_demand_window
 from .prices import build_tariff, refresh_live
 from .providers import SLOT_S, Forecasts
 
@@ -142,6 +159,7 @@ THERMAL_STEP_S = 1800.0
 COMPARE_EVERY_S = 6 * 3600.0
 UNUSUAL_DAY_S = 3600.0  # more time than this away or with guests spoils a day
 NO_ADVICE = "It needs an indoor temperature and a weather forecast"
+DEMAND_WINDOW = "Amber says the demand window is on, so the battery runs the house"
 
 
 @dataclass
@@ -179,6 +197,8 @@ class Data:
     month: Bill | None = None
     gap_month: float | None = None
     plans: list[tuple[str, float | None]] = field(default_factory=list)
+    plans_retimed: dict[str, float | None] = field(default_factory=dict)
+    plans_added: list[str] = field(default_factory=list)
     trust: int = 0
     problems: dict[str, str] = field(default_factory=dict)
     throttled: bool = False
@@ -442,7 +462,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def _restore_settings(self, data: Any) -> None:
         if not isinstance(data, dict):
             return
-        self.control = data.get("control") is True
+        self.control = data.get("control") is True and not self.watch_only
         self.allow_grid_charge = data.get("grid_charge") is not False
         self.allow_export = data.get("export") is True
         for field_name, key in (("reserve_soc", "reserve"), ("storm_soc", "storm")):
@@ -571,6 +591,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
 
     @property
+    def watch_only(self) -> bool:
+        """Monitoring mode: HECS measures, plans and scores, and controls nothing."""
+        return bool(self.options.get(CONF_WATCH_ONLY))
+
+    @property
     def storm(self) -> bool:
         """Whether a storm warning is on."""
         return bool(readings.on(self.hass, self.options.get(CONF_STORM)))
@@ -665,7 +690,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._money(here, data)
         if now - self._plans_at >= COMPARE_EVERY_S:
             self._plans_at = now
-            _, data.plans = await self.hass.async_add_executor_job(self.compare, 30)
+            _, data.plans, data.plans_retimed = await self.hass.async_add_executor_job(
+                self.compare, 30
+            )
+            data.plans_added = [p.name for p in self.company_plans]
         if now - self._saved_at >= SAVE_EVERY_S:
             if self._saved_at:
                 await self.async_save()
@@ -692,8 +720,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def _prices(self, here: datetime, data: Data) -> None:
         if self._feeds:
             buying, selling = (feed.table for feed in self._feeds)
+            stamp = dt_util.utcnow().timestamp()
+            buy_leads, sell_leads = (feed.leads(stamp) for feed in self._feeds)
             refresh_live(
-                self.hass, self.tariff, self.options[CONF_PLAN], buying, selling
+                self.hass,
+                self.tariff,
+                self.options[CONF_PLAN],
+                buying,
+                selling,
+                (buy_leads, sell_leads),
             )
         # An event stays until its hour is over, so that hour is billed right.
         hour = here.replace(minute=0, second=0, microsecond=0)
@@ -936,8 +971,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     hours=hours,
                     pv=solar.get(key, 0.0) * hours / 0.5 * sun,
                     load=self.expected_load(when) * hours * use,
-                    buy=self.tariff.import_rate(when),
-                    sell=self.tariff.export_price(when),
+                    buy=self.tariff.import_over(when, local(end)),
+                    sell=self.tariff.export_over(when, local(end)),
                     t_out=outlook[0] if outlook else None,
                     sun=outlook[1] if outlook else 0.0,
                 )
@@ -1242,6 +1277,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 mode, reason = HOLD, f"Reached {target:.0f}%, holding it"
             elif kw < 0.2:
                 mode, reason = HOLD, "The house is near its power limit"
+        if (
+            mode in (CHARGE, HOLD)
+            and not self.override
+            and amber_demand_window(
+                self.hass, (self.options.get(CONF_PLAN) or {}).get(CONF_LIVE_IMPORT)
+            )
+        ):
+            # The network charges for the highest use in this window. The battery
+            # runs the house so that the grid peak stays low.
+            mode, kw, reason = SELF_USE, 0.0, DEMAND_WINDOW
         if mode == SELF_USE and self._at_reserve(m) and self.inverter.can(HOLD):
             # The inverter itself only knows the owner's lowest level, not this one.
             mode = HOLD
@@ -1633,6 +1678,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         learned = self.load_model.days_learned
         data.days_to_go = days_to_go(learned, watched)
         data.stage = stage(
+            watch_only=self.watch_only,
             control=self.control,
             days_learned=learned,
             days_watched=watched,
@@ -1798,7 +1844,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         usual = sum(r.unusual_s for r in good) <= UNUSUAL_DAY_S
         # Only a day HECS ran from start to end says anything about its own caution.
         # And only a day measured in full: a hole in the meters looks like a loss.
-        ours = seen.get("control") and self.control and self.override is None
+        ran = bool(seen.get("control") and self.control)
+        if seen:
+            look = replace(look, run_by=HECS_RAN if ran else OTHERS_RAN)
+            self.hindsight = remember(self.hindsight, look)
+        ours = ran and self.override is None
         if ours and usual and len(good) == len(rows):
             self.trim.learn(look)
         sun_miss = use_miss = None
@@ -1979,10 +2029,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if r.complete and not (self.tariff.live and r.price_in is None)
         ]
 
-    def compare(self, days: int) -> tuple[int, list[tuple[str, float | None]]]:
-        """(days of history, cost on each plan, cheapest first).
+    @property
+    def company_plans(self) -> list[Tariff]:
+        """Checked plans sold where the house is, compared without being added."""
+        taken = {self.tariff.name, *(p.name for p in self.other_plans)}
+        return [
+            build_tariff(o, self.is_holiday)
+            for o in company_plans(self.hass.config.time_zone, taken)
+        ]
 
-        The cost is None for a plan that cannot be compared.
+    def compare(
+        self, days: int
+    ) -> tuple[int, list[tuple[str, float | None]], dict[str, float | None]]:
+        """(days of history, cost on each plan cheapest first, best case per plan).
+
+        The cost is None for a plan that cannot be compared. The best case is the
+        cost with the battery timed in hindsight for that plan's prices.
         """
         now = dt_util.utcnow().timestamp()
         rows = self.priced_rows(days)
@@ -1991,9 +2053,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 r for r in self.ledger.between(now - days * DAY_S, now) if r.complete
             ]
         own = replace(self.tariff, events=[], dynamic_import=[], dynamic_export=[])
-        return len(rows) // 24, compare_plans(
-            rows, [own, *self.other_plans], local, own
+        plans = [own, *self.other_plans, *self.company_plans]
+        costs = compare_plans(rows, plans, local, own)
+        best = (
+            retimed_costs(rows, plans, self.battery_spec(), self.limits(), local, own)
+            if self.has_battery
+            else {}
         )
+        return len(rows) // 24, costs, best
 
     def measured_round_trip(self) -> float | None:
         """Round-trip efficiency over the last month."""

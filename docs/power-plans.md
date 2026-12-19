@@ -19,6 +19,21 @@ thing you can do for it.
 | **Free midday power** | Free 11:00 to 14:00, peak 15:00 to 21:00 |
 | **Live prices** | Prices from a sensor. [See below](#live-prices). |
 
+### Companies with prices that change
+
+Pick the company in the wizard. If its integration is already installed, HECS fills in the price
+sensors for you. Check them, then go on. If it is not installed, the wizard asks you to pick the
+sensors yourself.
+
+| Template | Integration it looks for |
+| --- | --- |
+| **Amber Electric** | Amber Electric, built into Home Assistant. [More below](#amber-electric). |
+| **Agile Octopus** | Octopus Energy (HACS) |
+| **Tibber** | Tibber, built into Home Assistant |
+| **Nord Pool spot price** | Nord Pool |
+
+If your company is not in the list, pick **Live prices** and choose the sensor yourself.
+
 ### Western Australia: Synergy
 
 Prices in cents per kWh, including GST, from a real bill.
@@ -99,6 +114,33 @@ the price now and uses your normal price for the hours ahead.
 
 If the price sensor goes missing, HECS uses your normal price and tells you.
 
+### Amber Electric
+
+Amber's price changes every 5 minutes, and the half hour after that is a forecast. HECS keeps up
+with it:
+
+- **Every minute** HECS asks Amber's integration for the coming prices. Amber's own forecast
+  (*advanced price*) is used where Amber gives one, because it is usually closer than the plain
+  forecast.
+- **The price now** comes from Amber's current price sensor, not from the forecast sensor. The
+  forecast sensor shows the *next* interval, which can be very different on a spiky day.
+- **Each half hour of the plan** uses the time-weighted average of the 5-minute prices inside it.
+  A 5-minute spike counts for 5 minutes, not for the whole half hour.
+- **Demand window.** While Amber says the demand window is on, HECS does not charge the battery
+  from the grid and does not hold it. The battery runs the house instead. A charge you asked for
+  yourself still runs.
+- If no fresh prices come from Amber's integration for 15 minutes, HECS goes back to the list on
+  the forecast sensor. If that sensor goes missing too, it uses your normal price and tells you.
+
+**Amber SmartShift and HECS must not both run the battery.** On a Sigenergy system, turning on
+remote EMS for Home Assistant turns SmartShift off, and the other way round. Choose one:
+
+- Let HECS control the battery and turn SmartShift off, or
+- Keep SmartShift and set HECS to **Watch only** under *Your house*. HECS then plans, scores and
+  compares, and the plan score tells you how well SmartShift did.
+
+Amber does not sell in Western Australia. In WA, use a Synergy template.
+
 ## What HECS cannot model
 
 | Your plan has | What happens |
@@ -128,9 +170,20 @@ around it. See [automations](automations.md#tell-hecs-about-a-special-price).
 2. Add as many as you like.
 3. The **Cheapest power plan** sensor shows the best one for the last 30 days. Open it to see them all.
 
+**Plans HECS adds by itself.** HECS knows the checked plans of some companies. If your house is in
+their area (it reads the time zone in Home Assistant's settings), they are compared without you
+adding them. Today that is the three Synergy plans for houses on Perth time. They are marked
+`added_by_hecs`. A plan with the same name as one of yours is not added twice.
+
 HECS takes what you really bought and sold in each hour and prices it on each plan. It does
 **not** guess how you would change your habits. On a new plan HECS would charge at different
 times, so the real saving is often better than shown.
+
+**With a battery, HECS also shows the better case.** `battery_retimed_best_case` is what the same
+30 days would have cost on that plan if the battery had charged and emptied at the best times for
+that plan's prices, with the sun and the use that really came. It is a best case: no plan reaches
+it every day. The true cost on that plan is between the two numbers. Live-price plans you are not
+on have no recorded prices, so they show no best case.
 
 If your own plan has live prices, HECS compares it with the real prices it recorded in each hour. When
 it does not have those prices, as for a live-price plan that you do not have yet, it says that the plan

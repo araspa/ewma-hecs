@@ -124,6 +124,7 @@ from .const import (
     CONF_USER,
     CONF_VOLTS,
     CONF_WAKE,
+    CONF_WATCH_ONLY,
     CONF_WEAR,
     CONF_WEATHER,
     CONF_WINDOWS,
@@ -171,6 +172,7 @@ from .links import (
 )
 from .meters import Meters, read_meters
 from .plans import TEMPLATES
+from .price_feed import suggest_live
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -359,6 +361,11 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 return await self.async_step_plan_bill()
             if choice != CURRENT_PLAN:
                 template = TEMPLATES[choice]
+                buying, selling = plan.get(CONF_LIVE_IMPORT), plan.get(CONF_LIVE_EXPORT)
+                if template.source:
+                    # The company's own integration made these sensors.
+                    found = suggest_live(self.hass, template.source)
+                    buying, selling = found[0] or buying, found[1] or selling
                 plan = {
                     CONF_PLAN_TYPE: template.kind,
                     CONF_PLAN_NAME: template.name,
@@ -367,7 +374,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                     else plan.get(CONF_BASE_RATE),
                     CONF_EXPORT_RATE: template.export,
                     CONF_SUPPLY: template.supply,
-                    CONF_LIVE_IMPORT: plan.get(CONF_LIVE_IMPORT),
+                    CONF_LIVE_IMPORT: buying,
+                    CONF_LIVE_EXPORT: selling,
                     CONF_WINDOWS: [p.draft() for p in template.periods],
                 }
             self.plan = {**plan, CONF_PRICE_UNIT: self._unit}
@@ -379,7 +387,15 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             options.append(BILL_PLAN)  # only offered when there is an AI to read it
         if plan.get(CONF_PLAN_TYPE):
             options.insert(0, CURRENT_PLAN)
-        default = options[0] if CURRENT_PLAN in options else "peak_offpeak"
+        installed = next(
+            (
+                key
+                for key, t in TEMPLATES.items()
+                if t.source and suggest_live(self.hass, t.source)[0]
+            ),
+            "peak_offpeak",
+        )
+        default = options[0] if CURRENT_PLAN in options else installed
         unit = plan.get(CONF_PRICE_UNIT, UNIT_SMALL)
         return self.async_show_form(
             step_id="plan",
@@ -1371,10 +1387,13 @@ class HouseSteps(PlanSteps):
                 ),
                 vol.Optional(CONF_IMPORT_LIMIT): _number(1, 500, unit="kW"),
                 vol.Optional(CONF_EXPORT_LIMIT): _number(0, 500, unit="kW"),
+                vol.Optional(CONF_WATCH_ONLY, default=False): YES,
             }
         )
         if user_input is not None:
             self._keep(schema.schema, user_input)
+            if not self.options.get(CONF_WATCH_ONLY):
+                self.options.pop(CONF_WATCH_ONLY, None)  # off is the normal case
             return await self._next()
         guess = {
             CONF_WEATHER: detect.first_entity(self.hass, "weather"),

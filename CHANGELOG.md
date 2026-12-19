@@ -2,6 +2,31 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.3.0
+
+Asked for by people on Amber and Sigenergy.
+
+- **Amber's 5-minute prices.** HECS asks Amber's integration for prices every minute, uses
+  Amber's own *advanced* forecast where there is one, reads the price now from the current price
+  sensor, and averages the 5-minute prices inside each half hour of the plan by time. A short
+  spike no longer prices a whole half hour.
+- **Amber's demand window.** While it is on, HECS does not charge the battery from the grid or
+  hold it. A charge you asked for still runs.
+- **Pick your company in the wizard.** Amber Electric, Agile Octopus, Tibber and Nord Pool fill in
+  their own price sensors when their integration is installed.
+- **Watch only (monitoring mode)**, under *Your house*. HECS measures, learns, plans and scores,
+  and never takes control. The **Mode** sensor says *Watching only*. Use it beside Amber
+  SmartShift or the battery's own app.
+- **Scores split by who ran the battery.** The **Plan score yesterday** sensor has
+  `score_when_hecs_ran` and `score_when_others_ran`, each with its count of days.
+- **Which plan is cheapest for this house.** Checked plans sold where the house is are compared
+  without being added: the three Synergy plans for houses on Perth time. With a battery, each plan
+  also shows `battery_retimed_best_case`, the cost with the battery timed for that plan's prices.
+- **Sigenergy and Amber SmartShift.** The guides say that remote EMS for Home Assistant turns
+  SmartShift off, and how to choose one.
+- None of this has run on a real Amber account or a real Sigenergy battery yet. It is tested
+  against Home Assistant with simulated Amber sensors.
+
 ## 1.2.1
 
 A review of everything you see and press, from the first setup screen to the guides. The full

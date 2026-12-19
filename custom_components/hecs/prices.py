@@ -85,7 +85,8 @@ def build_tariff(
     )
 
 
-def _when(value: Any) -> datetime | None:
+def moment(value: Any) -> datetime | None:
+    """A time from a sensor attribute or a service reply, in local time."""
     if isinstance(value, datetime):
         parsed: datetime | None = value
     elif isinstance(value, str):
@@ -126,7 +127,7 @@ def parse_table(source: Any, scale: float = 1.0, extra: float = 0.0) -> Table:
         for item in node:
             if not isinstance(item, Mapping):
                 return
-            start, price = _when(_pick(item, START_KEYS)), _pick(item, PRICE_KEYS)
+            start, price = moment(_pick(item, START_KEYS)), _pick(item, PRICE_KEYS)
             if isinstance(price, str):
                 try:
                     price = float(price)
@@ -136,7 +137,7 @@ def parse_table(source: Any, scale: float = 1.0, extra: float = 0.0) -> Table:
                 continue
             if isinstance(price, int | float):
                 found.setdefault(
-                    start, (_when(_pick(item, END_KEYS)), price * scale + extra)
+                    start, (moment(_pick(item, END_KEYS)), price * scale + extra)
                 )
 
     walk(source, 0)
@@ -187,18 +188,37 @@ def live_table(hass: HomeAssistant, entity_id: str | None, extra: float = 0.0) -
     now = dt_util.utcnow()
     current = readings.number(hass, entity_id)
     if current is not None and not any(s <= now < e for s, e, _ in table):
-        start = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0)
-        end = start + timedelta(minutes=30)
+        start, end = current_interval(state.attributes, now)
         later = [s for s, _, _ in table if s > now]
         table.insert(0, (start, min([end, *later]), current * scale + extra))
     return table
 
 
-def _with_fetched(table: Table, fetched: Table) -> Table:
-    """The entity's own list, or the fetched one when the entity knows only now."""
-    if not fetched or len(table) >= 3:
+def current_interval(
+    attributes: Mapping[str, Any], now: datetime
+) -> tuple[datetime, datetime]:
+    """When the price now started and ends.
+
+    Amber gives five-minute prices with their own start and end. Without those, the
+    price is taken to last the half hour.
+    """
+    start = moment(_pick(attributes, START_KEYS))
+    end = moment(_pick(attributes, END_KEYS))
+    if start is not None and end is not None and start <= now < end:
+        return start, end
+    start = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0)
+    return start, start + timedelta(minutes=30)
+
+
+def _with_fetched(table: Table, fetched: Table, lead: bool = False) -> Table:
+    """The entity's own list, or the fetched one when the entity knows only now.
+
+    A fetched list that leads wins wherever it has a price, and the entity's own
+    rows fill the rest.
+    """
+    if not fetched or (len(table) >= 3 and not lead):
         return table
-    own = [r for r in table if not any(s <= r[0] < e for s, e, _ in fetched)]
+    own = [r for r in table if not any(s < r[1] and r[0] < e for s, e, _ in fetched)]
     return sorted(fetched + own)
 
 
@@ -208,15 +228,17 @@ def refresh_live(
     options: Mapping[str, Any],
     buying: Table | None = None,
     selling: Table | None = None,
+    lead: tuple[bool, bool] = (False, False),
 ) -> None:
     """Load live prices into the tariff, with tables fetched by a PriceFeed."""
     extra = float(options.get(CONF_LIVE_EXTRA) or 0)
     table = _with_fetched(
         live_table(hass, options.get(CONF_LIVE_IMPORT), extra),
         [(start, end, price + extra) for start, end, price in buying or ()],
+        lead[0],
     )
     if table:
         tariff.dynamic_import = table
     tariff.dynamic_export = _with_fetched(
-        live_table(hass, options.get(CONF_LIVE_EXPORT)), selling or []
+        live_table(hass, options.get(CONF_LIVE_EXPORT)), selling or [], lead[1]
     )

@@ -199,9 +199,12 @@ async def _back_to_auto(call: ServiceCall) -> None:
 
 async def _compare(call: ServiceCall) -> ServiceResponse:
     hub = _hub(call.hass)
-    days, plans = await hub.hass.async_add_executor_job(hub.compare, call.data["days"])
+    days, plans, best = await hub.hass.async_add_executor_job(
+        hub.compare, call.data["days"]
+    )
     if not days:
         raise ServiceValidationError("There is no full day of history yet")
+    added = {p.name for p in hub.company_plans}
     return {
         "days": days,
         "plans": [
@@ -209,6 +212,10 @@ async def _compare(call: ServiceCall) -> ServiceResponse:
                 "plan": name,
                 "cost": None if cost is None else round(cost, 2),
                 "comparable": cost is not None,
+                "battery_retimed_best_case": None
+                if (found := best.get(name)) is None
+                else round(found, 2),
+                "added_by_hecs": name in added,
             }
             for name, cost in plans
         ],

@@ -91,6 +91,7 @@ CONF_ALARMS: Final = "alarms"
 CONF_EMPTY_SUN: Final = "empty_sun"
 CONF_FROM_BATTERY: Final = "from_battery"
 CONF_STORM: Final = "storm"
+CONF_WATCH_ONLY: Final = "watch_only"
 CONF_IMPORT_LIMIT: Final = "import_limit"
 CONF_EXPORT_LIMIT: Final = "export_limit"
 

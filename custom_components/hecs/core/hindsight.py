@@ -24,6 +24,9 @@ KEEP_DAYS = 30
 # Caution moves this much on the worst kind of day, and no further than the limits.
 STEP = 0.04
 LOW, HIGH = 0.6, 1.6
+# Who ran the battery on a judged day. Empty when nobody knows, as on a day
+# caught up from history.
+HECS_RAN, OTHERS_RAN = "hecs", "other"
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,7 @@ class Hindsight:
     simple: float  # sun first, then battery, then grid, with no planning
     short: float  # lost by running out and buying at a dear price
     spare: float  # lost by buying or keeping more than the day needed
+    run_by: str = ""  # HECS_RAN, OTHERS_RAN or unknown
 
     @property
     def lost(self) -> float:
@@ -65,17 +69,26 @@ class Hindsight:
                 round(v, 4)
                 for v in (self.paid, self.perfect, self.simple, self.short, self.spare)
             ),
+            self.run_by,
         ]
 
     @classmethod
     def restore(cls, data: Any) -> Hindsight | None:
         """Rebuild from storage; None when the record is damaged."""
-        if not isinstance(data, list) or len(data) != 6 or not isinstance(data[0], str):
+        if (
+            not isinstance(data, list)
+            or len(data) not in (6, 7)
+            or not isinstance(data[0], str)
+        ):
             return None
-        numbers = data[1:]
+        numbers = data[1:6]
         if any(isinstance(v, bool) or not isinstance(v, int | float) for v in numbers):
             return None
-        return cls(data[0], *(float(v) for v in numbers))
+        run_by = data[6] if len(data) == 7 else ""
+        if run_by not in (HECS_RAN, OTHERS_RAN):
+            run_by = ""
+        paid, perfect, simple, short, spare = (float(v) for v in numbers)
+        return cls(data[0], paid, perfect, simple, short, spare, run_by)
 
 
 def _energy_cost(slots: Sequence[Slot], grid: Sequence[tuple[float, float]]) -> float:
@@ -169,8 +182,14 @@ def look_back(
     # The rest of the gap has other causes, such as timing. It teaches nothing here.
     spare = min(spare, lost - short)
     simple = paid + simple_all - paid_all
-    numbers = (paid, paid - lost, simple, short, spare)
-    return Hindsight(day, *(round(v, 4) for v in numbers))
+    return Hindsight(
+        day,
+        round(paid, 4),
+        round(paid - lost, 4),
+        round(simple, 4),
+        round(short, 4),
+        round(spare, 4),
+    )
 
 
 @dataclass
@@ -226,6 +245,19 @@ def totals(history: Sequence[Hindsight]) -> tuple[float, float | None]:
         return lost, None
     won = sum(h.simple - h.paid for h in history)
     return lost, clamp(100 * won / room, 0.0, 100.0)
+
+
+def by_runner(history: Sequence[Hindsight]) -> dict[str, tuple[int, float | None]]:
+    """(days, score) for the days HECS ran the battery, and for the other days.
+
+    The same yardstick for both, so a battery run by its own app or by the power
+    company can be held against HECS on the same house.
+    """
+    found = {}
+    for who in (HECS_RAN, OTHERS_RAN):
+        days = [h for h in history if h.run_by == who]
+        found[who] = (len(days), totals(days)[1])
+    return found
 
 
 def reason(look: Hindsight, sun_miss: float | None, use_miss: float | None) -> str:

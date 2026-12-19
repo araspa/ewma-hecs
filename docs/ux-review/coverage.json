@@ -228,6 +228,7 @@
     "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
     "tests/ha/test_config_flow.py::test_live_prices",
     "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "tests/ha/test_config_flow.py::test_watch_only_is_kept_and_off_is_forgotten",
     "docs/ux-review/wizard.jpg"
    ],
    "notes": ""
@@ -254,6 +255,8 @@
     "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read",
     "tests/ha/test_config_flow.py::test_add_plan_to_compare",
     "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_a_company_fills_in_its_own_sensors",
+    "tests/ha/test_config_flow.py::test_a_company_without_its_integration_asks",
     "docs/ux-review/wizard.jpg"
    ],
    "notes": ""
@@ -276,7 +279,9 @@
    "status": "verified",
    "evidence": [
     "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price",
-    "tests/ha/test_config_flow.py::test_live_prices"
+    "tests/ha/test_config_flow.py::test_live_prices",
+    "tests/ha/test_config_flow.py::test_a_company_fills_in_its_own_sensors",
+    "tests/ha/test_prices.py::test_company_sensors_are_found"
    ],
    "notes": ""
   },
@@ -1003,6 +1008,7 @@
    "evidence": [
     "tests/ha/test_prices.py::test_a_live_plan_without_recorded_prices_says_so",
     "tests/ha/test_prices.py::test_another_live_plan_cannot_be_compared",
+    "tests/ha/test_prices.py::test_synergy_plans_are_compared_in_perth",
     "docs/ux-review/entities.md"
    ],
    "notes": "Read live from the demo house; see entities.md."
@@ -1250,6 +1256,7 @@
     "tests/ha/test_setup.py::test_every_number_has_a_unit",
     "tests/ha/test_hindsight.py::test_a_house_without_a_battery_has_no_verdict",
     "tests/ha/test_hindsight.py::test_days_it_ran_teach_it_how_careful_to_be",
+    "tests/ha/test_hindsight.py::test_watch_only_never_takes_control",
     "docs/ux-review/entities.md"
    ],
    "notes": "Read live from the demo house; see entities.md."
@@ -1680,6 +1687,8 @@
    "evidence": [
     "tests/ha/test_variations.py::test_each_house_gets_only_what_it_has",
     "tests/ha/test_variations.py::test_learning_mode_then_ready_then_control",
+    "tests/core/test_choices.py::test_watching_never_becomes_ready",
+    "tests/ha/test_hindsight.py::test_watch_only_never_takes_control",
     "docs/ux-review/entities.md"
    ],
    "notes": "Read live from the demo house; see entities.md."
@@ -1706,6 +1715,7 @@
     "tests/ha/test_assist.py::test_it_says_when_it_is_only_watching",
     "tests/ha/test_assist.py::test_why_is_the_battery_doing_that",
     "tests/ha/test_hindsight.py::test_days_it_ran_teach_it_how_careful_to_be",
+    "tests/ha/test_hindsight.py::test_watch_only_never_takes_control",
     "docs/ux-review/entities.md"
    ],
    "notes": "Read live from the demo house; see entities.md."
@@ -1834,7 +1844,8 @@
    "evidence": [
     "tests/ha/test_services.py::test_compare_plans",
     "tests/ha/test_prices.py::test_a_live_plan_without_recorded_prices_says_so",
-    "tests/ha/test_prices.py::test_own_live_plan_is_compared_at_recorded_prices"
+    "tests/ha/test_prices.py::test_own_live_plan_is_compared_at_recorded_prices",
+    "tests/ha/test_prices.py::test_synergy_plans_are_compared_in_perth"
    ],
    "notes": ""
   },
@@ -2394,6 +2405,7 @@
    "status": "verified",
    "evidence": [
     "tests/core/test_unslop.py::test_docs_read_plainly",
+    "docs/power-plans.md#amber-electric",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."

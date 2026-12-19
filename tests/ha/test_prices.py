@@ -13,9 +13,11 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hecs.const import DOMAIN
+from custom_components.hecs.coordinator import DEMAND_WINDOW
 from custom_components.hecs.core.ledger import HourRow
+from custom_components.hecs.price_feed import suggest_live
 
-from .common import TOU, House, at, hours, part
+from .common import CHARGING, FRONIUS, HOLDING, TOU, House, at, hours, part
 
 PRICE = "sensor.test_price"
 LIVE: dict[str, Any] = {
@@ -421,6 +423,8 @@ async def test_a_live_plan_without_recorded_prices_says_so(
         "plan": "Live plan",
         "cost": None,
         "comparable": False,
+        "battery_retimed_best_case": None,
+        "added_by_hecs": False,
     }
     house.hub.forget_bills()
     await house.tick()
@@ -447,3 +451,240 @@ async def test_another_live_plan_cannot_be_compared(house: House) -> None:
     shown = house.attributes("sensor", "cheapest_plan")["last_30_days"]
     assert shown["Wild"] == "not comparable"
     assert shown["Dear"] > shown["Test plan"]
+
+
+# ------------------------------------------------------------ Amber Electric
+
+SITE = "01TESTSITE"
+AMBER_NOW = "sensor.amber_now"
+DEMAND = "binary_sensor.amber_demand"
+
+
+def amber(hass: HomeAssistant) -> MockConfigEntry:
+    """Amber's integration, with the entities HECS looks for."""
+    entry = MockConfigEntry(domain="amberelectric", title="Amber")
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for domain, unique_id, name in (
+        ("sensor", f"{SITE}-forecasts-general", "test_price"),
+        ("sensor", f"{SITE}-current-general", "amber_now"),
+        ("sensor", f"{SITE}-forecasts-feed_in", "amber_feed_in"),
+        ("binary_sensor", f"{SITE}-demand_window", "amber_demand"),
+    ):
+        registry.async_get_or_create(
+            domain,
+            "amberelectric",
+            unique_id,
+            suggested_object_id=name,
+            config_entry=entry,
+        )
+    return entry
+
+
+def five_minutes(start: datetime, prices: list[float]) -> list[Any]:
+    step = timedelta(minutes=5)
+    return [(start + i * step, start + (i + 1) * step, p) for i, p in enumerate(prices)]
+
+
+async def test_amber_prices_every_five_minutes(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The price now, Amber's own better forecast, and slots averaged over both."""
+    asked: list[dict[str, Any]] = []
+    working = True
+    now = at("2026-06-10T01:00")
+    coming = five_minutes(now + timedelta(minutes=5), [0.10] * 5 + [0.40] * 31)
+
+    async def answer(call: ServiceCall) -> dict[str, Any]:
+        asked.append(dict(call.data))
+        if not working:
+            raise ServiceValidationError("No connection")
+        return {
+            "forecasts": [
+                {
+                    "start_time": s.isoformat(),
+                    "end_time": e.isoformat(),
+                    "per_kwh": 0.90,  # the plain forecast is worse than Amber's own
+                    "advanced_price_predicted": p,
+                }
+                for s, e, p in coming
+            ]
+        }
+
+    entry = amber(hass)
+    hass.services.async_register(
+        "amberelectric",
+        "get_forecasts",
+        answer,
+        supports_response=SupportsResponse.ONLY,
+    )
+    # The forecast sensor shows the next five minutes, and its own list is plainer.
+    hass.states.async_set(
+        PRICE,
+        "0.21",
+        SHAPES["amber"](five_minutes(now + timedelta(minutes=5), [0.33] * 36)),
+    )
+    hass.states.async_set(
+        AMBER_NOW,
+        "0.20",
+        {
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(minutes=5)).isoformat(),
+        },
+    )
+    await house.start({"plan": LIVE})
+    assert asked[0] == {"config_entry_id": entry.entry_id, "channel_type": "general"}
+    assert float(house.state("sensor", "price")) == pytest.approx(0.20)
+    assert rate(house, now + timedelta(minutes=7)) == pytest.approx(0.10)
+    assert rate(house, now + timedelta(minutes=40)) == pytest.approx(0.40)
+    first = house.hub.slots[0]
+    end = first.start + timedelta(hours=first.hours)
+    weighted = house.hub.tariff.import_over(first.start, end)
+    assert first.buy == pytest.approx(weighted)
+    assert 0.10 < first.buy < 0.20
+
+    count = len(asked)
+    await house.minutes(2)
+    assert len(asked) > count  # Amber is read again every minute
+
+    working = False
+    await house.minutes(20)
+    # Amber's own forecast is stale now, so the sensor's list is trusted again.
+    assert rate(house, at("2026-06-10T02:00")) == pytest.approx(0.33)
+    assert house.hub.last_update_success
+
+
+async def test_amber_without_its_action_uses_the_sensor(
+    hass: HomeAssistant, house: House
+) -> None:
+    amber(hass)
+    now = at("2026-06-10T01:00")
+    hass.states.async_set(
+        PRICE,
+        "0.21",
+        SHAPES["amber"](five_minutes(now + timedelta(minutes=5), [0.33] * 36)),
+    )
+    await house.start({"plan": LIVE})
+    assert rate(house, at("2026-06-10T02:00")) == pytest.approx(0.33)
+
+
+async def follow(house: House, until: str) -> list[str]:
+    """Let time pass and note every mode the inverter is set to."""
+    seen = [house.mode]
+    while house.freezer() < at(until).replace(tzinfo=None) - at(until).utcoffset():
+        await house.tick(seconds=120)
+        if house.mode != seen[-1]:
+            seen.append(house.mode)
+    return seen
+
+
+def cheap_night(start: datetime) -> dict[str, Any]:
+    """Half-hour prices like a time-of-use plan: cheap night, dear evening."""
+    rows = []
+    for i in range(80):
+        begin = start + timedelta(minutes=30 * i)
+        hour = begin.astimezone(start.tzinfo).hour
+        price = 0.08 if hour < 6 else 0.60 if 15 <= hour < 21 else 0.30
+        rows.append((begin, begin + timedelta(minutes=30), price))
+    return SHAPES["amber"](rows)
+
+
+async def test_no_grid_charging_in_amber_demand_window(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """The network bills the highest use in the window, so the battery runs the house."""
+    sky.peak = 150
+    house.soc = 40
+    amber(hass)
+    hass.states.async_set(PRICE, "0.08", cheap_night(at("2026-06-10T00:00")))
+    hass.states.async_set(DEMAND, "on")
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": LIVE})
+    await house.control()
+    seen = await follow(house, "2026-06-10T02:00")
+    assert CHARGING not in seen
+    assert HOLDING not in seen
+    assert house.state("sensor", "battery_action") == "self_use"
+    assert house.state("sensor", "why") == DEMAND_WINDOW
+    # A person's own order still wins.
+    await house.call("hecs.charge_battery", target=90)
+    await house.minutes(2)
+    assert house.mode == CHARGING
+    await house.call("hecs.back_to_auto")
+    hass.states.async_set(DEMAND, "off")
+    assert {CHARGING, HOLDING} & set(await follow(house, "2026-06-10T05:00"))
+
+
+async def test_company_sensors_are_found(hass: HomeAssistant) -> None:
+    amber(hass)
+    assert suggest_live(hass, "amberelectric") == (PRICE, "sensor.amber_feed_in")
+    octopus = MockConfigEntry(domain="octopus_energy", title="Octopus")
+    octopus.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for unique_id in ("import_day_rates", "export_day_rates", "import_rate"):
+        name = {
+            "import_day_rates": "octopus_energy_electricity_1_current_day_rates",
+            "export_day_rates": "octopus_energy_electricity_1_export_current_day_rates",
+            "import_rate": "octopus_energy_electricity_1_current_rate",
+        }[unique_id]
+        domain = "sensor" if unique_id == "import_rate" else "event"
+        registry.async_get_or_create(
+            domain,
+            "octopus_energy",
+            unique_id,
+            suggested_object_id=name,
+            config_entry=octopus,
+        )
+    assert suggest_live(hass, "octopus_energy") == (
+        "event.octopus_energy_electricity_1_current_day_rates",
+        "event.octopus_energy_electricity_1_export_current_day_rates",
+    )
+    nordpool = MockConfigEntry(domain="nordpool", title="Nord Pool")
+    nordpool.add_to_hass(hass)
+    for unique_id, name, unit in (
+        ("SE3-current_price", "nord_pool_se3_current_price", "SEK/kWh"),
+        ("SE3-daily_average", "nord_pool_se3_daily_average", "SEK/kWh"),
+        ("SE3-updated", "nord_pool_se3_last_updated", None),
+    ):
+        found = registry.async_get_or_create(
+            "sensor",
+            "nordpool",
+            unique_id,
+            suggested_object_id=name,
+            config_entry=nordpool,
+        )
+        hass.states.async_set(found.entity_id, "1", {"unit_of_measurement": unit})
+    assert suggest_live(hass, "nordpool") == (
+        "sensor.nord_pool_se3_current_price",
+        None,
+    )
+    assert suggest_live(hass, "tibber") == (None, None)
+
+
+async def test_synergy_plans_are_compared_in_perth(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Checked plans sold where the house is are compared without being added."""
+    await hass.config.async_update(time_zone="Australia/Perth")
+    await house.start()
+    remember(house, 10, 0.10)
+    answer = await house.call("hecs.compare_plans", days=11)
+    assert answer
+    shown = {p["plan"]: p for p in answer["plans"]}
+    assert set(shown) == {
+        "Test plan",
+        "Synergy EV Add-On",
+        "Synergy Midday Saver",
+        "Synergy Home Plan (A1)",
+    }
+    assert shown["Synergy Home Plan (A1)"]["added_by_hecs"] is True
+    assert shown["Test plan"]["added_by_hecs"] is False
+    for plan in shown.values():
+        best = plan["battery_retimed_best_case"]
+        assert best is not None
+        assert best <= plan["cost"] + 0.01
+    house.hub.forget_bills()
+    await house.tick()
+    marks = house.attributes("sensor", "cheapest_plan")
+    assert set(marks["added_by_hecs"]) == set(shown) - {"Test plan"}
+    assert set(marks["battery_retimed_best_case"]) == set(shown)

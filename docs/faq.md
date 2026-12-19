@@ -100,6 +100,20 @@ Please read [Safety](safety.md#the-one-thing-to-check-a-crash).
 Only one of them may control the battery. HECS can run in learning mode beside the others for as long
 as you like, which is a good way to compare.
 
+**Can I use it beside Amber SmartShift or my battery's own app?**
+Yes, in **Watch only** (monitoring mode, under *Your house*). HECS measures, learns, plans and
+scores every day, and never takes control. The plan score is kept apart for days HECS ran the
+battery and days something else did, so you can compare them fairly. On Sigenergy, remote EMS for
+Home Assistant and SmartShift cannot both be on.
+
+**Does it work with Amber's 5-minute prices?**
+Yes. See [Amber Electric](power-plans.md#amber-electric).
+
+**Which plan would be cheapest for my house?**
+Open the **Cheapest power plan** sensor. It prices your real last 30 days on each plan, and with a
+battery it also shows what each plan could cost with the battery timed for it. See
+[power plans](power-plans.md#would-another-plan-be-cheaper).
+
 **Can two houses use it?**
 One Home Assistant, one house.
 

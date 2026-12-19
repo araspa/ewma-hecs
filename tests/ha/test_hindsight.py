@@ -6,8 +6,11 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.core.ledger import HourRow
 
 from .common import House, at
@@ -43,6 +46,12 @@ async def test_yesterday_is_judged_at_midnight(
     # The day was spent watching, so it says nothing about how careful HECS is.
     assert house.attributes("sensor", "plan_score")["caution"] == 1.0
     assert house.hub.trim.days == 0
+    # Something other than HECS ran the battery that day, and it is scored as such.
+    assert house.hub.hindsight[-1].run_by == "other"
+    marks = house.attributes("sensor", "plan_score")
+    assert (marks["days_others_ran"], marks["days_hecs_ran"]) == (1, 0)
+    assert marks["score_when_others_ran"] == marks["score_over_days_judged"]
+    assert marks["score_when_hecs_ran"] is None
 
 
 async def test_days_it_ran_teach_it_how_careful_to_be(
@@ -63,6 +72,8 @@ async def test_days_it_ran_teach_it_how_careful_to_be(
     assert hub.trim.days == 1
     assert hub.trim.value > 1.0
     assert house.attributes("sensor", "plan_score")["caution"] > 1.0
+    assert hub.hindsight[-1].run_by == "hecs"
+    assert house.attributes("sensor", "plan_score")["days_hecs_ran"] == 1
 
 
 async def test_the_verdicts_survive_a_restart(
@@ -121,3 +132,22 @@ async def test_a_house_without_a_battery_has_no_verdict(house: House) -> None:
     for key in ("missed_saving", "plan_score", "review"):
         with pytest.raises(AssertionError, match="no sensor called"):
             house.entity("sensor", key)
+
+
+async def test_watch_only_never_takes_control(
+    hass: HomeAssistant, house: House, hass_storage: dict[str, Any]
+) -> None:
+    """Monitoring mode: HECS plans and scores, and something else runs the battery."""
+    entry = await house.start({"watch_only": True})
+    assert house.state("sensor", "stage") == "watching"
+    with pytest.raises(HomeAssistantError, match="watch only"):
+        await house.control()
+    assert house.state("switch", "control") == "off"
+    assert house.hub.control is False
+    # A control setting saved before watch only was chosen is not obeyed.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["settings"]["control"] = True
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert house.hub.control is False
+    assert house.state("sensor", "why") not in ("unknown", "unavailable", "")

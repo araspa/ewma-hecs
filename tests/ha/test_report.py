@@ -74,4 +74,4 @@ async def test_the_report_names_nothing(house: House) -> None:
     ):
         assert secret not in text
     assert ENTITY.findall(text.replace(found["home_assistant"], "")) == []
-    assert "3.0" not in text  # no money
+    assert "3.0" not in text.replace(found["version"], "")  # no money

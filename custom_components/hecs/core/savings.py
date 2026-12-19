@@ -128,6 +128,34 @@ def compare_plans(
     return sorted(results, key=lambda item: (item[1] is None, item[1] or 0.0))
 
 
+def retimed_costs(
+    rows: Sequence[HourRow],
+    plans: Sequence[Tariff],
+    spec: BatterySpec,
+    limits: Limits,
+    clock: Clock,
+    own: Tariff | None = None,
+) -> dict[str, float | None]:
+    """Each plan's cost with the battery run for that plan, at best.
+
+    The same sun and the same house use, with the battery planned in hindsight for
+    the plan's own prices. A plan that times the battery differently gets its due
+    here; a real year lands between this and the cost as the battery was run. As
+    in `compare_plans`, a plan with live prices is only priced when it is `own`.
+    """
+    days = len({clock(r.ts).date() for r in rows})
+    found: dict[str, float | None] = {}
+    for tariff in plans:
+        if not rows or (
+            tariff.live and (tariff is not own or any(r.price_in is None for r in rows))
+        ):
+            found[tariff.name] = None
+            continue
+        _, best = what_if(rows, tariff, spec, limits, clock)
+        found[tariff.name] = best + tariff.supply_per_day * days
+    return found
+
+
 def what_if(
     rows: Sequence[HourRow],
     tariff: Tariff,
