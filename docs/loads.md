@@ -47,7 +47,8 @@ none. **Control** must be on.
   for about five.
 - **If you switch it off by hand while HECS runs it, it stays off for the rest of the day.**
 - **If you switch it on by hand, HECS does not switch it off.**
-- It waits its turn: home battery first (until it is mostly full), then cars, then loads.
+- It waits its turn. The usual order is the home battery, then cars, then loads. You can change
+  it: see [Who gets the spare sun](wizard.md#who-gets-the-spare-sun).
 
 ## Only an energy meter
 

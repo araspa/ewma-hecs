@@ -60,6 +60,15 @@ SWITCH_SHARE = 0.02  # of the cost on the house's own plan
 SWITCH_LEAST = 1.0  # in the house's currency
 
 
+def _spare(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    """Who gets the spare sun, and how far the home battery has handed over."""
+    share = data.spare_share
+    return {
+        "order": hub.spare_names(),
+        "battery_hands_over": None if share is None else round(share * 100),
+    }
+
+
 def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:
     """What the cheapest other plan would have saved over the house's own plan."""
     costs = {n: c for n, c in data.plans if c is not None}
@@ -368,6 +377,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
         value=lambda _h, d: d.spare_kw,
+        attrs=_spare,
         when=_solar,
     ),
     HecsSensor(

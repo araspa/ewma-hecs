@@ -96,6 +96,12 @@ CONF_IMPORT_LIMIT: Final = "import_limit"
 CONF_EXPORT_LIMIT: Final = "export_limit"
 CONF_EXPORT_LIMIT_ENTITY: Final = "export_limit_entity"
 
+# Who gets the spare sun
+CONF_SPARE_ORDER: Final = "spare_order"
+CONF_SHARE_FROM: Final = "share_from"
+CONF_SHARE_FULL: Final = "share_full"
+CONF_SHARE_EARLY: Final = "share_early"
+
 # Alerts
 CONF_NOTIFY: Final = "notify"
 CONF_ALERTS: Final = "alerts"

@@ -33,6 +33,17 @@ FEED_STOP_KWH = 0.3
 FED = "Charging from the home battery, which holds more than the house needs"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
 
+# Who gets the spare sun. The home battery's place in the order has this name.
+BATTERY = "battery"
+SHARE_FROM = 80.0  # below this the home battery keeps all the sun it can take
+SHARE_FULL = 95.0  # from here the next in line may have all of it
+SOLD_KW = 0.15  # more than this going out means the battery takes all it can
+SOLD_FOR_S = 30.0  # for this long, so that one odd reading is not believed
+TAKES_MORE_KW = 0.2
+REMEMBER_S = 900.0
+ASK_KW = 0.5
+ASK_FOR_S = 180.0
+
 
 @dataclass(frozen=True)
 class CarSpec:
@@ -92,16 +103,163 @@ class CarCommand:
     reason: str
 
 
+def sun_into_battery(site: SiteState) -> float:
+    """KW the home battery takes from the sun, not from the grid."""
+    return max(site.battery_in_kw - site.grid_charging_kw, 0.0)
+
+
+def surplus(site: SiteState, flexible_kw: float) -> float:
+    """KW of sun the house itself does not need.
+
+    It is what is sold, what the cars and loads that HECS runs use already
+    (flexible_kw), and what the home battery takes from the sun. Buying power or
+    draining the home battery makes it smaller.
+    """
+    free = site.export_kw - site.import_kw - site.battery_out_kw
+    return free + site.grid_charging_kw + flexible_kw + sun_into_battery(site)
+
+
+def handover(soc: float | None, start: float, full: float) -> float:
+    """Share, 0 to 1, of the home battery's sun that the next in line may have.
+
+    Below `start` the battery keeps it all. From `full` the next in line may have
+    it all. In between the share grows evenly, so a car comes on gently instead
+    of taking everything at once. The same number twice hands over in one step.
+    """
+    if soc is None or soc >= full:
+        return 1.0
+    if soc < start:
+        return 0.0
+    return (soc - start) / (full - start)
+
+
+@dataclass
+class Handover:
+    """How much sun the home battery keeps while others wait for it.
+
+    A battery that slows down near full, or that is limited, cannot use all it is
+    given. Sun being sold while the battery charges shows how much it takes, and
+    that is remembered. Without it a car that took the sold sun would be told to
+    give it back, and the two would swap for ever.
+
+    A car that takes all the rest hides whether the battery could take more by
+    now. So every quarter of an hour the battery is offered a little more for a
+    few minutes. If it takes it, the memory is dropped. If not, nothing changes.
+
+    The fastest charge ever seen counts as well as the size that was typed in,
+    so a size that was typed too small does not give the battery's sun away.
+    """
+
+    takes_kw: float | None = None
+    learned_at: float = 0.0
+    learned_soc: float = 0.0
+    sold_since: float | None = None
+    asked_at: float | None = None
+    before_kw: float = 0.0
+    peak_kw: float = 0.0
+
+    def forget(self) -> None:
+        """The battery was told to do something else, so what it took is old."""
+        self.takes_kw, self.sold_since, self.asked_at = None, None, None
+
+    def _check(self, site: SiteState, sun_in: float, soc: float) -> None:
+        """Drop what was learned when it no longer holds, and ask now and then."""
+        if self.takes_kw is None:
+            return
+        took = self.takes_kw if self.asked_at is None else self.before_kw
+        if sun_in > took + TAKES_MORE_KW or soc < self.learned_soc - 1.0:
+            self.takes_kw, self.asked_at = None, None
+        elif self.asked_at is None:
+            if site.ts - self.learned_at >= REMEMBER_S:
+                self.before_kw, self.asked_at = self.takes_kw, site.ts
+                self.takes_kw += ASK_KW
+        elif site.ts - self.asked_at >= ASK_FOR_S:
+            if sun_in > self.before_kw + TAKES_MORE_KW / 2:
+                self.takes_kw = None  # it took some of the extra
+            else:
+                self.takes_kw, self.learned_at = self.before_kw, site.ts
+            self.asked_at = None
+
+    def _learn(self, site: SiteState, sun_in: float) -> None:
+        soc = site.battery_soc
+        if soc is None:
+            self.forget()
+            return
+        self.peak_kw = max(self.peak_kw, sun_in)
+        self._check(site, sun_in, soc)
+        if site.export_kw <= SOLD_KW:
+            self.sold_since = None
+            return
+        if self.sold_since is None:
+            self.sold_since = site.ts
+        if site.ts - self.sold_since >= SOLD_FOR_S:
+            self.takes_kw, self.learned_at, self.learned_soc = sun_in, site.ts, soc
+            self.asked_at = None
+
+    def keep(
+        self,
+        site: SiteState,
+        left_kw: float,
+        share: float,
+        most_kw: float,
+        *,
+        gradual: bool = True,
+    ) -> float:
+        """KW of `left_kw` that stays with the home battery.
+
+        share is the part the next in line may have, from `handover`. most_kw is
+        the fastest the battery charges. In one step (not gradual) the battery
+        keeps what it takes now, or nothing.
+        """
+        sun_in = sun_into_battery(site)
+        if not gradual:
+            return (1.0 - share) * sun_in
+        self._learn(site, sun_in)
+        most = max(most_kw, self.peak_kw)
+        room = most if self.takes_kw is None else min(most, self.takes_kw)
+        return (1.0 - share) * max(min(left_kw, room), 0.0)
+
+
+def spare_order(
+    saved: Sequence[str] | None,
+    cars: Sequence[str],
+    loads: Sequence[str],
+    *,
+    battery: bool = True,
+) -> list[str]:
+    """Who gets the spare sun, first to last.
+
+    With nothing saved: the home battery, then the cars, then everything else, in
+    the order they were given. A saved order is followed as it is, and names it
+    does not know are skipped. What it leaves out is fitted in as the usual order
+    would have it: the home battery first, a car after the last car, and anything
+    else at the end.
+    """
+    usual = [*([BATTERY] if battery else []), *cars, *loads]
+    if not saved:
+        return usual
+    order: list[str] = []
+    for key in saved:
+        if key in usual and key not in order:
+            order.append(key)
+    if battery and BATTERY not in order:
+        order.insert(0, BATTERY)
+    after = [place for place, key in enumerate(order) if key in cars]
+    if not after and battery:
+        after = [order.index(BATTERY)]
+    at = after[-1] + 1 if after else 0
+    order[at:at] = [key for key in cars if key not in order]
+    return [*order, *(key for key in loads if key not in order)]
+
+
 def spare_for_cars(site: SiteState, flexible_kw: float) -> float:
     """KW that could be used without buying or draining the home battery.
 
-    flexible_kw is what the cars and waiting loads are using already.
+    flexible_kw is what the cars and waiting loads are using already. The home
+    battery comes first and hands over in one step at `battery_first_soc`.
     """
-    spare = site.export_kw - site.import_kw + flexible_kw - site.battery_out_kw
-    spare += site.grid_charging_kw
-    if site.battery_soc is None or site.battery_soc >= site.battery_first_soc:
-        spare += max(site.battery_in_kw - site.grid_charging_kw, 0.0)
-    return spare
+    share = handover(site.battery_soc, site.battery_first_soc, site.battery_first_soc)
+    return surplus(site, flexible_kw) - (1.0 - share) * sun_into_battery(site)
 
 
 @dataclass

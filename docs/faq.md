@@ -94,6 +94,11 @@ sensor says *Ready for control* after 7 learned days and 3 days of watching. The
 With spare sun, yes. From the battery, no: the energy keeps better in the battery than in the
 walls. [House physics](physics.md#where-the-battery-fits-in) explains it.
 
+**Can the car charge before the home battery?**
+Yes. The usual order is the home battery, then the cars, then everything else, with a gentle
+handover from 80 % to 95 %. You can put them in any order and move the two levels. See
+[Who gets the spare sun](wizard.md#who-gets-the-spare-sun).
+
 **Can I still press the buttons myself?**
 Yes. If you switch something on, HECS leaves it on. If you switch off something it started, it
 stays off for the day. **Back to automatic** gives everything back to HECS.

@@ -53,7 +53,11 @@ from .const import (
     CONF_POWER,
     CONF_PRESENCE,
     CONF_ROUND_TRIP,
+    CONF_SHARE_EARLY,
+    CONF_SHARE_FROM,
+    CONF_SHARE_FULL,
     CONF_SOLAR_STRINGS,
+    CONF_SPARE_ORDER,
     CONF_STORM,
     CONF_WATCH_ONLY,
     CONF_WEAR,
@@ -116,6 +120,7 @@ from .core.planner import (
     plan_battery,
     runs_low_at,
     schedule,
+    schedule_ranked,
     slot_cost,
     spare_energy,
     three_days,
@@ -187,6 +192,7 @@ class Data:
     load_kw: float | None = None
     base_kw: float | None = None
     spare_kw: float | None = None
+    spare_share: float | None = None  # part of the battery's sun others may have
     price: float | None = None
     sell: float | None = None
     period: str | None = None
@@ -288,6 +294,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.margin = Margin(self.rated)
         self.strings = StringWatch()
         self.battery = BatteryControl()
+        self.handover = ev.Handover()
+        self.share_from = float(o.get(CONF_SHARE_FROM, ev.SHARE_FROM))
+        self.share_full = max(
+            float(o.get(CONF_SHARE_FULL, ev.SHARE_FULL)), self.share_from
+        )
+        self._shared_action: str | None = None
         self.links = Links(o)
         self.inverter = Inverter(
             hass,
@@ -853,7 +865,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             batt_out=m.batt_out if self.has_battery else 0.0,
         )
         if m.load is None or not m.ok:
-            data.load_kw = data.base_kw = data.spare_kw = None
+            data.load_kw = data.base_kw = data.spare_kw = data.spare_share = None
             self.ledger.last = None
             return
         car_kw = sum(c.state.kw for c in self.cars.values())
@@ -1102,17 +1114,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "previous": self.data.plan.action if self.data.plan.slots else None,
         }
         jobs = self._jobs(now, here, slots)
+        ahead = self._before_battery()
 
         def work() -> tuple[Plan, list[Booking], Plan]:
             base = self._one_plan(slots, soc, spec, limits, None, options)
             if not jobs:
                 return base, [], base
-            bookings, flex = schedule(
-                jobs,
+            # Whatever the owner put ahead of the home battery may also have the
+            # sun that the plan would store.
+            bookings, flex = schedule_ranked(
+                [j for j in jobs if j.key in ahead],
+                [j for j in jobs if j.key not in ahead],
                 slots,
-                spare_energy(base),
+                base,
                 limits.import_kw,
-                [s.grid_in for s in base.slots],
+                lambda flex: self._one_plan(slots, soc, spec, limits, flex, options),
             )
             return (
                 base,
@@ -1176,7 +1192,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         return plan
 
     def _jobs(self, now: float, here: datetime, slots: list[Slot]) -> list[Job]:
-        """Everything that wants a time slot, most urgent first."""
+        """Everything that wants a time slot, most urgent first.
+
+        An order the owner saved for the spare sun comes before urgency.
+        """
         jobs: list[Job] = []
         for car in self.cars.values():
             state, spec = car.state, car.control.spec
@@ -1204,7 +1223,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             kw = load.control.spec.kw
             start, end = self._window(here, load)
             jobs.append(Job(load.key, kw, kw * left / 60, earliest=start, latest=end))
-        return sorted(jobs, key=lambda j: j.latest or here + timedelta(days=9))
+        late = here + timedelta(days=9)
+        if not self.options.get(CONF_SPARE_ORDER):
+            return sorted(jobs, key=lambda j: j.latest or late)
+        rank = {key: place for place, key in enumerate(self.spare_order())}
+        return sorted(
+            jobs, key=lambda j: (rank.get(j.key, len(rank)), j.latest or late)
+        )
 
     @staticmethod
     def _deadline(here: datetime, at: time) -> datetime:
@@ -1299,16 +1324,67 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             battery_in_kw=m.batt_in or 0.0,
             battery_out_kw=m.batt_out or 0.0,
             battery_soc=m.soc if self.has_battery else None,
-            battery_first_soc=self._battery_first(here),
             import_limit_kw=self.import_limit,
             grid_charging_kw=grid_charge,
         )
         flexible = sum(c.state.kw for c in self.cars.values() if c.control.ours)
         flexible += sum(x.kw for x in self.loads.values() if x.control.ours and x.is_on)
-        spare = ev.spare_for_cars(site, flexible)
-        data.spare_kw = max(spare, 0.0)
-        spare = await self._run_cars(now, site, spare, data.cheap)
-        await self._run_loads(now, here, spare, data)
+        if data.action != self._shared_action:
+            # The battery does something else now, so what it took is old news.
+            self.handover.forget()
+            self._shared_action = data.action
+        start, full = self._share_levels(here)
+        share = ev.handover(site.battery_soc, start, full)
+        data.spare_share = share if self.has_battery else None
+        total = spare = ev.surplus(site, flexible)
+        kept = 0.0
+        minute = here.hour * 60 + here.minute
+        data.stored_spare = self._stored_spare(data)
+        feed = self._car_feed()
+        # First in line sees all the sun the house does not need. The home battery
+        # keeps its part when its turn comes, and each one after it gets the rest.
+        for key in self.spare_order():
+            if key == ev.BATTERY:
+                kept = self.handover.keep(
+                    site,
+                    spare,
+                    share,
+                    self.battery_spec().max_charge,
+                    gradual=full > start,
+                )
+                spare -= kept
+            elif key in self.cars:
+                spare, feed = await self._run_car(
+                    now, self.cars[key], site, spare, data.cheap, feed
+                )
+            else:
+                spare = await self._run_load(now, minute, self.loads[key], spare, data)
+        data.spare_kw = max(total - kept, 0.0)
+
+    def spare_order(self) -> list[str]:
+        """Who gets the spare sun, first to last: `battery`, and car and load keys."""
+        cars = ev.car_order(
+            [(k, c.state.soc, bool(c.state.charging)) for k, c in self.cars.items()]
+        )
+        return ev.spare_order(
+            self.options.get(CONF_SPARE_ORDER),
+            cars,
+            list(self.loads),
+            battery=self.has_battery,
+        )
+
+    def spare_names(self) -> list[str]:
+        """The same order, as the names people gave."""
+        names = {k: c.name for k, c in self.cars.items()}
+        names.update({k: x.name for k, x in self.loads.items()})
+        return [names.get(key, "Home battery") for key in self.spare_order()]
+
+    def _before_battery(self) -> set[str]:
+        """Cars and loads that the owner put ahead of the home battery."""
+        order = self.spare_order()
+        if ev.BATTERY not in order:
+            return set()
+        return set(order[: order.index(ev.BATTERY)])
 
     async def _act_blind(self, now: float, let_go: bool) -> None:
         """No meters: finish what people asked for, and stop the rest after a while."""
@@ -1326,19 +1402,26 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 load.command = load.control.decide(loads.OFF, now, load.is_on, 0.0)
                 await load.apply(Context())
 
-    def _battery_first(self, here: datetime) -> float:
-        """Charge level the home battery gets before cars take the sun.
+    def _share_levels(self, here: datetime) -> tuple[float, float]:
+        """Charge levels between which the home battery hands the sun to the next.
 
-        When the rest of today's sun easily fills the battery, sharing can start early.
+        Below the first it keeps all it can take. From the second the next in line
+        may have it all. When the rest of today's sun easily fills the battery,
+        the handover can start early.
         """
+        start, full = self.share_from, self.share_full
         left = self.data.solar_left
         soc = self.data.meters.soc
-        if left is None or soc is None or self.rated <= 0:
-            return 80.0
+        early = self.options.get(CONF_SHARE_EARLY, True)
+        if not early or left is None or soc is None or self.rated <= 0:
+            return start, full
         end = midnight(here, 1)
         use = sum(s.load for s in self.slots if s.start < end and s.pv > s.load)
         gap = (95 - soc) / 100 * self.rated
-        return 30.0 if left * 0.8 - use > gap * 1.5 else 80.0
+        if left * 0.8 - use > gap * 1.5:
+            sooner = min(start, 30.0)
+            return sooner, sooner + full - start
+        return start, full
 
     async def _run_battery(self, now: float, data: Data, m: Meters) -> None:
         if not self.has_battery:
@@ -1453,43 +1536,44 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         reached = o.mode == CHARGE and m.soc is not None and m.soc >= o.target_soc
         return now >= o.until or reached
 
-    async def _run_cars(
-        self, now: float, site: ev.SiteState, spare: float, cheap: bool
-    ) -> float:
-        order = ev.car_order(
-            [(k, c.state.soc, bool(c.state.charging)) for k, c in self.cars.items()]
+    async def _run_car(
+        self,
+        now: float,
+        car: Car,
+        site: ev.SiteState,
+        spare: float,
+        cheap: bool,
+        feed: float,
+    ) -> tuple[float, float]:
+        """Decide for one car. Returns the spare sun and battery feed left over."""
+        booking = self.bookings.get(car.key)
+        mode = car.mode if self.control and car.controllable else ev.OFF
+        car.command = car.control.decide(
+            mode,
+            car.state,
+            site,
+            spare,
+            cheap=cheap,
+            booked=bool(booking and 0 in booking.slots),
+            feed_kw=feed if car.from_battery and mode == ev.SOLAR else 0.0,
         )
-        feed = self._car_feed()
-        for key in order:
-            car = self.cars[key]
-            booking = self.bookings.get(key)
-            mode = car.mode if self.control and car.controllable else ev.OFF
-            car.command = car.control.decide(
-                mode,
-                car.state,
-                site,
-                spare,
-                cheap=cheap,
-                booked=bool(booking and 0 in booking.slots),
-                feed_kw=feed if car.from_battery and mode == ev.SOLAR else 0.0,
+        if car.command.reason == ev.FED:
+            feed = 0.0  # one car at a time, so the battery is drawn gently
+        if self.watch_only and not car.command.on:
+            booked = bool(booking and 0 in booking.slots)
+            word = self._car_watch(car, booked, spare, cheap)
+            car.command = replace(car.command, reason=word)
+        elif mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
+            word = (
+                "Learning: control is off"
+                if car.controllable
+                else "Watching: no charger control"
             )
-            if car.command.reason == ev.FED:
-                feed = 0.0  # one car at a time, so the battery is drawn gently
-            if self.watch_only and not car.command.on:
-                booked = bool(booking and 0 in booking.slots)
-                word = self._car_watch(car, booked, spare, cheap)
-                car.command = replace(car.command, reason=word)
-            elif mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
-                word = (
-                    "Learning: control is off"
-                    if car.controllable
-                    else "Watching: no charger control"
-                )
-                car.command = replace(car.command, reason=word)
-            await car.apply(now, Context())
-            if car.command.on:
-                spare -= car.control.spec.kw(car.command.amps)
-        return spare
+            car.command = replace(car.command, reason=word)
+        await car.apply(now, Context())
+        if car.command.on:
+            spare -= car.control.spec.kw(car.command.amps)
+        return spare, feed
 
     @staticmethod
     def _car_watch(car: Car, booked: bool, spare: float, cheap: bool) -> str:
@@ -1556,86 +1640,83 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         running = any(c.command.reason == ev.FED for c in self.cars.values())
         return ev.battery_feed(spare, running)
 
-    async def _run_loads(
-        self, now: float, here: datetime, spare: float, data: Data
-    ) -> None:
-        minute = here.hour * 60 + here.minute
-        data.stored_spare = self._stored_spare(data)
+    async def _run_load(
+        self, now: float, minute: int, load: Load, spare: float, data: Data
+    ) -> float:
+        """Decide for one load. Returns the spare sun left over."""
         alarm = self.alarm
-        for load in self.loads.values():
-            if alarm and load.kind == KIND_AC:
-                load.command = (
-                    load.control.stop(now, load.is_on, ALARM)
-                    if load.controllable
-                    else loads.LoadCommand(None, ALARM)
-                )
-                if load.controllable:
-                    await load.apply(Context())
-                continue
-            booking = self.bookings.get(load.key)
-            booked = bool(booking and 0 in booking.slots)
-            satisfied = load.done
-            allowed = load.allowed(minute) and not self._house_blocks(load)
-            sun = spare
-            mode = load.mode if self.control else loads.OFF
-            if not load.controllable:
-                if load.kind == KIND_AC:
-                    self._advise(load, spare, data)
-                tip = self._tip(load, spare, data)
-                if self.watch_only:
-                    tip = f"{WATCHING_ONLY}. {tip}"
-                load.command = loads.LoadCommand(None, tip)
-                continue
+        if alarm and load.kind == KIND_AC:
+            load.command = (
+                load.control.stop(now, load.is_on, ALARM)
+                if load.controllable
+                else loads.LoadCommand(None, ALARM)
+            )
+            if load.controllable:
+                await load.apply(Context())
+            return spare
+        booking = self.bookings.get(load.key)
+        booked = bool(booking and 0 in booking.slots)
+        satisfied = load.done
+        allowed = load.allowed(minute) and not self._house_blocks(load)
+        sun = spare
+        mode = load.mode if self.control else loads.OFF
+        if not load.controllable:
             if load.kind == KIND_AC:
                 self._advise(load, spare, data)
-                advice = load.advice
-                sun = spare if advice else 0.0  # never run it blindly
-                booked = bool(advice and advice.action == "run")
-                satisfied = bool(advice and advice.action != "run")
-                if mode == loads.CHEAP:
-                    booked = booked and data.cheap
-                if mode in (loads.SMART, loads.CHEAP):
-                    mode = loads.SMART
-                if self.nobody_home and mode != loads.OFF:
-                    # An empty house is only worth cooling with sun nobody wants.
-                    soc = data.meters.soc
-                    full = not self.has_battery or (soc is not None and soc >= 95)
-                    mode, booked = loads.SOLAR, False
-                    sun = spare if advice and full else 0.0
-            load.command = load.control.decide(
-                mode,
-                now,
-                load.is_on,
-                sun,
-                cheap=data.cheap,
-                booked=booked,
-                allowed=allowed,
-                satisfied=satisfied,
+            tip = self._tip(load, spare, data)
+            if self.watch_only:
+                tip = f"{WATCHING_ONLY}. {tip}"
+            load.command = loads.LoadCommand(None, tip)
+            return spare
+        if load.kind == KIND_AC:
+            self._advise(load, spare, data)
+            advice = load.advice
+            sun = spare if advice else 0.0  # never run it blindly
+            booked = bool(advice and advice.action == "run")
+            satisfied = bool(advice and advice.action != "run")
+            if mode == loads.CHEAP:
+                booked = booked and data.cheap
+            if mode in (loads.SMART, loads.CHEAP):
+                mode = loads.SMART
+            if self.nobody_home and mode != loads.OFF:
+                # An empty house is only worth cooling with sun nobody wants.
+                soc = data.meters.soc
+                full = not self.has_battery or (soc is not None and soc >= 95)
+                mode, booked = loads.SOLAR, False
+                sun = spare if advice and full else 0.0
+        load.command = load.control.decide(
+            mode,
+            now,
+            load.is_on,
+            sun,
+            cheap=data.cheap,
+            booked=booked,
+            allowed=allowed,
+            satisfied=satisfied,
+        )
+        if load.kind == KIND_AC and load.command.reason in (
+            loads.DONE,
+            loads.WAITING,
+        ):
+            load.command = replace(
+                load.command,
+                reason=load.advice.reason if load.advice else NO_ADVICE,
             )
-            if load.kind == KIND_AC and load.command.reason in (
-                loads.DONE,
-                loads.WAITING,
-            ):
-                load.command = replace(
-                    load.command,
-                    reason=load.advice.reason if load.advice else NO_ADVICE,
-                )
-            if self.watch_only and not load.command.on:
-                word = self._load_watch(
-                    load,
-                    booked,
-                    sun,
-                    data.cheap and load.kind != KIND_AC,
-                    wanted=allowed and not satisfied,
-                )
-                load.command = replace(load.command, reason=word)
-            elif (
-                not self.control and load.mode != loads.OFF and load.command.on is None
-            ):
-                load.command = replace(load.command, reason="Learning: control is off")
-            await load.apply(Context())
-            if load.command.on or (load.is_on and load.control.ours):
-                spare -= load.control.spec.kw
+        if self.watch_only and not load.command.on:
+            word = self._load_watch(
+                load,
+                booked,
+                sun,
+                data.cheap and load.kind != KIND_AC,
+                wanted=allowed and not satisfied,
+            )
+            load.command = replace(load.command, reason=word)
+        elif not self.control and load.mode != loads.OFF and load.command.on is None:
+            load.command = replace(load.command, reason="Learning: control is off")
+        await load.apply(Context())
+        if load.command.on or (load.is_on and load.control.ours):
+            spare -= load.control.spec.kw
+        return spare
 
     @staticmethod
     def _tip(load: Load, spare: float, data: Data) -> str:

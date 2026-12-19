@@ -280,3 +280,44 @@ grid or battery meters, HECS shows the live readings again.
 
 To change a car, a load, an appliance or a comparison plan, use the three-dot menu beside it on
 the integration page.
+
+### Who gets the spare sun
+
+Spare sun is what the panels make and the house does not need. **Configure**, then **Who gets
+the spare sun** puts everything that can use it in a line. The choice is in the menu as soon as
+there are two things to put in order.
+
+The first in line takes what it can use. The next one gets the rest, and so on down the list.
+What nobody takes is sold.
+
+**The usual order** needs no setting. It is the order my own house uses:
+
+1. The home battery
+2. The cars. One that is charging already goes first, then the emptiest.
+3. Everything else, in the order you added it
+
+**Your own order.** Pick who is first, second, third and so on. Anything you put ahead of the
+home battery takes the sun before the battery fills. Tick **Go back to the usual order** to
+forget your order. A car you add later joins the line after the last car, and anything else
+joins at the end.
+
+**How the home battery hands over.** These three answers are shown when you have a battery.
+
+| Answer | Usual | What it does |
+|---|---|---|
+| **Home battery keeps all the sun up to** | 80 % | Below this level the battery takes all the spare sun it can use. Whatever comes after it waits. |
+| **Home battery hands over all of it from** | 95 % | Between the two levels the next in line gets a growing part, so a car comes on gently. Type the same number twice to hand over in one step. |
+| **Hand over sooner on a sunny day** | On | When the rest of today's sun will easily fill the battery, the handover starts at 30 %. |
+
+Three things to know:
+
+- A battery that cannot take all the sun holds nothing back. The part it cannot use goes down
+  the line within a minute. Every quarter of an hour HECS offers the battery a little more for
+  a few minutes, to see whether it can take more by now.
+- With a hungry car beside it, the battery fills more slowly near the top, because it is
+  sharing. Set both levels higher if you want the battery full sooner.
+- The order also guides the plan. A car or load ahead of the battery in **Smart** mode is given
+  its time slots first, and may be planned on sun the battery would otherwise store.
+
+The **Spare sun now** sensor has two attributes: **Order**, the names in the order in use, and
+**Home battery hands over**, from 0 to 100 %.

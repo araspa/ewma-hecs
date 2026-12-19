@@ -148,6 +148,11 @@ step, looks again, and corrects itself.
 
 ![How spare sun is shared out](docs/images/spare-sun.svg)
 
+That is the usual order, and it is how my own house runs. The home battery does not hand the
+sun over in one jump: from 80 % to 95 % full it gives the cars a growing part, so a car comes on
+gently while the battery still fills. You can put your own house in a different order under
+[Who gets the spare sun](docs/wizard.md#who-gets-the-spare-sun).
+
 ### What my house taught it
 
 Most of the code exists because something went wrong once. These lessons are built in:
@@ -220,6 +225,8 @@ Most of the code exists because something went wrong once. These lessons are bui
 **Cars**
 
 - Charges from spare sun, changing the charge speed as clouds pass
+- Takes its turn in an order you choose: home battery, then cars, then the rest, unless you
+  say otherwise
 - Or finishes by a time you pick, using the cheapest hours
 - Handles more than one car, and will not overload your main breaker
 - If you allow it, tops a car up from the home battery, with energy the house will not need

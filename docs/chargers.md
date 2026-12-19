@@ -60,8 +60,22 @@ A new car starts in **Solar** mode with a target of 80 %.
   **highest amps** to a lower number if you want it to start earlier, and set the charger to
   the same number.
 
-The home battery goes first until it is about 80 % full. If there is easily enough sun left
-today to fill it, the car may start much earlier.
+### The home battery and the car
+
+The usual order is the home battery, then the cars.
+
+- Below 80 % the home battery keeps all the spare sun it can use, and the car waits.
+- From 80 % to 95 % the battery hands the sun over bit by bit. The car starts at low amps and
+  speeds up as the battery fills. The battery keeps filling all the while.
+- From 95 % the car may have all of it.
+- If there is easily enough sun left today to fill the battery, the handover starts at 30 %
+  instead of 80 %.
+- A battery that cannot take all the sun (it is nearly full, or its charge power is small)
+  never holds the car back. What the battery cannot use goes to the car within a minute.
+
+All of this can be changed, and a car can go ahead of the home battery. See
+[Who gets the spare sun](wizard.md#who-gets-the-spare-sun). The **Spare sun now** sensor shows
+the order in use and how much the battery is handing over.
 
 ### From the home battery
 

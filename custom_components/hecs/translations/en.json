@@ -405,6 +405,7 @@
           "battery": "Meters and size: the battery",
           "forecast": "Panels and sun forecast",
           "inverter": "Who controls the battery",
+          "order": "Who gets the spare sun",
           "plan": "Power plan and prices",
           "house": "House, weather and limits",
           "alerts": "Alerts"
@@ -670,6 +671,32 @@
           "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran."
         }
       },
+      "order": {
+        "title": "Who gets the spare sun",
+        "description": "Spare sun is what the panels make and the house does not need. The first in line takes what it can use, the next one gets the rest, and so on down the list. The usual order is the home battery, then the cars, then everything else. Anything you put ahead of the home battery takes the sun before the battery fills.",
+        "data": {
+          "order_1": "First",
+          "order_2": "Second",
+          "order_3": "Third",
+          "order_4": "Fourth",
+          "order_5": "Fifth",
+          "order_6": "Sixth",
+          "order_7": "Seventh",
+          "order_8": "Eighth",
+          "order_9": "Ninth",
+          "order_10": "Tenth",
+          "share_from": "Home battery keeps all the sun up to",
+          "share_full": "Home battery hands over all of it from",
+          "share_early": "Hand over sooner on a sunny day",
+          "usual": "Go back to the usual order"
+        },
+        "data_description": {
+          "share_from": "Below this charge level the home battery takes all the spare sun it can use. Whatever comes after it waits.",
+          "share_full": "Between the two levels the next in line gets a growing part, so a car comes on gently. Type the same number twice to hand over in one step.",
+          "share_early": "When the rest of today's sun will easily fill the home battery, the handover starts at 30%.",
+          "usual": "Home battery, then cars, then everything else. Between cars, one that is charging already goes first, then the emptiest."
+        }
+      },
       "alerts": {
         "title": "Alerts",
         "description": "HECS stays quiet unless something is worth knowing.",
@@ -788,7 +815,9 @@
       "way_back_needed": "HECS must be able to put the battery back to normal.",
       "bad_actions": "Home Assistant cannot run these actions. Try each one under Developer tools > Actions first.",
       "wrong_login": "The inverter did not accept this name and password.",
-      "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected."
+      "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected.",
+      "order_twice": "Pick each one only once.",
+      "share_backwards": "This must not be lower than the level above it."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -1168,6 +1197,11 @@
         "hot_water": "Hot water",
         "ac": "Air conditioning or heat pump",
         "other": "Something else"
+      }
+    },
+    "spare_order": {
+      "options": {
+        "battery": "Home battery"
       }
     }
   },
@@ -1589,7 +1623,15 @@
         "name": "Solar forecast tomorrow"
       },
       "spare_power": {
-        "name": "Spare sun now"
+        "name": "Spare sun now",
+        "state_attributes": {
+          "order": {
+            "name": "Order"
+          },
+          "battery_hands_over": {
+            "name": "Home battery hands over"
+          }
+        }
       },
       "trust": {
         "name": "Trust in the forecasts",

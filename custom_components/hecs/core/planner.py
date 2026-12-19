@@ -11,7 +11,7 @@ worse comes from the learned forecast error and from what a mistake costs.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from statistics import NormalDist
@@ -533,6 +533,54 @@ def schedule(
             total[index] += kwh
         bookings.append(Booking(job.key, booked, cost, max(need, 0.0)))
     return bookings, total
+
+
+def sun_to_battery(plan: Plan) -> list[float]:
+    """KWh per slot that the plan puts into the home battery from the sun."""
+    return [max(s.pv - s.load - s.flex - s.grid_out, 0.0) for s in plan.slots]
+
+
+def schedule_ranked(
+    first: Sequence[Job],
+    rest: Sequence[Job],
+    slots: Sequence[Slot],
+    plan: Plan,
+    import_kw: float = 100.0,
+    again: Callable[[list[float]], Plan] | None = None,
+) -> tuple[list[Booking], list[float]]:
+    """Book jobs when some of them come before the home battery.
+
+    `first` may also use the sun the plan puts into the home battery. `rest` gets
+    only the sun that is still sold after that. Sun taken from the battery in the
+    morning leaves room in it for the afternoon, so less is sold then: `again`
+    makes the plan once more with what `first` uses, and `rest` is booked on that.
+    With nothing in `first` this is `schedule`.
+    """
+    sold = spare_energy(plan)
+    bought = [s.grid_in for s in plan.slots]
+    if not first:
+        return schedule(rest, slots, sold, import_kw, bought)
+    stored = sun_to_battery(plan)
+    early, took = schedule(
+        first,
+        slots,
+        [a + b for a, b in zip(sold, stored, strict=True)],
+        import_kw,
+        bought,
+    )
+    if not rest:
+        return early, took
+    if again is not None and any(took):
+        after = again(took)
+        left, used = spare_energy(after), [s.grid_in for s in after.slots]
+    else:
+        left = [max(a - t, 0.0) for a, t in zip(sold, took, strict=True)]
+        used = [
+            g + max(t - a - b, 0.0)
+            for g, t, a, b in zip(bought, took, sold, stored, strict=True)
+        ]
+    late, more = schedule(rest, slots, left, import_kw, used)
+    return [*early, *late], [a + b for a, b in zip(took, more, strict=True)]
 
 
 def _best_run(

@@ -108,10 +108,14 @@ from .const import (
     CONF_QUIET_END,
     CONF_QUIET_START,
     CONF_ROUND_TRIP,
+    CONF_SHARE_EARLY,
+    CONF_SHARE_FROM,
+    CONF_SHARE_FULL,
     CONF_SOC,
     CONF_SOLAR_LIMIT,
     CONF_SOLAR_POWER,
     CONF_SOLAR_STRINGS,
+    CONF_SPARE_ORDER,
     CONF_START,
     CONF_STOP,
     CONF_STORM,
@@ -148,7 +152,7 @@ from .const import (
     UNIT_SMALL,
     UNIT_WHOLE,
 )
-from .core import bill
+from .core import bill, ev
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .inverters import CUSTOM, DIRECT, NONE, PRESETS, Role, Step, match_option
 from .link import (
@@ -203,6 +207,8 @@ BILL_STRUCTURE = vol.Schema(
 DOLLARS = {"AUD", "CAD", "CHF", "EUR", "GBP", "NZD", "USD"}
 ARRAY_KEYS = ("kwp", "tilt", "azimuth")
 MAX_ARRAYS = 6
+MAX_PLACES = 10  # places in the order of who gets the spare sun
+USUAL_ORDER = "usual"
 
 
 # ------------------------------------------------------------------- selectors
@@ -1588,10 +1594,99 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
         """The menu."""
         self.options = {**self.config_entry.options}
         menu = [s for s in _steps_for(self.options) if s != "check"]
+        if len(self._takers()) > 1:
+            menu.insert(menu.index("plan"), "order")
         return cast(
             "ConfigFlowResult",
             self.async_show_menu(
                 step_id="init", menu_options=["parts", "connect", *menu]
+            ),
+        )
+
+    def _takers(self) -> dict[str, str]:
+        """Everything that can take spare sun, by key, in the order of today."""
+        parts = self.config_entry.subentries.values()
+        cars = {p.subentry_id: p.title for p in parts if p.subentry_type == SUB_CAR}
+        loads = {p.subentry_id: p.title for p in parts if p.subentry_type == SUB_LOAD}
+        order = ev.spare_order(
+            self.options.get(CONF_SPARE_ORDER),
+            list(cars),
+            list(loads),
+            battery=bool(self.options.get(CONF_HAS_BATTERY)),
+        )
+        names = {ev.BATTERY: "Home battery", **cars, **loads}
+        return {key: names[key] for key in order}
+
+    async def async_step_order(self, user_input: Input = None) -> ConfigFlowResult:
+        """Who gets the spare sun first, and how the home battery hands it over."""
+        takers = self._takers()
+        places = [f"order_{n}" for n in range(1, min(len(takers), MAX_PLACES) + 1)]
+        battery = ev.BATTERY in takers
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            picked = [user_input[place] for place in places]
+            if len(set(picked)) < len(picked):
+                errors["base"] = "order_twice"
+            low = float(user_input.get(CONF_SHARE_FROM, ev.SHARE_FROM))
+            high = float(user_input.get(CONF_SHARE_FULL, ev.SHARE_FULL))
+            if high < low:
+                errors[CONF_SHARE_FULL] = "share_backwards"
+            if not errors:
+                # What is usual is not saved, so a missing key means 'the usual'.
+                # A list left as it was shown stays the usual one too, or a change
+                # to a level alone would pin the cars in the order of today.
+                saved = self.options.get(CONF_SPARE_ORDER)
+                usual = user_input[USUAL_ORDER] or (
+                    not saved and picked == list(takers)[: len(places)]
+                )
+                # More than fit on the page: the rest stay where they were shown.
+                picked += [key for key in takers if key not in picked]
+                kept = {
+                    CONF_SPARE_ORDER: None if usual else picked,
+                    CONF_SHARE_FROM: None if low == ev.SHARE_FROM else low,
+                    CONF_SHARE_FULL: None if high == ev.SHARE_FULL else high,
+                    CONF_SHARE_EARLY: None
+                    if user_input.get(CONF_SHARE_EARLY, True)
+                    else False,
+                }
+                self._keep(kept, kept)
+                return await self._finish()
+        choice = sel.SelectSelector(
+            sel.SelectSelectorConfig(
+                options=[
+                    sel.SelectOptionDict(value=key, label=name)
+                    for key, name in takers.items()
+                ],
+                translation_key="spare_order",
+                mode=sel.SelectSelectorMode.DROPDOWN,
+            )
+        )
+        fields: dict[Any, Any] = {
+            vol.Required(place, default=key): choice
+            for place, key in zip(places, takers, strict=False)
+        }
+        if battery:
+            options = self.options
+            fields |= {
+                vol.Required(
+                    CONF_SHARE_FROM, default=options.get(CONF_SHARE_FROM, ev.SHARE_FROM)
+                ): _number(0, 100, 1, PERCENTAGE),
+                vol.Required(
+                    CONF_SHARE_FULL, default=options.get(CONF_SHARE_FULL, ev.SHARE_FULL)
+                ): _number(0, 100, 1, PERCENTAGE),
+                vol.Required(
+                    CONF_SHARE_EARLY, default=options.get(CONF_SHARE_EARLY, True)
+                ): YES,
+            }
+        fields[vol.Required(USUAL_ORDER, default=False)] = YES
+        return cast(
+            "ConfigFlowResult",
+            self.async_show_form(
+                step_id="order",
+                data_schema=self.add_suggested_values_to_schema(
+                    vol.Schema(fields), user_input or {}
+                ),
+                errors=errors,
             ),
         )
 

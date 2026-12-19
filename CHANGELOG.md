@@ -2,6 +2,32 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.5.0
+
+You choose who gets the spare sun.
+
+- **A new settings page, "Who gets the spare sun".** Put the home battery, the cars and the
+  loads in your own order. The first in line takes what it can use and the next one gets the
+  rest. It is in **Configure** as soon as there are two things to put in order.
+- **The usual order needs no setting, and it is the one my house uses:** the home battery, then
+  the cars, then everything else.
+- **The home battery hands over gently.** It used to keep all the sun until 80 % and then give
+  the car all of it in one jump. Now the car gets a growing part from 80 % to 95 %, so it starts
+  at low amps and speeds up while the battery keeps filling. Both levels can be changed. The
+  same number twice gives the old single step.
+- A battery that cannot take all the sun no longer holds anything back: what it cannot use goes
+  down the line within a minute, also below 80 %.
+- "Hand over sooner on a sunny day" (the start at 30 % when the day's sun easily fills the
+  battery) is now a setting. It is on, as before.
+- The plan follows a saved order. A car or load ahead of the battery in Smart mode gets its
+  time slots first and may be planned on sun the battery would otherwise store.
+- The **Spare sun now** sensor has two new attributes: the order in use, and how much the
+  battery is handing over.
+
+One thing changes without you doing anything: with a car in Solar mode, the battery now shares
+from 80 % and so reaches full a little later than before. Set both levels to 80 to get the old
+behaviour.
+
 ## 1.4.3
 
 One fix, found by the simulated-house test of 1.4.2.

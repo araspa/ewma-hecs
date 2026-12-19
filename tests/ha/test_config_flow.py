@@ -892,6 +892,131 @@ async def test_watch_only_is_kept_and_off_is_forgotten(
     assert entry.options == BASE
 
 
+def _takers(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str, str]:
+    """A car and a pump beside the home battery. Gives the two keys."""
+    keys = []
+    for kind, title in (("car", "Test car"), ("load", "Test pump")):
+        one = ConfigSubentry(
+            data=MappingProxyType({"name": title}),
+            subentry_type=kind,
+            title=title,
+            unique_id=None,
+        )
+        hass.config_entries.async_add_subentry(entry, one)
+        keys.append(one.subentry_id)
+    return keys[0], keys[1]
+
+
+async def test_the_order_is_offered_only_with_two_to_put_in_order(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    walk = await settings(hass, entry)
+    assert "order" not in walk.result["menu_options"]  # a battery alone
+    _takers(hass, entry)
+    walk = await settings(hass, entry)
+    assert "order" in walk.result["menu_options"]
+
+
+async def test_the_order_starts_as_battery_cars_then_the_rest(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """Saved without a change, nothing is kept: the usual order stays the usual."""
+    car, pump = _takers(hass, entry)
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    assert walk.offered() == {
+        "order_1": "battery", "order_2": car, "order_3": pump,
+        "share_from": 80, "share_full": 95, "share_early": True, "usual": False,
+    }  # fmt: skip
+    await walk.answer("order")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == BASE
+
+
+async def test_a_level_alone_does_not_pin_the_order(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    _takers(hass, entry)
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    await walk.answer("order", share_from=70, share_early=False)
+    assert entry.options == {**BASE, "share_from": 70, "share_early": False}
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    assert walk.offered()["share_from"] == 70
+    await walk.answer("order", share_from=80, share_early=True)
+    assert entry.options == BASE
+
+
+async def test_an_order_is_kept_and_shown_again(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    car, pump = _takers(hass, entry)
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    await walk.answer("order", order_1=pump, order_2="battery", order_3=car)
+    assert entry.options == {**BASE, "spare_order": [pump, "battery", car]}
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    assert [walk.offered()[f"order_{n}"] for n in (1, 2, 3)] == [pump, "battery", car]
+    await walk.answer("order")  # saved again as it is, it stays
+    assert entry.options["spare_order"] == [pump, "battery", car]
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    await walk.answer("order", usual=True)
+    assert entry.options == BASE
+
+
+async def test_one_name_twice_is_asked_again(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    car, pump = _takers(hass, entry)
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    await walk.answer("order", order_1=car, order_2=car, order_3=pump)
+    assert walk.errors == {"base": "order_twice"}
+    assert entry.options == BASE
+    await walk.answer("order", order_1=car, order_2="battery", order_3=pump)
+    assert entry.options["spare_order"] == [car, "battery", pump]
+
+
+async def test_the_levels_cannot_be_backwards(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    _takers(hass, entry)
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    await walk.answer("order", share_from=90, share_full=60)
+    assert walk.errors == {"share_full": "share_backwards"}
+    await walk.answer("order", share_from=60, share_full=60)  # one step is fine
+    assert entry.options == {**BASE, "share_from": 60, "share_full": 60}
+
+
+async def test_more_than_fit_on_the_page_keep_their_place(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """Ten places for twelve: the last two stay where they were shown."""
+    keys = ["battery"]
+    for number in range(11):
+        one = ConfigSubentry(
+            data=MappingProxyType({"name": f"Load {number}"}),
+            subentry_type="load",
+            title=f"Load {number}",
+            unique_id=None,
+        )
+        hass.config_entries.async_add_subentry(entry, one)
+        keys.append(one.subentry_id)
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    assert len([k for k in walk.offered() if k.startswith("order_")]) == 10
+    await walk.answer("order", order_1=keys[1], order_2="battery")
+    assert entry.options["spare_order"] == [keys[1], "battery", *keys[2:]]
+
+
+async def test_no_battery_no_levels(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """A house without a battery still puts its cars and loads in order."""
+    car, pump = _takers(hass, entry)
+    base = {**BASE, "has_battery": False}
+    hass.config_entries.async_update_entry(entry, options=base)
+    walk = await (await settings(hass, entry)).choose("init", "order")
+    assert walk.offered() == {"order_1": car, "order_2": pump, "usual": False}
+    await walk.answer("order", order_1=pump, order_2=car)
+    assert entry.options == {**base, "spare_order": [pump, car]}
+
+
 async def test_settings_meters_show_the_check(
     hass: HomeAssistant, place: str, entry: MockConfigEntry
 ) -> None:
