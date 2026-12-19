@@ -69,6 +69,15 @@ forecast would still have added.
 Because the normal mode of a battery is already good. HECS steps in when something is clearly
 better, and it leaves a margin for mistakes.
 
+**Does it know my weekends are different?**
+Yes. It learns each of the seven days on its own. A new day borrows from the workday or weekend
+pattern until it has been seen a few times. With the Workday integration, a public holiday
+counts as a Sunday.
+
+**How long would the battery last in a blackout?**
+The **Backup time left** sensor says how many hours the battery would carry the house at the use
+right now, with the cars left out. Only a battery with backup wiring keeps the lights on.
+
 **Does it wear out the battery?**
 Every kilowatt hour through a battery costs a little of its life. Set a cost for wear in the
 battery settings, and HECS only moves energy when it earns more than that.

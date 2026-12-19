@@ -52,12 +52,15 @@ period and type your own feed-in price.
 
 Since 1 July 2026, the **Solar Sharer** offer gives homes with a smart meter three free hours in
 the middle of the day in New South Wales, south-east Queensland and South Australia. You have to
-ask for it. Victoria has a similar offer from 1 October 2026.
+ask for it. Victoria has its own version, the **Midday Power Saver**, from 1 October 2026.
 
-| Where | Free hours |
-| --- | --- |
-| New South Wales, south-east Queensland, Victoria | 11:00 to 14:00 |
-| South Australia | 12:00 to 15:00 |
+| Where | Name | Free hours |
+| --- | --- | --- |
+| New South Wales, south-east Queensland | Solar Sharer | 11:00 to 14:00 |
+| South Australia | Solar Sharer | 12:00 to 15:00 |
+| Victoria | Midday Power Saver | 11:00 to 14:00 |
+
+A controlled load tariff (a separately metered hot water system) is not free in those hours.
 
 Use the **Free midday power** template and change the hours for South Australia.
 

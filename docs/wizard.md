@@ -51,7 +51,7 @@ a link to install it. You can leave any of them for later.
 | Energy dashboard | The wizard fills in most of your meters |
 | Recorder | HECS learns from up to 60 past days on its first start. Every normal installation has it. |
 | A weather forecast | Used for temperature if you turn the built-in forecast off |
-| Workday | Public holidays count as weekend days, for learning and for prices |
+| Workday | Public holidays count as weekend days for prices, and as a Sunday for learning |
 | The phone app | Alerts on your phone |
 | Solcast PV Forecast | A second, very good solar forecast |
 | Forecast.Solar | Another solar forecast |
@@ -216,6 +216,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Smoke and gas alarms** | Yes/no sensors. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not pushed through the house. A sensor that is unavailable blocks nothing. |
 | **Most you may take from the grid** | In kW. Your main breaker in amps times 230, divided by 1000, times 3 if you have three phases. A 63 A single-phase breaker is about 14 kW. Go a little lower. |
 | **Most you may send to the grid** | In kW. Many networks allow 5 kW. Your installer's paperwork says. |
+| **Export limit sensor** | Only if your network changes the limit during the day (flexible exports). A sensor or number in W or kW. HECS uses the lower of this and the number above, and the number alone when the sensor is unavailable. |
 | **Watch only (monitoring mode)** | HECS measures, learns, plans and scores, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. See [how it learns](how-it-learns.md#watch-only-monitoring-mode). |
 
 ## 12. Alerts

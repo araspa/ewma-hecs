@@ -975,6 +975,18 @@
    "notes": "Read live from the demo house; see entities.md."
   },
   {
+   "id": "entity:sensor.backup_time",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_hindsight.py::test_backup_time_and_week_attributes",
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "docs/faq.md"
+   ],
+   "notes": "Hours the battery would carry the house at the use right now, cars left out."
+  },
+  {
    "id": "entity:sensor.capacity",
    "kind": "entity",
    "source": "translations/en.json entity.sensor",

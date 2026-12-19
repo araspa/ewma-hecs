@@ -102,6 +102,8 @@ control a battery.
 - **Remote EMS and Amber SmartShift exclude each other.** Turning on remote EMS for Home Assistant
   turns SmartShift off. If you want SmartShift to keep running the battery, set HECS to **Watch
   only** under *Your house*. See [Amber Electric](power-plans.md#amber-electric).
+- **In a virtual power plant (VPP)?** The VPP needs to run the battery itself. Changing the work
+  mode over Modbus can take the battery out of VPP mode. Use **Watch only** while you are in one.
 
 ### SolaX
 

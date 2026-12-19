@@ -151,3 +151,34 @@ async def test_watch_only_never_takes_control(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert house.hub.control is False
     assert house.state("sensor", "why") not in ("unknown", "unavailable", "")
+
+
+async def test_a_sensor_can_set_the_export_limit(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Flexible exports: the network moves the limit through the day."""
+    hass.states.async_set("sensor.dynamic_export", "1500", {"unit_of_measurement": "W"})
+    await house.start(
+        {"export_limit": 5.0, "export_limit_entity": "sensor.dynamic_export"}
+    )
+    assert house.hub.limits().export_kw == 1.5
+    hass.states.async_set("sensor.dynamic_export", "8", {"unit_of_measurement": "kW"})
+    assert house.hub.limits().export_kw == 5.0  # the fixed number still caps it
+    hass.states.async_set("sensor.dynamic_export", "unavailable")
+    assert house.hub.limits().export_kw == 5.0
+
+
+async def test_backup_time_and_week_attributes(
+    hass: HomeAssistant, house: House
+) -> None:
+    """How long the battery would carry the house, and what has been learned per day."""
+    await house.start()
+    await house.tick(3)
+    hours = house.state("sensor", "backup_time")
+    assert hours not in ("unknown", "unavailable")
+    assert float(hours) > 0
+    attrs = house.attributes("sensor", "trust")
+    assert attrs["days_by_weekday"] == [0] * 7
+    assert attrs["today_so_far_on"] is False
+    assert attrs["today_so_far_ratio"] == 1.0
+    assert attrs["load_vs_simple_guess"] is None

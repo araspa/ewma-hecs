@@ -34,6 +34,7 @@ from .const import (
     CONF_ALARMS,
     CONF_CAPACITY,
     CONF_EXPORT_LIMIT,
+    CONF_EXPORT_LIMIT_ENTITY,
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
     CONF_IMPORT_LIMIT,
@@ -100,7 +101,7 @@ from .core.hindsight import (
     remember,
 )
 from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
-from .core.load import LoadModel
+from .core.load import InDay, LoadModel, Skill
 from .core.planner import (
     CHARGE,
     EXPORT,
@@ -275,6 +276,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.ledger = Ledger()
         self.solar = SolarModel()
         self.load_model = LoadModel()
+        self.in_day = InDay()
+        self.load_skill = Skill()
+        self.today_ratio = 1.0
         self.thermal = Thermal()
         self.capacity = CapacityLearner()
         self.margin = Margin(self.rated)
@@ -373,6 +377,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.forecasts.load(saved.get("forecasts"))
         self.solar.load(saved.get("solar"))
         self.load_model.load(saved.get("load"))
+        self.in_day.load(saved.get("in_day"))
+        self.load_skill.load(saved.get("load_skill"))
         self.thermal.load(saved.get("thermal"))
         self.capacity.load(saved.get("capacity"))
         self.margin.load(saved.get("margin"))
@@ -423,6 +429,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "forecasts": self.forecasts.dump(),
             "solar": self.solar.dump(),
             "load": self.load_model.dump(),
+            "in_day": self.in_day.dump(),
+            "load_skill": self.load_skill.dump(),
             "thermal": self.thermal.dump(),
             "capacity": self.capacity.dump(),
             "margin": self.margin.dump(),
@@ -605,15 +613,49 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """Main breaker limit in kW."""
         return float(self.options.get(CONF_IMPORT_LIMIT) or 100)
 
+    @property
+    def export_limit(self) -> float:
+        """Most the house may send to the grid now, in kW.
+
+        Networks with flexible exports change the limit through the day. A sensor
+        that follows it wins over the fixed number while it reads.
+        """
+        fixed = self.options.get(CONF_EXPORT_LIMIT)
+        live = self._export_limit_now()
+        if live is not None:
+            return live if fixed is None else min(live, float(fixed))
+        return 100.0 if fixed is None else float(fixed)
+
+    def _export_limit_now(self) -> float | None:
+        entity_id = self.options.get(CONF_EXPORT_LIMIT_ENTITY)
+        value = readings.number(self.hass, entity_id)
+        if not entity_id or value is None or value < 0:
+            return None
+        state = self.hass.states.get(entity_id)
+        unit = state.attributes.get("unit_of_measurement") if state else None
+        if unit == "W" or (unit is None and value > 200):
+            value /= 1000
+        elif unit == "MW":
+            value *= 1000
+        return value
+
+    def backup_hours(self) -> float | None:
+        """How long the battery would carry the house at today's use, cars left out."""
+        soc, kw = self.data.meters.soc, self.data.base_kw
+        if not self.has_battery or soc is None or kw is None:
+            return None
+        spec = self.battery_spec()
+        kwh = max(soc - spec.min_soc, 0.0) / 100 * spec.capacity * spec.one_way
+        return round(kwh / max(kw, 0.2), 1)
+
     def limits(self) -> Limits:
         """What the planner may use right now."""
-        export = self.options.get(CONF_EXPORT_LIMIT)
         inverter = self.inverter
         # Watch-only still plans as if it could act, so the advice is worth reading.
         none = inverter.preset is None
         return Limits(
             import_kw=self.import_limit,
-            export_kw=100.0 if export is None else float(export),
+            export_kw=self.export_limit,
             allow_grid_charge=self.allow_grid_charge and (none or inverter.can(CHARGE)),
             allow_export=self.allow_export and inverter.can(EXPORT),
             allow_hold=none or inverter.can(HOLD),
@@ -934,8 +976,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def expected_load(self, when: datetime) -> float:
         """Expected house kW at a local time, without cars and flexible loads."""
         outlook = self.forecasts.outlook(when.timestamp())
+        day = when.date()
         kw = self.load_model.predict(
-            when.hour, self.rest_day(when.date()), outlook[0] if outlook else None
+            when.hour,
+            self.rest_day(day),
+            outlook[0] if outlook else None,
+            day.weekday(),
         )
         factor = {HOUSE_AWAY: 0.6, HOUSE_GUESTS: 1.25}.get(self.house, 1.0)
         return kw * factor
@@ -978,6 +1024,23 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 )
             )
             start, end = end, end + length
+        self.today_ratio = self._today_ratio(now)
+        if self.in_day.on and self.today_ratio != 1.0:
+            # Today is running above or below the forecast, and on this house that
+            # has proven to carry on into the evening. The correction fades away.
+            today = local(now).date()
+            slots = [
+                replace(
+                    s,
+                    load=s.load
+                    * self.in_day.factor(
+                        self.today_ratio, (s.start.timestamp() - now) / 3600
+                    ),
+                )
+                if s.start.date() == today
+                else s
+                for s in slots
+            ]
         if slots and self.data.base_kw is not None and self._recent:
             # What the house is doing right now beats the average for this hour.
             live = sum(v for _, v in self._recent) / len(self._recent)
@@ -1757,6 +1820,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._replan = True
         await self.async_save()
 
+    def _today_ratio(self, now: float) -> float:
+        """How far the house has run from its forecast since midnight."""
+        here = local(now)
+        start = dt_util.start_of_local_day(here.date()).timestamp()
+        good = [r for r in self.ledger.between(start, now) if r.complete]
+        if len(good) < 3:
+            return 1.0
+        hours = by_clock_hour(good, [r.base_load for r in good])
+        measured = [r for r in good if r.t_out is not None]
+        temps = by_clock_hour(measured, [float(r.t_out or 0) for r in measured])
+        rest, weekday = self.rest_day(here.date()), here.weekday()
+        predicted = sum(
+            self.load_model.predict(h, rest, temps.get(h), weekday) for h in hours
+        )
+        return InDay.ratio(sum(hours.values()), predicted, len(hours))
+
     def learn_day(self, day: date, rows: list[HourRow]) -> None:
         """Teach the models one finished day."""
         good = [r for r in rows if r.complete]
@@ -1767,7 +1846,18 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         temps = by_clock_hour([r for r, _ in measured], [t for _, t in measured])
         # What the house was set to on that day counts, not what it is set to now.
         if sum(r.unusual_s for r in good) <= UNUSUAL_DAY_S:
-            self.load_model.learn_day(hours, temps, self.rest_day(day))
+            rest, weekday = self.rest_day(day), day.weekday()
+            predicted = {
+                h: self.load_model.predict(h, rest, temps.get(h), weekday)
+                for h in hours
+            }
+            # Scored before learning, so the day is a fair test of the forecast.
+            if self.load_model.days_learned >= 7:
+                self.in_day.score(hours, predicted)
+                self.load_skill.score(
+                    weekday, sum(hours.values()), sum(predicted.values())
+                )
+            self.load_model.learn_day(hours, temps, rest, weekday)
         if self.morning.get("day") != day.isoformat() or not self.morning.get("fair"):
             return
         actual = sum(r.pv for r in good)

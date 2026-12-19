@@ -61,7 +61,7 @@ compare the two scores.
 
 | What | How |
 | --- | --- |
-| **Your hours** | 24 averages for work days and 24 for weekends and holidays |
+| **Your hours** | 24 averages for each day of the week, beside 24 for all work days and 24 for all weekends and holidays |
 | **Cold and heat** | How much more you use for each degree below 16 °C and above 24 °C |
 | **Each solar forecast** | How much it promises too much or too little, and how far off it is |
 | **Shade** | Which hours really get sun |
@@ -74,6 +74,34 @@ compare the two scores.
 Only *your* use is learned. Car charging, pool pumps, hot water and air conditioning that HECS
 knows about are taken out first. Days when the house is set to **Away** or **Guests** do not
 change your normal pattern.
+
+### Seven days, not two
+
+A Saturday with the pool cleaner, the washing and everyone home is not a Sunday. Wednesday may be
+the day someone works from home. So HECS keeps a pattern for each day of the week.
+
+A pattern seen once means little. Until a day has been seen a few times, HECS mixes it with the
+pattern for all work days or all weekends. After one Saturday, Saturday has a fifth of the say.
+After four, half. After a few months it is nearly all Saturday. A public holiday on a weekday
+counts as a Sunday. The **Trust in the forecasts** sensor shows `days_by_weekday`, Monday first.
+
+### Today so far
+
+Some days the house runs above its pattern all day: visitors, a sick child at home, a heatwave
+the forecast missed. Other planners scale the rest of the day by how the morning went. Studies on
+real homes found that as likely to hurt as to help, so HECS does not just switch it on.
+
+Every evening it tries the idea on the day that just ended: would scaling the afternoon by the
+morning have been closer? Only once that has won on your house, over at least a week, does HECS
+use it. Even then it halves the difference, keeps it within reason and lets it fade over the
+evening. The **Trust in the forecasts** sensor shows `today_so_far_on` and `today_so_far_ratio`.
+
+### Is it better than a simple guess?
+
+A forecast should beat "the same as last Monday", or it is not earning its keep. HECS scores
+both every day. `load_vs_simple_guess` on the **Trust in the forecasts** sensor says how much of
+the simple guess's error HECS removes: 0.3 means 30 % better. Below zero means the simple guess is
+winning, and that is worth an issue.
 
 **Until it has learned**, HECS assumes a house that uses 18 kWh a day and a forecast that is 25 %
 off. If your recorder has history, HECS reads up to 60 past days on its first start and skips most

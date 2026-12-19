@@ -2,6 +2,30 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 1.4.0
+
+Asked for: weekends use power differently, so learn every day of the week.
+
+- **Seven days, not two.** HECS learns a pattern for each day of the week, beside the pooled
+  workday and weekend patterns. A day seen only a few times is mixed with the pooled pattern, so
+  a new house is sensible from the first week. A public holiday on a weekday counts as a Sunday.
+  What was learned before 1.4.0 is kept and carries on until each day has been seen.
+- **Today so far, only if it helps.** HECS can scale the rest of today by how the house has run
+  since midnight. It tries this on every finished day first, and switches it on only once it has
+  beaten the plain forecast on your house over at least a week.
+- **Load forecast against a simple guess.** `load_vs_simple_guess` scores the forecast against
+  "the same as this day last week".
+- **Export limit from a sensor**, for networks with flexible exports. HECS uses the lower of the
+  sensor and the fixed limit.
+- **Backup time left**: the hours the battery would carry the house at the use right now.
+- New attributes on **Trust in the forecasts**: `days_by_weekday`, `today_so_far_on`,
+  `today_so_far_ratio` and `load_vs_simple_guess`.
+- Docs: Victoria's free midday offer is the *Midday Power Saver*; a warning for Sigenergy
+  owners in a virtual power plant; the list of what HECS does not do yet now names daily limits
+  on free power, demand charges, solar clipping, charging that slows near full and one-off
+  changes for a single half hour. The ideas came from reading Predbat, EMHASS, HAEO, evcc,
+  PowerSync and the Australian tariff projects again.
+
 ## 1.3.0
 
 Asked for by people on Amber and Sigenergy.

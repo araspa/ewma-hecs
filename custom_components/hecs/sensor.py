@@ -398,6 +398,14 @@ SENSORS: tuple[HecsSensor, ...] = (
         when=lambda h: bool(h.other_plans or h.company_plans),
     ),
     HecsSensor(
+        key="backup_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        suggested_display_precision=1,
+        value=lambda h, _d: h.backup_hours(),
+        when=_battery,
+    ),
+    HecsSensor(
         key="capacity",
         device_class=SensorDeviceClass.ENERGY_STORAGE,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
@@ -431,7 +439,13 @@ SENSORS: tuple[HecsSensor, ...] = (
         key="trust",
         native_unit_of_measurement=PERCENTAGE,
         value=lambda _h, d: d.trust,
-        attrs=lambda h, _d: {"days_learned": h.load_model.days_learned},
+        attrs=lambda h, _d: {
+            "days_learned": h.load_model.days_learned,
+            "days_by_weekday": h.load_model.days_by_weekday,
+            "load_vs_simple_guess": h.load_skill.value,
+            "today_so_far_on": h.in_day.on,
+            "today_so_far_ratio": round(h.today_ratio, 3),
+        },
     ),
     HecsSensor(
         key="solar_error",

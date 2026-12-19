@@ -96,6 +96,9 @@
           "hold": "mdi:battery-lock"
         }
       },
+      "backup_time": {
+        "default": "mdi:battery-clock"
+      },
       "capacity": {
         "default": "mdi:battery-heart-variant"
       },

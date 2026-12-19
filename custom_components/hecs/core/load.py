@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -9,6 +10,18 @@ from .ewma import Ewma, clamp
 
 COOL_FROM_C = 24.0
 HEAT_FROM_C = 16.0
+# How many days of one weekday it takes before that day counts as much as the
+# pooled workday or weekend shape. Four Mondays give a Monday half the say.
+DAY_TRUST = 4.0
+SUNDAY = 6
+WEEKDAYS = frozenset("0123456")
+# The rest of today is judged from the morning, up to this clock hour.
+SPLIT_HOUR = 13
+
+
+def day_index(weekday: int, rest_day: bool) -> int:
+    """Which of the seven day shapes a date uses. A weekday holiday runs like a Sunday."""
+    return SUNDAY if rest_day and weekday < 5 else weekday
 
 
 @dataclass
@@ -68,6 +81,9 @@ class LoadModel:
     heat: Ridge = field(default_factory=lambda: Ridge(prior=0.05))
     work: list[Ewma] = field(default_factory=_profile)
     rest: list[Ewma] = field(default_factory=_profile)
+    days: list[list[Ewma]] = field(
+        default_factory=lambda: [_profile() for _ in range(7)]
+    )
     day_error: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
 
     def _table(self, rest_day: bool) -> list[Ewma]:
@@ -81,19 +97,44 @@ class LoadModel:
             HEAT_FROM_C - t_out, 0.0
         )
 
-    def predict(self, hour: int, rest_day: bool, t_out: float | None) -> float:
-        """Expected kWh for one hour."""
+    def base(self, hour: int, rest_day: bool, weekday: int | None = None) -> float:
+        """Expected kWh for one hour before heating and cooling.
+
+        Each day of the week has its own shape. Until a day has been seen a few
+        times its shape is blended with the pooled workday or weekend shape, so a
+        new house still gets a sensible Saturday after one Saturday.
+        """
         own, other = self._table(rest_day)[hour], self._table(not rest_day)[hour]
-        base = own.get(other.get(self.default_kwh_day / 24))
-        return base + self.weather_kw(t_out)
+        pooled = own.get(other.get(self.default_kwh_day / 24))
+        if weekday is None:
+            return pooled
+        day = self.days[day_index(weekday, rest_day)][hour]
+        if day.value is None:
+            return pooled
+        weight = day.n / (day.n + DAY_TRUST)
+        return weight * day.value + (1 - weight) * pooled
+
+    def predict(
+        self,
+        hour: int,
+        rest_day: bool,
+        t_out: float | None,
+        weekday: int | None = None,
+    ) -> float:
+        """Expected kWh for one hour."""
+        return self.base(hour, rest_day, weekday) + self.weather_kw(t_out)
 
     def learn_day(
-        self, hours: dict[int, float], temps: dict[int, float], rest_day: bool
+        self,
+        hours: dict[int, float],
+        temps: dict[int, float],
+        rest_day: bool,
+        weekday: int | None = None,
     ) -> bool:
         """Learn from a finished day. Needs at least 20 good hours."""
         if len(hours) < 20:
             return False
-        predicted = sum(self.predict(h, rest_day, temps.get(h)) for h in hours)
+        predicted = sum(self.predict(h, rest_day, temps.get(h), weekday) for h in hours)
         actual = sum(hours.values())
         if predicted > 0.5 and self._table(rest_day)[12].n >= 3:
             self.day_error.update(abs(actual - predicted) / predicted)
@@ -108,6 +149,8 @@ class LoadModel:
         for hour, kwh in hours.items():
             base = max(kwh - self.weather_kw(temps.get(hour)), 0.0)
             self._table(rest_day)[hour].update(base)
+            if weekday is not None:
+                self.days[day_index(weekday, rest_day)][hour].update(base)
         return True
 
     @property
@@ -122,12 +165,18 @@ class LoadModel:
         """Finished days seen so far."""
         return self.work[12].n + self.rest[12].n
 
+    @property
+    def days_by_weekday(self) -> list[int]:
+        """Finished days learned for each day of the week, Monday first."""
+        return [table[12].n for table in self.days]
+
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
         names = ("s0", "sx", "sy", "sxx", "sxy")
         return {
             "work": [e.dump() for e in self.work],
             "rest": [e.dump() for e in self.rest],
+            "days": [[e.dump() for e in table] for table in self.days],
             "cool": [getattr(self.cool, n) for n in names],
             "heat": [getattr(self.heat, n) for n in names],
             "day_error": self.day_error.dump(),
@@ -142,6 +191,14 @@ class LoadModel:
                 getattr(self, key), data.get(key) or [], strict=False
             ):
                 learner.load(value)
+        # Saved before 1.4.0 there are no day shapes. They start empty and the
+        # pooled shapes carry on until each day has been seen.
+        saved_days = data.get("days")
+        if isinstance(saved_days, list):
+            for table, values in zip(self.days, saved_days, strict=False):
+                if isinstance(values, list):
+                    for learner, value in zip(table, values, strict=False):
+                        learner.load(value)
         for key in ("cool", "heat"):
             values = data.get(key)
             if (
@@ -154,3 +211,125 @@ class LoadModel:
                 ):
                     setattr(getattr(self, key), name, float(value))
         self.day_error.load(data.get("day_error"))
+
+
+@dataclass
+class InDay:
+    """Scales the rest of today by how the house has run so far.
+
+    Other planners do this every day. Studies of real homes found it as likely to
+    hurt as to help, so here it starts switched off. Every evening it is tried on
+    the afternoon that just happened, and it only switches on once it has beaten
+    the plain forecast on this house.
+    """
+
+    plain: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
+    scaled: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
+
+    @staticmethod
+    def ratio(actual: float, predicted: float, hours: int) -> float:
+        """How far today is running from the forecast, halved and kept within reason."""
+        if hours < 3 or predicted < 0.5:
+            return 1.0
+        return 1.0 + 0.5 * (clamp(actual / predicted, 0.7, 1.4) - 1.0)
+
+    @property
+    def on(self) -> bool:
+        """Whether the correction has earned its place."""
+        return (
+            self.plain.n >= 7
+            and self.plain.value is not None
+            and self.scaled.value is not None
+            and self.scaled.value < self.plain.value * 0.95
+        )
+
+    @staticmethod
+    def fade(ratio: float, hours_ahead: float) -> float:
+        """The correction for an hour that far ahead. It fades over the evening."""
+        decay: float = math.pow(0.85, max(hours_ahead, 0.0))
+        return 1.0 + (ratio - 1.0) * decay
+
+    def factor(self, ratio: float, hours_ahead: float) -> float:
+        """What to multiply the forecast by, or 1 while the correction is off."""
+        return self.fade(ratio, hours_ahead) if self.on else 1.0
+
+    def score(self, actual: dict[int, float], predicted: dict[int, float]) -> bool:
+        """Try the correction on a finished day. Needs most of the hours."""
+        morning = [h for h in actual if h < SPLIT_HOUR and h in predicted]
+        later = [h for h in actual if h >= SPLIT_HOUR and h in predicted]
+        if len(morning) < 10 or len(later) < 8:
+            return False
+        ratio = self.ratio(
+            sum(actual[h] for h in morning),
+            sum(predicted[h] for h in morning),
+            len(morning),
+        )
+        truth = sum(actual[h] for h in later)
+        plain = sum(predicted[h] for h in later)
+        if plain < 0.5:
+            return False
+        scaled = sum(predicted[h] * self.fade(ratio, h - SPLIT_HOUR) for h in later)
+        self.plain.update(abs(truth - plain) / plain)
+        self.scaled.update(abs(truth - scaled) / plain)
+        return True
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping."""
+        return {"plain": self.plain.dump(), "scaled": self.scaled.dump()}
+
+    def load(self, data: Any) -> None:
+        """Restore saved state."""
+        if isinstance(data, dict):
+            self.plain.load(data.get("plain"))
+            self.scaled.load(data.get("scaled"))
+
+
+@dataclass
+class Skill:
+    """How the load forecast compares with a simple guess: the same day last week.
+
+    A forecaster that cannot beat that guess is not earning its keep, and the
+    number says so out loud.
+    """
+
+    model: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
+    simple: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
+    last: dict[str, float] = field(default_factory=dict)
+
+    def score(self, weekday: int, actual: float, predicted: float) -> None:
+        """Score one finished day, total kWh."""
+        key = str(weekday)
+        guess = self.last.get(key)
+        if guess is not None and actual > 0.5:
+            self.model.update(abs(actual - predicted) / actual)
+            self.simple.update(abs(actual - guess) / actual)
+        self.last[key] = actual
+
+    @property
+    def value(self) -> float | None:
+        """Share of the simple guess's error the model removes: 0.3 means 30% better."""
+        if self.model.n < 5 or not self.simple.value or self.model.value is None:
+            return None
+        return round(1.0 - self.model.value / self.simple.value, 3)
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping."""
+        return {
+            "model": self.model.dump(),
+            "simple": self.simple.dump(),
+            "last": dict(self.last),
+        }
+
+    def load(self, data: Any) -> None:
+        """Restore saved state."""
+        if not isinstance(data, dict):
+            return
+        self.model.load(data.get("model"))
+        self.simple.load(data.get("simple"))
+        last = data.get("last")
+        if isinstance(last, dict):
+            self.last = {
+                str(k): float(v)
+                for k, v in last.items()
+                if isinstance(v, int | float) and str(k) in WEEKDAYS
+            }

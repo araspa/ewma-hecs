@@ -13,6 +13,10 @@ theirs too.
 | [HAEO](https://github.com/hass-energy/haeo) | Energy optimisation as a native integration | MIT |
 | [Energy-pilot](https://github.com/Clahen86/Energy-pilot) | Presenting a plan that people can read | MIT |
 | HomeEnergyOS, Helios-Forecast, sem-community, ha-smart-battery-pilot | Other views of the same problem | See each project |
+| [PowerSync](https://github.com/Bolagnaise/PowerSync) | What Australian households on live prices ask for: curtailment, VPPs, demand windows | See the project |
+| [OEC Tariff AU](https://github.com/Open-Energy-Collective/ha-tariff-au) | Australian network tariffs and demand windows in Home Assistant | See the project |
+| [Amber Express](https://github.com/hass-energy/amber-express) | Amber's demand window and price spikes | See the project |
+| [evcc](https://github.com/evcc-io/evcc) | Weekday car plans and charging late to spare the car's battery | MIT |
 
 ## Cars
 

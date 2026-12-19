@@ -94,6 +94,7 @@ CONF_STORM: Final = "storm"
 CONF_WATCH_ONLY: Final = "watch_only"
 CONF_IMPORT_LIMIT: Final = "import_limit"
 CONF_EXPORT_LIMIT: Final = "export_limit"
+CONF_EXPORT_LIMIT_ENTITY: Final = "export_limit_entity"
 
 # Alerts
 CONF_NOTIFY: Final = "notify"

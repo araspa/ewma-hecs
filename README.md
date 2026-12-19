@@ -189,6 +189,21 @@ Most of the code exists because something went wrong once. These lessons are bui
   careful from what it finds
 - Keeps your reserve, and a higher one when a storm warning is on
 - Learns the real size, the real losses and how low the battery gets overnight
+- **Backup time left**: how many hours the battery would carry the house right now
+- Follows an export limit that changes during the day, from a sensor your network or
+  inverter gives you
+
+**Your house's week**
+
+- Learns your use for each of the seven days, not just workdays and weekends. Saturday with
+  the pool cleaner and the washing is not Sunday.
+- A new day borrows from the workday or weekend pattern until it has been seen a few times,
+  so it is sensible from the first week
+- Public holidays on a weekday run like a Sunday
+- Can scale the rest of today when the house is running hot or cold, but only once that has
+  beaten the plain forecast on your house. On most houses it stays off, and it says so.
+- Scores its own load forecast against a simple guess, the same day last week, so you can see
+  whether the clever part is earning its keep
 
 **Sun and weather**
 
@@ -484,7 +499,13 @@ And these are things other systems think about that HECS does not do yet:
 - **How wrong the price forecast is.** With live prices, HECS trusts tomorrow's prices as
   given. It learns how wrong the sun and the house are, not yet how wrong the prices are.
 - **Negative prices.** It does not turn the solar down when you would pay to export.
-- **An export limit that changes during the day**, which some networks now send.
+- **Daily limits on free or cheap power.** Solar Sharer's free hours stop at 24 kWh a day,
+  and DEBS pays the evening rate on up to 50 kWh a day. HECS plans as if there were no limit.
+- **Demand charges.** Some network plans charge for your highest half hour in a window.
+  HECS does not cap the grid in that window yet.
+- **Solar clipping.** It does not leave room in the battery for sun the inverter would cut off.
+- **Charging slows near full.** It plans the same charge speed at 95 % as at 50 %.
+- **One-off changes for a single half hour**, like "be at 80 % by 18:00 on Saturday".
 - **Hot water as a battery.** It runs the heater at good times. It does not plan how much
   heat the tank holds.
 - **When you usually drive off.** You set a ready-by time. It does not learn your weekdays.

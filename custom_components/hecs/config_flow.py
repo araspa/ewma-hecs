@@ -58,6 +58,7 @@ from .const import (
     CONF_EMPTY_SUN,
     CONF_ENTITY,
     CONF_EXPORT_LIMIT,
+    CONF_EXPORT_LIMIT_ENTITY,
     CONF_EXPORT_RATE,
     CONF_FORECAST_ENTRIES,
     CONF_FROM,
@@ -1387,6 +1388,7 @@ class HouseSteps(PlanSteps):
                 ),
                 vol.Optional(CONF_IMPORT_LIMIT): _number(1, 500, unit="kW"),
                 vol.Optional(CONF_EXPORT_LIMIT): _number(0, 500, unit="kW"),
+                vol.Optional(CONF_EXPORT_LIMIT_ENTITY): _entity("sensor", "number"),
                 vol.Optional(CONF_WATCH_ONLY, default=False): YES,
             }
         )
