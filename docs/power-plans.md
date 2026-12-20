@@ -7,6 +7,34 @@ thing you can do for it.
 > other templates know the hours and ask you for the prices. Hours change too. Always compare
 > with your own bill.
 
+## Find your plan (Australia)
+
+In Australia, every retailer must publish its plans, with every price, under the Consumer Data
+Right. The government comparison site uses the same data. HECS can read it for you, with no
+account and no key.
+
+1. In the wizard, at **Your power plan**, pick **Find my plan in the published plans
+   (Australia)**. This choice only appears when Home Assistant's country is Australia.
+2. Pick **Your retailer** and type your **Postcode**.
+3. Pick your plan from the ones on offer at your postcode. The name is on your bill.
+4. HECS fills in the prices. Check each one against your bill on the next pages.
+
+How it works, and what it does not do:
+
+- **Your postcode never leaves your house.** HECS downloads the retailer's whole list of plans and
+  looks for your postcode on your own computer. See [Privacy](privacy.md#what-leaves-your-house).
+- It asks for three things: the list of retailers, your retailer's list of plans, and the one plan
+  you picked. Nothing is fetched before you pick **Find my plan**.
+- Buying prices and the daily charge are published without GST. HECS adds the 10 %.
+- **Western Australia and the Northern Territory are not in the published plans.** In WA, use a
+  Synergy template.
+- Some plans have parts HECS does not count, such as a controlled load or a demand charge. HECS
+  says so in a note above the prices. A published demand charge is not filled in for you: type it
+  yourself, see [Demand charges](#demand-charges).
+- If the lookup fails, HECS says so and you can type the prices yourself.
+
+The same choice is there when you add a plan to compare, and under **Configure**.
+
 ## Templates
 
 ### Anywhere
@@ -144,11 +172,45 @@ remote EMS for Home Assistant turns SmartShift off, and the other way round. Cho
 
 Amber does not sell in Western Australia. In WA, use a Synergy template.
 
+## Demand charges
+
+Some plans charge for your highest half hour of buying in a set window each month, at so much per
+kW per day. One bad half hour, such as the oven, the kettle and a car at 6 pm, sets the fee for
+the whole month.
+
+Tell HECS about it on the price page of your plan:
+
+| Question | Default | Meaning |
+| --- | --- | --- |
+| **Demand charge per kW per day** | Empty | The price from your bill, in the same unit as your other prices. Empty means none. |
+| **Demand window from**, **to** | 16:00 to 21:00 | The hours in which the charge is measured |
+| **Demand days** | Every day | Every day, weekdays or weekends |
+| **Try to stay under** | 2 kW | Any half hour under this is fine, even early in the month |
+
+HECS then:
+
+- plans the battery with the cost of a new high in the window, so it keeps buying low there
+- measures every half hour in the window. **Highest half hour this month** shows the peak in kW,
+  and **Demand charge this month** shows what it costs: the peak times the price times the days
+  in the month
+- pauses cars and flexible loads it started when a half hour is heading for a new high, and says
+  *Paused: this half hour is close to the month's highest*. **Charge now**, air conditioning, a
+  **Run now** and anything you switched by hand are never paused
+- lets a car draw only the room left in the half hour
+
+Settings that do not work, such as a price below zero, are refused in the
+form. If saved settings stop making sense, HECS does not track the charge and **Health** says so.
+
+**The honest limit.** The planner can only choose inverter modes, so on a demand tariff the
+battery covers whole half hours or none. It cannot shave just the top off a peak. Your own use
+in the window still counts, and HECS cannot stop the oven.
+
+The demand charge is part of your own plan. A plan you add to compare has no demand charge.
+
 ## What HECS cannot model
 
 | Your plan has | What happens |
 | --- | --- |
-| **Demand charges** (a fee for your highest half hour) | HECS does not know, and charging the battery fast could raise that fee. Set a low **most you may take from the grid** to keep peaks down. |
 | **Tiers** (the first 10 kWh cheaper, the rest dearer) | Use the price you pay for the last kWh of a normal day |
 | **Daily limits** on free or cheap power | Ignored. See above. |
 | **Discounts for paying on time** | Type the price after the discount if you always get it |

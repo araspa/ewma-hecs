@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Inverters that follow the SunSpec standard: Fronius, SolarEdge, SMA and others.
 
 The standard says how an inverter lists its own registers, so one driver reads many

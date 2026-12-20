@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """An AI gives its own forecast each evening and a note on each finished day.
 
 Its forecast is scored against the meters. It moves nothing unless the owner

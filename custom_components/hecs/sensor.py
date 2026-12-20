@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Sensors."""
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import KIND_AC
 from .coordinator import Data, HecsConfigEntry, HecsCoordinator
@@ -28,8 +30,12 @@ from .core.flows import Flows
 from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
 from .core.hindsight import HECS_RAN, OTHERS_RAN, Hindsight, by_runner, totals
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from .core.session import Session
+from .devices import Car
 from .energy import meter_sensors
 from .entity import HecsEntity, parts
+from .foresight import Foresight  # v2 X2
+from .guard import TEST_STATES
 
 PARALLEL_UPDATES = 0
 MONEY = "money"
@@ -90,6 +96,15 @@ def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
     if saving > SWITCH_SHARE * abs(own) and saving > SWITCH_LEAST:
         return priced[0]
     return hub.tariff.name
+
+
+def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    attrs = hub.guard.test_attrs()
+    return {
+        "steps": attrs["steps"],
+        "summary": attrs["summary"],
+        "finished": attrs["finished"],
+    }
 
 
 def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
@@ -271,6 +286,40 @@ FLOWS: tuple[HecsSensor, ...] = (
     _flow("grid_house", lambda f: f.grid_house, lambda _hub: True),
     _flow("grid_battery", lambda f: f.grid_battery, _battery),
 )
+
+
+# ------------------------------------------------------------------- v2 Y2
+
+
+def _always_on(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """What the always-on use costs in a year, and whether it is going up."""
+    base = hub.insight.baseload
+    kwh = base.yearly_kwh()
+    return {
+        "yearly_kwh": None if kwh is None else round(kwh),
+        "yearly_cost": hub.insight.yearly_cost(),
+        "change_w": hub.insight.rise_w(),
+        "rising": base.watts is not None and base.rising,
+    }
+
+
+def _top_saving(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """The few changes worth the most, with the money written in."""
+    return {"insights": hub.insight.listed(), "days": hub.insight.days}
+
+
+def _replay(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """The replay's figures. The note goes wherever they go."""
+    done = hub.insight.replayed
+    best = done.best_day if done else None
+    return {
+        "days": done.days if done else None,
+        "actual": round(done.actual, 2) if done else None,
+        "planned": round(done.planned, 2) if done else None,
+        "best_day": best[0].isoformat() if best else None,
+        "best_day_saving": round(best[1], 2) if best else None,
+        "note": done.note if done else None,
+    }
 
 
 SENSORS: tuple[HecsSensor, ...] = (
@@ -552,7 +601,227 @@ SENSORS: tuple[HecsSensor, ...] = (
         attrs=_ai,
         when=lambda h: bool(h.ai_entity),
     ),
+    # v2 X1
+    HecsSensor(
+        key="control_test",
+        device_class=SensorDeviceClass.ENUM,
+        options=TEST_STATES,
+        value=lambda h, _d: h.guard.test_state(),
+        attrs=_control_test,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="trial_ends",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value=lambda h, _d: h.guard.trial_ends(),
+        when=_battery,
+    ),
+    # v2 Y2: always-on use, money insights, the replay
+    HecsSensor(
+        key="always_on",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        suggested_display_precision=0,
+        value=lambda h, _d: h.insight.baseload.watts,
+        attrs=_always_on,
+    ),
+    HecsSensor(
+        key="top_saving",
+        value=lambda h, _d: (top := h.insight.top()) and top[:255],
+        attrs=_top_saving,
+    ),
+    HecsSensor(
+        key="replay_saving",
+        native_unit_of_measurement=MONEY,
+        value=lambda h, _d: round(r.saved, 2) if (r := h.insight.replayed) else None,
+        attrs=_replay,
+        when=_battery,
+    ),
 )
+
+
+def _charge_kwh(car: Car) -> float | None:
+    """How much went into the car in its last finished charge."""
+    session = car.sessions.last
+    return None if session is None else round(session.kwh, 2)
+
+
+def _when(ts: float) -> str:
+    return dt_util.as_local(dt_util.utc_from_timestamp(ts)).isoformat()
+
+
+def _brief(session: Session | None) -> dict[str, Any]:
+    """One charge: when, where the energy came from and what it cost."""
+    if session is None:
+        return dict.fromkeys(SESSION_FIELDS)
+    return {
+        "start": _when(session.start),
+        "end": _when(session.end),
+        "from_sun_kwh": round(session.sun_kwh, 2),
+        "from_battery_kwh": round(session.battery_kwh, 2),
+        "from_grid_kwh": round(session.grid_kwh, 2),
+        "sun_share": round(session.sun_share * 100),
+        "cost": round(session.cost, 2),
+        "price_per_kwh": round(session.price, 3),
+    }
+
+
+SESSION_FIELDS = (
+    "start",
+    "end",
+    "from_sun_kwh",
+    "from_battery_kwh",
+    "from_grid_kwh",
+    "sun_share",
+    "cost",
+    "price_per_kwh",
+)
+
+
+def _last_charge(car: Car) -> dict[str, Any]:
+    """The last finished charge, the one going on now, and the ones before."""
+    last = _brief(car.sessions.last)
+    now = car.sessions.current
+    return {
+        "start": last["start"],
+        "end": last["end"],
+        "from_sun_kwh": last["from_sun_kwh"],
+        "from_battery_kwh": last["from_battery_kwh"],
+        "from_grid_kwh": last["from_grid_kwh"],
+        "sun_share": last["sun_share"],
+        "cost": last["cost"],
+        "price_per_kwh": last["price_per_kwh"],
+        "charging_now": None if now is None else round(now.kwh, 2),
+        "recent": [_brief(s) for s in car.sessions.recent[:5]],
+    }
+
+
+# ------------------------------------------------------------------ v2 X2
+# Smarter planning: how charging slows, battery goals, the value of a stored
+# kWh, sun lost to the selling limit, a demand charge and the solar caution.
+
+
+def _now() -> float:
+    return dt_util.utcnow().timestamp()
+
+
+def _slowdown(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """The slices of the battery level the learner knows."""
+    return {
+        "curve": hub.foresight.curve_points(),
+        "slices_known": hub.foresight.taper.known,
+    }
+
+
+def _goal(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """The next battery goal and the level the plan reaches by then."""
+    status = hub.foresight.goal_status(_now())
+    return {
+        "level": status["level"],
+        "by": status["by"],
+        "planned_level": status["planned"],
+    }
+
+
+def _sun_lost(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    """Tomorrow's lost sun, and when today's starts and ends."""
+    lost = Foresight.sun_lost(data.plan, _now())
+    return {
+        "tomorrow_kwh": lost["tomorrow"],
+        "from": lost["from"],
+        "until": lost["until"],
+    }
+
+
+def _demand(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """The running half hour against the month's highest."""
+    view = hub.foresight.demand_view(_now())
+    return {
+        "this_block_kw": view.get("block"),
+        "heading_for_kw": view.get("projected"),
+        "limit_kw": view.get("limit"),
+        "room_kw": view.get("room"),
+        "window": view.get("window"),
+        "last_month_kw": view.get("last_month"),
+    }
+
+
+def _demand_cost(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """How the demand charge is worked out."""
+    view = hub.foresight.demand_view(_now())
+    return {"rate": view.get("rate"), "days_in_month": view.get("days")}
+
+
+def _caution(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """Days counted, and how far the plan leans to the poor-day figure."""
+    caution = hub.foresight.caution
+    return {"days": len(caution.recent), "leaning": round(caution.blend, 2)}
+
+
+def _has_demand(hub: HecsCoordinator) -> bool:
+    return hub.foresight.demand is not None
+
+
+X2_SENSORS: tuple[HecsSensor, ...] = (
+    HecsSensor(
+        key="charge_slowdown",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        value=lambda h, _d: h.foresight.slows_from(h.battery_spec().max_charge),
+        attrs=_slowdown,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="battery_goal_status",
+        value=lambda h, _d: h.foresight.goal_status(_now())["text"],
+        attrs=_goal,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="stored_value",
+        native_unit_of_measurement=PRICE,
+        suggested_display_precision=3,
+        value=lambda _h, d: d.plan.stored_value if d.plan.slots else None,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="sun_lost_today",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda _h, d: (
+            Foresight.sun_lost(d.plan, _now())["today"] if d.plan.slots else None
+        ),
+        attrs=_sun_lost,
+        when=_both,
+    ),
+    HecsSensor(
+        key="demand_peak",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=2,
+        value=lambda h, _d: h.foresight.demand_view(_now()).get("peak"),
+        attrs=_demand,
+        when=_has_demand,
+    ),
+    HecsSensor(
+        key="demand_cost",
+        native_unit_of_measurement=MONEY,
+        value=lambda h, _d: h.foresight.demand_view(_now()).get("cost"),
+        attrs=_demand_cost,
+        when=_has_demand,
+    ),
+    HecsSensor(
+        key="solar_caution",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        value=lambda h, _d: h.foresight.hit_rate,
+        attrs=_caution,
+        when=_solar,
+    ),
+)
+# ---------------------------------------------------------------- end v2 X2
 
 CAR_SENSORS: tuple[PartSensor, ...] = (
     PartSensor(
@@ -565,6 +834,9 @@ CAR_SENSORS: tuple[PartSensor, ...] = (
             "house_meters_see": (
                 None if c.match.seen is None else round(c.match.seen * 100)
             ),
+            "level_estimated": c.carry.carried,
+            "usual_leave": c.usual_leave(),
+            "ready_by_used": c.ready_by_used(dt_util.now()),
         },
     ),
     PartSensor(
@@ -572,10 +844,29 @@ CAR_SENSORS: tuple[PartSensor, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         value=lambda c: c.next_start,
     ),
+    PartSensor(
+        key="last_charge",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=_charge_kwh,
+        attrs=_last_charge,
+    ),
 )
 
 LOAD_SENSORS: tuple[PartSensor, ...] = (
-    PartSensor(key="load_status", value=lambda x: x.command.reason[:255]),
+    PartSensor(
+        key="load_status",
+        value=lambda x: x.command.reason[:255],
+        attrs=lambda x: (
+            {
+                "water_temperature": x.pool.water,
+                "run_time_today_min": round(x.control.spec.daily_minutes),
+            }
+            if x.water_probe
+            else {}
+        ),
+    ),
     PartSensor(
         key="minutes_today",
         device_class=SensorDeviceClass.DURATION,
@@ -629,6 +920,7 @@ async def async_setup_entry(
     """Add the sensors that make sense for this house."""
     hub = entry.runtime_data
     entities: list[Any] = [Sensor(hub, d) for d in SENSORS if d.when(hub)]
+    entities += [Sensor(hub, d) for d in X2_SENSORS if d.when(hub)]  # v2 X2
     for key, car in hub.cars.items():
         entities += [
             PartEntity(hub, d, car, key, car.name) for d in CAR_SENSORS if d.when(car)
@@ -650,7 +942,7 @@ class _Base(HecsEntity, SensorEntity):
     """Fills in the currency."""
 
     _unrecorded_attributes = frozenset(
-        {"plan", "providers", "last_30_days", "problems"}
+        {"plan", "providers", "last_30_days", "problems", "recent", "usual_leave"}
     )
 
     def __init__(

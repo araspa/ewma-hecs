@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Writes a believable past, so that HECS has something to learn from on day one."""
 
 from __future__ import annotations

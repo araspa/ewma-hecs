@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """House physics: how fast it warms, cools, and answers the air-con.
 
 With the air-con off, the indoor temperature moves as

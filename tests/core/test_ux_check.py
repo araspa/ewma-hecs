@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The UX coverage check finds every gap it promises to find."""
 
 from __future__ import annotations

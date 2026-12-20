@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A pretend house: meters, an inverter, a car, and a way to move time along."""
 
 from __future__ import annotations

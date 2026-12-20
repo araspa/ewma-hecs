@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A voice assistant can ask why. It can never change anything."""
 
 from __future__ import annotations
@@ -159,3 +160,12 @@ async def test_the_doors_close_with_the_last_house(house: House) -> None:
     assert await hass.config_entries.async_setup(entry.entry_id)  # and open again
     await hass.async_block_till_done()
     assert set(await tools(hass)) == {f"hecs_{key}" for key in assist.ANSWERS}
+
+
+@pytest.mark.parametrize("hours", ["nan", "inf", "100", "0.1"])
+def test_a_question_cannot_ask_for_impossible_hours(hours: str) -> None:
+    """A language model's arguments are checked before any answer is worked out."""
+    schema = assist.vol.Schema(assist.ANSWERS["cheapest"][3])
+    with pytest.raises(assist.vol.Invalid):
+        schema({"hours": hours})
+    assert schema({"hours": "3"}) == {"hours": 3.0}

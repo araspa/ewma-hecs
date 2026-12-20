@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What happens to the battery, cars and loads when HECS itself is in trouble."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Small helpers for numbers in sentences."""
 
 from __future__ import annotations

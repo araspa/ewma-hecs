@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Home battery learners: usable size, round-trip loss and real charge rate."""
 
 from __future__ import annotations
@@ -20,11 +21,50 @@ class BatterySpec:
     min_soc: float = 10.0
     max_soc: float = 100.0
     round_trip: float = 0.9
+    # Measured charge limit in kW for each 5% of charge, lowest first. 0 is unknown.
+    taper: tuple[float, ...] = ()
 
     @property
     def one_way(self) -> float:
         """Efficiency of charging, or of discharging."""
         return one_way(self.round_trip)
+
+    def charge_limit(self, energy: float) -> float:
+        """The most the battery takes, in kW, when it holds this much energy."""
+        if not self.taper or self.capacity <= 0:
+            return self.max_charge
+        share = clamp(energy / self.capacity, 0.0, 1.0)
+        bucket = min(int(share * len(self.taper)), len(self.taper) - 1)
+        seen = self.taper[bucket]
+        return min(self.max_charge, seen) if seen > 0 else self.max_charge
+
+    def charge_room(self, energy: float, hours: float) -> float:
+        """The most kWh the battery can be given in this long, slowing as it fills.
+
+        The limit at the start of the time is not enough: a battery at 74% that
+        slows at 75% takes far less over half an hour than its full speed.
+        """
+        if not self.taper or self.capacity <= 0 or hours <= 0:
+            return self.max_charge * max(hours, 0.0)
+        eff = self.one_way
+        count = len(self.taper)
+        width = self.capacity / count
+        level = clamp(energy, 0.0, self.capacity)
+        given, left = 0.0, hours
+        for _ in range(count + 1):
+            bucket = min(int(level / width + 1e-9), count - 1)
+            seen = self.taper[bucket]
+            rate = min(self.max_charge, seen) if seen > 0 else self.max_charge
+            if rate <= 0:
+                break
+            need = max((bucket + 1) * width - level, 0.0) / eff  # kWh to the next 5%
+            if rate * left <= need or bucket == count - 1:
+                given += rate * left
+                break
+            given += need
+            left -= need / rate
+            level = (bucket + 1) * width
+        return given
 
 
 def one_way(round_trip: float) -> float:

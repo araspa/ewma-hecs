@@ -15,7 +15,7 @@
       },
       "connect": {
         "title": "Connect your inverter",
-        "description": "HECS can talk to many inverters and batteries itself, over your home network. No other integration is needed.\n\n**Connected**\n{connected}\n\n**If your inverter already works in Home Assistant**, or only has an online account, skip this and pick its sensors on the next pages.\n{others}",
+        "description": "HECS can talk to many inverters and batteries itself, over your home network. No other integration is needed.\n\n**Connected**\n{connected}\n\n**If your inverter already works in Home Assistant**, or only has an online account, skip this and pick its sensors on the next pages. You can set this up later in Configure.\n{others}",
         "menu_options": {
           "scan": "Look for inverters on my network",
           "address": "Type an address",
@@ -184,7 +184,7 @@
       },
       "inverter": {
         "title": "Who controls the battery?",
-        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.\n\nIs your battery from another maker than your inverter, such as BYD, LG or Pylontech? Choose the inverter it is wired to.",
+        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.\n\nIs your battery from another maker than your inverter, such as BYD, LG or Pylontech? Choose the inverter it is wired to.\n\nNot sure? Choose Just watch. You can set this up later in Configure.",
         "data": {
           "inverter": "Control the battery through"
         },
@@ -249,7 +249,12 @@
           "export_limit": "Most you may send to the grid",
           "export_limit_entity": "Export limit sensor",
           "alarms": "Smoke and gas alarms",
-          "watch_only": "Watch only (monitoring mode)"
+          "watch_only": "Watch only (monitoring mode)",
+          "warning_entities": "Weather warnings",
+          "gust_weather": "Forecast for strong wind",
+          "export_control": "Setting that limits selling",
+          "curtail": "Stop selling when the price to sell is below zero",
+          "skip": "Skip for now"
         },
         "data_description": {
           "weather": "Used if the built-in forecast is off.",
@@ -262,12 +267,17 @@
           "export_limit": "Many networks allow 5 kW.",
           "export_limit_entity": "Only if your network changes the limit through the day (flexible exports). HECS uses the lower of this and the number above. It must read in W, kW or MW.",
           "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
-          "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran."
+          "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran.",
+          "warning_entities": "Pick warning sensors from your weather service. HECS reads the words. It keeps the storm reserve when a warning names thunderstorms, hail, a cyclone or damaging winds.",
+          "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
+          "export_control": "The inverter's own export limit, as a number HECS can change. Only needed to stop selling below zero.",
+          "curtail": "HECS sets the limit to 0, checks for two minutes that selling really stops, and puts your value back when the price is no longer below zero. Needs Control on and the setting above.",
+          "skip": "You can set this up later in Configure."
         }
       },
       "alerts": {
-        "title": "Alerts",
-        "description": "HECS stays quiet unless something is worth knowing.",
+        "title": "Phone alerts",
+        "description": "HECS stays quiet unless something is worth knowing. Pick your phone to get alerts there. Install the Home Assistant app on the phone first.",
         "data": {
           "notify": "Who to tell",
           "alerts": "About what",
@@ -275,14 +285,23 @@
           "quiet_end": "Quiet until",
           "ai_task": "AI second opinion",
           "ai_vote": "Let the AI adjust the forecast once it has earned it",
-          "ai_calendar": "Calendar the AI may read"
+          "ai_calendar": "Calendar the AI may read",
+          "push_topics": "Topics",
+          "report_at": "Evening report at",
+          "plug_at": "Plug-in reminder at",
+          "skip": "Skip for now"
         },
         "data_description": {
-          "notify": "Pick nobody and messages go to the notifications in Home Assistant.",
+          "notify": "Pick nobody and messages go to the notifications in Home Assistant. Press Send a test alert on the HECS device to try it.",
           "quiet_start": "Messages wait until the quiet hours are over.",
           "ai_task": "Optional. It guesses tomorrow, is scored, and writes a short note on each finished day. It never controls anything. Only numbers are sent.",
           "ai_vote": "Off: the AI is only scored. On: after 10 scored days, and only while its guesses beat the forecast here, it may move tomorrow's forecast by up to a fifth.",
-          "ai_calendar": "Optional. The names and times of tomorrow's events are sent to the AI, so it can tell a day away from a day at home. Leave empty to send nothing."
+          "ai_calendar": "Optional. The names and times of tomorrow's events are sent to the AI, so it can tell a day away from a day at home. Leave empty to send nothing.",
+          "push_topics": "Safety and money matter most. Advice is at most one tip a week, each tip only once.",
+          "report_at": "A short report on the day: sun, use, cost and the battery.",
+          "plug_at": "If a car has a charge planned and is not plugged in by then, HECS reminds you.",
+          "alerts": "The finer list. Each kind also needs its topic.",
+          "skip": "You can set this up later in Configure."
         }
       },
       "plan": {
@@ -318,7 +337,12 @@
           "live_extra": "Extra per kWh",
           "base_rate": "Normal price per kWh",
           "export_rate": "Feed-in price per kWh",
-          "supply": "Daily charge"
+          "supply": "Daily charge",
+          "demand_rate": "Demand charge per kW per day",
+          "demand_start": "Demand window from",
+          "demand_end": "Demand window to",
+          "demand_days": "Demand days",
+          "demand_keep_under": "Try to stay under"
         },
         "data_description": {
           "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there. For Amber, the forecast sensor for general use. If Amber SmartShift or another app runs your battery, let only one of them do it: turn HECS control off, or turn the other one off.",
@@ -326,22 +350,31 @@
           "live_extra": "Network charges, fees and tax that the sensor leaves out.",
           "base_rate": "Used when the sensor has no price.",
           "export_rate": "Used when there is no feed-in sensor. 0 if you are paid nothing.",
-          "supply": "The fixed charge for each day."
+          "supply": "The fixed charge for each day.",
+          "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
+          "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
         }
       },
       "plan_rates": {
         "title": "Your prices",
-        "description": "Type the prices from your bill. Next come the hours with a different price, one at a time.",
+        "description": "{notes}Type the prices from your bill. Next come the hours with a different price, one at a time.",
         "data": {
           "plan_name": "Plan name",
           "base_rate": "Normal price per kWh",
           "export_rate": "Feed-in price per kWh",
-          "supply": "Daily charge"
+          "supply": "Daily charge",
+          "demand_rate": "Demand charge per kW per day",
+          "demand_start": "Demand window from",
+          "demand_end": "Demand window to",
+          "demand_days": "Demand days",
+          "demand_keep_under": "Try to stay under"
         },
         "data_description": {
           "base_rate": "What you pay outside the special hours.",
           "export_rate": "What you are paid for power you sell. 0 if nothing.",
-          "supply": "The fixed charge for each day."
+          "supply": "The fixed charge for each day.",
+          "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
+          "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
         }
       },
       "plan_window": {
@@ -360,11 +393,33 @@
         },
         "data_description": {
           "name": "For example Peak or Off-peak.",
-          "start": "A period may go over midnight, such as 23:00 to 06:00.",
+          "start": "A period may go over midnight, such as 23:00 to 06:00. 00:00 to 00:00 means all day.",
           "days": "Public holidays count as weekend if you have Workday.",
           "direction": "Choose selling for hours with a better feed-in price.",
           "months": "Leave empty for the whole year.",
           "remove": "Leaves it out."
+        }
+      },
+      "plan_find": {
+        "title": "Find your plan",
+        "description": "HECS reads the plans that retailers must publish. Your postcode stays on this device: HECS downloads the retailer's whole list and looks for your postcode here. Western Australia and the Northern Territory are not in the published plans.",
+        "data": {
+          "retailer": "Your retailer",
+          "postcode": "Postcode"
+        },
+        "data_description": {
+          "retailer": "The company on your bill.",
+          "postcode": "Four digits. It picks the plans sold where you live."
+        }
+      },
+      "plan_pick": {
+        "title": "Pick your plan",
+        "description": "{problem}These plans are on offer at your postcode. Pick the one on your bill. You check every price on the next pages.",
+        "data": {
+          "plan": "Plan"
+        },
+        "data_description": {
+          "plan": "The name on your bill. The network is the company that owns the poles and wires."
         }
       }
     },
@@ -383,7 +438,12 @@
       "way_back_needed": "HECS must be able to put the battery back to normal.",
       "bad_actions": "Home Assistant cannot run these actions. Try each one under Developer tools > Actions first.",
       "wrong_login": "The inverter did not accept this name and password.",
-      "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected."
+      "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected.",
+      "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
+      "no_plans": "No plans found for this retailer and postcode",
+      "postcode_needed": "Type a postcode of four digits.",
+      "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
+      "demand_bad": "These demand charge settings do not work. Check the times and the numbers."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -408,7 +468,7 @@
           "order": "Who gets the spare sun",
           "plan": "Power plan and prices",
           "house": "House, weather and limits",
-          "alerts": "Alerts"
+          "alerts": "Phone alerts"
         }
       },
       "parts": {
@@ -421,7 +481,7 @@
       },
       "connect": {
         "title": "Connect your inverter",
-        "description": "HECS can talk to many inverters and batteries itself, over your home network. No other integration is needed.\n\n**Connected**\n{connected}\n\n**If your inverter already works in Home Assistant**, or only has an online account, skip this and pick its sensors on the next pages.\n{others}",
+        "description": "HECS can talk to many inverters and batteries itself, over your home network. No other integration is needed.\n\n**Connected**\n{connected}\n\n**If your inverter already works in Home Assistant**, or only has an online account, skip this and pick its sensors on the next pages. You can set this up later in Configure.\n{others}",
         "menu_options": {
           "scan": "Look for inverters on my network",
           "address": "Type an address",
@@ -590,7 +650,7 @@
       },
       "inverter": {
         "title": "Who controls the battery?",
-        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.\n\nIs your battery from another maker than your inverter, such as BYD, LG or Pylontech? Choose the inverter it is wired to.",
+        "description": "Recognised in Home Assistant: {detected}.\n\nNothing is controlled until you turn on the Control switch.\n\nIs your battery from another maker than your inverter, such as BYD, LG or Pylontech? Choose the inverter it is wired to.\n\nNot sure? Choose Just watch. You can set this up later in Configure.",
         "data": {
           "inverter": "Control the battery through"
         },
@@ -655,7 +715,12 @@
           "export_limit": "Most you may send to the grid",
           "export_limit_entity": "Export limit sensor",
           "alarms": "Smoke and gas alarms",
-          "watch_only": "Watch only (monitoring mode)"
+          "watch_only": "Watch only (monitoring mode)",
+          "warning_entities": "Weather warnings",
+          "gust_weather": "Forecast for strong wind",
+          "export_control": "Setting that limits selling",
+          "curtail": "Stop selling when the price to sell is below zero",
+          "skip": "Skip for now"
         },
         "data_description": {
           "weather": "Used if the built-in forecast is off.",
@@ -668,7 +733,12 @@
           "export_limit": "Many networks allow 5 kW.",
           "export_limit_entity": "Only if your network changes the limit through the day (flexible exports). HECS uses the lower of this and the number above. It must read in W, kW or MW.",
           "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
-          "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran."
+          "watch_only": "HECS measures, learns, plans and scores every day, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. The plan score then shows how well that did, next to the days HECS ran.",
+          "warning_entities": "Pick warning sensors from your weather service. HECS reads the words. It keeps the storm reserve when a warning names thunderstorms, hail, a cyclone or damaging winds.",
+          "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
+          "export_control": "The inverter's own export limit, as a number HECS can change. Only needed to stop selling below zero.",
+          "curtail": "HECS sets the limit to 0, checks for two minutes that selling really stops, and puts your value back when the price is no longer below zero. Needs Control on and the setting above.",
+          "skip": "You can set this up later in Configure."
         }
       },
       "order": {
@@ -698,8 +768,8 @@
         }
       },
       "alerts": {
-        "title": "Alerts",
-        "description": "HECS stays quiet unless something is worth knowing.",
+        "title": "Phone alerts",
+        "description": "HECS stays quiet unless something is worth knowing. Pick your phone to get alerts there. Install the Home Assistant app on the phone first.",
         "data": {
           "notify": "Who to tell",
           "alerts": "About what",
@@ -707,14 +777,23 @@
           "quiet_end": "Quiet until",
           "ai_task": "AI second opinion",
           "ai_vote": "Let the AI adjust the forecast once it has earned it",
-          "ai_calendar": "Calendar the AI may read"
+          "ai_calendar": "Calendar the AI may read",
+          "push_topics": "Topics",
+          "report_at": "Evening report at",
+          "plug_at": "Plug-in reminder at",
+          "skip": "Skip for now"
         },
         "data_description": {
-          "notify": "Pick nobody and messages go to the notifications in Home Assistant.",
+          "notify": "Pick nobody and messages go to the notifications in Home Assistant. Press Send a test alert on the HECS device to try it.",
           "quiet_start": "Messages wait until the quiet hours are over.",
           "ai_task": "Optional. It guesses tomorrow, is scored, and writes a short note on each finished day. It never controls anything. Only numbers are sent.",
           "ai_vote": "Off: the AI is only scored. On: after 10 scored days, and only while its guesses beat the forecast here, it may move tomorrow's forecast by up to a fifth.",
-          "ai_calendar": "Optional. The names and times of tomorrow's events are sent to the AI, so it can tell a day away from a day at home. Leave empty to send nothing."
+          "ai_calendar": "Optional. The names and times of tomorrow's events are sent to the AI, so it can tell a day away from a day at home. Leave empty to send nothing.",
+          "push_topics": "Safety and money matter most. Advice is at most one tip a week, each tip only once.",
+          "report_at": "A short report on the day: sun, use, cost and the battery.",
+          "plug_at": "If a car has a charge planned and is not plugged in by then, HECS reminds you.",
+          "alerts": "The finer list. Each kind also needs its topic.",
+          "skip": "You can set this up later in Configure."
         }
       },
       "plan": {
@@ -750,7 +829,12 @@
           "live_extra": "Extra per kWh",
           "base_rate": "Normal price per kWh",
           "export_rate": "Feed-in price per kWh",
-          "supply": "Daily charge"
+          "supply": "Daily charge",
+          "demand_rate": "Demand charge per kW per day",
+          "demand_start": "Demand window from",
+          "demand_end": "Demand window to",
+          "demand_days": "Demand days",
+          "demand_keep_under": "Try to stay under"
         },
         "data_description": {
           "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there. For Amber, the forecast sensor for general use. If Amber SmartShift or another app runs your battery, let only one of them do it: turn HECS control off, or turn the other one off.",
@@ -758,22 +842,31 @@
           "live_extra": "Network charges, fees and tax that the sensor leaves out.",
           "base_rate": "Used when the sensor has no price.",
           "export_rate": "Used when there is no feed-in sensor. 0 if you are paid nothing.",
-          "supply": "The fixed charge for each day."
+          "supply": "The fixed charge for each day.",
+          "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
+          "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
         }
       },
       "plan_rates": {
         "title": "Your prices",
-        "description": "Type the prices from your bill. Next come the hours with a different price, one at a time.",
+        "description": "{notes}Type the prices from your bill. Next come the hours with a different price, one at a time.",
         "data": {
           "plan_name": "Plan name",
           "base_rate": "Normal price per kWh",
           "export_rate": "Feed-in price per kWh",
-          "supply": "Daily charge"
+          "supply": "Daily charge",
+          "demand_rate": "Demand charge per kW per day",
+          "demand_start": "Demand window from",
+          "demand_end": "Demand window to",
+          "demand_days": "Demand days",
+          "demand_keep_under": "Try to stay under"
         },
         "data_description": {
           "base_rate": "What you pay outside the special hours.",
           "export_rate": "What you are paid for power you sell. 0 if nothing.",
-          "supply": "The fixed charge for each day."
+          "supply": "The fixed charge for each day.",
+          "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
+          "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
         }
       },
       "plan_window": {
@@ -792,11 +885,33 @@
         },
         "data_description": {
           "name": "For example Peak or Off-peak.",
-          "start": "A period may go over midnight, such as 23:00 to 06:00.",
+          "start": "A period may go over midnight, such as 23:00 to 06:00. 00:00 to 00:00 means all day.",
           "days": "Public holidays count as weekend if you have Workday.",
           "direction": "Choose selling for hours with a better feed-in price.",
           "months": "Leave empty for the whole year.",
           "remove": "Leaves it out."
+        }
+      },
+      "plan_find": {
+        "title": "Find your plan",
+        "description": "HECS reads the plans that retailers must publish. Your postcode stays on this device: HECS downloads the retailer's whole list and looks for your postcode here. Western Australia and the Northern Territory are not in the published plans.",
+        "data": {
+          "retailer": "Your retailer",
+          "postcode": "Postcode"
+        },
+        "data_description": {
+          "retailer": "The company on your bill.",
+          "postcode": "Four digits. It picks the plans sold where you live."
+        }
+      },
+      "plan_pick": {
+        "title": "Pick your plan",
+        "description": "{problem}These plans are on offer at your postcode. Pick the one on your bill. You check every price on the next pages.",
+        "data": {
+          "plan": "Plan"
+        },
+        "data_description": {
+          "plan": "The name on your bill. The network is the company that owns the poles and wires."
         }
       }
     },
@@ -817,7 +932,12 @@
       "wrong_login": "The inverter did not accept this name and password.",
       "no_answer": "No answer. Check the address, that Modbus is on, and that no other program is connected.",
       "order_twice": "Pick each one only once.",
-      "share_backwards": "This must not be lower than the level above it."
+      "share_backwards": "This must not be lower than the level above it.",
+      "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
+      "no_plans": "No plans found for this retailer and postcode",
+      "postcode_needed": "Type a postcode of four digits.",
+      "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
+      "demand_bad": "These demand charge settings do not work. Check the times and the numbers."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -861,7 +981,13 @@
             "wake": "Wake button",
             "start_actions": "Actions to start",
             "stop_actions": "Actions to stop",
-            "from_battery": "Let the home battery charge this car"
+            "from_battery": "Let the home battery charge this car",
+            "grid_soc": "Fill from the grid up to",
+            "sun_share": "Start on spare sun when it covers",
+            "learn_ready": "Be ready for when it usually leaves",
+            "limit_entity": "The car's own charge limit",
+            "timer_start": "The car's timer: start",
+            "timer_end": "The car's timer: end"
           },
           "data_description": {
             "car_kwh": "Roughly is fine. HECS measures what it can.",
@@ -876,7 +1002,13 @@
             "wake": "Optional. Pressed when a sleeping car has to start.",
             "start_actions": "Only if there is no switch.",
             "stop_actions": "Only if there is no switch.",
-            "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it."
+            "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it.",
+            "grid_soc": "Bought power stops here. Spare sun carries on to the target. Leave at 100% to use one limit.",
+            "sun_share": "At 100% the car waits for enough spare sun to run on sun alone. At 50% it starts when the sun covers half of its lowest charge speed and the grid gives the rest.",
+            "learn_ready": "Off unless you turn it on. HECS learns when the car leaves on each day of the week and has it charged 15 minutes before. Until it knows a day, it uses Ready by.",
+            "limit_entity": "If the car stops itself at its own limit, HECS can raise that limit to your target while the car is plugged in at home, and puts your value back when it is unplugged or leaves.",
+            "timer_start": "For a car that cannot be started and stopped from Home Assistant. HECS writes the cheap time it has booked into the car's own timer.",
+            "timer_end": "Choose both or neither. HECS only writes while the car is plugged in and not charging."
           }
         }
       },
@@ -884,7 +1016,8 @@
         "bad_actions": "Home Assistant cannot run these actions. Try each one under Developer tools > Actions first.",
         "min_above_max": "The lowest current is above the highest.",
         "both_actions": "Choose actions for both start and stop.",
-        "plug_needed": "Without this, HECS cannot tell whether the car is there."
+        "plug_needed": "Without this, HECS cannot tell whether the car is there.",
+        "both_timers": "Choose both the start and the end of the car's timer, or neither."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -918,7 +1051,9 @@
             "to": "Not after",
             "min_on": "Shortest run",
             "min_off": "Shortest rest",
-            "done": "Finished"
+            "done": "Finished",
+            "boost": "Extra heat on spare sun",
+            "water_temp": "Pool water temperature"
           },
           "data_description": {
             "entity": "Optional if you choose a power sensor. HECS only turns off what it turned on.",
@@ -927,7 +1062,9 @@
             "daily_minutes": "HECS finishes this in the cheapest hours if the sun does not. 0 for only when there is spare sun.",
             "from": "The same time twice means any time.",
             "min_on": "Stops it from switching on and off with every cloud.",
-            "done": "Optional. A yes/no sensor that says it has had enough, such as a full hot water tank."
+            "done": "Optional. A yes/no sensor that says it has had enough, such as a full hot water tank.",
+            "boost": "While the load runs on spare sun, HECS raises its set temperature by this much and puts your setting back after. 0 turns it off.",
+            "water_temp": "Warm water needs more filtering. HECS runs the pump longer on warm days and shorter on cold ones, between half and twice your daily time. The reading counts only after the pump has run for 5 minutes."
           }
         },
         "aircon": {
@@ -946,7 +1083,8 @@
             "to": "Not after",
             "min_on": "Shortest run",
             "min_off": "Shortest rest",
-            "empty_sun": "Run in an empty house on spare sun"
+            "empty_sun": "Run in an empty house on spare sun",
+            "boost": "Extra heat on spare sun"
           },
           "data_description": {
             "entity": "Optional if you choose a power sensor. HECS only turns off what it turned on.",
@@ -958,13 +1096,15 @@
             "too_cold": "The coolest you accept.",
             "from": "The same time twice means any time.",
             "min_on": "Stops it from switching on and off with every cloud.",
-            "empty_sun": "Off unless you turn it on. When nobody is home, it may then still run to get the house ready, but only on sun that would otherwise be sold, and only once the battery is full. It needs the Who is home entity."
+            "empty_sun": "Off unless you turn it on. When nobody is home, it may then still run to get the house ready, but only on sun that would otherwise be sold, and only once the battery is full. It needs the Who is home entity.",
+            "boost": "While the load runs on spare sun, HECS raises its set temperature by this much and puts your setting back after. 0 turns it off."
           }
         }
       },
       "error": {
         "comfort_order": "Check the order: Too cold must be below Warm up to, and Cool down to must be below Too hot.",
-        "switch_or_meter": "Choose something to switch, or a power sensor, or both."
+        "switch_or_meter": "Choose something to switch, or a power sensor, or both.",
+        "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1060,7 +1200,7 @@
         },
         "plan_rates": {
           "title": "Your prices",
-          "description": "Type the prices from your bill. Next come the hours with a different price, one at a time.",
+          "description": "{notes}Type the prices from your bill. Next come the hours with a different price, one at a time.",
           "data": {
             "plan_name": "Plan name",
             "base_rate": "Normal price per kWh",
@@ -1089,11 +1229,33 @@
           },
           "data_description": {
             "name": "For example Peak or Off-peak.",
-            "start": "A period may go over midnight, such as 23:00 to 06:00.",
+            "start": "A period may go over midnight, such as 23:00 to 06:00. 00:00 to 00:00 means all day.",
             "days": "Public holidays count as weekend if you have Workday.",
             "direction": "Choose selling for hours with a better feed-in price.",
             "months": "Leave empty for the whole year.",
             "remove": "Leaves it out."
+          }
+        },
+        "plan_find": {
+          "title": "Find your plan",
+          "description": "HECS reads the plans that retailers must publish. Your postcode stays on this device: HECS downloads the retailer's whole list and looks for your postcode here. Western Australia and the Northern Territory are not in the published plans.",
+          "data": {
+            "retailer": "Your retailer",
+            "postcode": "Postcode"
+          },
+          "data_description": {
+            "retailer": "The company on your bill.",
+            "postcode": "Four digits. It picks the plans sold where you live."
+          }
+        },
+        "plan_pick": {
+          "title": "Pick your plan",
+          "description": "{problem}These plans are on offer at your postcode. Pick the one on your bill. You check every price on the next pages.",
+          "data": {
+            "plan": "Plan"
+          },
+          "data_description": {
+            "plan": "The name on your bill. The network is the company that owns the poles and wires."
           }
         }
       },
@@ -1102,7 +1264,11 @@
         "price_too_big": "This looks a hundred times too big. Did you type cents instead of dollars, or pence instead of pounds?",
         "price_needed": "Type a price. Use 0 if it is free.",
         "bill_unread": "No prices were found in that text. Paste the part of the bill that lists the rates, or pick a plan from the list.",
-        "same_time": "The start and the end are the same."
+        "same_time": "The start and the end are the same.",
+        "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
+        "no_plans": "No plans found for this retailer and postcode",
+        "postcode_needed": "Type a postcode of four digits.",
+        "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1129,7 +1295,8 @@
         "octopus_flux": "Octopus Flux (UK)",
         "octopus_agile": "Agile Octopus: prices every half hour (UK)",
         "tibber": "Tibber: prices every hour or quarter hour",
-        "nordpool": "Nord Pool spot price (Nordic and Baltic countries)"
+        "nordpool": "Nord Pool spot price (Nordic and Baltic countries)",
+        "find": "Find my plan in the published plans (Australia)"
       }
     },
     "price_unit": {
@@ -1182,7 +1349,8 @@
         "high_load": "High use in the evening",
         "appliance": "An appliance has finished",
         "morning": "Morning summary",
-        "night": "Night summary"
+        "night": "Night summary",
+        "sun_lost": "Sun will be thrown away because of the selling limit"
       }
     },
     "phases": {
@@ -1202,6 +1370,23 @@
     "spare_order": {
       "options": {
         "battery": "Home battery"
+      }
+    },
+    "push_topics": {
+      "options": {
+        "safety": "Safety: alarms, faults and HECS stepping aside",
+        "money": "Money: cheap and dear power",
+        "battery": "Battery: running low",
+        "cars": "Cars: plug in, charged, not ready in time",
+        "loads": "Loads: an appliance has finished",
+        "reports": "Reports: the evening report",
+        "advice": "Advice: one tip a week at most"
+      }
+    },
+    "dashboard_view": {
+      "options": {
+        "energy": "Energy plan",
+        "cars": "Cars"
       }
     }
   },
@@ -1236,6 +1421,54 @@
           "off": "No",
           "on": "Yes"
         }
+      },
+      "stepped_aside": {
+        "name": "Stepped aside",
+        "state_attributes": {
+          "until": {
+            "name": "Watching until"
+          },
+          "reason": {
+            "name": "Reason"
+          }
+        }
+      },
+      "selling_stopped": {
+        "name": "Selling stopped",
+        "state": {
+          "off": "No",
+          "on": "Yes"
+        },
+        "state_attributes": {
+          "state": {
+            "name": "State",
+            "state": {
+              "off": "Off",
+              "waiting": "Waiting",
+              "testing": "Checking",
+              "on": "On",
+              "failed": "Did not work"
+            }
+          },
+          "note": {
+            "name": "Note"
+          }
+        }
+      },
+      "storm_watch": {
+        "name": "Storm watch",
+        "state_attributes": {
+          "reason": {
+            "name": "Reason"
+          },
+          "source": {
+            "name": "Found in",
+            "state": {
+              "warning": "Weather warning",
+              "forecast": "Wind forecast"
+            }
+          }
+        }
       }
     },
     "button": {
@@ -1253,6 +1486,24 @@
       },
       "run_now": {
         "name": "Run now"
+      },
+      "test_control": {
+        "name": "Test the battery control"
+      },
+      "stop_test": {
+        "name": "Stop the battery test"
+      },
+      "take_back": {
+        "name": "Take control back"
+      },
+      "try_control": {
+        "name": "Try control for 24 hours"
+      },
+      "end_trial": {
+        "name": "End the trial now"
+      },
+      "send_test_alert": {
+        "name": "Send a test alert"
       }
     },
     "image": {
@@ -1269,6 +1520,12 @@
       },
       "storm_reserve": {
         "name": "Storm reserve"
+      },
+      "grid_limit": {
+        "name": "Grid limit"
+      },
+      "battery_goal": {
+        "name": "Battery goal"
       }
     },
     "select": {
@@ -1345,6 +1602,15 @@
           },
           "house_meters_see": {
             "name": "Share of the car's power the house meters see"
+          },
+          "level_estimated": {
+            "name": "Charge level is estimated"
+          },
+          "usual_leave": {
+            "name": "Usually leaves"
+          },
+          "ready_by_used": {
+            "name": "Ready by, as used"
           }
         }
       },
@@ -1432,7 +1698,15 @@
         "name": "House forecast error"
       },
       "load_status": {
-        "name": "Status"
+        "name": "Status",
+        "state_attributes": {
+          "water_temperature": {
+            "name": "Water temperature"
+          },
+          "run_time_today_min": {
+            "name": "Run time needed today"
+          }
+        }
       },
       "load_tomorrow": {
         "name": "House usage tomorrow"
@@ -1761,6 +2035,203 @@
             "name": "Would do now"
           }
         }
+      },
+      "last_charge": {
+        "name": "Last charge",
+        "state_attributes": {
+          "start": {
+            "name": "Started"
+          },
+          "end": {
+            "name": "Ended"
+          },
+          "from_sun_kwh": {
+            "name": "From the sun"
+          },
+          "from_battery_kwh": {
+            "name": "From the home battery"
+          },
+          "from_grid_kwh": {
+            "name": "From the grid"
+          },
+          "sun_share": {
+            "name": "Share from the sun"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "price_per_kwh": {
+            "name": "Price per kWh"
+          },
+          "charging_now": {
+            "name": "This charge so far"
+          },
+          "recent": {
+            "name": "Recent charges"
+          }
+        }
+      },
+      "control_test": {
+        "name": "Battery control test",
+        "state": {
+          "not_run": "Not tested yet",
+          "running": "Testing",
+          "passed": "Passed",
+          "failed": "Failed",
+          "unclear": "Could not be judged"
+        },
+        "state_attributes": {
+          "steps": {
+            "name": "Steps"
+          },
+          "summary": {
+            "name": "Summary"
+          },
+          "finished": {
+            "name": "Finished"
+          }
+        }
+      },
+      "trial_ends": {
+        "name": "Trial of control ends"
+      },
+      "always_on": {
+        "name": "Always-on use",
+        "state_attributes": {
+          "yearly_kwh": {
+            "name": "Energy per year"
+          },
+          "yearly_cost": {
+            "name": "Cost per year"
+          },
+          "change_w": {
+            "name": "Change"
+          },
+          "rising": {
+            "name": "Rising"
+          }
+        }
+      },
+      "top_saving": {
+        "name": "Top saving",
+        "state_attributes": {
+          "insights": {
+            "name": "Savings found"
+          },
+          "days": {
+            "name": "Days looked at"
+          }
+        }
+      },
+      "replay_saving": {
+        "name": "What the plan would have saved",
+        "state_attributes": {
+          "days": {
+            "name": "Days replayed"
+          },
+          "actual": {
+            "name": "What you paid"
+          },
+          "planned": {
+            "name": "With the HECS plan"
+          },
+          "best_day": {
+            "name": "Best day"
+          },
+          "best_day_saving": {
+            "name": "Saved on the best day"
+          },
+          "note": {
+            "name": "Note"
+          }
+        }
+      },
+      "charge_slowdown": {
+        "name": "Charging slows from",
+        "state_attributes": {
+          "curve": {
+            "name": "Fastest charge at each level"
+          },
+          "slices_known": {
+            "name": "Levels learned"
+          }
+        }
+      },
+      "battery_goal_status": {
+        "name": "Battery goal status",
+        "state_attributes": {
+          "level": {
+            "name": "Goal"
+          },
+          "by": {
+            "name": "Goal time"
+          },
+          "planned_level": {
+            "name": "Planned level at the goal time"
+          }
+        }
+      },
+      "stored_value": {
+        "name": "Value of a stored kWh"
+      },
+      "sun_lost_today": {
+        "name": "Sun lost to the selling limit today",
+        "state_attributes": {
+          "tomorrow_kwh": {
+            "name": "Tomorrow"
+          },
+          "from": {
+            "name": "From"
+          },
+          "until": {
+            "name": "Until"
+          }
+        }
+      },
+      "demand_peak": {
+        "name": "Highest half hour this month",
+        "state_attributes": {
+          "this_block_kw": {
+            "name": "This half hour so far"
+          },
+          "heading_for_kw": {
+            "name": "This half hour is heading for"
+          },
+          "limit_kw": {
+            "name": "Aim to stay under"
+          },
+          "room_kw": {
+            "name": "Room left now"
+          },
+          "window": {
+            "name": "Demand window"
+          },
+          "last_month_kw": {
+            "name": "Highest half hour last month"
+          }
+        }
+      },
+      "demand_cost": {
+        "name": "Demand charge this month",
+        "state_attributes": {
+          "rate": {
+            "name": "Charge per kW per day"
+          },
+          "days_in_month": {
+            "name": "Days in this month"
+          }
+        }
+      },
+      "solar_caution": {
+        "name": "Solar forecast hit rate",
+        "state_attributes": {
+          "days": {
+            "name": "Days counted"
+          },
+          "leaning": {
+            "name": "Leaning to the poor-day forecast"
+          }
+        }
       }
     },
     "switch": {
@@ -1777,6 +2248,9 @@
     "time": {
       "ready_by": {
         "name": "Ready by"
+      },
+      "battery_goal_by": {
+        "name": "Battery goal by"
       }
     }
   },
@@ -1827,7 +2301,7 @@
     },
     "charge_battery": {
       "name": "Charge the battery",
-      "description": "Charges the battery from the grid now. Needs HECS control to be on and an inverter that can do it.",
+      "description": "Charges the battery from the grid now. Needs HECS control to be on and an inverter that can do it. With a goal time, it does not charge now: the plan makes sure the battery reaches the level by then.",
       "fields": {
         "hours": {
           "name": "Give up after",
@@ -1840,6 +2314,10 @@
         "target": {
           "name": "Charge up to",
           "description": "Stops when the battery reaches this level."
+        },
+        "by": {
+          "name": "Goal time",
+          "description": "Be at least this full by this time, buying only if the plan has to. It clears when the time passes or on back to automatic."
         }
       }
     },
@@ -1877,7 +2355,13 @@
     },
     "get_dashboard": {
       "name": "Get a dashboard",
-      "description": "Writes a ready-made dashboard for your house, to paste into a dashboard as a new view."
+      "description": "Writes a ready-made dashboard view for your house, to paste into a dashboard as a new view: the energy plan, or the cars.",
+      "fields": {
+        "view": {
+          "name": "Which view",
+          "description": "The energy plan and everything you can press, or the cars, where you pick each car's charging mode or every car's at once."
+        }
+      }
     },
     "run_load": {
       "name": "Run something now",

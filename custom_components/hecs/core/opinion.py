@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """How much say an outside forecast gets. It has to earn every bit of it.
 
 An AI gives its own guess for tomorrow each evening. Both guesses are scored

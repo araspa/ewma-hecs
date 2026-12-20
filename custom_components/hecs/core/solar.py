@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Solar forecasting: panel physics, provider blending and bias learning."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Hindsight: what a finished day would have cost with everything known in advance.
 
 Each night the day is planned again, this time with the sun and the house use that

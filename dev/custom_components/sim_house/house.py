@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Connects the numbers in `model.py` to Home Assistant."""
 
 from __future__ import annotations

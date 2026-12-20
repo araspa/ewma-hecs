@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Battery command state machine.
 
 Force-charging an inverter and then losing track of it is the most expensive bug a

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What every direct connection to an inverter has in common."""
 
 from __future__ import annotations

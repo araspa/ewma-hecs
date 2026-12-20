@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A forecast that knows the truth, give or take a little."""
 
 from __future__ import annotations

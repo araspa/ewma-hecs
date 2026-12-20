@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Races three identical houses through the same month in a few minutes.
 
 python dev/race.py             four weeks of summer

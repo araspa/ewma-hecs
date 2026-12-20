@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Live prices, prices that have to be asked for, and special prices."""
 
 from __future__ import annotations

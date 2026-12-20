@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who feeds whom, and when HECS calls itself ready."""
 
 from __future__ import annotations

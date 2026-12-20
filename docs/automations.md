@@ -50,6 +50,15 @@ with.
 | `target` | Stop at this level in percent. 100 if you leave it out. |
 | `power` | In kW. As fast as allowed if you leave it out. |
 | `hours` | Stop after this long in any case. 12 if you leave it out. |
+| `by` | A goal time. See below. |
+
+**With `by`, nothing charges now.** HECS sets a goal instead: the battery is to be at least at
+`target` by that time. The plan buys power for it only if it has to. The goal shows in **Battery goal status**. It clears when the time passes or on
+`hecs.back_to_auto`. A goal may buy power even with **Charge from the grid** off. The action
+gives an error when there is no battery or the time is not after now. A time with no time zone is
+local time.
+
+For a goal every day, use **Battery goal** and **Battery goal by** on the HECS device instead.
 
 ### `hecs.charge_car`
 
@@ -80,7 +89,8 @@ back to its plan. No fields.
 
 Prices your real use on each plan you added. `days` is 7 to 365, and 30 if you leave it out. The
 answer has `days` and `plans`, a list with `plan`, `cost` and `comparable`, cheapest first. A plan with
-live prices has `comparable: false` and no `cost` when HECS did not record its real prices. See
+live prices has `comparable: false` and no `cost` when HECS did not record its real prices. Each
+row also has `battery_retimed_best_case` and `added_by_hecs`. See
 [power plans](power-plans.md#would-another-plan-be-cheaper).
 
 ### `hecs.what_if`
@@ -320,10 +330,45 @@ actions:
 
 ### A storm is coming
 
-You do not need an automation for this. Pick a yes/no sensor under **Your house > Storm
-warning**. While it is on, HECS keeps the battery at the **Storm reserve** level, and buys power
-for it if it has to. If your weather service only gives text, make a template sensor that is on
-when the text has the word *storm* or *thunder*.
+You do not need an automation for this. HECS can watch for storms itself: pick **Weather
+warnings** or a **Forecast for strong wind** under **Your house**. See
+[storm watch](safety.md#storm-watch). You can also pick a yes/no sensor under **Your house >
+Storm warning**. While either is on, HECS keeps the battery at the **Storm reserve** level, and
+buys power for it if it has to. **Storm watch** is on while HECS's own watch is on.
+
+To have the battery full by a set time, give the charge a goal time:
+
+```yaml
+alias: Full battery before the storm
+triggers:
+  - trigger: state
+    entity_id: input_boolean.storm_tomorrow
+    to: "on"
+actions:
+  - action: hecs.charge_battery
+    data:
+      target: 100
+      by: "{{ (today_at('15:00') + timedelta(days=1)).isoformat() }}"
+```
+
+### When HECS steps aside
+
+HECS sends its own message. To also turn on a light:
+
+```yaml
+alias: HECS stepped aside
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.hecs_stepped_aside
+    to: "on"
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.kitchen
+```
+
+**Stepped aside** is on while something else steers the battery. See
+[safety](safety.md#when-something-else-steers-the-battery).
 
 ### Ask by voice
 
@@ -350,6 +395,43 @@ a plain sentence.
 
 The answers have the names you gave your cars, and go to the assistant you chose. See
 [privacy](privacy.md).
+
+## Buttons
+
+These buttons are on the HECS device. All but **Send a test alert** are there only with a battery.
+An automation can press them with `button.press`.
+
+| Button | What it does |
+| --- | --- |
+| **Test the battery control** | Starts the battery test. Refused in **Watch only**. See [safety](safety.md#the-battery-test). |
+| **Stop the battery test** | Ends the test and puts everything back. |
+| **Try control for 24 hours** | Runs the test first if it has not passed, then turns **Control** on for one day. See [safety](safety.md#try-control-for-24-hours). |
+| **End the trial now** | Ends the trial early. |
+| **Take control back** | HECS steers the battery again after it stepped aside. |
+| **Send a test alert** | Sends a test message to the chosen phones. See [messages](#messages). |
+
+## Messages
+
+HECS sends its own messages. You choose who gets them, the topics and the quiet hours in the
+alerts settings. See [the wizard](wizard.md#12-alerts).
+
+- **Who gets them.** The phones or other notify targets you chose. With nobody chosen, they show
+  in the notifications panel in Home Assistant.
+- **Topics.** A message whose topic is off is not sent.
+- **Not too often.** The same message comes again at most every 6 hours for safety, every 3
+  hours for money, and every 20 hours for battery, cars and reports. Advice comes at most once a
+  week.
+- **Quiet hours.** Messages in the quiet hours wait. When the quiet hours end they arrive as one
+  message.
+- **Urgent ones do not wait.** HECS stepping aside, a storm watch, a demand peak, a charger with
+  no power and a car limit that could not be put back come at once. On a phone they are marked
+  time-sensitive and use the *HECS urgent* channel.
+- **Over is over.** When the thing a message was about is over, HECS takes the message away.
+- **Test.** **Send a test alert** works in **Watch only** too. It ignores topics and quiet hours.
+  With no phone chosen, it shows in the notifications panel.
+
+A house set up before topics existed keeps its old list of alerts, and its messages look as they
+did before.
 
 ## Good to know
 

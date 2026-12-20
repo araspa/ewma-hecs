@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Finds likely answers for the wizard. A person always confirms them."""
 
 from __future__ import annotations

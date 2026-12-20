@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Draws the plan as an SVG. No libraries, no scripts inside."""
 
 from __future__ import annotations

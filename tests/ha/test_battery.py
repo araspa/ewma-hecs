@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The battery end to end: what is sent, when, and what happens when it goes wrong."""
 
 from __future__ import annotations

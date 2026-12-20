@@ -75,6 +75,17 @@ mode. Rules:
 - Text that people see is plain English: short words, no jargon.
 - Every fix comes with a test that failed before it.
 
+## The licence of what you send
+
+HECS is under the [PolyForm Noncommercial License 1.0.0](LICENSE). When you send a pull
+request, a patch or any other code or text for HECS, you agree that it is licensed under the
+same terms as the rest of the project. You also agree that the author may offer your
+contribution, as part of HECS, under other terms too, including paid or commercial terms, so
+that a company can still be given permission to use HECS. You keep the copyright in your work.
+You confirm that it is your own work, or that you have the right to give it on these terms,
+and that it contains no code copied from another project. If you do not agree, please say so
+in the pull request before it is merged.
+
 ## Make a release
 
 1. Change `version` in `manifest.json` and add a section to `CHANGELOG.md`.

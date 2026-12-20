@@ -13,6 +13,9 @@ HECS can move kilowatts. Please read this page before you turn on **Control**.
 - It uses the integration you already have. It cannot change wiring, limits or protection.
 - It only does four things to a battery: self-use, hold, charge and, if you allow it, sell.
 - When in doubt it hands the battery back to the inverter.
+- **Test the battery control** checks, in about ten minutes, that the inverter does what HECS
+  asks. Run it before you turn on **Control**.
+- If something else starts steering the battery, HECS steps aside and only watches.
 - It is free software with no warranty. You are responsible for your own equipment.
 
 ## Keep the real protection in place
@@ -71,6 +74,8 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 | --- | --- |
 | The grid, solar or battery level cannot be read | After five minutes it gives the battery back to the inverter and stops the cars and loads it started |
 | A reading does not change for 15 minutes | Counts as missing |
+| A battery level or temperature does not change for six hours | **Health** says which one |
+| The live price is out of date | Does not act on it, and **Health** says so |
 | No new forecast | Keeps the last one, tells you after six hours |
 | You turn **Control** off | Gives the battery back, and stops the cars and loads it started, also the ones you started with **Run now** |
 | HECS itself has a fault or gets stuck | After about five minutes it gives the battery back and stops the cars and loads it started |
@@ -99,11 +104,125 @@ A small battery backup for the Home Assistant computer and the router is a good 
    and then. Does it make sense? The **Mode** sensor says *Ready for control* after 7 learned days
    and 3 days of watching, with nothing wrong. That is advice. You decide.
 2. Check that the battery meter goes the right way: charging must show as charging.
-3. Pick a moment when you are at home, turn on **Control**, and press **Charge battery now**.
-4. Within two minutes the battery should charge. Look at the inverter's own app, not only at HECS.
-5. Press **Back to automatic**. The battery should go back to normal at once.
+3. Pick a moment when you are at home, after dark, and press **Test the battery control**.
+4. When **Battery control test** says *Passed*, press **Try control for 24 hours**, or turn on
+   **Control** yourself.
 
-If step 4 or 5 does not work, turn **Control** off and see [Troubleshooting](troubleshooting.md).
+If the test fails, leave **Control** off and see [Troubleshooting](troubleshooting.md).
+
+## The battery test
+
+**Test the battery control** asks the inverter to hold, then to charge, then to sell. Selling is
+only tested if you allow selling. Before each step the battery rests at normal for about 30
+seconds, so the inverter sees hold, normal, charge, normal, and so on. Each step lasts two minutes,
+and asks for at most 1 kW. A step passes when the battery meter shows the change on at least two
+readings. After the last step the battery always goes back to normal.
+
+- **Stop the battery test** ends it at once, and the battery goes back to normal.
+- A restart in the middle ends the test, and the battery goes back to normal.
+- The result is on **Battery control test**: *Passed*, *Failed* or *Could not be judged*. Its
+  attributes say how each step went, in plain words.
+- The sun can hide the result. While the sun is running the house or charging the battery, the
+  test says so and asks you to try again after dark.
+- A full battery cannot test charging, and a low battery cannot test selling.
+- In **Watch only** the test is refused. HECS says: "HECS is set to watch only, so it does not
+  test the battery." Turn **Watch only** off first.
+- With no inverter set up there is nothing to test, and HECS says so.
+
+If **Control** is on and the battery control has never passed a test, **Health** says "The
+battery control has not been tested. Press Test the battery control."
+
+**After an update.** A house that had **Control** on before the test existed is not stopped. HECS
+leaves one notification instead: "HECS was updated while it had control. Its battery control has
+not been tested yet. Run a battery test when it suits you." It is information, not a fault. This
+note has not been checked on a real house yet.
+
+**After you change the inverter or battery settings.** A passed test proves the settings it ran
+on: the inverter, its connection, its controls, and the battery meters and how they are read.
+Change any of these and the old pass no longer counts: **Battery control test** shows "Not
+tested yet". With control on, HECS also leaves one notification: "The inverter or battery
+settings changed after the battery test passed. Run the battery test again, so HECS knows the
+battery still does what it asks." Control keeps working; **Health** reminds you until the new
+test passes. In Watch only, or with control off, nothing asks: the reminder comes when you turn
+control on. A pass from a version before 2.0.0 counts for the settings you have when you
+update.
+
+## Try control for 24 hours
+
+**Try control for 24 hours** runs the battery test first if it has not passed. When the test
+passes, **Control** is turned on for one day. **Trial of control ends** shows when. At the end HECS
+sends a notification that counts the orders it gave and the ones the battery did not follow, and
+**Control** goes off again. You then decide whether to turn it on for good.
+
+- **End the trial now** ends it early, and **Control** goes off.
+- Turning **Control** off by hand ends the trial. Turning it on by hand keeps it on.
+- A trial is refused with no inverter, in **Watch only**, with **Control** already on, or while
+  another trial is running.
+
+## When something else steers the battery
+
+HECS steps aside when it sees the battery being steered by something it did not ask. That is
+one of these:
+
+- For ten minutes the house buys or sells more than 1 kW, steadily, and HECS did not ask for it.
+- Three of HECS's orders are ignored in one day.
+
+**Stepped aside** then turns on and **Health** says: "Something else was steering the battery, so
+HECS is only watching until it is told to take over again." HECS sends one order to give the
+battery back to the inverter, and then nothing. It watches for a day before it would act again.
+
+Press **Take control back** when you know why it happened and want HECS in charge. HECS then
+believes you for a week, even if the readings look odd again. Take control back is kept over a
+restart.
+
+Another program, a power company or a change in the inverter's own app can all cause this. See
+[Run one optimiser](#run-one-optimiser).
+
+## Storm watch
+
+If you chose **Weather warnings** or a **Forecast for strong wind** under **Your house**, HECS
+watches them for storms. When it finds one, **Storm watch** turns on and the battery is filled
+to **Storm reserve** and kept there, so you have power if the grid goes down.
+
+- It reads the words of each warning, whole words only. Thunderstorms, cyclones, hail,
+  damaging or destructive winds, gales, tornadoes, blizzards and severe weather count. "No
+  thunderstorms expected" does not. Flood, fire and marine warnings do not count.
+- A weather entity that says lightning, hail or exceptional weather right now counts too.
+- From the forecast, it counts gusts of 90 km/h or more, thunderstorms or hail in the next
+  36 hours. It asks for the forecast every 30 minutes.
+- Storms come in bands, so the watch waits an hour after the last sign before it lets go.
+- HECS fetches nothing. It reads only what Home Assistant already holds.
+- In **Watch only**, or with **Control** off, the watch turns on but HECS sends nothing to the
+  battery.
+- HECS sends the message *Storm watch on* when the watch starts. If **Control** was off, it says
+  it once more when **Control** comes on and keeps the reserve. A restart while the watch is on
+  does not send it again.
+
+The watch cannot know about a storm that your warning source does not report. It is a help, not
+a promise of backup power.
+
+## Negative prices
+
+If you chose the **Setting that limits selling** under **Your house** and turned on **Stop selling
+when the price to sell is below zero**, HECS stops the house from selling while the selling price
+is below zero.
+
+1. When the selling price has been below zero for a minute, HECS sets the export limit to 0.
+2. It then checks for two minutes that selling has stopped: three quiet readings, under 0.15 kW.
+3. If selling did not stop, it puts your value back and **Health** says so.
+4. When selling has paid again for a minute, it puts your own value back.
+
+**Selling stopped** is on while the limit is held at 0. Its *note* attribute says why.
+
+- A change you make to the limit by hand is left alone. HECS does not fight it.
+- Your own value is kept over a restart, and put back after one.
+- If the price has been unknown for 15 minutes, your value goes back.
+- Some inverters cannot go all the way to 0. A value of 5 % or less of your own value counts as
+  stopped.
+- It needs **Control** on, and does nothing in **Watch only**, while HECS has stepped aside, or
+  during a battery test.
+
+[Inverters](inverters.md#export-limits) lists the inverters that can do this.
 
 ## Stop everything
 

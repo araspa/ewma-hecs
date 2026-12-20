@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Whether the car is plugged in."""
 
 from __future__ import annotations

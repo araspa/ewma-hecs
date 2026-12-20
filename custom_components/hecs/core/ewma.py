@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Exponentially weighted learners.
 
 Every learned number in HECS is one of these. The rules come from the controller
@@ -25,7 +26,11 @@ def saved_number(value: Any, default: float) -> float:
     """A number read back from storage, or the default when it is not one."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return default
-    return float(value) if isfinite(value) else default
+    try:
+        number = float(value)
+    except OverflowError:  # a whole number too large to be a real reading
+        return default
+    return number if isfinite(number) else default
 
 
 @dataclass

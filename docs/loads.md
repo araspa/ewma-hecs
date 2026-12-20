@@ -49,6 +49,25 @@ none. **Control** must be on.
 - **If you switch it on by hand, HECS does not switch it off.**
 - It waits its turn. The usual order is the home battery, then cars, then loads. You can change
   it: see [Who gets the spare sun](wizard.md#who-gets-the-spare-sun).
+- **On a demand charge**, a load HECS started is paused while a half hour in the demand window is
+  close to the month's highest. Its **Status** says *Paused: this half hour is close to the
+  month's highest*. Air conditioning, a load you started with **Run now** and a load you
+  switched on or off by hand are never touched. See
+  [Demand charges](power-plans.md#demand-charges).
+
+### Extra heat on spare sun
+
+A hot water system or a thermostat can store more sun if it is set a little hotter while the sun
+is spare. Under **Configure**, open the load and set **Extra heat on spare sun**, for example
+5 °C. While HECS runs the load on spare sun, it raises the set temperature by that much. When the
+sun is gone it puts your own setting back.
+
+- It needs a `water_heater` or `climate` entity as the switch. A plain switch has no temperature
+  to set.
+- Air conditioning gets extra heat only while it heats, never while it cools.
+- Hot water is never set above 75 °C, nor above the highest value the entity allows.
+- A setting you change by hand wins. HECS puts back your value after a restart too.
+- 0 turns it off. It needs **Control** on, and does nothing in **Watch only**.
 
 ## Only an energy meter
 
@@ -80,14 +99,30 @@ If your pool runs its own timer as well, turn that off, or HECS will think a per
 
 For a salt chlorinator, set the shortest run to what its maker recommends.
 
+**Pool water temperature.** Warm water needs more filtering than cold. If you have a water
+temperature sensor, pick it as **Pool water temperature** and set the daily minutes for a pool at
+24 °C. HECS then scales them:
+
+| Water | Share of your minutes |
+| --- | --- |
+| 10 °C or colder | Half |
+| 16 °C | Three quarters |
+| 24 °C | All |
+| 27 °C | One and a half times |
+| 30 °C or warmer | Twice |
+
+Between those it goes in a straight line. A reading counts only after the pump has run for five
+minutes, so the probe sees pool water and not the water standing in the pipe. The result is
+rounded to five minutes and never more than 23 hours.
+
 ## Hot water
 
 A tank of hot water is the cheapest battery you can own.
 
 > **Safety first.** Stored hot water must get hot enough, often enough, to stop Legionella. Follow
 > your local rules: 60 °C is the usual number. Leave the tank's own thermostat and safety valves
-> alone. HECS only decides when the power is on. It does not know the temperature and does not
-> guarantee that the tank gets hot.
+> alone. HECS decides when the power is on and, with extra heat, may raise the set temperature
+> for a while. It does not guarantee that the tank gets hot.
 
 - The switch must be able to carry the load. A 3.6 kW element needs a proper contactor or a relay
   made for it, put in by an electrician. A small smart plug can catch fire.

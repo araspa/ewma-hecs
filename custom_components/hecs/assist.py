@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Answers for a voice assistant: why the battery does what it does.
 
 Two doors lead to the same answers. Home Assistant's own Assist finds them as
@@ -181,7 +182,10 @@ def cars(hub: HecsCoordinator) -> dict[str, Any]:
 
 _DAY = timedelta(hours=24)
 _HOURS = {
-    vol.Optional("hours", description="How long it runs, in hours"): vol.Coerce(float)
+    # Bounded, so a model cannot ask for nan or a million hours
+    vol.Optional("hours", description="How long it runs, in hours"): vol.All(
+        vol.Coerce(float), vol.Range(min=0.5, max=24)
+    )
 }
 Answer = Callable[..., dict[str, Any]]
 ANSWERS: dict[str, tuple[str, str, Answer, dict[Any, Any]]] = {

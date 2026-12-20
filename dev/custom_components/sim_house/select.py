@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The inverter's battery mode, with the names the Fronius Modbus integration uses."""
 
 from __future__ import annotations

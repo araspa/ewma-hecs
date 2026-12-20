@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Each night the finished day is planned again with everything known."""
 
 from __future__ import annotations

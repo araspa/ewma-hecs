@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads a power plan out of the text of a bill.
 
 A bill is full of things nobody else should see: a name, an address, an account

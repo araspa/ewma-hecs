@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reading entity states safely. Unknown is always None, never zero."""
 
 from __future__ import annotations

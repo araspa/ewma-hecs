@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Inverters HECS reads and controls itself, and the energy sensors that come with them."""
 
 from __future__ import annotations

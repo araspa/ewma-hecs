@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who is feeding whom right now.
 
 Meters say how much the sun makes, how much the house uses and what crosses the grid

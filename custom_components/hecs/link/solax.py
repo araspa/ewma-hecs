@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """SolaX hybrid and battery inverters.
 
 Reading works from the X1 and X3 hybrids of the third generation on. Control uses

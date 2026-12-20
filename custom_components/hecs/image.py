@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The plan as a picture, so it works on any dashboard without extra cards."""
 
 from __future__ import annotations

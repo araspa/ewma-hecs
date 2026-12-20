@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Constants and option keys."""
 
 from __future__ import annotations
@@ -185,3 +186,154 @@ HOUSE_NORMAL: Final = "normal"
 HOUSE_AWAY: Final = "away"
 HOUSE_GUESTS: Final = "guests"
 HOUSE_MODES: Final = (HOUSE_NORMAL, HOUSE_AWAY, HOUSE_GUESTS)
+
+# v2 Y1
+CONF_GRID_SOC: Final = "grid_soc"
+CONF_SUN_SHARE: Final = "sun_share"
+CONF_LEARN_READY: Final = "learn_ready"
+CONF_LIMIT_ENTITY: Final = "limit_entity"
+CONF_TIMER_START: Final = "timer_start"
+CONF_TIMER_END: Final = "timer_end"
+CONF_BOOST: Final = "boost"
+CONF_WATER_TEMP: Final = "water_temp"
+HOT_WATER_MAX_C: Final = 75.0  # a tank is never boosted past this
+# v2 X1
+CONF_CURTAIL: Final = "curtail"
+CONF_EXPORT_CONTROL: Final = "export_control"
+CONF_WARNING_ENTITIES: Final = "warning_entities"
+CONF_GUST_WEATHER: Final = "gust_weather"
+TRIAL_S: Final = 86400.0  # a trial of control lasts a day
+SOURCE_STALE_S: Final = 900.0  # a power meter this quiet is unknown for acting
+SLOW_STALE_S: Final = 6 * 3600.0  # a level or temperature this quiet gets an alert
+PRICE_INTERVALS: Final = 3  # a live price this many intervals old is out of date
+PRICE_STALE_S: Final = 5400.0  # used when the price does not say how long it lasts
+GUST_EVERY_S: Final = 1800.0  # how often the wind forecast is asked for
+SPIKE_STEP_KW: Final = 15.0  # a rise this big is real when there is no import limit
+# v2 N
+# Phone alerts. Each message belongs to one topic the owner can switch off.
+CONF_PUSH_TOPICS: Final = "push_topics"
+CONF_REPORT_AT: Final = "report_at"
+CONF_PLUG_AT: Final = "plug_at"
+CONF_SKIP: Final = "skip"
+TOPIC_SAFETY: Final = "safety"
+TOPIC_MONEY: Final = "money"
+TOPIC_BATTERY: Final = "battery"
+TOPIC_CARS: Final = "cars"
+TOPIC_LOADS: Final = "loads"
+TOPIC_REPORTS: Final = "reports"
+TOPIC_ADVICE: Final = "advice"
+TOPICS: Final = (
+    TOPIC_SAFETY,
+    TOPIC_MONEY,
+    TOPIC_BATTERY,
+    TOPIC_CARS,
+    TOPIC_LOADS,
+    TOPIC_REPORTS,
+    TOPIC_ADVICE,
+)
+DEFAULT_TOPICS: Final = [
+    TOPIC_SAFETY,
+    TOPIC_MONEY,
+    TOPIC_BATTERY,
+    TOPIC_CARS,
+    TOPIC_REPORTS,
+    TOPIC_ADVICE,
+]
+# What a house set up before topics existed hears: everything the old alerts
+# could say. The old list of alerts still decides which of those are sent.
+LEGACY_TOPICS: Final = (
+    TOPIC_SAFETY,
+    TOPIC_BATTERY,
+    TOPIC_CARS,
+    TOPIC_LOADS,
+    TOPIC_REPORTS,
+)
+DEFAULT_REPORT_AT: Final = "20:00"
+DEFAULT_PLUG_AT: Final = "19:30"
+# Message keys. One key is one tag on the phone: a newer message replaces the older.
+PUSH_TEST: Final = "test"
+PUSH_CHEAP_START: Final = "cheap_start"
+PUSH_CHEAP_END: Final = "cheap_end"
+PUSH_PLUG_IN: Final = "plug"
+PUSH_STALE: Final = "stale"
+PUSH_REPORT: Final = "night"
+PUSH_ADVICE: Final = "advice"
+# Raised by the other parts of v2 through hub.push.tell(key, **values).
+PUSH_STEPPED_ASIDE: Final = "stepped_aside"
+PUSH_SELF_TEST: Final = "self_test"
+PUSH_STORM_WATCH: Final = "storm_watch"
+PUSH_NEGATIVE_PRICE: Final = "negative_price"
+PUSH_BOUGHT_DEAR: Final = "bought_dear"
+PUSH_DEMAND_PEAK: Final = "demand_peak"
+PUSH_GOAL_AT_RISK: Final = "goal_at_risk"
+PUSH_SLOW_CHARGE: Final = "slow_charge"
+PUSH_CHARGER_NO_POWER: Final = "charger_no_power"
+PUSH_CAR_LIMIT_BACK: Final = "car_limit_back"
+PUSH_CAR_LIMIT_FAILED: Final = "car_limit_failed"
+PUSH_CAR_READY: Final = "car_ready"
+PUSH_HOT_WATER: Final = "hot_water"
+PUSH_POOL: Final = "pool"
+PUSH_SOURCE_SILENT: Final = "source_silent"
+PUSH_SUN_LOST: Final = "sun_lost"
+PUSH_ALWAYS_ON: Final = "always_on"
+PUSH_REPLAY: Final = "replay"
+PUSH_LOW_WHILE_CAR: Final = "low_while_car"
+# v2 W: a storm seen while HECS does not steer the battery, so nothing is kept
+PUSH_STORM_SEEN: Final = "storm_seen"
+# v2 Y2
+STORE_INSIGHT: Final = (
+    "insight"  # key in the main store: always-on use and what was told
+)
+MORNING_HOUR: Final = 5  # local hour after which the night is closed and insights run
+INSIGHT_DAYS: Final = 28  # days of history the insights and the replay read
+REPLAY_EVERY_S: Final = 7 * 86400  # a replay that worked is run again after a week
+REPLAY_RETRY_S: Final = 86400  # one that had too little history, after a day
+OLD_HOUSE_S: Final = 30 * 86400  # a 1.x house older than this is not told the replay
+ALWAYS_ON_REPEAT_S: Final = 7 * 86400  # the always-on alert is said at most once a week
+FIND_PLAN: Final = "find"  # the plan step's choice that looks up a published plan
+FIND_COUNTRY: Final = "AU"  # the only country whose plans are published this way
+CDR_REGISTER: Final = (
+    "https://api.cdr.gov.au/cdr-register/v1/energy/data-holders/brands/summary"
+)
+CDR_PLANS_PATH: Final = "/cds-au/v1/energy/plans"
+CDR_REGISTER_VERSION: Final = "2"  # x-v for the register's brand list
+CDR_LIST_VERSION: Final = "1"  # x-v for a retailer's plan list
+CDR_DETAIL_VERSION: Final = "3"  # x-v for one plan; lower versions return 406
+CDR_MIN_VERSION: Final = "1"  # x-min-v, sent with every request
+CDR_USER_AGENT: Final = "energy-plan-reader"
+CDR_PAGE_SIZE: Final = 1000  # the most the data standard allows
+CDR_MAX_PAGES: Final = 20
+CDR_MAX_BYTES: Final = 32 * 1024 * 1024  # one answer; a full page of plans is far less
+CDR_REQUEST_TIMEOUT_S: Final = 15.0
+CDR_RETAILER_TIMEOUT_S: Final = 60.0
+CDR_KIND_WORDS: Final = {  # how each kind of published plan is named in the list
+    "MARKET": "market offer",
+    "STANDING": "standing offer",
+    "REGULATED": "regulated offer",
+}
+ALL_DAY_TIME: Final = "00:00"  # a window from 00:00 to 00:00 lasts all day
+# v2 X2: smarter planning
+# Demand charge, kept inside the power plan (CONF_PLAN) next to the rates.
+CONF_DEMAND_RATE: Final = "demand_rate"  # per kW per day; 0 or missing is none
+CONF_DEMAND_START: Final = "demand_start"
+CONF_DEMAND_END: Final = "demand_end"
+CONF_DEMAND_DAYS: Final = "demand_days"
+CONF_DEMAND_KEEP_UNDER: Final = "demand_keep_under"
+DEMAND_KEEP_UNDER: Final = 2.0  # kW
+DEMAND_KEYS: Final = (
+    CONF_DEMAND_RATE,
+    CONF_DEMAND_START,
+    CONF_DEMAND_END,
+    CONF_DEMAND_DAYS,
+    CONF_DEMAND_KEEP_UNDER,
+)
+DEMAND_START: Final = "16:00"
+DEMAND_END: Final = "21:00"
+ALERT_SUN_LOST: Final = "sun_lost"  # opt-in, not in ALERTS or DEFAULT_ALERTS
+GOAL_BY: Final = "17:00"  # default time for the daily battery goal
+GOAL_STEP: Final = 5  # percent
+SUN_LOST_SAY_KWH: Final = 2.0  # say so at this much lost sun today
+SUN_LOST_CLEAR_KWH: Final = 1.0  # and clear the alert under this
+SUN_LOST_AHEAD_S: Final = 3600  # only while the first losing slot is this far off
+BUSY_AFTER_START_S: Final = 120  # a car or load start upsets the taper readings
+SLOW_SHARE: Final = 0.9  # "slows" means under this share of the rated charge

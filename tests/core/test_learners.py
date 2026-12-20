@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import json
 import random
 from datetime import UTC, date, datetime, timedelta
 
@@ -8,7 +10,7 @@ from custom_components.hecs.core.battery import (
     Margin,
     round_trip,
 )
-from custom_components.hecs.core.ewma import Ewma
+from custom_components.hecs.core.ewma import Ewma, saved_number
 from custom_components.hecs.core.ledger import HourRow, Ledger, Snapshot
 from custom_components.hecs.core.load import LoadModel
 from custom_components.hecs.core.solar import ShadeProfile, SolarModel, panel_power
@@ -370,3 +372,10 @@ def test_dusk_says_nothing_about_clouds():
     for minutes in range(0, 30, 5):
         sun.see(minutes * 60, 0.0, 0.1)
     assert not sun.recent
+
+
+def test_saved_number_takes_a_huge_whole_number_for_the_default():
+    huge = json.loads("1" + "0" * 400)
+    assert saved_number(huge, 5.0) == 5.0
+    assert saved_number(-huge, 5.0) == 5.0
+    assert saved_number(7, 5.0) == 7.0

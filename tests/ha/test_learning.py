@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What HECS learns, what survives a restart, and days that are not 24 hours long."""
 
 from __future__ import annotations
@@ -233,7 +234,23 @@ async def test_lessons_survive_a_restart(
     assert sky.asked == asked  # a restart is no reason to ask again
 
 
-@pytest.mark.parametrize("broken", [{}, [], "x", None, {"settings": [], "cars": 5}])
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {},
+        [],
+        "x",
+        None,
+        {"settings": [], "cars": 5},
+        {
+            "cars": [1],
+            "loads": "x",
+            "load_care": 3,
+            "appliances": [],
+            "limit_orphans": 7,
+        },
+    ],
+)
 async def test_a_damaged_file_never_stops_the_start(
     hass: HomeAssistant, house: House, hass_storage: dict[str, Any], broken: Any
 ) -> None:

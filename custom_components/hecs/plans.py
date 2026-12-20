@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Power plan templates for the set-up wizard.
 
 Prices change. Only the templates marked `checked` carry prices, and those came from

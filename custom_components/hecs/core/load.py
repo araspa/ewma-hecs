@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """House load model: an hourly shape plus a heating and cooling response."""
 
 from __future__ import annotations

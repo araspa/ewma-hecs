@@ -161,6 +161,13 @@ bill or of the plan's price page instead. HECS sends only the price lines, fills
 shows it to you on the same page as any other plan. Check every number against the bill. See
 [privacy](privacy.md) for what is left out.
 
+**Find my plan in the published plans (Australia).** Australian retailers must publish every
+plan with its prices. Pick this, then **Your retailer** and your **Postcode**, then your plan
+from the list. HECS fills in the prices and you check them on the next pages. Your postcode stays
+on your computer. Western Australia and the Northern Territory are not in the published plans.
+The choice only appears when Home Assistant's country is Australia. See
+[Find your plan](power-plans.md#find-your-plan-australia).
+
 **How do you type prices?** In cents or pence (24.5), or in dollars, pounds or euros (0.245).
 Your bill probably uses the first. The wizard warns you if a price looks a hundred times too big
 or too small.
@@ -173,6 +180,8 @@ or too small.
 | **Normal price** | What a kWh costs outside the special hours below |
 | **Feed-in price** | What you are paid for a kWh you sell, outside special hours. 0 if nothing. |
 | **Daily charge** | The fixed supply or standing charge for each day |
+| **Demand charge per kW per day** (optional) | Only if your bill charges for your highest half hour. Leave it empty if not. |
+| **Demand window from**, **to**, **Demand days**, **Try to stay under** | Only with a demand charge. 16:00 to 21:00, every day and 2 kW unless you change them. See [demand charges](power-plans.md#demand-charges). |
 
 Then the wizard goes through the special periods one at a time:
 
@@ -198,6 +207,7 @@ If two periods overlap, the first in the list wins.
 | **Extra per kWh** (optional) | Network charges, fees and tax that the sensor does not include |
 | **Normal price** | Used when the sensor has no price |
 | **Feed-in price** and **daily charge** | As above |
+| **Demand charge** and its window (optional) | As above |
 
 See [power plans](power-plans.md).
 
@@ -218,28 +228,60 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Most you may send to the grid** | In kW. Many networks allow 5 kW. Your installer's paperwork says. |
 | **Export limit sensor** | Only if your network changes the limit during the day (flexible exports). A sensor or number in W, kW or MW. HECS uses the lower of this and the number above, and the number alone when the sensor is unavailable. A sensor in any other unit, such as %, is left out and **Repairs** says so. |
 | **Watch only (monitoring mode)** | HECS measures, learns, plans and scores, and never controls anything. Use it when Amber SmartShift, the battery's own app or another program runs the battery. See [how it learns](how-it-learns.md#watch-only-monitoring-mode). |
+| **Weather warnings** | Warning sensors from your weather service. HECS reads the words and keeps the storm reserve when a warning names a storm. See [storm watch](safety.md#storm-watch). |
+| **Forecast for strong wind** | A weather service with an hourly forecast. Gusts of 90 km/h or more, thunderstorms or hail in the next 36 hours also count as a storm. |
+| **Setting that limits selling** | The inverter's own export limit, as a number HECS can change. Only needed for the next question. See [export limits](inverters.md#export-limits). |
+| **Stop selling when the price to sell is below zero** | HECS sets the limit to 0, checks for two minutes that selling stops, and puts your value back after. Needs **Control** on. See [negative prices](safety.md#negative-prices). |
+| **Skip for now** | Goes on with none of the answers on this page. |
+
+Anything you skip here, or on the alerts page, can be set later under **Configure**.
 
 ## 12. Alerts
 
 | Question | Notes |
 | --- | --- |
-| **Who to tell** | Phones, or anything else that can be notified. If you pick nobody, messages go to the notifications panel in Home Assistant. |
-| **About what** | See the list below |
-| **Quiet from** and **to** | 21:30 to 06:30 unless you change it. Messages in quiet hours wait and arrive together in the morning. Use the same time twice for no quiet hours. |
+| **Who to tell** | Phones, or anything else that can be notified. If you pick nobody, messages go to the notifications panel in Home Assistant. Press **Send a test alert** on the HECS device to try it. |
+| **Topics** | Safety, money, battery, cars, loads, reports and advice. All but loads are on at first. See below. |
+| **Quiet from** and **quiet until** | 21:30 to 06:30 unless you change it. Messages in quiet hours wait and arrive together in the morning. Urgent safety messages do not wait. Use the same time twice for no quiet hours. |
+| **Evening report at** | 20:00 unless you change it. A short report on the day: sun, use, cost and the battery. Needs the reports topic. |
+| **Skip for now** | Goes on with no phone: messages stay in Home Assistant's notifications, with the alerts marked *On if skipped* below. |
 | **AI second opinion** (optional) | If you have an AI Task entity, HECS asks it to guess tomorrow, scores it, and lets it write a short note on each finished day. See [privacy](privacy.md) for what is sent. |
 | **Let the AI adjust the forecast once it has earned it** | Off at first. On: after 10 scored days, and only while its guesses beat the forecast made here, it may move tomorrow's forecast by up to a fifth. |
 | **Calendar the AI may read** (optional) | The names and times of tomorrow's events are sent with the evening question, so the AI can tell a day away from a day at home. Leave it empty to send nothing. |
 
-| Alert | When it comes | On at first |
+Two more answers are only under **Configure**, not in the wizard:
+
+- **About what**: the finer list of alerts below. Each kind also needs its topic.
+- **Plug-in reminder at**: 19:30 unless you change it. If a car has a charge planned and is not
+  plugged in by then, HECS reminds you.
+
+A new house hears every kind of alert below except *Sun will be thrown away*, and the topics
+decide what is sent.
+
+| Alert | When it comes | On if skipped |
 | --- | --- | --- |
 | **Something is wrong** | A problem has lasted half an hour. Again every six hours until it is fixed. | Yes |
 | **Battery will run low tonight** | In the three hours before sunset, if no charge is planned in time | Yes |
-| **Car** | Charged, not charging when it should, going to miss its ready-by time, or still low and not plugged in at 19:30. Also: sun is being sold while the car is home, low and unplugged, at most once a day; and at 20:45, a car in solar mode with no spare sun in the forecast before tomorrow night. | Yes |
+| **Car** | Charged, not charging when it should, going to miss its ready-by time, or still low and not plugged in at the plug-in reminder time. Also: sun is being sold while the car is home, low and unplugged, at most once a day; and at 20:45, a car in solar mode with no spare sun in the forecast before tomorrow night. | Yes |
 | **Panels** | A string looks dead or weak | Yes |
 | **High use** | More than 4 kW for five minutes after sunset, with the battery under half full and power not cheap | No |
 | **Appliance finished** | With what the run used and cost | No |
 | **Morning summary** | 07:00 | No |
-| **Night summary** | 21:00 | No |
+| **Night summary** | The evening report, at **Evening report at** (20:00 unless you change it) | No |
+| **Sun will be thrown away** | The plan expects to lose 2 kWh or more of sun today to the selling limit, an hour or more before it starts. Once a day. | No |
+
+| Topic | What it covers | On at first |
+| --- | --- | --- |
+| **Safety** | Alarms, faults, a reading that stopped, the battery test, a storm watch and HECS stepping aside | Yes |
+| **Money** | Cheap and dear power, power below zero, a demand peak, sun thrown away, more left on at night | Yes |
+| **Battery** | Running low, a battery goal at risk, filling slowly | Yes |
+| **Cars** | Plug in, charged, not ready in time, the car's charge limit, a charger with no power | Yes |
+| **Loads** | An appliance has finished, hot water heating on sun, the pool pump | No |
+| **Reports** | The evening report, what the plan would have saved | Yes |
+| **Advice** | One tip a week at most, each tip only once, none in the first week | Yes |
+
+A house set up before topics existed keeps hearing what it heard before. Its old list of alerts
+still decides. See [automations](automations.md#messages) for how messages are sent.
 
 ## After the wizard
 

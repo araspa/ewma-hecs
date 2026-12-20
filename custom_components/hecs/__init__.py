@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Required Notice: Copyright (c) 2026 the HECS author (https://github.com/araspa/ewma-hecs)
 """EWMA + HECS: a home energy manager that learns your house."""
 
 from __future__ import annotations
@@ -74,6 +76,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool
             await async_backfill(coordinator)
         if await coordinator.async_catch_up():
             coordinator.async_update_listeners()
+        # v2 Y2: what the plan would have saved over the weeks just read
+        await coordinator.insight.async_replay()
 
     entry.async_create_background_task(hass, catch_up(), "hecs_catch_up")
     return True

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads the meters and settles which way is positive."""
 
 from __future__ import annotations

@@ -1,8 +1,9 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Binary sensors, useful as triggers for your own automations."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,11 +16,19 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_SOLAR_STRINGS
+from .const import (
+    CONF_EXPORT_CONTROL,
+    CONF_GUST_WEATHER,
+    CONF_SOLAR_STRINGS,
+    CONF_WARNING_ENTITIES,
+)
 from .coordinator import HecsConfigEntry, HecsCoordinator
 from .entity import HecsEntity, parts
 
 PARALLEL_UPDATES = 0
+# Said in the health text and the alert, but nothing is broken: the problem
+# sensor stays off, so an automation on it is not set off by a reminder.
+NOT_A_FAULT = frozenset({"untested"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -28,6 +37,7 @@ class HecsBinary(BinarySensorEntityDescription):
 
     value: Callable[[HecsCoordinator], bool | None]
     when: Callable[[HecsCoordinator], bool] = lambda _hub: True
+    attrs: Callable[[HecsCoordinator], Mapping[str, Any]] | None = None
 
 
 BINARY: tuple[HecsBinary, ...] = (
@@ -42,7 +52,7 @@ BINARY: tuple[HecsBinary, ...] = (
         key="problem",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda h: bool(h.data.problems),
+        value=lambda h: any(k not in NOT_A_FAULT for k in h.data.problems),
     ),
     HecsBinary(
         key="panel_fault",
@@ -55,6 +65,29 @@ BINARY: tuple[HecsBinary, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value=lambda h: h.data.throttled,
         when=lambda h: h.has_solar,
+    ),
+    # v2 X1
+    HecsBinary(
+        key="stepped_aside",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value=lambda h: h.guard.aside_attrs()["until"] is not None,
+        attrs=lambda h: h.guard.aside_attrs(),
+        when=lambda h: h.has_battery,
+    ),
+    HecsBinary(
+        key="selling_stopped",
+        value=lambda h: h.guard.curtail.active,
+        attrs=lambda h: h.guard.curtail_attrs(),
+        when=lambda h: bool(h.options.get(CONF_EXPORT_CONTROL)),
+    ),
+    HecsBinary(
+        key="storm_watch",
+        device_class=BinarySensorDeviceClass.SAFETY,
+        value=lambda h: h.guard.storm_on(),
+        attrs=lambda h: h.guard.storm_attrs(),
+        when=lambda h: bool(
+            h.options.get(CONF_WARNING_ENTITIES) or h.options.get(CONF_GUST_WEATHER)
+        ),
     ),
 )
 
@@ -87,6 +120,12 @@ class Binary(HecsEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """The answer."""
         return self.entity_description.value(self.hub)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """More detail."""
+        attrs = self.entity_description.attrs
+        return attrs(self.hub) if attrs else None
 
 
 class Running(HecsEntity, BinarySensorEntity):

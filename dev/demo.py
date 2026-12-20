@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Starts a real Home Assistant with a simulated house in it.
 
 python dev/demo.py                 sunny house, HECS ready to be added in the browser
@@ -58,7 +59,44 @@ logger:
   logs:
     custom_components.hecs: debug
     custom_components.sim_house: debug
+# Stand-ins for a weather warning feed and an inverter's export limit.
+input_text:
+  demo_warnings:
+    name: Demo warnings text
+    initial: none
+input_number:
+  demo_export_limit:
+    name: Demo export limit
+    min: 0
+    max: 10000
+    step: 100
+    unit_of_measurement: W
+    mode: box
+template:
+  - sensor:
+      - name: Demo warnings
+        unique_id: demo_warnings
+        state: "{{{{ states('input_text.demo_warnings') or 'none' }}}}"
 """
+# What HECS 2 adds on top of hecs_settings.json. Nothing here is from a real house.
+WARNINGS = "sensor.demo_warnings"
+WARNINGS_TEXT = "input_text.demo_warnings"
+EXPORT_LIMIT = "input_number.demo_export_limit"
+EXPORT_LIMIT_W = 10000  # the owner's own export limit, before HECS ever touches it
+V2_OPTIONS: dict[str, Any] = {
+    "warning_entities": [WARNINGS],
+    "gust_weather": "weather.sim_weather",
+    "export_control": EXPORT_LIMIT,
+    "curtail": True,
+}
+V2_CAR: dict[str, Any] = {"grid_soc": 80, "learn_ready": True}
+DEMAND: dict[str, Any] = {
+    "demand_rate": 0.45,
+    "demand_start": "16:00",
+    "demand_end": "21:00",
+    "demand_days": "weekdays",
+    "demand_keep_under": 3.0,
+}
 
 
 def sunniest() -> str:
@@ -83,8 +121,12 @@ def prepare(config: Path, city: str) -> None:
         shutil.copytree(source, target, dirs_exist_ok=True, ignore=ignore)
 
 
-def add_hecs(config: Path, options: Path) -> None:
-    """Put a finished HECS set-up where Home Assistant keeps its settings."""
+def add_hecs(config: Path, options: Path, *, demand: bool = True) -> None:
+    """Put a finished HECS set-up where Home Assistant keeps its settings.
+
+    The storm watch, the export limit and the car's grid limit are always added. A
+    demand charge is added to the plan unless `demand` is False.
+    """
     path = config / ".storage" / "core.config_entries"
     stored = json.loads(path.read_text())
     entries = stored["data"]["entries"]
@@ -93,6 +135,12 @@ def add_hecs(config: Path, options: Path) -> None:
     sim = next(e for e in entries if e["domain"] == "sim_house")
     wanted = json.loads(options.read_text())
     wanted["options"]["forecast_entries"] = [sim["entry_id"]]
+    wanted["options"].update(V2_OPTIONS)
+    if demand:
+        wanted["options"]["plan"].update(DEMAND)
+    for sub in wanted["subentries"]:
+        if sub["subentry_type"] == "car":
+            sub["data"].update(V2_CAR)
     entries.append(
         {
             **sim,
@@ -186,6 +234,29 @@ class Api:
         found = await self.call("GET", "/api/config/config_entries/entry")
         return {e["domain"] for e in found}
 
+    async def owner_limit(self) -> None:
+        """Give the stand-in export limit the owner's value once.
+
+        It has no initial value in configuration.yaml, so a restart keeps whatever
+        HECS last wrote, as a real inverter would.
+        """
+        data = {"entity_id": EXPORT_LIMIT, "value": EXPORT_LIMIT_W}
+        await self.call("POST", "/api/services/input_number/set_value", data)
+
+    async def set_goal(self, level: float) -> None:
+        """Set HECS's daily battery goal, found by its English name."""
+        for _ in range(120):
+            for state in await self.call("GET", "/api/states"):
+                name = str(state["attributes"].get("friendly_name", ""))
+                if state["entity_id"].startswith("number.") and name.endswith(
+                    "Battery goal"
+                ):
+                    data = {"entity_id": state["entity_id"], "value": level}
+                    await self.call("POST", "/api/services/number/set_value", data)
+                    return
+            await asyncio.sleep(0.5)
+        raise RuntimeError("HECS did not add its battery goal")
+
 
 async def start(config: Path, port: int) -> asyncio.subprocess.Process:
     """Run Home Assistant."""
@@ -231,12 +302,15 @@ async def main() -> None:
                 await api.call(
                     "POST", "/api/services/sim_house/seed_history", {"days": args.days}
                 )
+                await api.owner_limit()
             if args.ready and "hecs" not in await api.entries():
                 await asyncio.sleep(15)  # settings are saved with a delay
                 await stop(process)
                 add_hecs(args.config, ROOT / "dev" / "hecs_settings.json")
                 process = await start(args.config, args.port)
                 await api.wait()
+                await api.login()
+                await api.set_goal(80)
         print(f"\n  Open http://localhost:{args.port} and log in as demo / demo\n")
         while await process.wait() == RESTART:
             process = await start(args.config, args.port)

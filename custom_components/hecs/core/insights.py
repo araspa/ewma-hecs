@@ -1,0 +1,339 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Money insights: plain findings from the house's own measured hours.
+
+Every finding is arithmetic on complete hourly rows priced with the plan, so each
+figure can be worked out again by hand from the rows. Nothing here is guessed.
+The sentences carry a `{money}` placeholder where the caller puts the yearly
+figure with its currency.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from .ledger import HourRow
+from .savings import Clock, row_rates
+from .tariff import Tariff
+
+# A day counts when this many of its hours were measured, as in hindsight.
+MIN_HOURS = 20
+# Fewer complete days than this is too little to scale to a year.
+MIN_DAYS = 7
+# A finding worth less than this a year is not worth a person's time.
+MIN_YEARLY = 20.0
+# Prices closer than this are the same rate; hour averages carry float noise.
+SAME_RATE = 0.005
+# Less selling than this in an hour is meter noise, not sun sold.
+SOLD_MIN = 0.05
+# The battery counts as full for the day once it took in this share of its size.
+FILLED = 0.8
+# The battery counts as idle when it gave out no more than this share of its size.
+IDLE = 0.2
+# Buying no more than this at dearer rates is not worth calling out.
+DEAR_MIN_KWH = 2.0
+WEEK_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+@dataclass(frozen=True)
+class Insight:
+    """One finding with what it is worth over a year and what to do about it."""
+
+    key: str  # stable id, such as "car_on_dear_power"
+    title: str  # one short sentence, the finding
+    detail: str  # one or two sentences with the numbers and a {money} placeholder
+    action: str  # one sentence: what to do about it
+    yearly: float  # currency units a year, scaled from the days seen
+    days: int  # complete days of evidence behind it
+
+
+@dataclass(frozen=True)
+class _Hour:
+    """One complete hour, priced, with its grid energy split by who used it."""
+
+    row: HourRow
+    when: datetime
+    buy: float
+    sell: float
+    car: float  # the car's share of the grid energy
+    flex: float  # the controlled loads' share, after the car's
+    own: float  # what is left: the house's own use
+
+
+@dataclass(frozen=True)
+class _Day:
+    """The complete hours of one local day and the cheapest rate on offer."""
+
+    hours: list[_Hour]
+    cheapest: float
+
+    def gap(self, hour: _Hour) -> float:
+        """How far this hour's rate sat above the day's cheapest, or zero."""
+        extra = hour.buy - self.cheapest
+        return extra if extra > SAME_RATE else 0.0
+
+
+def insights(
+    rows: Sequence[HourRow],
+    tariff: Tariff,
+    clock: Clock,
+    *,
+    has_battery: bool,
+    battery_kwh: float = 0.0,
+    days: int = 28,
+    limit: int = 3,
+) -> list[Insight]:
+    """The few findings worth the most a year, largest first."""
+    seen = _days(rows, tariff, clock, days)
+    if len(seen) < MIN_DAYS or limit <= 0:
+        return []
+    found = [
+        _car(seen),
+        _flex(seen),
+        _sun(seen, has_battery, battery_kwh),
+        None if tariff.live else _peak(seen),
+        _idle(seen, battery_kwh) if has_battery else None,
+    ]
+    kept = [item for item in found if item is not None and item.yearly >= MIN_YEARLY]
+    kept.sort(key=lambda item: (-item.yearly, item.key))
+    return kept[:limit]
+
+
+def _days(
+    rows: Sequence[HourRow], tariff: Tariff, clock: Clock, days: int
+) -> list[_Day]:
+    """Complete days among the last `days` days that have any, oldest first."""
+    unique = {row.ts: row for row in rows if row.complete}
+    by_day: dict[date, list[HourRow]] = {}
+    for ts in sorted(unique):
+        by_day.setdefault(clock(ts).date(), []).append(unique[ts])
+    full = sorted(day for day, hours in by_day.items() if len(hours) >= MIN_HOURS)
+    if not full:
+        return []
+    first = full[-1] - timedelta(days=days - 1)
+    return [_day(by_day[day], tariff, clock) for day in full if day >= first]
+
+
+def _day(rows: list[HourRow], tariff: Tariff, clock: Clock) -> _Day:
+    """Price each hour and split its grid energy between the car, loads and house."""
+    hours = []
+    for row in rows:
+        buy, sell = row_rates(row, tariff, clock)
+        grid = max(row.grid_in, 0.0)
+        car = min(max(row.ev, 0.0), grid)
+        flex = min(max(row.flex, 0.0), grid - car)
+        hours.append(_Hour(row, clock(row.ts), buy, sell, car, flex, grid - car - flex))
+    return _Day(hours, _cheapest(rows, tariff, clock))
+
+
+def _cheapest(rows: list[HourRow], tariff: Tariff, clock: Clock) -> float:
+    """The lowest buy rate on offer that day, read the same way as `cost_gap`."""
+    midnight = clock(rows[0].ts).replace(hour=0, minute=0, second=0, microsecond=0)
+    known = [row.price_in for row in rows if row.price_in is not None]
+    if not (tariff.live and known):  # live prices are only in the history
+        known += [
+            tariff.import_rate(midnight + timedelta(minutes=30 * i)) for i in range(48)
+        ]
+    return min(known)
+
+
+def _make(
+    key: str, title: str, detail: str, action: str, total: float, days: int
+) -> Insight:
+    """Scale a total over the days seen to a year."""
+    return Insight(key, title, detail, action, round(total / days * 365, 2), days)
+
+
+def _car(days: list[_Day]) -> Insight | None:
+    """Car energy bought from the grid above the day's cheapest rate."""
+    kwh = worth = 0.0
+    for day in days:
+        for hour in day.hours:
+            if day.gap(hour) and hour.car > 0:
+                kwh += hour.car
+                worth += hour.car * day.gap(hour)
+    if worth <= 0:
+        return None
+    return _make(
+        "car_on_dear_power",
+        "The car charged at dearer times",
+        f"{_kwh(kwh)} of car charging came from the grid above the day's cheapest "
+        f"rate {_span(len(days))}. Charging cheaper is worth about {{money}} a year.",
+        "Charge the car in the cheapest hours or on spare sun.",
+        worth,
+        len(days),
+    )
+
+
+def _flex(days: list[_Day]) -> Insight | None:
+    """Controlled load energy bought above the day's cheapest rate, after the car's."""
+    kwh = worth = 0.0
+    for day in days:
+        for hour in day.hours:
+            if day.gap(hour) and hour.flex > 0:
+                kwh += hour.flex
+                worth += hour.flex * day.gap(hour)
+    if worth <= 0:
+        return None
+    return _make(
+        "flex_on_dear_power",
+        "Controlled loads ran at dearer times",
+        f"{_kwh(kwh)} for the loads HECS controls came from the grid above the "
+        f"day's cheapest rate {_span(len(days))}. Running them cheaper is worth "
+        "about {money} a year.",
+        "Let the loads run in the cheapest hours or on spare sun.",
+        worth,
+        len(days),
+    )
+
+
+def _sun(days: list[_Day], has_battery: bool, battery_kwh: float) -> Insight | None:
+    """Sun sold in the day, then power bought back after the last hour of selling."""
+    kwh = worth = 0.0
+    hit = filled = 0
+    for day in days:
+        sold = [hour for hour in day.hours if hour.row.grid_out > SOLD_MIN]
+        if not sold:
+            continue
+        after = [hour for hour in day.hours if hour.when > sold[-1].when]
+        exported = sum(hour.row.grid_out for hour in sold)
+        later = sum(max(hour.row.grid_in, 0.0) for hour in after)
+        if later <= 0:
+            continue
+        paid = sum(max(hour.row.grid_in, 0.0) * hour.buy for hour in after) / later
+        earned = sum(hour.row.grid_out * hour.sell for hour in sold) / exported
+        if paid - earned <= SAME_RATE:
+            continue
+        energy = min(exported, later)
+        kwh += energy
+        worth += energy * (paid - earned)
+        hit += 1
+        charged = sum(hour.row.batt_in for hour in day.hours)
+        filled += battery_kwh > 0 and charged >= battery_kwh * FILLED
+    if worth <= 0:
+        return None
+    if not has_battery:
+        action = (
+            "Run the washing, the dishwasher or the pool pump while the sun is up, "
+            "or think about a battery."
+        )
+    elif filled * 2 >= hit:
+        action = "The battery filled up early on most of those days, so a bigger one would keep more sun."
+    else:
+        action = "Lower the battery reserve so it has room for the sun each morning."
+    return _make(
+        "sun_sold_then_bought",
+        "Sun sold, then power bought back",
+        f"On {hit} of {len(days)} days the house sold sun, then bought "
+        f"{_kwh(kwh)} back later the same day. Keeping that sun is worth about "
+        "{money} a year.",
+        action,
+        worth,
+        len(days),
+    )
+
+
+def _peak(days: list[_Day]) -> Insight | None:
+    """The house's own use bought in the dearest rate of each day."""
+    kwh = worth = 0.0
+    counts: Counter[int] = Counter()
+    for day in days:
+        dearest = max(hour.buy for hour in day.hours)
+        if dearest - day.cheapest <= SAME_RATE:
+            continue
+        for hour in day.hours:
+            if hour.buy < dearest - SAME_RATE:
+                continue
+            counts[hour.when.hour] += 1
+            kwh += hour.own
+            worth += hour.own * day.gap(hour)
+    if worth <= 0:
+        return None
+    band = _band(counts)
+    when = f", {band}" if band else ""
+    return _make(
+        "peak_share",
+        "Power bought at the dearest rate",
+        f"The house bought {_kwh(kwh)} at the dearest rate {_span(len(days))}, "
+        "not counting the car and the controlled loads. Buying it at the cheapest "
+        "rate is worth about {money} a year.",
+        f"Run what you can outside the dearest hours{when}.",
+        worth,
+        len(days),
+    )
+
+
+def _band(counts: Counter[int]) -> str:
+    """The usual dearest hours, read from the rows, as 'between 15:00 and 21:00'."""
+    top = max(counts.values())
+    usual = {hour for hour, seen in counts.items() if seen * 2 >= top}
+    start, length = 0, 0
+    for hour in sorted(usual):
+        if (hour - 1) % 24 in usual:
+            continue
+        run = 1
+        while (hour + run) % 24 in usual:
+            run += 1
+        if run > length:
+            start, length = hour, run
+    if not length:  # dear at every hour of the clock
+        return ""
+    return f"between {start:02d}:00 and {(start + length) % 24:02d}:00"
+
+
+def _idle(days: list[_Day], battery_kwh: float) -> Insight | None:
+    """Days the battery sat mostly unused while the house bought at dearer rates."""
+    if battery_kwh <= 0:
+        return None
+    kwh = worth = 0.0
+    hit = 0
+    for day in days:
+        used = sum(hour.row.batt_out for hour in day.hours)
+        if used > battery_kwh * IDLE:
+            continue
+        dear = [hour for hour in day.hours if day.gap(hour) and hour.row.grid_in > 0]
+        bought = sum(hour.row.grid_in for hour in dear)
+        if bought <= DEAR_MIN_KWH:
+            continue
+        levels = [hour.row.soc for hour in day.hours if hour.row.soc is not None]
+        # The most it can have held that day; full when the level was never read.
+        held = (
+            min(battery_kwh, max(levels) / 100 * battery_kwh) if levels else battery_kwh
+        )
+        unused = max(held - used, 0.0)
+        gap = sum(hour.row.grid_in * day.gap(hour) for hour in dear) / bought
+        energy = min(unused, bought)
+        if energy <= 0:
+            continue
+        kwh += energy
+        worth += energy * gap
+        hit += 1
+    if worth <= 0:
+        return None
+    return _make(
+        "battery_left_unused",
+        "The battery sat unused while power was dear",
+        f"On {hit} of {len(days)} days the battery gave out no more than "
+        f"{_kwh(battery_kwh * IDLE)} while the house bought power above the cheapest "
+        f"rate. Using {_kwh(kwh)} of it is worth about {{money}} a year.",
+        "Check the battery reserve and the battery mode.",
+        worth,
+        len(days),
+    )
+
+
+def _kwh(value: float) -> str:
+    """Energy rounded the way a person says it."""
+    if value < 10:
+        return f"{value:.1f} kWh"
+    return f"{round(value)} kWh"
+
+
+def _span(days: int) -> str:
+    """'in four weeks' or 'in 10 days'."""
+    weeks, rest = divmod(days, 7)
+    if rest or not 1 <= weeks <= len(WEEK_WORDS):
+        return f"in {days} days"
+    return f"in {WEEK_WORDS[weeks - 1]} week{'s' if weeks > 1 else ''}"

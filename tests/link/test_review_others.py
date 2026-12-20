@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fixes found when the Sigenergy, Victron and SunSpec drivers were checked against the
 makers' own documents. Each test says which document proves it."""
 

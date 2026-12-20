@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Messages: the right ones, once, and not at night."""
 
 from __future__ import annotations
@@ -255,6 +256,8 @@ async def test_car_messages(hass: HomeAssistant, house: House, phone: Phone) -> 
     await house.minutes(1)
     car("connected", 80, 2.3)
     await house.minutes(1)
+    assert phone.got[2:] == []  # a 49-point jump is doubted for five minutes
+    await house.minutes(5)
     assert phone.got[2:] == ["Test car is at 80%."]
 
 

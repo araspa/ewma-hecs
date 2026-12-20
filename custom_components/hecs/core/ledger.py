@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Turns live power readings into hourly energy rows.
 
 A row only counts as evidence when the house was measured for nearly all of the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A pretend inverter: a small Modbus TCP server on this computer only."""
 
 from __future__ import annotations

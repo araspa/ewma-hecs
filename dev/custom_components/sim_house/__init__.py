@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A pretend house for trying HECS without risking a real one."""
 
 from __future__ import annotations

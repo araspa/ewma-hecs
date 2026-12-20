@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A short report on how HECS is doing in one house, with nothing that tells whose.
 
 It holds counts, yes and no answers, percentages and the kinds of equipment. It

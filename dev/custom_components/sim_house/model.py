@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A small house made of numbers: sun, battery, car, pool, hot water and air-con.
 
 Nothing here knows about Home Assistant, so the same house is used for the live demo,

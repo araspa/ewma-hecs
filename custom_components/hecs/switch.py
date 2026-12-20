@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Switches: the master switch and what HECS is allowed to do."""
 
 from __future__ import annotations
@@ -82,6 +83,8 @@ class Switch(HecsEntity, SwitchEntity):
                 "HECS is set to watch only. Turn Watch only off under Settings, "
                 "Your house, to let it take control."
             )
+        if self.entity_description.key == "control":
+            self.hub.guard.manual_control()
         setattr(self.hub, self.entity_description.field, value)
         self.async_write_ha_state()
         self.hub.save_soon()

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fixtures for the tests that run inside Home Assistant."""
 
 from __future__ import annotations

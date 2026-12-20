@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A small Modbus TCP client: just what reading and steering an inverter needs."""
 
 from __future__ import annotations

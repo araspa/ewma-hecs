@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Huawei SUN2000 inverters with a LUNA2000 or LG battery. Sold as iStore too.
 
 An iStore inverter is a Huawei one with another badge, so both work the same way.

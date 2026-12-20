@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """How each brand of inverter is told to charge, hold, sell or go back to normal.
 
 A preset is a short list of steps for each mode. Steps act on entities that another

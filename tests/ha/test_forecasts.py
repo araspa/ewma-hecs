@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Where the sun and the weather come from, and what happens when they do not."""
 
 from __future__ import annotations

@@ -1,9 +1,10 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Messages worth reading, and nothing else."""
 
 from __future__ import annotations
 
 import logging
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
@@ -21,16 +22,37 @@ from .const import (
     ALERT_MORNING,
     ALERT_NIGHT,
     ALERT_PANELS,
+    ALERT_SUN_LOST,
+    ALWAYS_ON_REPEAT_S,
     CONF_ALERTS,
-    CONF_NOTIFY,
+    CONF_PLUG_AT,
     CONF_PRESENCE,
-    CONF_QUIET_END,
-    CONF_QUIET_START,
+    CONF_REPORT_AT,
+    DEFAULT_PLUG_AT,
     DOMAIN,
+    PUSH_ALWAYS_ON,
+    PUSH_CHEAP_END,
+    PUSH_CHEAP_START,
+    PUSH_PLUG_IN,
+    PUSH_REPORT,
+    PUSH_STALE,
+    PUSH_SUN_LOST,
+    SUN_LOST_AHEAD_S,
+    SUN_LOST_CLEAR_KWH,
+    SUN_LOST_SAY_KWH,
+    TOPIC_BATTERY,
+    TOPIC_CARS,
+    TOPIC_LOADS,
+    TOPIC_MONEY,
+    TOPIC_REPORTS,
+    TOPIC_SAFETY,
 )
 from .core import ev
 from .core.planner import CHARGE
 from .core.tariff import parse_time
+from .devices import NOT_STARTING
+from .foresight import Foresight  # v2 X2
+from .push import MESSAGES, TITLE
 from .text import clock, money
 
 if TYPE_CHECKING:
@@ -40,7 +62,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-TITLE = "Home energy"
 PROBLEM_WAIT = timedelta(minutes=30)
 PROBLEM_REPEAT = timedelta(hours=6)
 HIGH_LOAD_KW = 4.0
@@ -63,16 +84,18 @@ class Alerts:
         options = coordinator.options
         self.hub = coordinator
         self.hass = coordinator.hass
-        self.targets: list[str] = list(options.get(CONF_NOTIFY) or [])
+        self.push = coordinator.push
         self.wanted = set(options.get(CONF_ALERTS) or [])
-        self.quiet = (
-            parse_time(options.get(CONF_QUIET_START) or "00:00"),
-            parse_time(options.get(CONF_QUIET_END) or "00:00"),
-        )
-        self.sent: dict[str, datetime] = {}
         self.since: dict[str, datetime] = {}
-        self.waiting: list[str] = []
         self.shown = ""  # the problems on screen, so a dismissed note stays away
+        # v2 N: the times the owner chose. A house set up before keeps the old ones.
+        chosen = self.push.chosen
+        self.report_at = _time(options.get(CONF_REPORT_AT), NIGHT) if chosen else NIGHT
+        plug = options.get(CONF_PLUG_AT) or (DEFAULT_PLUG_AT if chosen else None)
+        self.plug_at = _time(plug, PLUG_IN) if plug else PLUG_IN
+        self.cheap: bool | None = None  # the cheap window as last announced
+        self.stale: set[str] = set()  # readings told about as stopped
+        self.sun_said: date | None = None  # v2 X2: the day sun lost was last said
 
     def start(self) -> None:
         """Listen for as long as the entry is loaded."""
@@ -99,11 +122,22 @@ class Alerts:
             self._say(now, "panels", text, timedelta(hours=24))
         if ALERT_MORNING in self.wanted and self._at(now, MORNING):
             self._say(now, "morning", self.morning(data), timedelta(hours=20))
-        if ALERT_NIGHT in self.wanted and self._at(now, NIGHT):
-            self._say(now, "night", self.night(data), timedelta(hours=20))
-        if self.waiting and not self._is_quiet(now):
-            message, self.waiting = "\n".join(self.waiting), []
-            self._deliver(message)
+        if ALERT_NIGHT in self.wanted and self._at(now, self.report_at):
+            text = self.report(data) if self.push.chosen else self.night(data)
+            self._say(now, PUSH_REPORT, text, timedelta(hours=20))
+        # v2 Y2: a rise in what the house uses at rest
+        if ALERT_HEALTH in self.wanted:
+            self._always_on(now)
+        if ALERT_SUN_LOST in self.wanted:  # v2 X2
+            self._sun_lost(now, data)
+        # v2 N: what only a house that chose its phone alerts hears.
+        if self.push.wants(TOPIC_MONEY):
+            self._cheap_window(now, data)
+        if self.push.wants(TOPIC_CARS):
+            self._plug_reminders(now)
+        if self._at(now, self.report_at):
+            self.push.advise(now)
+        self.push.flush(now)
 
     @staticmethod
     def _at(now: datetime, at: time) -> bool:
@@ -136,10 +170,77 @@ class Alerts:
                 self.hass, text, "HECS needs a look", f"{DOMAIN}_health"
             )
         self.shown = text
-        if not lasting:
+        if ALERT_HEALTH not in self.wanted:
             return
-        if ALERT_HEALTH in self.wanted:
+        if self.push.chosen:
+            self._health_by_kind(now, data)
+            return
+        if lasting:
             self._say(now, "health", f"HECS needs a look:\n{text}", PROBLEM_REPEAT)
+
+    # v2 N: one message per kind of problem, so each can be replaced and cleared.
+    def _health_by_kind(self, now: datetime, data: Data) -> None:
+        """A stopped reading and a battery that did not follow get their own message."""
+        lasting = {
+            key: text
+            for key, text in data.problems.items()
+            if key != "panels" and self._held(now, f"problem_{key}", True, PROBLEM_WAIT)
+        }
+        for key in [k for k in self.stale if k not in lasting]:
+            self.stale.discard(key)
+            self.push.clear(f"{PUSH_STALE}_{key}")
+        rest = []
+        for key, text in lasting.items():
+            if key in TOLD_BY_GUARD:
+                continue  # v2 W: guard.py sends its own message, at once
+            if key.startswith("stale_") and "meters" in lasting:
+                continue  # the stopped-meters message already says it
+            if key in STALE_PROBLEMS:
+                self.stale.add(key)
+                self.push.say(
+                    TOPIC_SAFETY,
+                    f"{PUSH_STALE}_{key}",
+                    "A reading stopped",
+                    _sentence(text),
+                    repeat=PROBLEM_REPEAT,
+                )
+            elif key == "inverter":
+                self.push.say(
+                    TOPIC_SAFETY,
+                    "problem_inverter",
+                    "The battery did not follow",
+                    _sentence(text),
+                    critical=True,
+                    repeat=PROBLEM_REPEAT,
+                )
+            else:
+                rest.append(f"- {text}")
+        if rest:
+            self._say(
+                now, "health", "HECS needs a look:\n" + "\n".join(rest), PROBLEM_REPEAT
+            )
+        else:
+            self.push.clear("health")
+
+    # v2 X2: sun the selling limit will throw away today.
+    def _sun_lost(self, now: datetime, data: Data) -> None:
+        """Say once a day, early enough to move something into those hours."""
+        lost = Foresight.sun_lost(data.plan, now.timestamp())
+        if lost["today"] < SUN_LOST_CLEAR_KWH:
+            self.sun_said = None
+            return
+        first = lost["first"]
+        if self.sun_said == now.date() or lost["today"] < SUN_LOST_SAY_KWH:
+            return
+        if first is None or first - now < timedelta(seconds=SUN_LOST_AHEAD_S):
+            return
+        self.sun_said = now.date()
+        text = (
+            f"About {lost['today']:.1f} kWh of sun will be thrown away today "
+            "because of the selling limit. Run something between "
+            f"{lost['from']} and {lost['until']}."
+        )
+        self._tell(PUSH_SUN_LOST, timedelta(hours=1), text=text)
 
     def _battery_low(self, now: datetime, data: Data) -> None:
         """Warn while there is still time to do something about it."""
@@ -186,18 +287,21 @@ class Alerts:
         for car in self.hub.cars.values():
             state, name = car.state, car.name
             charged = state.soc is not None and state.soc >= car.target_soc
-            if car.control.seen_charging and charged and state.plugged:
+            # v2 W: a house that chose its topics hears these from care.py.
+            told = self.push.chosen
+            if car.control.seen_charging and charged and state.plugged and not told:
                 self._say(
                     now, f"full_{car.key}", f"{name} is at {state.soc:.0f}%.", day
                 )
             if car.problem and state.plugged:
-                self._say(now, f"stuck_{car.key}", f"{name}: {car.problem}.", day)
+                if not (told and car.problem == NOT_STARTING):
+                    self._say(now, f"stuck_{car.key}", f"{name}: {car.problem}.", day)
             elif car.short_kwh > 1 and state.plugged and car.mode == ev.SMART:
                 self._say(
                     now,
                     f"short_{car.key}",
                     f"{name} will be about {car.short_kwh:.0f} kWh short by "
-                    f"{car.ready_by:%H:%M}.",
+                    f"{car.ready_by_used(now)}.",
                     day,
                 )
             elif (
@@ -205,11 +309,11 @@ class Alerts:
                 and state.home is not False
                 and state.soc is not None
                 and state.soc < car.target_soc - 25
-                and self._at(now, PLUG_IN)
+                and self._at(now, self.plug_at)
             ):
                 self._say(
                     now,
-                    f"plug_{car.key}",
+                    f"{PUSH_PLUG_IN}_{car.key}",
                     f"{name} is at {state.soc:.0f}% and is not plugged in.",
                     day,
                 )
@@ -269,6 +373,30 @@ class Alerts:
             if s.start < until
         )
 
+    def _always_on(self, now: datetime) -> None:
+        """Once when the always-on use rises. Said again only after it fell back."""
+        if text := self.hub.insight.rising_alert():
+            self._tell(PUSH_ALWAYS_ON, timedelta(seconds=ALWAYS_ON_REPEAT_S), text=text)
+
+    def _tell(self, key: str, repeat: timedelta, **values: Any) -> None:
+        """A v2 message behind an alert the owner ticked in the old list.
+
+        A house that chose topics hears it under its own topic. A house set up
+        before topics hears it with its reports, as the tick asked for it.
+        """
+        if self.push.chosen:
+            self.push.tell(key, repeat=repeat, **values)
+            return
+        kind = MESSAGES[key]
+        self.push.say(  # titled as every message was before topics
+            TOPIC_REPORTS,
+            key,
+            TITLE,
+            kind.text.format(**values),
+            critical=kind.critical,
+            repeat=repeat,
+        )
+
     @callback
     def run_finished(self, key: str, run: Run) -> None:
         """An appliance has stopped."""
@@ -322,46 +450,136 @@ class Alerts:
 
     # --------------------------------------------------------------- sending
 
-    def _is_quiet(self, now: datetime) -> bool:
-        start, end = self.quiet
-        minute = now.hour * 60 + now.minute
-        if start <= end:
-            return start <= minute < end
-        return minute >= start or minute < end
-
     def _say(self, now: datetime, key: str, text: str, repeat: timedelta) -> None:
-        last = self.sent.get(key)
-        if last is not None and now - last < repeat:
-            return
-        self.sent[key] = now
-        if self._is_quiet(now):
-            self.waiting.append(text)
-        else:
-            self._deliver(text)
+        """The messages from before v2, each under its topic."""
+        self.push.say(_topic(key), key, TITLE, text, repeat=repeat)
 
-    def _deliver(self, text: str) -> None:
-        if self.targets:
-            self.hass.async_create_task(self._send(text))
-        else:
-            persistent_notification.async_create(
-                self.hass, text, TITLE, f"{DOMAIN}_message"
+    # v2 N --------------------------------------------------- new phone alerts
+
+    def report(self, data: Data) -> str:
+        """The evening report: how today went, with the day's energy."""
+        text = self.night(data)
+        start = dt_util.start_of_local_day().timestamp()
+        rows = self.hub.ledger.between(start, dt_util.now().timestamp() + 1)
+        if not rows:
+            return text
+        sun = sum(r.pv for r in rows)
+        bought = sum(r.grid_in for r in rows)
+        sold = sum(r.grid_out for r in rows)
+        parts = [f"bought {bought:.1f} kWh", f"sold {sold:.1f} kWh"]
+        if self.hub.has_solar:
+            parts.insert(0, f"sun {sun:.1f} kWh")
+        line = ", ".join(parts)
+        return f"{text} Today: {line}."
+
+    def _cheap_window(self, now: datetime, data: Data) -> None:
+        """Say when cheap power starts and when it ends. Never at start-up."""
+        if data.price is None:
+            return
+        cheap = self._held(now, "cheap_on", data.cheap, CHEAP_WAIT)
+        dear = self._held(now, "cheap_off", not data.cheap, CHEAP_WAIT)
+        if self.cheap is None:
+            self.cheap = data.cheap
+            return
+        price = money(self.hass, data.price)
+        if cheap and not self.cheap:
+            self.cheap = True
+            until = self._cheap_until(now)
+            ends = f" until {clock(until)}" if until else ""
+            self.push.say(
+                TOPIC_MONEY,
+                PUSH_CHEAP_START,
+                "Cheap power now",
+                f"Power is cheap now: {price} per kWh{ends}. A good time for big jobs.",
+                repeat=CHEAP_REPEAT,
+            )
+            self.push.clear(PUSH_CHEAP_END)
+        elif dear and self.cheap:
+            self.cheap = False
+            self.push.say(
+                TOPIC_MONEY,
+                PUSH_CHEAP_END,
+                "Cheap power has ended",
+                f"Cheap power has ended. Power now costs {price} per kWh.",
+                repeat=CHEAP_REPEAT,
+            )
+            self.push.clear(PUSH_CHEAP_START)
+
+    def _cheap_until(self, now: datetime) -> datetime | None:
+        """When the price next rises out of the cheapest fifth of the day."""
+        tariff = self.hub.tariff
+        rates = [tariff.import_rate(now + timedelta(minutes=30 * i)) for i in range(48)]
+        low, high = min(rates), max(rates)
+        limit = low + 0.2 * (high - low)
+        when: datetime | None = now
+        for _ in range(48):
+            when = tariff.next_change(when) if when else None
+            if when is None:
+                return None
+            if tariff.import_rate(when) > limit:
+                return when
+        return None
+
+    def _plug_reminders(self, now: datetime) -> None:
+        """At the chosen time: a car that needs a charge tonight is not plugged in."""
+        if not self._at(now, self.plug_at):
+            return
+        for car in self.hub.cars.values():
+            state = car.state
+            if not (
+                state.plugged is False
+                and state.home is not False
+                and car.mode in PLANNED
+                and state.soc is not None
+                and state.soc < car.target_soc
+            ):
+                continue
+            self.push.say(
+                TOPIC_CARS,
+                f"{PUSH_PLUG_IN}_{car.key}",
+                "Plug the car in",
+                f"{car.name} is at {state.soc:.0f}% and is not plugged in. "
+                f"A charge is planned to reach {car.target_soc:.0f}% "
+                f"by {car.ready_by:%H:%M}.",
             )
 
-    async def _send(self, text: str) -> None:
-        for target in self.targets:
-            name = target.removeprefix("notify.")
-            data: dict[str, Any] = {"title": TITLE, "message": text}
-            try:
-                if self.hass.services.has_service("notify", name):
-                    await self.hass.services.async_call(
-                        "notify", name, data, blocking=True
-                    )
-                else:
-                    await self.hass.services.async_call(
-                        "notify",
-                        "send_message",
-                        {"entity_id": target, **data},
-                        blocking=True,
-                    )
-            except Exception as err:  # one broken target must not stop the rest
-                _LOGGER.warning("Could not notify %s: %s", target, err or type(err))
+
+# v2 N: which topic each message from before v2 belongs to.
+STALE_PROBLEMS = ("meters", "forecast", "price", "outdoor")
+# v2 W: problems guard.py tells the phone about itself as soon as they start.
+TOLD_BY_GUARD = ("aside", "stale_soc", "stale_indoor")
+PLANNED = (ev.CHEAP, ev.SMART, ev.NOW)
+CHEAP_WAIT = timedelta(minutes=10)
+CHEAP_REPEAT = timedelta(hours=3)
+_TOPICS = {
+    "health": TOPIC_SAFETY,
+    "panels": TOPIC_SAFETY,
+    "battery_low": TOPIC_BATTERY,
+    "high_load": TOPIC_BATTERY,
+    "run": TOPIC_LOADS,
+    "morning": TOPIC_REPORTS,
+    "night": TOPIC_REPORTS,
+}
+
+
+def _topic(key: str) -> str:
+    """Cars have keys such as full_<car>; appliances run_<appliance>."""
+    if key in _TOPICS:
+        return _TOPICS[key]
+    head = key.split("_", 1)[0]
+    return _TOPICS.get(head, TOPIC_CARS)
+
+
+def _time(value: object, default: time) -> time:
+    """A saved time of day, as a time."""
+    try:
+        minute = parse_time(str(value)[:5]) if value else None
+    except ValueError:
+        minute = None
+    if minute is None or minute >= 24 * 60:
+        return default
+    return time(minute // 60, minute % 60)
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith(".") else f"{text}."

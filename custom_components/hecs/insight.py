@@ -1,0 +1,296 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""What the house's own history says: always-on use, money insights, a replay.
+
+The coordinator holds one `Insight` as `hub.insight` and calls it at a few
+clear points: when hours close, on each tick, after the first catch-up, and
+when it loads and saves. Nothing here writes to a device.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime, timedelta
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    DOMAIN,
+    INSIGHT_DAYS,
+    MORNING_HOUR,
+    OLD_HOUSE_S,
+    PUSH_REPLAY,
+    REPLAY_EVERY_S,
+    REPLAY_RETRY_S,
+    STORE_INSIGHT,
+)
+from .core.baseload import Baseload
+from .core.insights import MIN_DAYS, MIN_HOURS, insights
+from .core.insights import Insight as Finding
+from .core.ledger import HourRow
+from .core.replay import Replay, replay
+from .core.savings import hour_rates
+from .text import money
+
+if TYPE_CHECKING:
+    from .coordinator import HecsCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+REPLAY_ID = f"{DOMAIN}_replay"  # the one notification the replay ever sends
+REPLAY_TITLE = "What the HECS plan would have saved"
+NOTHING = "Nothing stands out"
+TIP = "insight_"  # v2 W: the start of the key of each money insight offered as a tip
+
+
+def _local(ts: float) -> datetime:
+    return dt_util.as_local(dt_util.utc_from_timestamp(ts))
+
+
+def complete_days(rows: Sequence[HourRow]) -> int:
+    """Local days with enough complete hours for the insights to count them."""
+    hours: dict[date, int] = {}
+    for row in {r.ts: r for r in rows if r.complete}.values():
+        day = _local(row.ts).date()
+        hours[day] = hours.get(day, 0) + 1
+    return sum(1 for count in hours.values() if count >= MIN_HOURS)
+
+
+class Insight:
+    """The house's history turned into a few plain numbers."""
+
+    def __init__(self, hub: HecsCoordinator) -> None:
+        """Start empty. Nothing is known until hours close or a store is read."""
+        self.hub = hub
+        self.baseload = Baseload()
+        self.rising_told = False  # the always-on alert has been said for this rise
+        self.replay_told = False  # the replay notification has been sent, ever
+        self.found: list[Finding] = []
+        self.days = 0  # complete days behind `found`
+        self.looked = False  # the insights have run at least once
+        self.replayed: Replay | None = None
+        self.car_rows: list[dict[str, Any]] = []  # from the optional car hook
+        self._closed: date | None = None  # the night last closed
+        self._looked_for: date | None = None  # the morning the insights last ran for
+        self._replay_tried: float | None = None
+        self._replay_worked = False
+        self._busy = False
+
+    # ------------------------------------------------------------- the store
+
+    def load(self, saved: Mapping[str, Any]) -> None:
+        """Read what was kept. A store from 1.x has no value and starts empty."""
+        data = saved.get(STORE_INSIGHT)
+        if isinstance(data, Mapping):
+            self.baseload.load(data.get("baseload"))
+            self.rising_told = data.get("rising_told") is True
+            self.replay_told = data.get("replay_told") is True
+            return
+        since = self.hub.since
+        now = dt_util.utcnow().timestamp()
+        if saved and since is not None and now - since > OLD_HOUSE_S:
+            # Its monthly savings already tell the truth. Fill the sensor only.
+            self.replay_told = True
+
+    def dump(self) -> dict[str, Any]:
+        """What to keep."""
+        return {
+            "baseload": self.baseload.dump(),
+            "rising_told": self.rising_told,
+            "replay_told": self.replay_told,
+        }
+
+    # ------------------------------------------------------- always-on use
+
+    def hours_closed(self, rows: Sequence[HourRow]) -> None:
+        """Hours the ledger has just closed. Only complete ones count."""
+        for row in rows:
+            if not row.complete or row.seconds <= 0:
+                continue
+            here = _local(row.ts)
+            kw = row.base_load * 3600 / row.seconds
+            self.baseload.add(here.date(), here.hour, kw)
+
+    def yearly_cost(self) -> float | None:
+        """The always-on use for a year at the plan's average price over a weekday."""
+        now = dt_util.now()
+        day = now.date() + timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+        start = dt_util.start_of_local_day(day)
+        rates = [
+            hour_rates(self.hub.tariff, start + timedelta(hours=h))[0]
+            for h in range(24)
+        ]
+        cost = self.baseload.yearly_cost(sum(rates) / len(rates))
+        return None if cost is None else round(cost, 2)
+
+    def rise_w(self) -> float | None:
+        """How many watts more the house uses at rest than it did."""
+        watts, change = self.baseload.watts, self.baseload.change
+        if watts is None or change is None or change <= -1:
+            return None
+        return round(watts * change / (1 + change) / 5) * 5
+
+    def rising_alert(self) -> str | None:
+        """The alert text, once per rise. A fall clears it for the next rise."""
+        rising = self.baseload.watts is not None and self.baseload.rising
+        if not rising:
+            if self.rising_told:
+                self.rising_told = False
+                self.hub.save_soon()
+            return None
+        if self.rising_told:
+            return None
+        self.rising_told = True
+        self.hub.save_soon()
+        rise = self.rise_w() or 0
+        return (
+            f"The house now uses {rise:.0f} W more at rest than it did. "
+            "Something new is left on."
+        )
+
+    # --------------------------------------------------------------- each tick
+
+    async def async_tick(self, here: datetime) -> None:
+        """Close last night after 05:00, find savings once a day, replay weekly."""
+        if self._busy:
+            return
+        morning = here.date() if here.hour >= MORNING_HOUR else None
+        if morning is not None and self._closed != morning:
+            self._closed = morning
+            self.baseload.close(morning)
+            self.hub.save_soon()
+        looking = here.date() - timedelta(days=0 if morning else 1)
+        if self._looked_for != looking:
+            self._looked_for = looking
+            await self._look()
+        if self._replay_due(here.timestamp()):
+            await self.async_replay()
+
+    async def _look(self) -> None:
+        hub = self.hub
+        rows = hub.priced_rows(INSIGHT_DAYS)
+        spec = hub.battery_spec()
+        work = partial(
+            insights,
+            rows,
+            hub.tariff,
+            _local,
+            has_battery=hub.has_battery,
+            battery_kwh=spec.capacity,
+            days=INSIGHT_DAYS,
+        )
+        self._busy = True
+        try:
+            self.found = await hub.hass.async_add_executor_job(work)
+            self.days = await hub.hass.async_add_executor_job(complete_days, rows)
+        except Exception:  # the insights must never stop the house
+            _LOGGER.exception("The money insights could not be worked out")
+            self.found, self.days = [], 0
+        finally:
+            self._busy = False
+        self.looked = True
+        self._offer()
+
+    # v2 W
+    def _offer(self) -> None:
+        """Offer each money insight as a weekly tip. The biggest saving goes first.
+
+        Findings that no longer stand out are taken back. Too few days, none offered.
+        """
+        push = self.hub.push
+        for key in [k for k in push.offers if k.startswith(TIP)]:
+            del push.offers[key]
+        if self.days < MIN_DAYS:
+            return
+        for found in self._tips():
+            push.tip(**found)
+
+    def _tips(self) -> list[dict[str, Any]]:
+        """Each finding as a tip: its key, title, words and yearly worth."""
+        return [
+            {
+                "key": f"{TIP}{f.key}",
+                "title": f.title,
+                "text": f"{row['detail']} {row['action']}",
+                "yearly": f.yearly,
+            }
+            for f, row in zip(self.found, self.listed(), strict=True)
+        ]
+
+    def top(self) -> str | None:
+        """The finding worth the most, or unknown while there is too little."""
+        if not self.looked or self.days < MIN_DAYS:
+            return None
+        return self.found[0].title if self.found else NOTHING
+
+    def listed(self) -> list[dict[str, Any]]:
+        """The findings with the money written in."""
+        hass = self.hub.hass
+        return [
+            {
+                "title": f.title,
+                "detail": f.detail.replace("{money}", money(hass, f.yearly)),
+                "action": f.action.replace("{money}", money(hass, f.yearly)),
+                "yearly": round(f.yearly, 2),
+            }
+            for f in self.found
+        ]
+
+    # ------------------------------------------------------------- the replay
+
+    def _replay_due(self, now: float) -> bool:
+        if self._replay_tried is None:
+            return False  # the first one runs after the catch-up
+        wait = REPLAY_EVERY_S if self._replay_worked else REPLAY_RETRY_S
+        return now - self._replay_tried >= wait
+
+    async def async_replay(self) -> None:
+        """Run the plan over the last weeks, away from the event loop."""
+        if self._busy:
+            self._replay_tried = 0.0  # long ago, so the next tick runs it
+            return
+        hub = self.hub
+        self._replay_tried = dt_util.utcnow().timestamp()
+        rows = hub.priced_rows(INSIGHT_DAYS)
+        self._busy = True
+        try:
+            result = await hub.hass.async_add_executor_job(
+                replay, rows, hub.tariff, _local, hub.battery_spec(), hub.limits()
+            )
+        except Exception:  # a replay must never stop the house
+            _LOGGER.exception("The replay of the last weeks failed")
+            result = None
+        finally:
+            self._busy = False
+        self._replay_worked = result is not None
+        if result is None:
+            return
+        self.replayed = result
+        self._tell(result)
+        hub.async_update_listeners()
+
+    def _tell(self, result: Replay) -> None:
+        """The one notification, only when the plan would have saved something."""
+        if self.replay_told or result.saved <= 0:
+            return
+        self.replay_told = True
+        self.hub.save_soon()
+        hass = self.hub.hass
+        text = (
+            f"Over the last {result.days} days HECS's plan would have cost "
+            f"{money(hass, result.planned)} instead of {money(hass, result.actual)}. "
+            f"{result.note}"
+        )
+        persistent_notification.async_create(hass, text, REPLAY_TITLE, REPLAY_ID)
+        self.hub.push.news(PUSH_REPLAY, text=text)  # v2 W: and to the phone
+
+    # ------------------------------------------------- optional hook for cars
+
+    def car_sessions(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Charge sessions from the car wiring, oldest first. Care sends them."""
+        self.car_rows = [dict(r) for r in rows][-50:]

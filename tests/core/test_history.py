@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Prices and household modes that only the history can tell later."""
 
 from dataclasses import replace

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Five-minute prices, who ran the battery, and plans compared with the battery re-timed."""
 
 from datetime import UTC, datetime, timedelta

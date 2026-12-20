@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Power settings of the inverter and the charger."""
 
 from __future__ import annotations

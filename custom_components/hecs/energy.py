@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Power and energy sensors for inverters HECS reads itself.
 
 Home Assistant's Energy dashboard needs lifetime totals in kWh. Owners who connect an

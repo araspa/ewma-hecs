@@ -147,6 +147,9 @@ charge_battery:
           step: 0.1
           unit_of_measurement: h
           mode: box
+    by:
+      selector:
+        datetime:
 
 back_to_auto:
 
@@ -166,5 +169,14 @@ compare_plans:
           mode: box
 
 get_dashboard:
+  fields:
+    view:
+      default: energy
+      selector:
+        select:
+          translation_key: dashboard_view
+          options:
+            - energy
+            - cars
 get_control_card:
 get_report:

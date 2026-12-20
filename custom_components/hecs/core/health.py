@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-checks: dead panels, flipped signs and sums that do not add up."""
 
 from __future__ import annotations

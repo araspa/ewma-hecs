@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A solar forecast, offered the same way Solcast and Forecast.Solar offer theirs."""
 
 from __future__ import annotations

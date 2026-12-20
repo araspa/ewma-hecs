@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks that a tag, the manifest and the changelog agree, then builds hecs.zip."""
 
 from __future__ import annotations
@@ -40,6 +41,9 @@ def main(tag: str) -> int:
             # HACS unpacks this straight into custom_components/hecs.
             if path.is_file() and "__pycache__" not in path.parts:
                 archive.write(path, path.relative_to(SOURCE).as_posix())
+        # The licence and its notice travel with every copy.
+        for name in ("LICENSE", "NOTICE"):
+            archive.write(ROOT / name, name)
     print(f"Built {target.name} for {version}")
     return 0
 

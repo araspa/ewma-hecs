@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Check that the UX review covers every part of HECS a person can meet.
 
 It finds every screen, message, entity, action, dashboard part, voice answer, alert
@@ -95,6 +96,17 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     alerts = _source(root, "alerts.py")
     for key in re.findall(r'_say\(\s*(?:now|dt_util\.now\(\)),\s*f?"([a-z_]+)', alerts):
         add("alert", f"alert:{key.strip('_')}", "alerts.py")
+    # Keys kept in const.py, such as PUSH_REPORT = "night", count the same.
+    const = dict(
+        re.findall(
+            r'^(PUSH_[A-Z_]+): Final = "([a-z_]+)"', _source(root, "const.py"), re.M
+        )
+    )
+    for name in re.findall(
+        r'_say\(\s*(?:now|dt_util\.now\(\)),\s*f?"?\{?(PUSH_[A-Z_]+)', alerts
+    ):
+        if name in const:
+            add("alert", f"alert:{const[name]}", "alerts.py")
 
     for page in sorted((root / "docs").glob("*.md")):
         add("doc", f"doc:{page.stem}", f"docs/{page.name}")

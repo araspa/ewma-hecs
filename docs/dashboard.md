@@ -20,22 +20,56 @@ You now have a page called **Energy**.
 Run the action again after you add a car, a load or an appliance. The page does not change by
 itself, and your own changes are safe until you paste a new one over them.
 
+## A page for the cars
+
+With one or more cars, run the action again with **Which view** set to **Cars**, or in YAML mode:
+
+```yaml
+action: hecs.get_dashboard
+data:
+  view: cars
+```
+
+Add it as a second view the same way. You get a page called **Cars**:
+
+- A short line on what each mode does: Off, Spare sun only, Spare sun and cheap power, Ready by a
+  set time and Charge now.
+- With two or more cars, **All cars** buttons that set every car to one mode at once. **Charge
+  now** asks first, because it charges at any price.
+- Who gets the spare sun, first to last. Change the order in HECS's settings.
+- For each car: its status, a mode picker on the tile, the target as a slider, the grid limit,
+  ready-by time, charge now, last charge, and a graph of its level and power over the last 12
+  hours.
+
 ## What is on it
 
 | Part | What you see |
 | --- | --- |
 | **Plan** | What HECS is doing and why, any problem that needs you, one line on how yesterday went, and a picture of the day ahead |
-| **Now** | The mode, Control, what the battery is doing, the price now and when it changes, the house, spare sun, sun still to come, what is spare in the battery, and when the battery runs low |
+| **Now** | The mode, Control, what the battery is doing, the price now and when it changes, the house, spare sun, sun still to come, what is spare in the battery, when the battery runs low, sun lost to the selling limit today, and the highest half hour this month on a demand tariff |
 | **Where the power is going** | Sun to house, sun to battery, sun to grid, battery to house, battery to grid, grid to house and grid to battery, in kW. Only the flows carrying power right now are shown |
-| **Money** | Cost and savings today and this month, and **Missed this month**: what perfect forecasts would still have saved |
-| **Choices** | Household, grid charging, export, reserves, charge now and back to automatic |
-| **Each car** | Status, mode, target, ready-by time, charge now |
+| **Money** | Cost and savings today and this month, **Missed this month**: what perfect forecasts would still have saved, the demand charge this month, the value of a stored kWh, the top saving and what the plan would have saved |
+| **Choices** | Household, grid charging, export, reserves, the battery goal and its status, charge now and back to automatic |
+| **Safety** | Stepped aside, storm watch, selling stopped, the battery test and its buttons, the trial of control and its end, take control back, and send a test alert |
+| **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |
 | **Each load** | Status, mode, minutes today, run now |
 | **Each appliance** | Running or not, cost and energy of the last run |
-| **How well it knows the house** | Trust, health, forecast errors, real battery size and losses, the plan score, the missed saving and the review of yesterday, and the AI second opinion if you set one up |
+| **How well it knows the house** | Trust, health, forecast errors, real battery size and losses, where charging slows near full, how careful it is with the sun, always-on use, the plan score, the missed saving and the review of yesterday, and the AI second opinion if you set one up |
 
 Entities that you have turned off are left out. So is a tile with nothing to say yet: the time the
 battery runs low when it will not run low, or a forecast error before HECS has measured one.
+
+Some tiles only show while they matter:
+
+- **Stepped aside**, **Storm watch** and **Selling stopped** only while they are on.
+- **Sun lost to the selling limit today** only when some sun was lost.
+- **Take control back** only while HECS has stepped aside.
+- **Stop the battery test** only while the test runs. **Test the battery control** is hidden
+  while it runs and in **Watch only**.
+- **Try control for 24 hours** is hidden in **Watch only** and while **Control** is on.
+  **End the trial now** only shows while a trial runs.
+- A new number, such as **Top saving** or **Demand charge this month**, only once HECS knows it.
+  A house without a demand charge, a battery or storm watch has none of those tiles.
 
 ## The control card
 
@@ -54,10 +88,11 @@ you press.
 | Part | What you see |
 | --- | --- |
 | **The top lines** | The mode (learning, ready or in control), how many days are left, what HECS is doing and why, any problem that needs you, and one line on how yesterday went |
-| **Control** | Control, charge from the grid, sell from the battery, household, the reserves, and two buttons: charge the battery now, and back to automatic. There is no switch in the heading, so one tap never turns everything on |
+| **Control** | Control, charge from the grid, sell from the battery, household, the reserves, the battery goal and its time, and two buttons: charge the battery now, and back to automatic. There is no switch in the heading, so one tap never turns everything on |
 | **Where the power is going** | The flows carrying power right now, in kW |
-| **Now** | What the battery is doing, the price and when it changes, spare sun, spare in the battery, and when the battery runs low |
-| **Each car** | Status, mode, target, ready-by time, charge now |
+| **Now** | What the battery is doing, the price and when it changes, spare sun, spare in the battery, when the battery runs low, the battery goal status, sun lost to the selling limit today, and the highest half hour this month |
+| **Safety** | The same safety rows as the page, shown by the same rules |
+| **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |
 | **Each load** | Status, the advice for air conditioning, minutes today, mode, run now |
 
 It is worked out from your house. A house with no battery has no battery rows and no battery
@@ -91,6 +126,8 @@ Every number is an ordinary entity, so any card works. Useful ones to start with
 | **Battery runs low at** | A tile. It is unknown when the battery lasts, which is good news. The battery reaching its reserve while power is at its cheapest does not count: on a time of use plan that is the plan buying cheap power on purpose. |
 | **Review of yesterday** | A markdown card. One sentence on how the plan did, with the AI's note in its attributes if you use one. Only with a home battery, like the plan score. |
 | **Plan score yesterday** | A gauge from 0 to 100 |
+| **Battery goal status** | A markdown card or a tile. It says whether the goal is on track. |
+| **Stepped aside** and **Storm watch** | A light or a coloured tile while HECS is careful |
 | **Mode** | *Learning*, *Ready for control* or *In control*. Its attributes say how many days are left. |
 | **Spare in the battery** | What the battery holds beyond what the plan needs before it can fill again, in kWh |
 | **Sun to house**, **Battery to house** and the other flows | Tiles or a glance card. They always add up to your meters. |

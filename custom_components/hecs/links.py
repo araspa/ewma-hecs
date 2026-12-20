@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Inverters HECS talks to itself, without another integration in between."""
 
 from __future__ import annotations

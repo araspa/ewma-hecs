@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who gets the spare sun: the order, and how the home battery hands it over."""
 
 from __future__ import annotations

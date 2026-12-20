@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Finds appliance runs from a power sensor and works out what each one cost."""
 
 from __future__ import annotations

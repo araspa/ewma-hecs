@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Sigenergy SigenStor systems.
 
 Where the facts come from:

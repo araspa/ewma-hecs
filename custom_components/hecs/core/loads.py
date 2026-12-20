@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Things that can wait for spare sun or cheap power: pool, hot water, air-con."""
 
 from __future__ import annotations

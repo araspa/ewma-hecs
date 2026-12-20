@@ -52,7 +52,7 @@ Actions** and watch what HECS does about it.
 ## Check a real start, stop and crash
 
 ```bash
-python dev/smoke.py            # everything, about 40 minutes
+python dev/smoke.py            # everything, about an hour
 python dev/smoke.py battery    # only the checks with "battery" in their name
 python dev/smoke.py loads car  # several at once
 ```

@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Fill the battery before a storm, by itself.
+
+HECS already has a storm reserve: while it is on, the battery is filled and kept at
+a chosen level. This module turns weather warnings and the forecast that Home
+Assistant already holds into that yes or no, so nobody has to remember to switch it.
+
+Everything here is plain text and number work. Nothing is fetched.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from math import isfinite
+from typing import Any
+
+from .ewma import saved_number
+
+LINGER_S = 3600.0  # storms come in bands, so the reserve waits an hour to let go
+MAX_TEXTS = 50  # one entity never has more warnings worth reading than this
+MAX_TEXT = 300  # a warning's first lines say what it is
+MAX_FOUND = 120  # short enough for a dashboard line
+PAST_GRACE = timedelta(hours=1)  # an hourly point that started this hour still counts
+
+# Attribute names worth reading, matched as part of the name, case ignored.
+_TEXT_KEYS = (
+    "headline",
+    "title",
+    "event",
+    "description",
+    "awareness_type",
+    "awareness_level",
+    "severity",
+)
+# Extra keys worth reading inside a list of warnings.
+_ITEM_KEYS = (
+    *_TEXT_KEYS,
+    "warning",
+    "type",
+    "short_title",
+    "warning_group_type",
+    "phase",
+)
+_EMPTY_STATES = frozenset({"unknown", "unavailable", "none", "0", ""})
+_UNREADABLE = frozenset({"unknown", "unavailable"})
+
+# Weather entity states that mean a storm on their own.
+_WEATHER_WORDS = {
+    "lightning": "Thunderstorms are",
+    "lightning-rainy": "Thunderstorms are",
+    "hail": "Hail is",
+    "exceptional": "Exceptional weather is",
+}
+# Whole words only: "Galeville" and "Hailey Creek" are places, not weather.
+_STORM_WORDS = (
+    r"(?:thunderstorms?|cyclones?|hurricanes?|typhoons?|tornado(?:e?s)?"
+    r"|severe weather|damaging winds?|destructive winds?|gales?|gale[- ]force"
+    r"|storm[- ]force|hail(?:stones?|storms?)?|lightning(?! ridge)|blizzards?"
+    r"|ice storms?)"
+)
+_STORM = re.compile(rf"\b{_STORM_WORDS}\b", re.IGNORECASE)
+# "No thunderstorms expected", "no hail or thunderstorms" and "hail is not
+# expected" are good news. A list only counts as all good when it ends in "or":
+# "no hail, thunderstorms later" still has a storm in it.
+_ONE = rf"(?:(?:severe|significant|further|more|any)\s+)*{_STORM_WORDS}"
+_NOT = re.compile(
+    rf"\b(?:no|nil|not|without)\s+{_ONE}"
+    rf"(?:(?:\s*,\s*{_ONE})*\s*,?\s+n?or\s+{_ONE})?\b"
+    rf"|\b{_STORM_WORDS}\s+(?:is|are|was|were)\s+(?:not|no longer|unlikely)\b",
+    re.IGNORECASE,
+)
+_OVER = re.compile(
+    r"\b(?:cancel|no longer|expired|all clear|final warning)", re.IGNORECASE
+)
+_MARINE = re.compile(
+    r"\b(?:marine|coastal waters|local waters|waters|surf)\b", re.IGNORECASE
+)
+# A warning for the land as well as the sea still counts, even if it mentions surf.
+_LAND = re.compile(
+    r"\b(?:thunderstorms?|cyclones?|hurricanes?|typhoons?|tornado(?:e?s)?"
+    r"|severe weather|damaging winds?|destructive winds?|blizzards?|ice storms?"
+    r"|hail(?:stones?|storms?)?)\b",
+    re.IGNORECASE,
+)
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _wanted(key: Any, words: tuple[str, ...]) -> bool:
+    return isinstance(key, str) and any(word in key.lower() for word in words)
+
+
+def _named(attributes: Mapping[str, Any]) -> list[str]:
+    return [
+        value
+        for key, value in attributes.items()
+        if isinstance(value, str) and _wanted(key, _TEXT_KEYS)
+    ]
+
+
+def _listed(attributes: Mapping[str, Any]) -> list[str]:
+    out: list[str] = []
+    for value in attributes.values():
+        if not isinstance(value, list | tuple):
+            continue
+        for item in value:
+            if isinstance(item, str):
+                out.append(item)
+            elif isinstance(item, Mapping):
+                out.extend(
+                    text
+                    for key, text in item.items()
+                    if isinstance(text, str) and _wanted(key, _ITEM_KEYS)
+                )
+    return out
+
+
+def _tidy(texts: Iterable[str]) -> list[str]:
+    out: list[str] = []
+    for text in texts:
+        cut = text.strip()[:MAX_TEXT].strip()
+        if cut:
+            out.append(cut)
+        if len(out) >= MAX_TEXTS:
+            break
+    return out
+
+
+def warning_texts(
+    domain: str, state: str | None, attributes: Mapping[str, Any]
+) -> list[str]:
+    """Every piece of text worth reading for a storm from one entity."""
+    if not isinstance(state, str) or state.strip().lower() in _UNREADABLE:
+        return []
+    if not isinstance(attributes, Mapping):
+        attributes = {}
+    word = state.strip()
+    if domain == "binary_sensor":
+        if word.lower() != "on":
+            return []
+        name = attributes.get("friendly_name")
+        found = [name] if isinstance(name, str) else []
+        return _tidy([*found, *_named(attributes)])
+    if domain == "sensor":
+        own = [] if word.lower() in _EMPTY_STATES or _is_number(word) else [word]
+        return _tidy([*own, *_named(attributes), *_listed(attributes)])
+    return _tidy([word])
+
+
+def storm_in(texts: Iterable[str]) -> str | None:
+    """The first text that means a storm that can cut the power, or None."""
+    for text in texts:
+        if not isinstance(text, str):
+            continue
+        clean = text.strip()
+        if clean.lower() in _WEATHER_WORDS:
+            return clean[:MAX_FOUND]
+        said = _NOT.sub(" ", clean)  # what is left once the good news is taken out
+        if not _STORM.search(said) or _OVER.search(clean):
+            continue
+        if _MARINE.search(clean) and not _LAND.search(said):
+            continue
+        return clean[:MAX_FOUND]
+    return None
+
+
+def _when(moment: datetime) -> str:
+    return f"{_DAYS[moment.weekday()]} {moment:%H:%M}"
+
+
+def _sentence(moment: datetime, gust: float | None, condition: str | None) -> str:
+    if gust is not None:
+        return f"Gusts of {gust:.0f} km/h are forecast for {_when(moment)}"
+    words = _WEATHER_WORDS[str(condition)]
+    return f"{words} forecast for {_when(moment)}"
+
+
+def gust_ahead(
+    forecast: Iterable[tuple[datetime, float | None, str | None]],
+    now: datetime,
+    *,
+    gust_kmh: float = 90.0,
+    hours: float = 36.0,
+) -> str | None:
+    """A sentence about the first strong gust or storm in the forecast, or None."""
+    start, end = now - PAST_GRACE, now + timedelta(hours=hours)
+    best: tuple[datetime, float | None, str | None] | None = None
+    for point in forecast:
+        moment, gust, condition = point
+        if not isinstance(moment, datetime):
+            continue
+        if (moment.tzinfo is None) != (now.tzinfo is None):
+            continue
+        if not start <= moment <= end:
+            continue
+        strong = (
+            gust
+            if isinstance(gust, int | float) and isfinite(gust) and gust >= gust_kmh
+            else None
+        )
+        word = condition.strip().lower() if isinstance(condition, str) else None
+        stormy = word if word in _WEATHER_WORDS else None
+        if strong is None and stormy is None:
+            continue
+        if best is None or moment < best[0]:
+            best = (moment, strong, stormy)
+    return None if best is None else _sentence(*best)
+
+
+@dataclass
+class StormWatch:
+    """Holds the storm reserve on for an hour after the last sign of a storm."""
+
+    found_at: float | None = None
+    text: str | None = None
+
+    def update(self, ts: float, found: str | None) -> None:
+        """Note what was found now: a sentence, or None for nothing."""
+        if isinstance(found, str) and found.strip():
+            self.found_at, self.text = ts, found.strip()[:MAX_FOUND]
+
+    def on(self, ts: float) -> bool:
+        """True while a storm was seen within the last hour."""
+        return self.found_at is not None and ts - self.found_at < LINGER_S
+
+    def reason(self, ts: float) -> str | None:
+        """The last sentence found while on, or None when off."""
+        return self.text if self.on(ts) else None
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping across a restart."""
+        return {"found_at": self.found_at, "text": self.text}
+
+    def load(self, data: Any) -> None:
+        """Restore, ignoring anything malformed."""
+        if not isinstance(data, dict):
+            return
+        found_at = saved_number(data.get("found_at"), float("nan"))
+        text = data.get("text")
+        if isfinite(found_at) and isinstance(text, str) and text.strip():
+            self.found_at, self.text = found_at, text.strip()[:MAX_FOUND]
+        else:
+            self.found_at = self.text = None

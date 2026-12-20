@@ -1,7 +1,9 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Takes the screenshots in docs/images from a running demo.
 
 python dev/demo.py --ready --fresh          in one terminal, then
-python dev/screenshots.py                   dashboard.png, control.png and plan.png
+python dev/screenshots.py                   dashboard.png, cars.png, control.png
+                                            and plan.png
 
 python dev/demo.py --fresh --port 8200 --config dev/.wizard
 python dev/screenshots.py --port 8200 wizard    wizard.png, and every page of it
@@ -172,6 +174,10 @@ async def dashboard(api: Api, browser: Browser) -> None:
     built = await api.call(
         "POST", "/api/services/hecs/get_dashboard?return_response", {}
     )
+    cars = await api.call(
+        "POST", "/api/services/hecs/get_dashboard?return_response", {"view": "cars"}
+    )
+    views = [yaml.safe_load(b["service_response"]["yaml"]) for b in (built, cars)]
     path = {"url_path": "hecs-demo"}
     _, saved = await ask(  # the first one fails when it is already there
         api,
@@ -184,7 +190,7 @@ async def dashboard(api: Api, browser: Browser) -> None:
         },
         {
             "type": "lovelace/config/save",
-            "config": {"views": [yaml.safe_load(built["service_response"]["yaml"])]},
+            "config": {"views": views},
             **path,
         },
     )
@@ -193,6 +199,9 @@ async def dashboard(api: Api, browser: Browser) -> None:
     await page.goto(f"{api.base}/hecs-demo")
     await page.wait_for_timeout(12_000)
     await shoot(page, "hui-card", IMAGES / "dashboard.png")
+    await page.goto(f"{api.base}/hecs-demo/energy-cars")
+    await page.wait_for_timeout(12_000)
+    await shoot(page, "hui-card", IMAGES / "cars.png")
     card = await api.call(
         "POST", "/api/services/hecs/get_control_card?return_response", {}
     )

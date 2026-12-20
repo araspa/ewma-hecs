@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads and switches the cars and flexible loads."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 import probatio as vol
@@ -18,6 +19,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import readings
 from .const import (
+    CONF_BOOST,
     CONF_CAR_KWH,
     CONF_COOL_TO,
     CONF_CURRENT,
@@ -27,9 +29,12 @@ from .const import (
     CONF_ENTITY,
     CONF_FROM,
     CONF_FROM_BATTERY,
+    CONF_GRID_SOC,
     CONF_HEAT_TO,
     CONF_KIND,
     CONF_KW,
+    CONF_LEARN_READY,
+    CONF_LIMIT_ENTITY,
     CONF_MAX_AMPS,
     CONF_MIN_AMPS,
     CONF_MIN_OFF,
@@ -41,17 +46,23 @@ from .const import (
     CONF_SOC,
     CONF_START,
     CONF_STOP,
+    CONF_SUN_SHARE,
     CONF_SWITCH,
+    CONF_TIMER_END,
+    CONF_TIMER_START,
     CONF_TO,
     CONF_TOO_COLD,
     CONF_TOO_HOT,
     CONF_TRACKER,
     CONF_VOLTS,
     CONF_WAKE,
+    CONF_WATER_TEMP,
     DOMAIN,
     KIND_AC,
     KIND_OTHER,
+    KIND_POOL,
 )
+from .core.carcare import MARGIN, DepartLearner, SocCarry, TimerWriter
 from .core.ev import (
     NOW,
     CarCommand,
@@ -61,14 +72,22 @@ from .core.ev import (
     MeterMatch,
     PackLearner,
 )
+from .core.hygiene import JumpGuard
 from .core.loads import LoadCommand, LoadController, LoadSpec
+from .core.pool import PoolNeed
+from .core.raised import Raised
+from .core.session import Sessions
 from .core.tariff import parse_time
 
 _LOGGER = logging.getLogger(__name__)
 
 CHARGING_KW = 0.3
+CARRY_KW = 1.0  # with no word from the car, less than this may be it heating itself
 RESEND_S = 90.0
 MAX_TRIES = 3
+# v2 W: the charger still shows no power after every try to start it
+NOT_STARTING = "The car did not start charging when asked"
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 async def run_actions(
@@ -121,10 +140,19 @@ class Car:
     before: str | None = None  # the mode to go back to after "charge now"
     pack: PackLearner = field(default_factory=PackLearner)
     match: MeterMatch = field(default_factory=MeterMatch)
+    grid_soc: float = 100.0  # bought power fills it no higher than this
+    raw_soc: float | None = None  # the car's own reading, before it is carried on
+    guard: JumpGuard = field(default_factory=JumpGuard)
+    carry: SocCarry = field(default_factory=SocCarry)
+    depart: DepartLearner = field(default_factory=DepartLearner)
+    limit: Raised = field(default_factory=Raised)
+    timer: TimerWriter = field(default_factory=TimerWriter)
+    sessions: Sessions = field(default_factory=Sessions)
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
         data = self.data
+        self.grid_soc = self.set_grid_soc
         self.control = CarController(
             CarSpec(
                 key=self.key,
@@ -161,14 +189,82 @@ class Car:
         """Whether the owner lets the home battery charge this car."""
         return bool(self.data.get(CONF_FROM_BATTERY))
 
+    @property
+    def set_grid_soc(self) -> float:
+        """The grid limit chosen in the car's settings, 100 when not set."""
+        value = self.data.get(CONF_GRID_SOC)
+        return (
+            float(min(max(value, 20), 100)) if isinstance(value, int | float) else 100.0
+        )
+
+    @property
+    def sun_share(self) -> float:
+        """Share of its lowest charge speed the spare sun must cover, 0.25 to 1."""
+        value = self.data.get(CONF_SUN_SHARE)
+        return (
+            float(min(max(value, 25), 100)) / 100
+            if isinstance(value, int | float)
+            else 1.0
+        )
+
+    @property
+    def learn_ready(self) -> bool:
+        """Whether to have the car ready for when it usually leaves."""
+        return self.data.get(CONF_LEARN_READY) is True
+
+    @property
+    def limit_entity(self) -> str | None:
+        """The car's own charge limit, if the owner chose it."""
+        return self.data.get(CONF_LIMIT_ENTITY) or None
+
+    @property
+    def has_timer(self) -> bool:
+        """Whether HECS may write its booked time into the car's own timer."""
+        data = self.data
+        return bool(data.get(CONF_TIMER_START) and data.get(CONF_TIMER_END))
+
+    def learned_ready(self, here: datetime) -> datetime | None:
+        """The next usual time to be ready by, when that is wanted and known."""
+        if not self.learn_ready:
+            return None
+        for days in (0, 1):
+            day: date = here.date() + timedelta(days=days)
+            usual = self.depart.usual(day.weekday())
+            if usual is None:
+                continue
+            moment = datetime.combine(day, usual, here.tzinfo)
+            if moment > here:
+                return moment
+        return None
+
+    def ready_by_used(self, here: datetime) -> str:
+        """The ready-by time a plan made now would use, as HH:MM."""
+        learned = self.learned_ready(here)
+        return (learned.time() if learned else self.ready_by).strftime("%H:%M")
+
+    def usual_leave(self) -> dict[str, str]:
+        """When the car usually drives off, for each day there is a habit for."""
+        found = {}
+        for weekday, name in enumerate(DAYS):
+            usual = self.depart.usual(weekday)
+            if usual is not None:
+                moment = datetime.combine(date.min, usual) + timedelta(minutes=MARGIN)
+                found[name] = moment.strftime("%H:%M")
+        return found
+
     def learn(self, ts: float, house_kw: float | None) -> None:
         """Measure the car's battery and check its power against the house meters."""
         state = self.state
-        self.pack.update(ts, state.soc, state.kw, bool(state.charging))
+        # The car's own reading, not a carried one, or it would learn from itself.
+        self.pack.update(ts, self.raw_soc, state.kw, bool(state.charging))
         self.match.update(ts, house_kw, state.kw)
 
-    def read(self) -> CarState:
-        """Read the car. Unknown stays unknown."""
+    def read(self, ts: float | None = None) -> CarState:
+        """Read the car. Unknown stays unknown.
+
+        With the time, a jump in the level is doubted for a while, and a level
+        that is stuck or missing is carried on from the energy put in.
+        """
         hass, data, spec = self.hass, self.data, self.control.spec
         plug = data.get(CONF_PLUGGED)
         kw = readings.power(hass, [data[CONF_POWER]] if data.get(CONF_POWER) else None)
@@ -187,13 +283,27 @@ class Car:
             plugged = True  # some cars report the plug late
         home = readings.text(hass, data.get(CONF_TRACKER))
         soc = readings.number(hass, data.get(CONF_SOC))
+        self.raw_soc = soc = soc if soc is not None and 0 <= soc <= 100 else None
+        if ts is not None:
+            # Only a charge adds to the level, never a car warming or cooling itself.
+            told = readings.is_charging(hass, plug)
+            filling = told if told is not None else kw > CARRY_KW
+            filling = charging is True and filling
+            soc = self.carry.update(
+                ts,
+                soc=self.guard.read(ts, soc),
+                kw=kw,
+                charging=filling,
+                pack_kwh=self.pack_kwh,
+            )
         self.state = CarState(
             plugged=plugged,
             charging=charging,
             kw=max(kw, 0.0),
-            soc=soc if soc is not None and 0 <= soc <= 100 else None,
+            soc=soc,
             target_soc=self.target_soc,
             home=None if home is None else home.lower() in ("home", "on"),
+            grid_soc=self.grid_soc,
         )
         return self.state
 
@@ -213,6 +323,11 @@ class Car:
             return
         self.pack.load(data.get("pack"))
         self.match.load(data.get("match"))
+        self.carry.load(data.get("carry"))
+        self.depart.load(data.get("depart"))
+        self.limit.load(data.get("limit"))
+        self.timer.load(data.get("timer"))
+        self.sessions.load(data.get("sessions"))
         if data.get("ours"):
             self.control.ours = self.control.seen_charging = True
             self.control.amps = int(data.get("amps") or 0)
@@ -224,6 +339,12 @@ class Car:
             "amps": self.control.amps,
             "pack": self.pack.dump(),
             "match": self.match.dump(),
+            "carry": self.carry.dump(),
+            "depart": self.depart.dump(),
+            "limit": self.limit.dump(),
+            "limit_entity": self.limit_entity,  # v2: put back if it changes
+            "timer": self.timer.dump(),
+            "sessions": self.sessions.dump(),
         }
 
     async def apply(self, ts: float, context: Context | None) -> None:
@@ -249,7 +370,7 @@ class Car:
             if not charging and ts - self.sent_at < RESEND_S:
                 return
             if not charging and self.tries >= MAX_TRIES:
-                self.problem = "The car did not start charging when asked"
+                self.problem = NOT_STARTING
                 return
             await self._send(ts, command, context, start=not charging)
             return
@@ -340,6 +461,8 @@ class Load:
     cooling: bool | None = None  # None: nobody can tell which way yet
     next_start: Any = None
     problem: str | None = None
+    boosted: Raised = field(default_factory=Raised)
+    pool: PoolNeed = field(default_factory=PoolNeed)
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -366,6 +489,34 @@ class Load:
     def controllable(self) -> bool:
         """False for a load HECS can only watch through its power meter."""
         return bool(self.data.get(CONF_ENTITY))
+
+    @property
+    def boost(self) -> float:
+        """Degrees to raise the set temperature by on spare sun. 0 is off."""
+        value = self.data.get(CONF_BOOST)
+        return float(min(max(value, 0), 15)) if isinstance(value, int | float) else 0.0
+
+    @property
+    def water_probe(self) -> str | None:
+        """The pool water thermometer, for a pool pump that has one."""
+        if self.kind != KIND_POOL:
+            return None
+        return self.data.get(CONF_WATER_TEMP) or None
+
+    @property
+    def base_minutes(self) -> float:
+        """The daily run time the owner chose."""
+        return float(self.data.get(CONF_DAILY_MINUTES) or 0)
+
+    def restore_care(self, data: Any) -> None:
+        """Pick up a raised setting and the pool water from before a restart."""
+        if isinstance(data, dict):
+            self.boosted.load(data.get("boost"))
+            self.pool.load(data.get("pool"))
+
+    def dump_care(self) -> dict[str, Any]:
+        """State worth keeping on any day, not only the same one."""
+        return {"boost": self.boosted.dump(), "pool": self.pool.dump()}
 
     @property
     def empty_sun(self) -> bool:

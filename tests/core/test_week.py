@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Seven day shapes, the today-so-far correction and the load skill score."""
 
 from __future__ import annotations

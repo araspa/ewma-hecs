@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Every action HECS adds."""
 
 from __future__ import annotations
@@ -281,6 +282,7 @@ async def test_dashboard_shows_what_matters_first(house: House) -> None:
         "Money",
         "Now",
         "Plan",
+        "Safety",
         "Where the power is going",
     ]
     assert len(set(headings)) == len(headings)
@@ -332,3 +334,13 @@ async def test_actions_without_a_running_house(
     assert await hass.config_entries.async_unload(entry.entry_id)
     with pytest.raises(ServiceValidationError, match="not running"):
         await house.call("hecs.back_to_auto")
+
+
+@pytest.mark.parametrize("price", [60, -6, "nan"])
+def test_an_event_price_must_be_a_real_price(price: Any) -> None:
+    """Dollars per kWh, in the same range the action's own form allows."""
+    from custom_components.hecs.services import SET_EVENT  # noqa: PLC0415
+
+    with pytest.raises(Exception, match="price"):
+        SET_EVENT({"price": price})
+    assert SET_EVENT({"price": 0.3})["price"] == 0.3

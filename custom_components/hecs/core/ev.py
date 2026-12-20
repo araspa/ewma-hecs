@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Car charging: follow the sun, use cheap power, or be full by a set time."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from math import floor
 from typing import Any
 
-from .ewma import Ewma
+from .ewma import Ewma, clamp
 
 OFF = "off"
 SOLAR = "solar"
@@ -31,6 +32,12 @@ FEED_KEEP_KWH = 2.0
 FEED_START_KWH = 1.0
 FEED_STOP_KWH = 0.3
 FED = "Charging from the home battery, which holds more than the house needs"
+NOW_WORD = "Charging now because you asked"
+CHEAP_WORD = "Charging on cheap power"
+BOOKED_WORD = "Charging in its booked cheap time"
+# A car charging on bought power. The home battery must not run it.
+BOUGHT = (NOW_WORD, CHEAP_WORD, BOOKED_WORD)
+PART_SUN = "Charging on spare sun, with a little from the grid"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
 
 # Who gets the spare sun. The home battery's place in the order has this name.
@@ -43,6 +50,10 @@ TAKES_MORE_KW = 0.2
 REMEMBER_S = 900.0
 ASK_KW = 0.5
 ASK_FOR_S = 180.0
+# A full car is left alone until it has dropped this many points, so the small
+# losses of a parked car do not wake it for a top-up every hour.
+RESTART_GAP = 3.0
+LEAST_SUN_SHARE = 0.25
 
 
 @dataclass(frozen=True)
@@ -77,6 +88,7 @@ class CarState:
     soc: float | None = None
     target_soc: float = 80.0
     home: bool | None = None
+    grid_soc: float = 100.0  # bought power fills it no higher than this; sun goes on
 
 
 @dataclass(frozen=True)
@@ -92,6 +104,12 @@ class SiteState:
     battery_first_soc: float = 80.0  # below this the home battery is filled first
     import_limit_kw: float = 100.0
     grid_charging_kw: float = 0.0
+    # The home battery is kept for the house while a car charges on bought power,
+    # so what it gives the house now will come from the grid.
+    battery_held: bool = False
+    # What the home battery gives the cars now, beyond what the rest of the house
+    # needs after the sun. It is not room on the grid for any car.
+    battery_to_cars_kw: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -106,6 +124,43 @@ class CarCommand:
 def sun_into_battery(site: SiteState) -> float:
     """KW the home battery takes from the sun, not from the grid."""
     return max(site.battery_in_kw - site.grid_charging_kw, 0.0)
+
+
+def load_with_cars(
+    load_kw: float | None,
+    *,
+    pv: float,
+    grid_in: float | None,
+    grid_out: float | None,
+    battery_kw: float,
+) -> float | None:
+    """The house load with the cars in it, for sharing the battery with them.
+
+    A load sensor or an inverter may leave out a car charger on its own circuit,
+    so the balance of the meters, which always holds the cars, is used when it
+    says more. battery_kw is what the battery gives, less what it takes.
+    """
+    if grid_in is None and grid_out is None:
+        return load_kw
+    balance = pv + (grid_in or 0.0) - (grid_out or 0.0) + battery_kw
+    return balance if load_kw is None else max(load_kw, balance)
+
+
+def battery_to_cars(
+    battery_out_kw: float, load_kw: float | None, pv_kw: float, cars_kw: float
+) -> float:
+    """KW the home battery gives the cars, when it runs the rest of the house first.
+
+    The rest of the house is the load less the cars, after the sun. What the
+    battery gives beyond that goes into the cars. With no load reading, all the
+    battery gives up to what the cars draw is counted, to be safe.
+    """
+    cars = max(cars_kw, 0.0)
+    out = max(battery_out_kw, 0.0)
+    if load_kw is None:
+        return min(out, cars)
+    house = max(load_kw - cars - max(pv_kw, 0.0), 0.0)
+    return clamp(out - house, 0.0, cars)
 
 
 def surplus(site: SiteState, flexible_kw: float) -> float:
@@ -277,6 +332,17 @@ class CarController:
     seen_charging: bool = False
     quiet_since: float | None = None
     outside_stops: int = 0
+    full_at: float | None = None  # the target it last reached
+    grid_full_at: float | None = None  # the limit for bought power it last reached
+
+    @staticmethod
+    def _reached(soc: float, level: float, at: float | None) -> float | None:
+        """Whether the car still counts as having reached a level it was filled to."""
+        if soc >= level:
+            return level
+        if at is not None and (at != level or soc <= level - RESTART_GAP):
+            return None
+        return at
 
     def _watch(self, mode: str, car: CarState, ts: float) -> None:
         """Count charges that ended without HECS asking for it."""
@@ -302,10 +368,14 @@ class CarController:
         cheap: bool = False,
         booked: bool = False,
         feed_kw: float = 0.0,
+        sun_share: float = 1.0,
     ) -> CarCommand:
         """One decision. spare_kw already includes what this car is using.
 
         feed_kw is what the home battery may give this car on top of the sun.
+        sun_share is how much of the car's lowest charge speed the spare sun has
+        to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
+        on half and the grid gives the rest.
         """
         self._watch(mode, car, site.ts)
         charging = bool(car.charging)
@@ -317,26 +387,55 @@ class CarController:
         if car.plugged is False:
             self._reset()
             return CarCommand(None, 0, "Not plugged in")
-        if car.soc is not None and car.soc >= car.target_soc:
-            return self._release(charging, site, f"Charged to {car.soc:.0f}%")
+        grid_ok = True
+        if car.soc is not None:
+            self.full_at = self._reached(car.soc, car.target_soc, self.full_at)
+            # Asked to charge now, the car tops up as soon as it is under target.
+            asked = mode == NOW and car.soc < car.target_soc
+            if self.full_at is not None and not asked:
+                return self._release(charging, site, f"Charged to {car.soc:.0f}%")
+            grid_soc = min(car.grid_soc, car.target_soc)
+            self.grid_full_at = self._reached(car.soc, grid_soc, self.grid_full_at)
+            grid_ok = self.grid_full_at is None
         if self.outside_stops >= 2 and not charging:
             return CarCommand(
                 None, 0, "The car keeps stopping itself; leaving it until replugged"
             )
         room = site.import_limit_kw - site.import_kw + car.kw + site.export_kw
         ceiling = min(self.spec.amps(room), self.spec.max_amps)
+        # Bought power. When the home battery is kept for the house while the car
+        # buys, the house moves onto the grid: what the battery gives now is not
+        # room on the grid, for Charge now too, or the main breaker could trip.
+        # When the battery is not kept, as in a demand window, it runs the rest of
+        # the house first, and what it gives the cars beyond that is not grid room
+        # for any car: the car gets only the room left on the grid. The battery may
+        # still cover the car, as HECS does not hold it there; it keeps the car no
+        # faster than the grid room allows.
+        held = site.battery_out_kw if site.battery_held else site.battery_to_cars_kw
+        bought = min(self.spec.amps(room - held), self.spec.max_amps)
         if mode == NOW:
-            return self._run(ceiling, site, "Charging now because you asked", car)
-        if mode == CHEAP and cheap:
-            return self._run(ceiling, site, "Charging on cheap power", car)
-        if mode == SMART and booked:
-            return self._run(ceiling, site, "Charging in its booked cheap time", car)
+            return self._run(bought, site, NOW_WORD, car)
+        if mode == CHEAP and cheap and grid_ok:
+            return self._run(bought, site, CHEAP_WORD, car)
+        if mode == SMART and booked and grid_ok:
+            return self._run(bought, site, BOOKED_WORD, car)
         fed = feed_kw - site.import_kw + site.export_kw if feed_kw > 0 else spare_kw
+        share = clamp(sun_share, LEAST_SUN_SHARE, 1.0)
+        if site.battery_soc is not None and site.battery_soc < site.battery_first_soc:
+            share = 1.0  # the home battery is still filling, so it must not pay
+        if not grid_ok:
+            share = 1.0  # past the grid limit nothing may be bought for the car
         command = self._solar(
-            charging, min(max(spare_kw, fed), room), ceiling, site, car
+            charging, min(max(spare_kw, fed), room), ceiling, site, car, share
         )
         if command.on and fed > spare_kw:
             return replace(command, reason=FED)
+        if command.on and not grid_ok and mode in (CHEAP, SMART):
+            return replace(
+                command,
+                reason=f"Past {min(car.grid_soc, car.target_soc):.0f}%, so on spare"
+                " sun only",
+            )
         return command
 
     def _reset(self) -> None:
@@ -347,6 +446,7 @@ class CarController:
         self.quiet_since = None
         self.outside_stops = 0
         self.amps = 0
+        self.full_at = self.grid_full_at = None
 
     def _stop(self, site: SiteState, reason: str) -> CarCommand:
         self.stopped_at = site.ts
@@ -384,9 +484,11 @@ class CarController:
         ceiling: int,
         site: SiteState,
         car: CarState,
+        share: float = 1.0,
     ) -> CarCommand:
         least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
-        need_kw = self.spec.kw(least)
+        full_kw = self.spec.kw(least)
+        need_kw = full_kw * share
         if not charging:
             return self._solar_start(spare_kw, need_kw, least, ceiling, site)
         if not self.ours:
@@ -414,6 +516,8 @@ class CarController:
             new = max(min(want, now + STEP_UP), now - STEP_DOWN, least)
             if new != self.amps:
                 self.amps, self.changed_at = new, site.ts
+        if spare_kw < full_kw - 0.15 and share < 1.0:
+            return CarCommand(True, self.amps or least, PART_SUN)
         return CarCommand(True, self.amps or least, "Charging on spare sun")
 
     def _solar_start(
@@ -436,7 +540,7 @@ class CarController:
             return CarCommand(None, 0, "Waiting a few minutes before restarting")
         if site.ts - self.above_since < START_HOLD_S:
             return CarCommand(None, 0, "Checking that the spare sun lasts")
-        fits = min(self.spec.amps(spare_kw), ceiling)
+        fits = max(min(self.spec.amps(spare_kw), ceiling), least)
         self.amps = fits if self.spec.adjustable else self.spec.max_amps
         self.changed_at, self.ours = site.ts, True
         return CarCommand(True, self.amps, "Charging on spare sun")

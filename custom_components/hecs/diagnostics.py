@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Diagnostics that are safe to post in a public bug report."""
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from .const import (
     CONF_LINKS,
     CONF_NAME,
     CONF_NOTIFY,
+    CONF_PASSWORD,
     CONF_PLAN_NAME,
     CONF_START,
     CONF_STOP,
@@ -110,8 +112,11 @@ def _names(hass: HomeAssistant, entry: HecsConfigEntry) -> Iterator[str]:
     yield from _typed(dict(entry.options))
     for link in entry.options.get(CONF_LINKS) or ():
         for key, value in link.items():
-            if isinstance(value, str) and key not in ("driver", "model"):
-                yield value  # its address, serial number, user name or password
+            # The password is never a word to mask: the links are redacted whole,
+            # and masking a short code like 1234 everywhere would show which
+            # number it is.
+            if isinstance(value, str) and key not in ("driver", "model", CONF_PASSWORD):
+                yield value  # its address, serial number or user name
     used = [dict(entry.options)]
     for part in entry.subentries.values():
         yield part.title
@@ -180,5 +185,6 @@ async def async_get_config_entry_diagnostics(
             "margin": hub.margin.dump(),
         },
         "history_hours": len(hub.ledger.rows),
+        "readings_refused": hub.guard.refused(),
     }
     return {key: mask.clean(value) for key, value in raw.items()}

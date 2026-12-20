@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The connection itself, and looking around on the network."""
 
 from __future__ import annotations

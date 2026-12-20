@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Things that turn on and off."""
 
 from __future__ import annotations

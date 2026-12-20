@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Sungrow SH hybrid inverters.
 
 Where the facts come from:

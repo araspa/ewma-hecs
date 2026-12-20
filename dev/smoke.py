@@ -1,6 +1,7 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Plays a real house through its worst half hour and checks what HECS does.
 
-python dev/smoke.py          everything, about 40 minutes
+python dev/smoke.py          everything, about an hour
 python dev/smoke.py battery  only the checks whose name contains "battery"
 
 It starts its own Home Assistant on port 8198 with the simulated house. Run it when
@@ -16,17 +17,42 @@ import shutil
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiohttp
-from demo import RESTART, ROOT, Api, add_hecs, prepare, start, stop, sunniest
+from demo import (
+    DEMAND,
+    EXPORT_LIMIT,
+    EXPORT_LIMIT_W,
+    RESTART,
+    ROOT,
+    WARNINGS_TEXT,
+    Api,
+    add_hecs,
+    prepare,
+    start,
+    stop,
+    sunniest,
+)
 
 PORT = 8198
 ENTRY = "demo0hecs"
 MODE = "select.sim_storage_control_mode"
 DEAR = 0.9  # dollars per kWh, above every rate in hecs_settings.json
 PARTS = {"car": "demo00", "pool": "demo01", "water": "demo02", "ac": "demo03"}
+STORM = "Severe Thunderstorm Warning for the demo district"
+PAUSED = "Paused: this half hour is close to the month's highest"
+# Held under the limit: right in the demand window only while the room left in
+# the half hour is less than the car's least charge.
+NEAR_LIMIT = (
+    "Paused: the house is near its power limit",
+    "Waiting: the house is near its power limit",
+)
+# The demo car's least charge: 6 A at 230 V on one phase (hecs_settings.json).
+CAR_MIN_KW = 6 * 230 / 1000
 
 type Check = Callable[["Smoke"], Awaitable[None]]
 
@@ -68,11 +94,17 @@ class Smoke:
     async def state(self, name: str) -> str:
         """State of an entity id, or of one of HECS's own keys."""
         entity_id = name if "." in name else self.ids[name]
-        return (await self.api.call("GET", f"/api/states/{entity_id}"))["state"]
+        return str((await self.api.call("GET", f"/api/states/{entity_id}"))["state"])
 
     async def number(self, name: str) -> float:
         """The same as a number."""
         return float(await self.state(name))
+
+    async def attr(self, name: str, key: str) -> Any:
+        """One attribute of an entity id, or of one of HECS's own keys."""
+        entity_id = name if "." in name else self.ids[name]
+        found = await self.api.call("GET", f"/api/states/{entity_id}")
+        return found["attributes"].get(key)
 
     async def act(self, action: str, **data: Any) -> None:
         """Run an action."""
@@ -134,6 +166,45 @@ class Smoke:
                 break
             await asyncio.sleep(1)
         await self.learn_names()
+
+    async def reconfigure(self, **changes: Any) -> dict[str, Any]:
+        """Change HECS's settings with Home Assistant stopped, then start it again.
+
+        None takes a setting away. A dict for "plan" changes only the plan's keys it
+        names. Gives back the settings as they were, to put them back after.
+        """
+        assert self.process is not None
+        await stop(self.process)
+        path = self.config / ".storage" / "core.config_entries"
+        stored = json.loads(path.read_text())
+        entry = next(e for e in stored["data"]["entries"] if e["entry_id"] == ENTRY)
+        options = entry["options"]
+        before: dict[str, Any] = json.loads(json.dumps(options))
+        for key, value in changes.items():
+            target, items = (
+                (options["plan"], value.items())
+                if key == "plan"
+                else (options, [(key, value)])
+            )
+            for name, wanted in items:
+                if wanted is None:
+                    target.pop(name, None)
+                else:
+                    target[name] = wanted
+        path.write_text(json.dumps(stored, indent=2))
+        await self.boot()
+        return before
+
+    def car(self) -> str:
+        """The key HECS gives the car, as in `<car>_car_mode`."""
+        return next(
+            k.removesuffix("_car_mode") for k in self.ids if k.endswith("_car_mode")
+        )
+
+    async def local_hour(self) -> int:
+        """The hour on Home Assistant's own clock, which is the simulated city's."""
+        zone = (await self.api.call("GET", "/api/config"))["time_zone"]
+        return datetime.now(ZoneInfo(zone)).hour
 
 
 async def check_watch_only(s: Smoke) -> None:
@@ -328,6 +399,196 @@ async def check_answers(s: Smoke) -> None:
     print(f"    best time {best}\n    what if {gain}")
 
 
+async def check_self_test_refused_in_watch_only(s: Smoke) -> None:
+    """Watch only refuses the battery test and leaves the battery alone."""
+    await s.reconfigure(watch_only=True)
+    before = await s.state("control_test")
+    press = {"entity_id": s.ids["test_control"]}
+    refused = ""
+    try:
+        await s.ws("call_service", domain="button", service="press", service_data=press)
+    except RuntimeError as err:
+        refused = str(err)
+    assert "watch only" in refused, refused or "the test was not refused"
+    for _ in range(10):
+        assert await s.state(MODE) == "auto", "Watch only touched the battery"
+        await asyncio.sleep(3)
+    assert await s.state("control_test") == before
+    print("    refused, and the battery was left alone")
+    await s.reconfigure(watch_only=None)
+    await s.act("switch.turn_on", entity_id=s.ids["control"])
+
+
+async def check_battery_goal(s: Smoke) -> None:
+    """A daily goal is planned for and said, and 0 takes it away."""
+    await s.act("number.set_value", entity_id=s.ids["battery_goal"], value=80)
+    await s.act("time.set_value", entity_id=s.ids["battery_goal_by"], time="17:00:00")
+
+    async def planned() -> bool:
+        said = await s.state("battery_goal_status")
+        return said.startswith(("On track: 80%", "Out of reach"))
+
+    await s.until("the goal is in the plan", planned, 5)
+    print(f"    {await s.state('battery_goal_status')}")
+    await s.act("number.set_value", entity_id=s.ids["battery_goal"], value=0)
+
+    async def gone() -> bool:
+        return await s.state("battery_goal_status") == "No goal"
+
+    await s.until("no goal once it is 0", gone, 5)
+
+
+async def check_demand_guard(s: Smoke) -> None:
+    """In the demand window, Charge now charges and a car on cheap power waits."""
+    hour = await s.local_hour()
+    window = {
+        **DEMAND,
+        "demand_start": f"{max(hour - 1, 0):02d}:00",
+        "demand_end": f"{min(hour + 2, 23):02d}:59",
+        "demand_days": "all",
+        "demand_keep_under": 0.5,
+    }
+    await s.reconfigure(plan=window)
+    try:
+        for key in ("demand_peak", "demand_cost"):
+            assert await s.state(key) not in ("unknown", "unavailable"), key
+        car = s.car()
+        mode = await s.state(f"{car}_car_mode")
+        await s.sim(cloud=1, dark=True, soc=85, car_soc=40, plugged=True)
+        await s.act("hecs.set_event", price=0, hours=2)  # cheap enough to charge
+        select = s.ids[f"{car}_car_mode"]
+        await s.act("select.select_option", entity_id=select, option="now")
+
+        now_seen: list[str] = []
+
+        async def charging() -> bool:
+            power = await s.number("sensor.sim_car_power")
+            now_seen[:] = [
+                f"car: {await s.state(f'{car}_car_status')}, {power:.0f} W",
+                f"grid {await s.number('sensor.sim_grid_power'):.0f} W",
+                f"battery {await s.number('sensor.sim_battery_power'):.0f} W",
+                f"house {await s.number('sensor.sim_house_power'):.0f} W",
+                f"{await s.state(MODE)}",
+                f"room {await s.attr('demand_peak', 'room_kw')} kW",
+            ]
+            return power > 6000
+
+        # Charge now pushes this half hour over the limit, so the guard wakes.
+        # An earlier check may leave the car fuller: a drop of more than 15
+        # points is doubted for 5 minutes before it is believed, so wait 8.
+        try:
+            await s.until("Charge now charges, also in the window", charging, 8)
+        except AssertionError as err:
+            raise AssertionError(f"{err} [{'; '.join(now_seen)}]") from None
+        await s.act("select.select_option", entity_id=select, option="cheap")
+
+        seen: list[str] = []
+
+        async def waits() -> bool:
+            status = await s.state(f"{car}_car_status")
+            power = await s.number("sensor.sim_car_power")
+            grid = await s.number("sensor.sim_grid_power")
+            battery = await s.number("sensor.sim_battery_power")
+            room = await s.attr("demand_peak", "room_kw")
+            seen[:] = [
+                f"car: {status}, {power:.0f} W",
+                f"grid {grid:.0f} W, battery {battery:.0f} W, {await s.state(MODE)}",
+                f"month's peak {await s.state('demand_peak')} kW, room {room} kW",
+            ]
+            if power >= 100:
+                return False
+            if status == PAUSED:
+                return True
+            # Kept under the limit is right only when the car truly does not fit:
+            # the home battery's own output is not taken off the room here.
+            tight = room is not None and float(room) < CAR_MIN_KW
+            return status in NEAR_LIMIT and tight
+
+        # Paused by the guard, or, once a new half hour starts, kept under the
+        # limit because less room is left than the car's least charge.
+        try:
+            await s.until("on cheap power the car stops and waits", waits, 5)
+        except AssertionError as err:
+            raise AssertionError(f"{err} [{'; '.join(seen)}]") from None
+        await s.act("select.select_option", entity_id=select, option=mode)
+    finally:
+        await s.act("hecs.clear_events")  # the free power must not reach later checks
+        await s.reconfigure(plan=dict.fromkeys(DEMAND))
+
+
+async def check_negative_price(s: Smoke) -> None:
+    """Selling at a loss sets the export limit to 0, and it comes back after."""
+    await s.sim(cloud=1, soc=50)  # the battery takes all the sun, so nothing is sold
+    before = await s.reconfigure(plan={"export_rate": -0.05})
+    try:
+
+        async def stopped() -> bool:
+            limit = await s.number(EXPORT_LIMIT)
+            return limit == 0 and await s.state("selling_stopped") == "on"
+
+        await s.until("the export limit is 0 and tested", stopped, 6)
+    finally:
+        await s.reconfigure(plan={"export_rate": before["plan"]["export_rate"]})
+
+    async def back() -> bool:
+        return await s.number(EXPORT_LIMIT) == EXPORT_LIMIT_W
+
+    await s.until("the owner's export limit is back", back, 5)
+    assert await s.state("selling_stopped") == "off"
+
+
+async def check_always_on(s: Smoke) -> None:
+    """The always-on use is unknown until three nights are measured, then watts."""
+    said = await s.state("always_on")
+    assert said == "unknown" or said.replace(".", "", 1).isdigit(), said
+    print(f"    always-on use: {said}")
+
+
+async def check_storm_watch(s: Smoke) -> None:
+    """A storm warning fills the battery to the storm reserve and says why.
+
+    Last on purpose: the watch stays on for an hour after the warning ends.
+    """
+    await s.sim(cloud=1, soc=50)
+    await s.act("input_text.set_value", entity_id=WARNINGS_TEXT, value=STORM)
+
+    async def watching() -> bool:
+        return await s.state("storm_watch") == "on"
+
+    await s.until("the storm watch is on", watching, 2)
+    await s.mode_is("charge_from_grid", 8)
+    why = await s.state("why")
+    assert "Storm reserve" in why, why
+    await s.act("input_text.set_value", entity_id=WARNINGS_TEXT, value="none")
+    # Above the reserve it stops buying. The watch stays on for an hour, so the
+    # plan may still hold the battery (block_discharging) to keep it over the
+    # reserve. A hold may still take spare sun, but nothing bought goes into the
+    # battery, and the storm is no longer the reason.
+    await s.sim(soc=85)
+    storm_seen: list[str] = []
+
+    async def stopped_buying() -> bool:
+        mode = await s.state(MODE)
+        why = await s.state("why")
+        battery = await s.number("sensor.sim_battery_power")
+        sun = await s.number("sensor.sim_solar_power")
+        house = await s.number("sensor.sim_house_power")
+        storm_seen[:] = [mode, why, f"battery {battery:.0f} W, sun {sun:.0f} W"]
+        if "storm" in why.lower():
+            return False
+        if mode == "auto":
+            return True
+        sun_only = battery <= max(sun - house, 0.0) + 200
+        return mode == "block_discharging" and sun_only
+
+    try:
+        await s.until(
+            "above the reserve it stops buying from the grid", stopped_buying, 8
+        )
+    except AssertionError as err:
+        raise AssertionError(f"{err} [{'; '.join(storm_seen)}]") from None
+
+
 def complaints(log: Path) -> list[str]:
     """What HECS or Home Assistant grumbled about."""
     skip = ("not been tested", "zlib_ng", "mutagen", "pre-release")
@@ -353,10 +614,12 @@ async def prepare_house(config: Path) -> None:
             body = {"handler": "sim_house", "show_advanced_options": False}
             await api.call("POST", "/api/config/config_entries/flow", body)
             await api.call("POST", "/api/services/sim_house/seed_history", {"days": 40})
+            await api.owner_limit()
             await asyncio.sleep(15)  # settings are saved with a delay
     finally:
         await stop(process)
-    add_hecs(config, ROOT / "dev" / "hecs_settings.json")
+    # No demand charge here: check_demand_guard adds one around the time it runs.
+    add_hecs(config, ROOT / "dev" / "hecs_settings.json", demand=False)
 
 
 async def main() -> int:

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The wizard, the settings menu and the forms for cars, loads and plans.
 
 Every page a test sees is also checked against the English texts: each field, error and
@@ -1226,5 +1227,5 @@ def test_every_template_has_words() -> None:
     """Each ready-made plan can be chosen by name."""
     from custom_components.hecs.plans import TEMPLATES  # noqa: PLC0415
 
-    known = {*TEMPLATES, "current", "bill"}
+    known = {*TEMPLATES, "current", "bill", "find"}  # v2 Y2: find my plan
     assert known == set(EN["selector"]["template"]["options"])

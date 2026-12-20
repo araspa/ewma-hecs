@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Money: what it cost, what it would have cost, and which plan is cheapest."""
 
 from __future__ import annotations

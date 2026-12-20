@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Puts ways of planning the battery through the same weeks and counts the money.
 
 python dev/backtest.py               every house, 45 days each

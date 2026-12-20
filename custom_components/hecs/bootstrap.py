@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Learn from the past on day one, using Home Assistant's own statistics."""
 
 from __future__ import annotations

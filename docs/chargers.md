@@ -33,6 +33,21 @@ If you give neither a switch nor both actions, HECS only watches the car.
 Charger and car are often two integrations. Mix them freely: the switch and amps from the
 charger, the battery level and location from the car.
 
+### More settings for a car
+
+These are on the car's settings page too. Each one is optional.
+
+| Setting | Meaning |
+| --- | --- |
+| **Fill from the grid up to** | Bought power stops at this level. Spare sun carries on to the target. Leave it at 100 % to use one limit. On the dashboard it is the **Grid limit** number. |
+| **Start on spare sun when it covers** | At 100 % the car waits until spare sun can run it alone. At 50 % it starts when the sun covers half of its lowest charge speed and the grid gives the rest. |
+| **Be ready for when it usually leaves** | Off at first. HECS learns when the car leaves on each day of the week and has it charged 15 minutes before. Until it knows a day, it uses the ready-by time. See [how it learns](how-it-learns.md#when-the-car-leaves). |
+| **The car's own charge limit** | For a car that stops itself at its own limit. While the car is plugged in at home and HECS looks after it, HECS raises that limit to your target, and puts your value back when the car is unplugged or leaves. |
+| **The car's timer: start** and **end** | For a car that cannot be started and stopped from Home Assistant. HECS writes the cheap time it booked into the car's own timer. Choose both or neither. It only writes while the car is plugged in and not charging. |
+
+**Last charge** shows the last session: how much came from the sun, the battery and the grid,
+what it cost, and the price per kWh.
+
 ## Charging modes
 
 Each car gets its own **Mode**, **Target** and **Ready by**.

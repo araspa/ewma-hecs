@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The outside forecast only counts once it has been the better one."""
 
 from __future__ import annotations

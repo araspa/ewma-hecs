@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Registers of one pretend inverter of every make, with made up serial numbers."""
 
 from __future__ import annotations

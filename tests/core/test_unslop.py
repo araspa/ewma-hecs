@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What people read follows the Unslop copy rules that apply to HECS.
 
 The rules come from unslop by Damir Sokolovsky (https://github.com/heydamir/unslop),

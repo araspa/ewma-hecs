@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Draws the logo, the icons and the diagrams.
 
     python scripts/make_images.py

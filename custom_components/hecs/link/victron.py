@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Victron systems with a GX device, such as a Cerbo GX.
 
 Where the facts come from:

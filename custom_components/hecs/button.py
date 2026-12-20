@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Buttons for doing something right now."""
 
 from __future__ import annotations
@@ -38,6 +39,38 @@ BUTTONS: tuple[HecsButton, ...] = (
         when=lambda h: h.has_battery and h.inverter.can(CHARGE),
     ),
     HecsButton(key="replan", press=_replan, entity_category=EntityCategory.DIAGNOSTIC),
+    # v2 X1
+    HecsButton(
+        key="test_control",
+        press=lambda h, _p: h.guard.async_test(),
+        when=lambda h: h.has_battery,
+    ),
+    HecsButton(
+        key="stop_test",
+        press=lambda h, _p: h.guard.async_stop_test(),
+        when=lambda h: h.has_battery,
+    ),
+    HecsButton(
+        key="take_back",
+        press=lambda h, _p: h.guard.async_take_back(),
+        when=lambda h: h.has_battery,
+    ),
+    HecsButton(
+        key="try_control",
+        press=lambda h, _p: h.guard.async_try(),
+        when=lambda h: h.has_battery,
+    ),
+    HecsButton(
+        key="end_trial",
+        press=lambda h, _p: h.guard.async_end_trial(),
+        when=lambda h: h.has_battery,
+    ),
+    # v2 N: only notifies, so it works in Watch only and changes nothing.
+    HecsButton(
+        key="send_test_alert",
+        press=lambda h, _p: h.push.async_test(),
+        entity_category=EntityCategory.CONFIG,
+    ),
 )
 RUN_NOW = HecsButton(key="run_now", press=lambda h, p: h.async_run_load(p, None))
 CHARGE_NOW = HecsButton(

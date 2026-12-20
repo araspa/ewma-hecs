@@ -57,6 +57,22 @@ You can see it all in the attributes of the **Solar forecast today** sensor: for
 says, its correction and how many days it has been scored. **Solar forecast error** shows how far off the
 mix has been.
 
+### How much to trust the sun
+
+A forecast gives a middle figure and a poor-day figure. HECS does not plan on either one alone.
+It plans on a blend, tuned each night so that the real sun beats it on about four days in five.
+**Solar forecast hit rate** shows how often that happened over the last 30 days. See
+[How it learns](how-it-learns.md#how-careful-to-be-with-the-sun).
+
+### Sun the selling limit throws away
+
+If your grid connection has a selling limit, a sunny day can make more than the house, the
+battery and the grid can take. The rest is lost. The plan knows this, so it keeps room in the
+battery for that sun and counts it as free.
+
+**Sun lost to the selling limit today** shows the kWh the plan expects to lose today. Its
+attributes give tomorrow's figure and the hours when it happens. It needs solar and a battery.
+
 ## If there is no forecast
 
 If every forecast fails or is turned off, HECS uses what your panels made at each hour over the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Actions for scripts, automations and voice."""
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
 from .core.savings import what_if
-from .dashboard import build, control_card
+from .dashboard import build, build_cars, control_card
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -52,9 +53,12 @@ _CAR_TARGET = vol.All(_NUMBER, vol.Range(min=20, max=100))
 _KW = vol.All(_NUMBER, vol.Range(min=0.05, max=50))
 _DAYS = vol.All(vol.Coerce(int), vol.Range(min=7, max=365))
 
+DASHBOARD = vol.Schema(
+    {vol.Optional("view", default="energy"): vol.In(["energy", "cars"])}
+)
 SET_EVENT = vol.Schema(
     {
-        vol.Required("price"): _NUMBER,
+        vol.Required("price"): vol.All(_NUMBER, vol.Range(min=-5, max=50)),  # $/kWh
         vol.Optional("start"): cv.datetime,
         vol.Optional("end"): cv.datetime,
         vol.Optional("hours"): _HOURS,
@@ -87,6 +91,7 @@ CHARGE_BATTERY = vol.Schema(
         vol.Optional("target", default=100): _PERCENT,
         vol.Optional("power"): _KW,
         vol.Optional("hours", default=12): _HOURS,
+        vol.Optional("by"): cv.datetime,  # v2 X2: a goal for later, not a charge now
     }
 )
 COMPARE = vol.Schema({vol.Optional("days", default=30): _DAYS})
@@ -184,9 +189,23 @@ async def _charge_car(call: ServiceCall) -> None:
 
 
 async def _charge_battery(call: ServiceCall) -> None:
+    if "by" in call.data:  # v2 X2
+        _battery_goal(call)
+        return
     await _hub(call.hass).async_charge_battery(
         call.data["target"], call.data.get("power"), call.data["hours"]
     )
+
+
+def _battery_goal(call: ServiceCall) -> None:
+    """Be at least this full by a set time, buying only if the plan has to."""
+    hub = _hub(call.hass)
+    if not hub.has_battery:
+        raise ServiceValidationError("There is no home battery to set a goal for")
+    when = _when(call.data["by"])
+    if when <= dt_util.now():
+        raise ServiceValidationError("The goal time has to be after now")
+    hub.foresight.set_once(call.data["target"], when)
 
 
 async def _clear_events(call: ServiceCall) -> None:
@@ -223,7 +242,9 @@ async def _compare(call: ServiceCall) -> ServiceResponse:
 
 
 async def _dashboard(call: ServiceCall) -> ServiceResponse:
-    return {"yaml": yaml_util.dump(build(_hub(call.hass)))}
+    hub = _hub(call.hass)
+    view = build_cars(hub) if call.data.get("view") == "cars" else build(hub)
+    return {"yaml": yaml_util.dump(view)}
 
 
 async def _control_card(call: ServiceCall) -> ServiceResponse:
@@ -249,6 +270,6 @@ def async_register(hass: HomeAssistant) -> None:
     add(DOMAIN, "charge_battery", _charge_battery, CHARGE_BATTERY)
     add(DOMAIN, "back_to_auto", _back_to_auto, EMPTY)
     add(DOMAIN, "compare_plans", _compare, COMPARE, supports_response=only)
-    add(DOMAIN, "get_dashboard", _dashboard, EMPTY, supports_response=only)
+    add(DOMAIN, "get_dashboard", _dashboard, DASHBOARD, supports_response=only)
     add(DOMAIN, "get_control_card", _control_card, EMPTY, supports_response=only)
     add(DOMAIN, "get_report", _report, EMPTY, supports_response=only)

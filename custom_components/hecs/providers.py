@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fetches solar and weather forecasts and turns them into half-hour slots."""
 
 from __future__ import annotations

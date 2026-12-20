@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The first start, in a house that already has history in the recorder."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Looks for personal details in the files and in every commit.
 
 It knows the shape of things, not the things themselves: private network addresses,

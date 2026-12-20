@@ -24,6 +24,24 @@
         "state": {
           "on": "mdi:speedometer-slow"
         }
+      },
+      "stepped_aside": {
+        "default": "mdi:account-eye",
+        "state": {
+          "on": "mdi:account-alert"
+        }
+      },
+      "selling_stopped": {
+        "default": "mdi:transmission-tower-export",
+        "state": {
+          "on": "mdi:transmission-tower-off"
+        }
+      },
+      "storm_watch": {
+        "default": "mdi:weather-cloudy",
+        "state": {
+          "on": "mdi:weather-lightning"
+        }
       }
     },
     "button": {
@@ -41,6 +59,24 @@
       },
       "run_now": {
         "default": "mdi:play"
+      },
+      "test_control": {
+        "default": "mdi:battery-sync"
+      },
+      "stop_test": {
+        "default": "mdi:stop"
+      },
+      "take_back": {
+        "default": "mdi:hand-back-right"
+      },
+      "try_control": {
+        "default": "mdi:timer-play"
+      },
+      "end_trial": {
+        "default": "mdi:timer-stop"
+      },
+      "send_test_alert": {
+        "default": "mdi:message-badge-outline"
       }
     },
     "image": {
@@ -57,6 +93,12 @@
       },
       "storm_reserve": {
         "default": "mdi:weather-lightning"
+      },
+      "grid_limit": {
+        "default": "mdi:transmission-tower"
+      },
+      "battery_goal": {
+        "default": "mdi:battery-high"
       }
     },
     "select": {
@@ -270,6 +312,45 @@
           "ready": "mdi:check-decagram",
           "control": "mdi:robot"
         }
+      },
+      "last_charge": {
+        "default": "mdi:ev-station"
+      },
+      "control_test": {
+        "default": "mdi:battery-check"
+      },
+      "trial_ends": {
+        "default": "mdi:timer-sand"
+      },
+      "always_on": {
+        "default": "mdi:power-plug-outline"
+      },
+      "top_saving": {
+        "default": "mdi:piggy-bank-outline"
+      },
+      "replay_saving": {
+        "default": "mdi:history"
+      },
+      "charge_slowdown": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "battery_goal_status": {
+        "default": "mdi:battery-check-outline"
+      },
+      "stored_value": {
+        "default": "mdi:cash-plus"
+      },
+      "sun_lost_today": {
+        "default": "mdi:solar-power-variant-outline"
+      },
+      "demand_peak": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "demand_cost": {
+        "default": "mdi:cash-clock"
+      },
+      "solar_caution": {
+        "default": "mdi:weather-partly-cloudy"
       }
     },
     "switch": {
@@ -289,6 +370,9 @@
     "time": {
       "ready_by": {
         "default": "mdi:clock-check-outline"
+      },
+      "battery_goal_by": {
+        "default": "mdi:battery-clock-outline"
       }
     }
   },

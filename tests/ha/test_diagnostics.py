@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Diagnostics are posted in public, so nothing personal may be in them."""
 
 from __future__ import annotations
@@ -108,6 +109,19 @@ async def test_direct_connections_are_hidden_completely(
     _, text = await report(hass, house)
     for secret in ("echidna", "SN1234", "kookaburra", "correct horse", "sunspec"):
         assert secret not in text, secret
+
+
+async def test_a_short_code_is_not_given_away_by_masking(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A numeric unlock code masked everywhere would show which number it is."""
+    entry = await house.start()
+    link = {"driver": "solax", "host": "inverter-echidna.lan", "password": "2014"}
+    object.__setattr__(entry, "options", {**entry.options, "links": [link]})
+    house.hub.data.why = "Charged 2014 Wh since noon"
+    _, text = await report(hass, house)
+    assert "Charged 2014 Wh" in text  # an ordinary number, nothing points at it
+    assert "echidna" not in text
 
 
 def test_masking() -> None:

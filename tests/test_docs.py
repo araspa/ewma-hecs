@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The guides must use the names that people see on the screen."""
 
 from __future__ import annotations

@@ -2,6 +2,122 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.0.0
+
+HECS checks that it can steer your battery before it does, and plans with more of what a bill
+really charges.
+
+### Safety
+
+- **A battery test.** **Test the battery control** asks the battery to hold, charge and sell for
+  two minutes each, checks each step on the meters, and puts everything back. It is refused in
+  **Watch only**. **Health** says so while **Control** is on and the test has never passed.
+- **Try control for 24 hours.** One day of **Control**, then it turns off by itself. It runs the
+  test first if needed. **End the trial now** stops it early.
+- **A new set-up needs a new test.** Change the inverter, its connection or the battery meters
+  after the test passed, and HECS asks for the test again.
+- **HECS steps aside when something else steers the battery.** Ten minutes of charging or selling
+  it did not ask for, or three ignored orders in a day, and it only watches for a day. **Take
+  control back** puts it in charge again.
+- **Storm watch.** HECS can read your weather warnings and wind forecast itself, and keep the
+  storm reserve while a storm, lightning, hail or strong wind is near.
+- **No selling below zero.** With an inverter setting that limits selling, HECS sets it to 0 while
+  the selling price is below zero, checks on the meter within 2 minutes that it worked, and puts
+  your own limit back afterwards.
+- A battery level or temperature that stops changing for 6 hours, and a price that is out of
+  date, are no longer acted on.
+- A house that had **Control** on before the test existed is not stopped after the update. It
+  gets one note asking for a test. This note has not been checked on a real house yet.
+- A security review found no serious problem. Small fixes from it: a bug report no longer hides
+  every copy of a short inverter code (which would have shown what the code is), Assist questions
+  and **Set a price event** refuse impossible numbers, and a plan lookup stops reading an answer
+  bigger than 32 MB. The privacy page now says that Modbus on your home network is not encrypted.
+
+### Money
+
+- **Find my plan (Australia).** Pick your retailer and postcode and HECS fills in the prices from
+  the plans retailers must publish. The postcode never leaves your house. WA and the NT are not
+  in the published plans.
+- **Demand charges.** HECS tracks the highest half hour of the month in your window, plans the
+  battery against a new high, and pauses cars and flexible loads near one. The planner can only
+  choose inverter modes, so the battery covers whole half hours or none.
+- **Value of a stored kWh**, **Sun lost to the selling limit today** and the **Demand charge
+  this month** sensors.
+
+### Battery
+
+- **A battery goal.** "At least 80 % by 17:00" every day, or once with the new `by` field of
+  `hecs.charge_battery`. **Battery goal status** says whether it is on track.
+- **Charging slows near full.** HECS learns where your battery slows down and plans with it.
+- **How careful to be with the sun** now tunes itself from how often the forecast was right.
+
+### Cars
+
+- **Fill from the grid up to**: cheap grid power fills only to this level, and spare sun does the
+  rest.
+- **Be ready for when it usually leaves**: HECS learns the usual leaving time.
+- **The car's own charge limit** can be raised to your target while the car is plugged in at
+  home, and is put back when it is unplugged or leaves, even if the car or the limit is later
+  taken out of the settings.
+- **Start on spare sun when it covers** a share you choose, from all sun to half.
+- **The car's timer**: for a car HECS cannot start and stop, it writes the cheap time it booked
+  into the car's own timer.
+- **Last charge** shows each session: how much came from sun, battery and grid, and the cost.
+- **A Cars page**: ask `hecs.get_dashboard` for the `cars` view. Pick each car's mode on its
+  tile, or set every car at once with the **All cars** buttons (Charge now asks first). Each
+  car has a 12 hour graph of its level and power, and the page names who gets the spare sun
+  first.
+
+### Loads
+
+- Flexible loads pause near a new demand peak. Air conditioning, **Run now** and anything you
+  switched by hand never pause.
+- **Extra heat on spare sun**: a hot water system or thermostat is set a little hotter while
+  the sun is spare, and put back after.
+- **Pool water temperature**: warm water gets more filtering minutes than cold.
+
+### Alerts
+
+- **Topics and quiet hours.** Choose safety, money, battery, cars, loads, reports and advice.
+  Messages in quiet hours wait and arrive as one. Urgent ones, such as HECS stepping aside or a
+  storm watch, do not wait.
+- **Send a test alert**, an **Evening report** at a time you choose, and at most one tip a week.
+- A message is taken away again when the thing it was about is over.
+- A house set up before topics existed keeps hearing what it heard before.
+
+### Setup
+
+- New wizard steps for storm watch, the selling limit, topics and quiet hours. Anything you skip
+  can be set later under **Configure**.
+- The built-in dashboard and control card have a **Safety** part and tiles for the new sensors.
+  Each only shows while it has something to say.
+
+### Insight
+
+- **Always-on use**: what the house draws when nothing is running.
+- **Top saving**: the one change worth most to you, once there are 28 days to judge.
+- **What the plan would have saved**: a weekly replay of the last 28 days with hindsight.
+- **Solar forecast hit rate.**
+
+### Fixes
+
+- A saved file with a part of the wrong shape (cars, loads, load care, appliances or the
+  car-limit list) no longer stops HECS from starting: that part starts empty.
+- The home battery no longer empties into a car charging on cheap power, in its booked time or
+  on Charge now. It holds as soon as the car draws power, also after the car pauses, and runs
+  the house again when the car stops. A car that was asked to start but does not charge keeps
+  nothing from the house. While the battery holds, the house runs on the grid, so the car's
+  charge rate, Charge now included, leaves room for the house under the main breaker. Inside a
+  demand window the battery still runs the house, and a car charges no faster than the room
+  left on the grid: what the battery gives the cars beyond the rest of the house is not room
+  for any car. HECS does not hold the battery there, so it may still cover part of the car.
+  It needs battery control: in Watch only, or with no inverter connection, nothing changes.
+  This was in 1.5.0 too.
+
+### Licence
+
+- From 2.0.0 HECS is under the PolyForm Noncommercial 1.0.0 licence: free for homes and personal use; companies and paid use need permission. Versions up to 1.5.0 stay MIT. See NOTICE and AI_POLICY.md.
+
 ## 1.5.0
 
 You choose who gets the spare sun.

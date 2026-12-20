@@ -17,6 +17,11 @@ it learned and the history.
 A power history says a lot about people: when they wake up, when they are away. Treat your backups
 like a diary.
 
+A direct connection talks to the inverter over your home network the way the inverter expects,
+which for Modbus means without encryption. The access code for a SolaX inverter crosses the network
+as it is; a Huawei password does not (only a check value of it does). That is fine on your own
+network. Do not open the inverter's port to the internet, and keep guests on a separate Wi-Fi.
+
 ## What leaves your house
 
 **The weather and solar forecast.** HECS asks [Open-Meteo](https://open-meteo.com) for the weather.
@@ -46,7 +51,23 @@ sensor. If that assistant is a cloud service, it sees the answer.
 
 **Messages, only if you set them up.** They go through the notify service that you chose. Phone
 messages pass through the servers that Home Assistant's app uses, and a message can say things
-like *the car is not plugged in*.
+like *the car is not plugged in*. With nobody chosen, they stay in Home Assistant's own
+notifications.
+
+**Find my plan, only if you pick it (Australia).** HECS reads the plans that retailers must
+publish under the Consumer Data Right. The list of retailers comes from the Consumer Data Right
+register (`api.cdr.gov.au`). The plans come from the address the register gives for your
+retailer, which for most retailers is the Australian Energy Regulator's server
+(`cdr.energymadeeasy.gov.au`). Only `https` addresses are used. It asks for three things: the
+list of retailers, your retailer's list of plans (a long list comes in pages), and the one plan
+you picked. **Your
+postcode is never sent.** HECS downloads the retailer's whole list and looks for your postcode on
+your own computer. The requests carry no name, account or key, only a plain program name. Like
+any website, those servers can see your internet address. Nothing is fetched until you pick
+**Find my plan**.
+
+**Storm watch fetches nothing.** It reads the warning and weather entities you already have in
+Home Assistant.
 
 **The search for inverters does not leave your house.** It runs only when you press the button, and
 looks only at the home network that Home Assistant is on. It reads, changes nothing, and tries no
@@ -54,6 +75,10 @@ password that you did not type.
 
 **Everything else goes through integrations that you already have**, such as your car, your
 inverter or your power company. Their own privacy rules apply.
+
+**No telemetry.** HECS never reports how it is used, what you have or how it went. There is no
+crash reporting and no usage count. The only way anything about your house reaches the project is
+a report that you copy and post yourself.
 
 ## Posting a bug report
 

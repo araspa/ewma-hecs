@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Selects: what each car and load may do, and who is home."""
 
 from __future__ import annotations
@@ -29,7 +30,11 @@ async def async_setup_entry(
     """Add the selects."""
     hub = entry.runtime_data
     entities: list[Any] = [Household(hub, HOUSE)]
-    entities += [CarMode(hub, CAR_MODE, c) for c in hub.cars.values() if c.controllable]
+    entities += [
+        CarMode(hub, CAR_MODE, c)
+        for c in hub.cars.values()
+        if c.controllable or c.has_timer
+    ]
     entities += [
         LoadMode(hub, LOAD_MODE, x) for x in hub.loads.values() if x.controllable
     ]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Short ways to say what the tests do."""
 
 from __future__ import annotations

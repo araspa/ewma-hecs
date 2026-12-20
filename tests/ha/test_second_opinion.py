@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """An AI may say what it thinks. It is scored, and it never decides anything."""
 
 from __future__ import annotations

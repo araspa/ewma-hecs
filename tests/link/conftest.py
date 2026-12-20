@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Let these tests talk to the pretend inverters on this computer, and nothing else."""
 
 from __future__ import annotations

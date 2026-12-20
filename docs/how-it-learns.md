@@ -124,6 +124,57 @@ comes out while the level falls by at least a fifth. After seven deep, steady di
 agree, it trusts its own number and uses it. Until then it uses the label. The **Measured battery size** sensor
 says which.
 
+### How charging slows near full
+
+A battery takes less and less power as it fills. A plan that counts on full power up to 100 %
+promises more than the battery will take. So HECS learns the real curve, in steps of 5 %.
+
+It only believes a minute when the battery was clearly offered more than it took: the battery is
+charging, nothing holds it back on purpose, and the house sells power for that whole minute. What
+the battery took then is its limit at that level. Five such minutes set a step. A busy battery, a
+load that starts, or a level that jumps teaches nothing.
+
+The plan and the car both use the curve, so the car does not wait for spare sun that a full
+battery is no longer taking. **Charging slows from** shows the level where the battery first takes
+less than 90 % of its rating. It stays unknown until there is enough to say.
+
+### How careful to be with the sun
+
+A solar forecast gives a middle figure and a poor-day figure. Planning on the middle runs the
+battery flat on the days the sun falls short. Planning on the poor figure buys power that was
+not needed. So HECS plans on a blend of the two and tunes it each night.
+
+The aim is a figure that the real sun beats on about four days in five. A day that fell short
+moves the blend towards the poor figure. A day that beat it moves the blend back, a little at a
+time. Days when the panels were held back, for example by a selling limit, say nothing about the
+forecast and are skipped.
+
+**Solar forecast hit rate** shows how often the sun beat the figure over the last 30 days. It
+stays unknown for the first 7 days. Around 80 % is the aim. This needs solar.
+
+### When the car leaves
+
+If you turn on **Be ready for when it usually leaves** for a car, HECS learns when it drives off.
+It looks at departures between 04:00 and 14:00, one habit for each day of the week, and keeps the
+last 8 of each. After 3 on a weekday it knows that day, and has the car charged 15 minutes before.
+Until then it uses **Ready by**. The car's **Status** sensor shows `usual_leave` for each known day
+and `ready_by_used` for the time the plan uses now.
+
+Some cars stop reporting their level while they sleep. When the level is stuck or missing during
+a charge, HECS carries it on from the energy put in, and `level_estimated` says so. A sudden jump
+in the level is doubted for a while before it is believed.
+
+### Always-on use
+
+The lowest steady use in the small hours is the house doing nothing: fridges, standby, routers,
+a pool chlorinator. It runs every hour of the year, so it is often the biggest single cost, and a
+rise is an early sign of a fault.
+
+HECS takes the lowest steady use between 01:00 and 05:00 each night. **Always-on use** is the
+typical value over the last 7 nights, in watts. Its attributes give the kWh and the cost for a
+year. It stays unknown until three nights have been seen. If the last week is at least 20 % and
+30 W above the three weeks before, HECS can tell you once, if you chose that alert.
+
 ## How it plans
 
 Every five minutes HECS cuts the next 36 hours into half hours. For each one it knows the price,

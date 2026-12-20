@@ -124,6 +124,62 @@ alarm, the sensor is stuck: fix it, or take it out of **Your house** in the sett
 The switch or charger did not answer. Reload its integration. Batteries in a remote switch run
 flat, and Wi-Fi plugs fall off at the far end of a garden.
 
+### The battery control has not been tested
+
+**Control** is on and the battery control has not passed a test. Press **Test the battery
+control** on the HECS device when it suits you. After dark is best. See
+[the battery test](safety.md#the-battery-test).
+
+### Something else charged the battery, or the battery did not follow HECS
+
+HECS has stepped aside. Something else steered the battery for ten minutes, or the battery
+ignored HECS three times in a day. HECS only watches for a day, then tries again.
+
+1. Find what else steers the battery: the inverter's own timers, its app, Amber SmartShift, or an
+   automation of your own. Turn it off, or set HECS to **Watch only**.
+2. Press **Take control back** when it is gone. HECS then believes you for a week.
+
+See [when something else steers the battery](safety.md#when-something-else-steers-the-battery).
+
+### The export limit did not stop the selling
+
+HECS set the export limit to zero while the selling price was below zero, and the meter still saw
+power going out. It put your limit back and does not try again until the next day. The same goes
+for *The export limit kept going back to its old value*. Check the setting you picked under
+**Setting that limits selling**. See [export limits](inverters.md#export-limits).
+
+*HECS was stopping the selling when it restarted and lost your export limit* means just that.
+Open the inverter's setting and check that it is not still at zero.
+
+### The battery level has not reported for ... hours
+
+The battery level is read but has not changed for six hours, so HECS does not act on it. The same
+goes for the indoor temperature. A power meter that stops for some minutes shows the same kind of
+line. Reload the integration behind the sensor.
+
+### The price is out of date
+
+The live price stopped coming, so HECS does not act on an old one. Look at the price integration.
+*There is no live price, so the fallback is used* means the feed never gave a price for now, and
+HECS uses the prices you typed.
+
+### The demand charge settings do not make sense
+
+Something in the demand charge part of your plan cannot be used. HECS does not track the charge
+until you fix it under **Configure > Power plan and prices**. See [demand charges](power-plans.md#demand-charges).
+
+### The battery test failed
+
+**Battery control test** says *Failed: the battery did not charge when asked*, or hold or sell.
+The order went out and the battery did not do it.
+
+- Check the inverter's own timers and modes, as under
+  [The battery did not charge when asked](#the-battery-did-not-charge-when-asked).
+- *Could not be judged. Try again after dark* means the sun was charging the battery or running
+  the house. Run it again at night.
+- *The battery is full, so charging could not be tested* and *The battery is too low to test
+  selling* skip one step. The rest still counts.
+
 ## Messages while you set it up
 
 | Problem | Why |
@@ -133,6 +189,11 @@ flat, and Wi-Fi plugs fall off at the far end of a garden.
 | The price is too big or too small | Type it in dollars, pounds or euros, not in cents or pence: 0.32, not 32 |
 | Two periods start at the same time | Give each period its own start |
 | The actions are wrong | Each action needs an `action:` line. Copy one from **Developer tools > Actions**, in YAML mode. |
+| *Type a postcode of four digits* | **Find my plan** needs the postcode where the power is used |
+| *No plans found for this retailer and postcode* | Try another retailer, or type your prices yourself |
+| *The published plans could not be read just now* | The plan register did not answer. Try again later, or type your prices |
+| *HECS could not read this plan* | Pick another plan, or type your prices yourself |
+| *HECS is set to watch only, so it does not test the battery* | Turn **Watch only** off under **Your house** first |
 | HECS needs a way back | Every inverter that can be told to charge must also be told how to go back to normal |
 | The comfort limits are in the wrong order | Cooling: *cool to* must be below *too hot*. Heating: *heat to* must be above *too cold*. |
 

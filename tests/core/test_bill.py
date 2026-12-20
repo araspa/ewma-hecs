@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A bill is read for its prices, and nothing personal leaves the house."""
 
 from __future__ import annotations

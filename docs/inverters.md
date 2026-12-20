@@ -79,6 +79,13 @@ control a battery.
 - The power numbers only exist while their mode is selected. HECS picks the mode first and
   then waits up to 20 seconds for the number to appear.
 - Do not use time-of-use battery rules in the inverter's web page at the same time.
+- **Writes.** HECS writes only through the entities you picked, with the integration's own
+  actions. It changes the storage control mode, then the power. Each order is repeated about
+  every ten minutes, so a change made in the Fronius web page while HECS has an order out is
+  undone. Turn **Control** off before you change things there.
+- **Export limit.** To stop selling below zero, the export limit has to be turned on in the
+  inverter, at your normal value. HECS then changes only the number. It does not turn the limit
+  on or off. See [Export limits](#export-limits).
 
 ### Fronius, built-in integration
 
@@ -350,6 +357,36 @@ Writing registers is for people who are comfortable with it. A wrong number goes
 your inverter. Read one register first and check that it matches what the inverter's web page
 says.
 
+## Export limits
+
+HECS can stop the house selling while the selling price is below zero. See
+[Negative prices](safety.md#negative-prices). For that it needs one thing from your inverter's
+integration: the export limit as a **number** entity it can change. An `input_number` also works,
+if an automation of yours passes it on. HECS writes it with `set_value`, in whatever unit the
+entity uses, and reads it back to check.
+
+| Integration | Export limit as a number |
+| --- | --- |
+| Fronius Modbus (HACS) | Yes. The limit must be turned on in the inverter first |
+| SolaX Modbus (HACS) | Yes |
+| Sungrow SHx Modbus package | Yes |
+| GoodWe (built in) | Yes |
+| SolarEdge Modbus (HACS) | Yes, as the site limit, with power control turned on |
+| Fronius (built in) | No. It cannot write to the inverter |
+| Tesla Powerwall | No. Export is a choice of three, not a number |
+| Enphase Envoy | No |
+| Huawei Solar (HACS) | Not as a plain number. Use an `input_number` and your own automation |
+| Others | Look for a number entity named like export limit or feed-in limit |
+
+This list is from the integrations' own documentation. None of it has been checked on real
+hardware with HECS yet. Before you turn it on, change the number by hand and watch the inverter
+obey it.
+
+- Some inverters cannot go all the way to 0. If the value read back is 5 % or less of your own
+  value, HECS counts it as 0.
+- If the inverter keeps putting the old value back, HECS gives up, puts your value back and
+  **Health** says so.
+
 ## Test it safely
 
 Do this in daylight, while you are home and have half an hour.
@@ -366,6 +403,9 @@ Do this in daylight, while you are home and have half an hour.
 6. Press **Back to automatic**. The battery should return to normal.
 7. Look in your inverter's own app and check that everything is back as it was.
 8. If your inverter works, or does not, please open an issue and say so.
+
+**Test the battery control** on the HECS device does steps 4 to 6 for you, without **Control** on,
+at no more than 1 kW. Run it after dark. See [The battery test](safety.md#the-battery-test).
 
 ## Numbers the wizard needs
 

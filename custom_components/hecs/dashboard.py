@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Builds a ready-made dashboard from cards every Home Assistant has."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .const import CONF_POWER, CONF_SOC, DOMAIN
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -45,10 +46,50 @@ ONLY_WHEN_KNOWN = (
     "missed_saving",
     "last_run_cost",
     "last_run_energy",
+    "trial_ends",
+    "always_on",
+    "top_saving",
+    "replay_saving",
+    "charge_slowdown",
+    "stored_value",
+    "demand_peak",
+    "demand_cost",
+    "solar_caution",
+    "last_charge",
 )
 
+# Shown only while they are on. A quiet "off" takes room and says nothing.
+ONLY_WHEN_ON = ("stepped_aside", "storm_watch", "selling_stopped")
+
+# Shown only when there is some: no sun lost is the usual, good news.
+ONLY_WHEN_SOME = ("sun_lost_today",)
+
+# Buttons and rows that only make sense while another entity is in one state.
+# Each is (key, state) and all must hold. An entity the house lacks adds nothing.
+ONLY_WHILE: dict[str, tuple[tuple[str, str], ...]] = {
+    "take_back": (("stepped_aside", "on"),),
+    "stop_test": (("control_test", "running"),),
+}
+
+# Buttons that do nothing in some state of another entity: Watch only refuses
+# a test and a trial, and a trial needs Control off.
+NOT_WHILE: dict[str, tuple[tuple[str, str], ...]] = {
+    "test_control": (("stage", "watching"), ("control_test", "running")),
+    "try_control": (("stage", "watching"), ("control", "on")),
+}
+
+# Shown only while another entity has a value: a trial can only end while it runs.
+KNOWN_WHILE = {"end_trial": "trial_ends"}
+
 # Sentences, not numbers: they get the whole width so nothing is cut off.
-WIDE = ("car_status", "load_status", "comfort_advice", "review")
+WIDE = (
+    "car_status",
+    "load_status",
+    "comfort_advice",
+    "review",
+    "goal_status",
+    "top_saving",
+)
 
 
 # Shorter names on the card, so a slider or a long value does not cut them off on
@@ -73,8 +114,32 @@ def _known(entity_id: str) -> list[Card]:
     ]
 
 
-def _tile(entity_id: str, key: str = "") -> Card:
+def _conditions(key: str, ids: dict[str, str]) -> list[Card]:
+    """When a tile or a row is shown. Empty means always. Flows are not here."""
+    entity_id = ids[key]
+    found: list[Card] = []
+    if key.endswith(ONLY_WHEN_KNOWN):
+        found += _known(entity_id)
+    elif key.endswith(ONLY_WHEN_ON):
+        found.append({"condition": "state", "entity": entity_id, "state": "on"})
+    elif key.endswith(ONLY_WHEN_SOME):
+        found.append({"condition": "numeric_state", "entity": entity_id, "above": 0})
+    for other, state in ONLY_WHILE.get(key, ()):
+        if other in ids:
+            found.append({"condition": "state", "entity": ids[other], "state": state})
+    for other, state in NOT_WHILE.get(key, ()):
+        if other in ids:
+            found.append(
+                {"condition": "state", "entity": ids[other], "state_not": [state]}
+            )
+    if (needs := KNOWN_WHILE.get(key)) and needs in ids:
+        found += _known(ids[needs])
+    return found
+
+
+def _tile(ids: dict[str, str], key: str) -> Card:
     """One tile. The heading above it already says which device it is."""
+    entity_id = ids[key]
     tile: Card = {"type": "tile", "entity": entity_id, "name": {"type": "entity"}}
     if entity_id.startswith("button."):
         tile["hide_state"] = True  # it would say "unknown" until the first press
@@ -86,9 +151,9 @@ def _tile(entity_id: str, key: str = "") -> Card:
         tile["visibility"] = [
             {"condition": "numeric_state", "entity": entity_id, "above": FLOW_NOISE_KW}
         ]
-    elif key and key.endswith(ONLY_WHEN_KNOWN):
-        tile["visibility"] = _known(entity_id)
-    if key and key.endswith(WIDE):
+    elif shown := _conditions(key, ids):
+        tile["visibility"] = shown
+    if key.endswith(WIDE):
         tile["grid_options"] = {"columns": "full"}
     return tile
 
@@ -135,6 +200,33 @@ def _ids(hub: HecsCoordinator) -> dict[str, str]:
     }
 
 
+# The battery test, the day-long trial and what keeps the house safe. The ones
+# that need a state, such as Take control back, only show while they apply.
+SAFETY = [
+    "stepped_aside",
+    "storm_watch",
+    "selling_stopped",
+    "take_back",
+    "control_test",
+    "test_control",
+    "stop_test",
+    "try_control",
+    "trial_ends",
+    "end_trial",
+    "send_test_alert",
+]
+
+CAR_ROWS = [
+    "car_status",
+    "car_mode",
+    "car_target",
+    "grid_limit",
+    "ready_by",
+    "charge_now",
+    "last_charge",
+]
+
+
 STAGE_WORDS = """\
 ## {{{{ state_translated('{stage}') }}}}
 {{% if is_state('{stage}', 'learning') %}}
@@ -168,8 +260,8 @@ def control_card(hub: HecsCoordinator) -> Card:
             if k not in ids:
                 continue
             row: Card = {"entity": ids[k], "name": _card_name(k) or {"type": "entity"}}
-            if k.endswith(ONLY_WHEN_KNOWN):
-                row = {"type": "conditional", "conditions": _known(ids[k]), "row": row}
+            if k not in FLOW_KEYS and (shown := _conditions(k, ids)):
+                row = {"type": "conditional", "conditions": shown, "row": row}
             found.append(row)
         return found
 
@@ -201,6 +293,8 @@ def control_card(hub: HecsCoordinator) -> Card:
                 "household",
                 "reserve",
                 "storm_reserve",
+                "battery_goal",
+                "battery_goal_by",
                 "charge_battery",
                 "back_to_auto",
             ],
@@ -232,12 +326,15 @@ def control_card(hub: HecsCoordinator) -> Card:
                 "spare_power",
                 "battery_spare",
                 "runs_low_at",
+                "battery_goal_status",
+                "sun_lost_today",
+                "demand_peak",
             ],
         )
     )
+    cards.append(entities("Safety", SAFETY))
     for key, car in hub.cars.items():
-        names = ["car_status", "car_mode", "car_target", "ready_by", "charge_now"]
-        cards.append(entities(car.name, [f"{key}_{n}" for n in names]))
+        cards.append(entities(car.name, [f"{key}_{n}" for n in CAR_ROWS]))
     for key, load in hub.loads.items():
         names = [
             "load_status",
@@ -250,12 +347,125 @@ def control_card(hub: HecsCoordinator) -> Card:
     return {"type": "vertical-stack", "cards": [c for c in cards if c]}
 
 
+# What each charging mode does, under the names the mode list shows.
+CAR_WORDS = """\
+**Spare sun only**: only sun that would otherwise be sold goes into the car.
+**Spare sun and cheap power**: the same, plus grid power while it is cheap.
+**Ready by a set time**: the target level by the time you set, at the lowest cost.
+**Charge now**: straight away, then back to the mode it had before.
+**Off**: HECS leaves the car alone.
+"""
+
+# The modes the "All cars" buttons set, with their names and icons.
+ALL_CARS = (
+    ("solar", "Spare sun only", "mdi:solar-power"),
+    ("cheap", "Spare sun and cheap power", "mdi:cash-clock"),
+    ("smart", "Ready by a set time", "mdi:clock-check-outline"),
+    ("now", "Charge now", "mdi:lightning-bolt"),
+    ("off", "Off", "mdi:power-off"),
+)
+
+
+def _car_tiles(ids: dict[str, str], key: str) -> list[Card]:
+    """One car: what it is doing, its mode and target on the tile, and the rest."""
+    cards: list[Card] = []
+    for name in CAR_ROWS:
+        k = f"{key}_{name}"
+        if k not in ids:
+            continue
+        tile = _tile(ids, k)
+        if name == "car_mode":
+            tile["features"] = [{"type": "select-options"}]
+            tile["grid_options"] = {"columns": "full"}
+        elif name == "car_target":
+            tile["features"] = [{"type": "numeric-input", "style": "slider"}]
+            tile["grid_options"] = {"columns": "full"}
+        cards.append(tile)
+    return cards
+
+
+def build_cars(hub: HecsCoordinator) -> Card:
+    """One view for the cars: pick each car's mode, or every car's at once."""
+    ids = _ids(hub)
+    sections: list[Card] = []
+    modes = [ids[f"{key}_car_mode"] for key in hub.cars if f"{key}_car_mode" in ids]
+    head: list[Card] = [
+        {"type": "heading", "heading": "Cars", "icon": "mdi:car-electric"},
+        {"type": "markdown", "content": CAR_WORDS, **FULL},
+    ]
+    if len(modes) > 1:
+        head.append(
+            {"type": "heading", "heading": "All cars", "heading_style": "subtitle"}
+        )
+        for option, name, icon in ALL_CARS:
+            button: Card = {
+                "type": "button",
+                "name": name,
+                "icon": icon,
+                "tap_action": {
+                    "action": "perform-action",
+                    "perform_action": "select.select_option",
+                    "target": {"entity_id": modes},
+                    "data": {"option": option},
+                },
+                "grid_options": {"columns": 4, "rows": 2},
+            }
+            if option == "now":
+                button["tap_action"]["confirmation"] = {
+                    "text": "Charge every car now, at any price?"
+                }
+            head.append(button)
+    if "spare_power" in ids:
+        spare = ids["spare_power"]
+        head.append(
+            {
+                "type": "markdown",
+                "content": (
+                    "{% set order = state_attr('" + spare + "', 'order') or [] %}"
+                    "{% if order %}Who gets the spare sun, first to last: "
+                    "{{ order | join(', ') }}. Change it in HECS's settings.{% endif %}"
+                ),
+                **FULL,
+            }
+        )
+    sections.append({"type": "grid", "column_span": 2, "cards": head})
+    for key, car in hub.cars.items():
+        cards: list[Card] = [
+            {"type": "heading", "heading": car.name, "icon": "mdi:car-electric"},
+            *_car_tiles(ids, key),
+        ]
+        graphed = [
+            {"entity": entity_id}
+            for entity_id in (car.data.get(CONF_SOC), car.data.get(CONF_POWER))
+            if entity_id
+        ]
+        if graphed:
+            cards.append(
+                {
+                    "type": "history-graph",
+                    "title": "Last 12 hours",
+                    "hours_to_show": 12,
+                    "entities": graphed,
+                    **FULL,
+                }
+            )
+        sections.append({"type": "grid", "cards": cards})
+    return {
+        "title": "Cars",
+        "type": "sections",
+        "max_columns": 3,
+        "path": "energy-cars",
+        "icon": "mdi:car-electric",
+        "sections": sections,
+    }
+
+
 def build(hub: HecsCoordinator) -> Card:
     """One view with the plan, the money, and everything you can press."""
     ids = _ids(hub)
 
     def tiles(title: str, icon: str, keys: list[str]) -> Card | None:
-        cards = [_tile(ids[k], k) for k in keys if k in ids]
+        cards = [_tile(ids, k) for k in keys if k in ids]
         if not cards:
             return None
         head: Card = {"type": "heading", "heading": title, "icon": icon}
@@ -291,6 +501,8 @@ def build(hub: HecsCoordinator) -> Card:
                 "solar_left",
                 "solar_tomorrow",
                 "runs_low_at",
+                "sun_lost_today",
+                "demand_peak",
             ],
         ),
         tiles(
@@ -303,6 +515,10 @@ def build(hub: HecsCoordinator) -> Card:
                 "saved_month",
                 "cost_gap",
                 "cheapest_plan",
+                "demand_cost",
+                "stored_value",
+                "top_saving",
+                "replay_saving",
             ],
         ),
         tiles(
@@ -314,18 +530,21 @@ def build(hub: HecsCoordinator) -> Card:
                 "battery_export",
                 "reserve",
                 "storm_reserve",
+                "battery_goal",
+                "battery_goal_by",
+                "battery_goal_status",
                 "charge_battery",
                 "back_to_auto",
             ],
         ),
+        tiles("Safety", "mdi:shield-check", SAFETY),
     ]
     sections.insert(
         2, tiles("Where the power is going", "mdi:transit-connection", list(FLOW_KEYS))
     )
     for key, car in hub.cars.items():
-        names = ["car_status", "car_mode", "car_target", "ready_by", "charge_now"]
         sections.append(
-            tiles(car.name, "mdi:car-electric", [f"{key}_{n}" for n in names])
+            tiles(car.name, "mdi:car-electric", [f"{key}_{n}" for n in CAR_ROWS])
         )
     for key, load in hub.loads.items():
         names = ["load_status", "load_mode", "minutes_today", "run_now"]
@@ -349,6 +568,9 @@ def build(hub: HecsCoordinator) -> Card:
                 "load_error",
                 "capacity",
                 "round_trip",
+                "charge_slowdown",
+                "solar_caution",
+                "always_on",
                 "house_holds",
                 "plan_score",
                 "missed_saving",

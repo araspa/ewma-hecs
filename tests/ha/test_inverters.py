@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What each brand's inverter is really told, for every mode it can do."""
 
 from __future__ import annotations

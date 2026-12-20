@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Electricity prices: flat, time of use, seasonal, weekend, holiday, dynamic."""
 
 from __future__ import annotations

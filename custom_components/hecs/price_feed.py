@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Coming prices that Home Assistant's own integrations only give through an action."""
 
 from __future__ import annotations

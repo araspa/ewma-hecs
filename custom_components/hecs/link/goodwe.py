@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """GoodWe hybrid inverters of the ET, EH, BT and BH families.
 
 Where the facts come from:

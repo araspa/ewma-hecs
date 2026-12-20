@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Cars end to end: a pretend charger that obeys, or does not."""
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.const import DOMAIN
 
-from .common import FLAT, TOU, House, at, part
+from .common import FLAT, FRONIUS, TOU, House, at, part
 
 SWITCH = "input_boolean.test_charger"
 AMPS = "input_number.test_amps"
@@ -468,3 +469,50 @@ async def test_two_cars_share_the_sun(hass: HomeAssistant, house: House) -> None
     await house.control()
     await house.minutes(2.5)
     assert told == [("two", 8)]
+
+
+async def test_the_battery_keeps_out_of_a_car_on_cheap_power(
+    house: House, car: Charger
+) -> None:
+    """A car charging on bought power never empties the home battery."""
+    await house.add_inverter()
+    await begin(house, "2026-06-11T00:02", "cheap", plan=TOU, options=FRONIUS)
+    await house.minutes(6)
+    assert car.on
+    status = house.state("sensor", "car_car_status")
+    assert house.state("sensor", "why") == (
+        "Keeping the battery for the house while Test car charges"
+    ), status
+    assert house.state("sensor", "battery_action") == "hold"
+    await choose(house, "off")
+    await house.minutes(6)
+    assert house.state("sensor", "battery_action") != "hold"
+
+
+async def test_the_battery_hold_follows_a_car_that_pauses(
+    house: House, car: Charger
+) -> None:
+    """A car that stops and starts again is not fed by the battery meanwhile."""
+    await house.add_inverter()
+    await begin(house, "2026-06-11T00:02", "cheap", plan=TOU, options=FRONIUS)
+    await house.minutes(6)
+    assert house.state("sensor", "battery_action") == "hold"
+    car.obeys = False  # the car pauses by itself
+    await house.minutes(2)
+    assert house.state("sensor", "battery_action") != "hold"
+    car.obeys = True  # and draws again: the hold must not wait its turn
+    await house.minutes(1)
+    assert house.state("sensor", "battery_action") == "hold"
+
+
+async def test_a_car_that_does_not_charge_does_not_keep_the_battery(
+    house: House, car: Charger
+) -> None:
+    """Asked to start is not charging: the house keeps its battery then."""
+    car.obeys = False
+    await house.add_inverter()
+    await begin(house, "2026-06-11T00:02", "cheap", plan=TOU, options=FRONIUS)
+    await house.minutes(6)
+    assert car.on
+    assert house.state("sensor", "battery_action") != "hold"
+    assert "Keeping the battery" not in house.state("sensor", "why")

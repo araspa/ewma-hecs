@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Numbers: how much charge to keep, and how full each car should be."""
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from homeassistant.const import PERCENTAGE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_STORM
+from .const import CONF_GUST_WEATHER, CONF_STORM, CONF_WARNING_ENTITIES, GOAL_STEP
 from .coordinator import HecsConfigEntry, HecsCoordinator
 from .devices import Car
 from .entity import HecsEntity, parts
@@ -43,9 +44,13 @@ async def async_setup_entry(
     if hub.has_battery:
         low = max(hub.min_soc, 5.0)
         entities.append(Level(hub, _percent("reserve", low), "reserve_soc"))
-        if hub.options.get(CONF_STORM):
+        storm = (CONF_STORM, CONF_WARNING_ENTITIES, CONF_GUST_WEATHER)
+        if any(hub.options.get(key) for key in storm):
             entities.append(Level(hub, _percent("storm_reserve", low), "storm_soc"))
     entities += [CarTarget(hub, c) for c in hub.cars.values()]
+    entities += [GridLimit(hub, c) for c in hub.cars.values()]
+    if hub.has_battery:  # v2 X2
+        entities.append(BatteryGoal(hub))
     for part, group in parts(hub, entities):
         async_add_entities(group, config_subentry_id=part)
 
@@ -100,4 +105,64 @@ class CarTarget(_Number):
     async def async_set_native_value(self, value: float) -> None:
         """Change it."""
         self.car.target_soc = value
+        self.saved()
+
+
+GRID_LIMIT = NumberEntityDescription(
+    key="grid_limit",
+    device_class=NumberDeviceClass.BATTERY,
+    native_unit_of_measurement=PERCENTAGE,
+    native_min_value=20,
+    native_max_value=100,
+    native_step=5,
+)
+
+
+class GridLimit(_Number):
+    """How full bought power may fill a car. Spare sun goes on to the target."""
+
+    def __init__(self, hub: HecsCoordinator, car: Car) -> None:
+        """Keep the car."""
+        super().__init__(hub, GRID_LIMIT, car.key, car.name)
+        self.car = car
+
+    @property
+    def native_value(self) -> float:
+        """The level."""
+        return self.car.grid_soc
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Change it."""
+        self.car.grid_soc = value
+        self.saved()
+
+
+# ------------------------------------------------------------------ v2 X2
+# Every day, be at least this full by the goal time. 0 means no goal.
+
+GOAL = NumberEntityDescription(
+    key="battery_goal",
+    device_class=NumberDeviceClass.BATTERY,
+    native_unit_of_measurement=PERCENTAGE,
+    native_min_value=0,
+    native_max_value=100,
+    native_step=GOAL_STEP,
+)
+
+
+class BatteryGoal(_Number):
+    """The daily battery goal."""
+
+    def __init__(self, hub: HecsCoordinator) -> None:
+        """Read and write the goal kept by the planning extras."""
+        super().__init__(hub, GOAL)
+
+    @property
+    def native_value(self) -> float:
+        """The level."""
+        return self.hub.foresight.goal
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Change it."""
+        self.hub.foresight.restore_settings({"goal": value})
         self.saved()

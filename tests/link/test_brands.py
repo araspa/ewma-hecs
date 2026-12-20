@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What every make is taken for, what it reads, and the exact orders it gets."""
 
 from __future__ import annotations

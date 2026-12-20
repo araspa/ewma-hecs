@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Find inverters on the home network, and open connections to them.
 
 Looking around is gentle on purpose. Only home networks are searched, an address is

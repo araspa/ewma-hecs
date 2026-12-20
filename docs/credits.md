@@ -11,12 +11,17 @@ theirs too.
 | [Predbat](https://github.com/springfall2008/batpred) | The reference for planning a battery against prices, and how many inverters there are | Its own terms |
 | [EMHASS](https://github.com/davidusb-geek/emhass) | Optimising the whole house at once | MIT |
 | [HAEO](https://github.com/hass-energy/haeo) | Energy optimisation as a native integration | MIT |
-| [Energy-pilot](https://github.com/Clahen86/Energy-pilot) | Presenting a plan that people can read | MIT |
+| [Energy-pilot](https://github.com/Clahen86/Energy-pilot) | Presenting a plan that people can read. Testing the control before trusting it, stepping aside when something else steers the battery, a trial day, and stopping selling when the price is below zero | MIT |
 | HomeEnergyOS, Helios-Forecast, sem-community, ha-smart-battery-pilot | Other views of the same problem | See each project |
 | [PowerSync](https://github.com/Bolagnaise/PowerSync) | What Australian households on live prices ask for: curtailment, VPPs, demand windows | See the project |
 | [OEC Tariff AU](https://github.com/Open-Energy-Collective/ha-tariff-au) | Australian network tariffs and demand windows in Home Assistant | See the project |
 | [Amber Express](https://github.com/hass-energy/amber-express) | Amber's demand window and price spikes | See the project |
 | [evcc](https://github.com/evcc-io/evcc) | Weekday car plans and charging late to spare the car's battery | MIT |
+| [EOS](https://github.com/Akkudoktor-EOS/EOS), [bess-manager](https://github.com/johanzander/bess-manager), [heatpump_optimizer](https://github.com/tvofi/heatpump_optimizer) | What a stored kWh is worth, demand charges counted in clock blocks, and a solar caution that corrects itself | See each project |
+| [pv_opt](https://github.com/stevebuk1/pv_opt), [GivTCP](https://github.com/britkat1980/giv_tcp) | How a battery slows as it fills | See each project |
+| [OpenEMS](https://github.com/OpenEMS/openems), [FlexMeasures](https://github.com/FlexMeasures/flexmeasures), [REopt](https://github.com/NatLabRockies/REopt.jl), [BLAST-Lite](https://github.com/NatLabRockies/BLAST-Lite), [OCHRE](https://github.com/NatLabRockies/OCHRE) | How research and commercial energy managers treat peaks, limits on selling and battery wear | See each project |
+| [ha-power-bill-au](https://github.com/cloudbr34k84/ha-power-bill-au) | Australian bills, and estimating a demand charge | See the project |
+| [gridiq](https://github.com/CTRDevelopments/gridiq) | Asking for the battery test again when the inverter set-up changes after it passed | Apache-2.0 |
 
 ## Cars
 
@@ -25,6 +30,7 @@ theirs too.
 | [evcc](https://github.com/evcc-io/evcc) | Solar charging that is gentle on the car, and simple modes | MIT |
 | [EV Smart Charging](https://github.com/jonasbkarlsson/ev_smart_charging) | Ready-by charging at the lowest price | MIT |
 | [TeslaBleHttpProxy](https://github.com/wimaha/TeslaBleHttpProxy) | Talking to a car at home, without the cloud | Apache-2.0 |
+| [TeslaSolarCharger](https://github.com/pkuehnel/TeslaSolarCharger), [openWB](https://github.com/openWB/core), V2G Liberty | Starting on part sun, a gap before a refill, and splitting a charge into sun, battery and grid | See each project |
 
 ## Loads, heating and cooling
 
@@ -33,6 +39,9 @@ theirs too.
 | [Solar Optimizer](https://github.com/jmcollin78/solar_optimizer) | Sharing spare sun between devices | MIT |
 | [ha-preheat](https://github.com/Ecronika/ha-preheat) | Learning how fast a room warms up | MIT |
 | [Smart-Heating-Control](https://github.com/sandreialexandru/Smart-Heating-Control) | Respecting people who press the button themselves | MIT |
+| [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) | A thermostat that learns, and what to show while it does | MIT |
+| [Pool Pump Manager](https://github.com/oncleben31/ha-pool_pump) | Pool pump hours that follow the water temperature | MIT |
+| [Powercalc](https://github.com/bramstroker/homeassistant-powercalc) | Throwing out readings that cannot be true, and the cost of what is always on | MIT |
 
 ## Forecasts
 
@@ -40,6 +49,7 @@ theirs too.
 | --- | --- | --- |
 | [Solcast PV Forecast](https://github.com/BJReplay/ha-solcast-solar) | A careful forecast with a daily allowance | Apache-2.0 |
 | [Open-Meteo Solar Forecast](https://github.com/rany2/ha-open-meteo-solar-forecast) | Turning free weather data into solar power | Apache-2.0 |
+| [roofcast](https://github.com/JustAnotherPU/roofcast) | A solar forecast that checks itself against what the roof really made | See the project |
 
 ## Inverters
 
@@ -71,6 +81,13 @@ energy can look.
 Weather data by [Open-Meteo.com](https://open-meteo.com), under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The free service is for non-commercial
 use.
+
+Australian plans in **Find my plan** come from the Consumer Data Right product reference data:
+the plans that energy retailers must publish, collected by the
+[Australian Energy Regulator](https://www.aer.gov.au). HECS reads the public API, with no account
+and no key. How to read it was learned from the published
+[Consumer Data Standards](https://consumerdatastandardsaustralia.github.io/standards/). Ideas
+only: no code was copied.
 
 ## Methods
 

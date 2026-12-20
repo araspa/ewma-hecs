@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Pool pumps, hot water, air-con and appliances."""
 
 from __future__ import annotations

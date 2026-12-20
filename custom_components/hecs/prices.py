@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Builds the tariff from the options, and reads live prices from other integrations."""
 
 from __future__ import annotations

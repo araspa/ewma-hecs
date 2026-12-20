@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The anonymous report: enough to compare houses, nothing that tells whose."""
 
 from __future__ import annotations

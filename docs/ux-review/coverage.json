@@ -312,6 +312,28 @@
    "notes": ""
   },
   {
+   "id": "wizard:plan_find",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_find",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices",
+    "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_pick",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_pick",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices",
+    "tests/ha/test_plan_lookup.py::test_a_plan_without_prices_is_named"
+   ],
+   "notes": ""
+  },
+  {
    "id": "options:init",
    "kind": "screen",
    "source": "translations/en.json options.step.init",
@@ -478,6 +500,26 @@
     "tests/ha/test_config_flow.py::test_period_can_be_removed",
     "tests/ha/test_config_flow.py::test_plan_from_a_bill",
     "docs/ux-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_find",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_a_plan_to_compare"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_pick",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_a_plan_to_compare"
    ],
    "notes": ""
   },
@@ -1768,6 +1810,281 @@
    "notes": "Read live from the demo house; see entities.md."
   },
   {
+   "id": "entity:binary_sensor.selling_stopped",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_curtail.py::test_sales_stop_and_the_limit_comes_back",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:binary_sensor.stepped_aside",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_outside.py::test_hold_then_outside_control_sends_one_release",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:binary_sensor.storm_watch",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_storm_watch.py::test_a_warning_fills_the_battery_and_says_why",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.end_trial",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_trial.py::test_trial_tests_first_then_runs_a_day",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.send_test_alert",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_the_test_button",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.stop_test",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_selftest.py::test_stop_puts_the_battery_back",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.take_back",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_outside.py::test_take_back_puts_hecs_in_charge_and_survives_a_restart",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.test_control",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_selftest.py::test_the_test_holds_charges_and_lets_go",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.try_control",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_trial.py::test_trial_tests_first_then_runs_a_day",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:number.battery_goal",
+   "kind": "entity",
+   "source": "translations/en.json entity.number",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_goal.py::test_a_daily_goal_is_planned",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:number.grid_limit",
+   "kind": "entity",
+   "source": "translations/en.json entity.number",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_car_grid_sun.py::test_the_grid_limit_starts_at_100",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.always_on",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_always_on.py::test_unknown_until_three_nights_then_a_real_night_counts",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.battery_goal_status",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_goal.py::test_the_words",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.charge_slowdown",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_taper.py::test_the_slow_down_is_learned_and_planned_on",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.control_test",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_selftest.py::test_the_test_holds_charges_and_lets_go",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.demand_cost",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_demand.py::test_the_peak_is_measured",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.demand_peak",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_demand.py::test_the_peak_is_measured",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.last_charge",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_car_sessions.py::test_a_charge_from_the_grid",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.replay_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_replay_card.py::test_the_replay_is_told_once",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.solar_caution",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_caution.py::test_a_week_of_poor_days",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.stored_value",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_stored_value.py::test_the_value_of_a_stored_kwh",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.sun_lost_today",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_sun_lost.py::test_sun_lost_today",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.top_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_top_saving.py::test_the_biggest_saving_with_money_written_in",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.trial_ends",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_trial.py::test_trial_tests_first_then_runs_a_day",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:time.battery_goal_by",
+   "kind": "entity",
+   "source": "translations/en.json entity.time",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_goal.py::test_a_daily_goal_is_planned",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
    "id": "action:set_event",
    "kind": "action",
    "source": "services.yaml",
@@ -2026,6 +2343,19 @@
    "notes": "Looked at in light, dark, desktop, phone and 320 px."
   },
   {
+   "id": "dash:safety",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts",
+    "tests/ha/test_views.py::test_safety_rows_show_only_while_they_apply",
+    "tests/ha/test_views.py::test_parts_the_house_lacks_stay_off_the_page",
+    "tests/ha/test_views.py::test_no_battery_no_battery_safety"
+   ],
+   "notes": "Shown only when the house has the part; checked by the view tests."
+  },
+  {
    "id": "card:control",
    "kind": "card",
    "source": "dashboard.py control_card()",
@@ -2106,6 +2436,18 @@
     "docs/ux-review/phone-320.jpg"
    ],
    "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "card:safety",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts",
+    "tests/ha/test_views.py::test_safety_rows_show_only_while_they_apply",
+    "tests/ha/test_views.py::test_no_battery_no_battery_safety"
+   ],
+   "notes": "Shown only when the house has the part; checked by the view tests."
   },
   {
    "id": "voice:now",
@@ -2529,6 +2871,77 @@
    "status": "verified",
    "evidence": [
     "tests/ha/test_config_flow.py::test_the_levels_cannot_be_backwards"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:boost_needs_thermostat",
+   "kind": "message",
+   "source": "translations/en.json error.boost_needs_thermostat",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_care_forms.py::test_extra_heat_needs_a_water_heater"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:both_timers",
+   "kind": "message",
+   "source": "translations/en.json error.both_timers",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_care_forms.py::test_a_timer_needs_both_ends"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:demand_bad",
+   "kind": "message",
+   "source": "translations/en.json error.demand_bad",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_demand.py::test_settings_that_make_no_sense"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:lookup_failed",
+   "kind": "message",
+   "source": "translations/en.json error.lookup_failed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_a_failed_register_changes_nothing",
+    "tests/ha/test_plan_lookup.py::test_a_failed_plan_list_or_plan"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:no_plans",
+   "kind": "message",
+   "source": "translations/en.json error.no_plans",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:plan_unreadable",
+   "kind": "message",
+   "source": "translations/en.json error.plan_unreadable",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_a_plan_without_prices_is_named"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:postcode_needed",
+   "kind": "message",
+   "source": "translations/en.json error.postcode_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
    ],
    "notes": ""
   }

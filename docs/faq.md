@@ -40,10 +40,11 @@ common types.
 Anything that runs Home Assistant well. HECS has no heavy software inside.
 
 **Does it need the internet?**
-Only for the forecast. Without it, HECS keeps the last one for a while.
+Only for the forecast, and for **Find my plan** if you use it. Without it, HECS keeps the last
+forecast for a while. It sends nothing about you anywhere. See [privacy](privacy.md).
 
 **What does it cost?**
-Nothing. It is free and open, under the MIT licence.
+Nothing for your own home. It is free for noncommercial use under the PolyForm Noncommercial licence. Companies and paid use need permission first. See [NOTICE](../NOTICE).
 
 ## How it thinks
 
@@ -90,6 +91,17 @@ How HECS starts. It watches, learns and says what it would do, and controls noth
 sensor says *Ready for control* after 7 learned days and 3 days of watching. Then you turn on
 **Control**, or sooner if you are happy.
 
+**How do I know it can really steer my battery?**
+Press **Test the battery control** on the HECS device, after dark if you can. It asks the battery
+to hold, charge and sell for two minutes each, checks each on the meters, and puts everything
+back. Then **Try control for 24 hours** turns **Control** on for one day only. See
+[the battery test](safety.md#the-battery-test).
+
+**Why does it say it stepped aside?**
+Something else charged or sold from the battery, or the battery ignored HECS three times in a day.
+HECS then only watches for a day. Find what else steers the battery, then press **Take control
+back**. See [safety](safety.md#when-something-else-steers-the-battery).
+
 **If the battery is full, does it cool the house early?**
 With spare sun, yes. From the battery, no: the energy keeps better in the battery than in the
 walls. [House physics](physics.md#where-the-battery-fits-in) explains it.
@@ -105,7 +117,8 @@ stays off for the day. **Back to automatic** gives everything back to HECS.
 
 **What if the power goes out?**
 Your inverter handles that, as it always did. HECS can keep a reserve for it, and more when a storm
-warning is on.
+is coming. It can read your weather warnings and wind forecast itself. See
+[storm watch](safety.md#storm-watch).
 
 **What if Home Assistant stops?**
 On a normal shutdown HECS gives the battery back first. After a crash it depends on your inverter.
@@ -135,8 +148,18 @@ One Home Assistant, one house.
 **Will it work with a virtual power plant?**
 Not for control. Your power company already controls the battery then.
 
-**Can it handle demand charges, or prices that change after so many kWh?**
+**Can it handle demand charges?**
+Yes. It tracks the highest half hour of the month, uses the battery to keep it down, and pauses
+cars and flexible loads near a new high. The planner can only choose inverter modes, so the
+battery covers whole half hours or none. See [demand charges](power-plans.md#demand-charges).
+
+**Can it handle prices that change after so many kWh?**
 Not yet. It treats each kWh at its own price.
+
+**Can it find my plan for me?**
+In Australia, yes, outside WA and the NT. **Find my plan** reads the plans that retailers publish
+for everyone. Your postcode stays in Home Assistant. See
+[power plans](power-plans.md#find-your-plan-australia).
 
 **Can it start my dishwasher?**
 It can tell you the best time, and an [automation](automations.md#examples) can do the rest.
