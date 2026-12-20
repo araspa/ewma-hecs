@@ -53,3 +53,6 @@ jobs:
         with:
           category: integration
           comment: "false"
+          # GitHub cannot name the PolyForm Noncommercial licence (SPDX
+          # NOASSERTION), so this one check cannot pass; LICENSE is still there.
+          ignore: "license"
