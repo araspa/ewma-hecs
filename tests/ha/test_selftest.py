@@ -251,3 +251,10 @@ def test_the_settings_fingerprint_never_breaks() -> None:
     assert fingerprint({"host": "x"}) != fingerprint({"host": "y"})
     # Settings the test does not prove leave the fingerprint alone.
     assert fingerprint({"host": "x", "reserve": 20}) == fingerprint({"host": "x"})
+
+
+def test_a_change_of_direct_inverter_invalidates_the_pass() -> None:
+    link = {"driver": "solax", "unit": 1, "host": "inverter.local", "port": 502}
+    before = fingerprint({"links": [link]})
+    assert before != fingerprint({"links": [{**link, "unit": 2}]})
+    assert before == fingerprint({"links": [{**link, "password": "changed"}]})

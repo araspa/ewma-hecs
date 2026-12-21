@@ -21,7 +21,7 @@ def parse_time(text: str | time) -> int:
         return text.hour * 60 + text.minute
     hours, minutes = (int(part) for part in text.split(":")[:2])
     total = hours * 60 + minutes
-    if not 0 <= total <= 1440 or minutes > 59:
+    if not 0 <= total <= 1440 or not 0 <= minutes <= 59:
         raise ValueError(f"not a time of day: {text}")
     return total
 

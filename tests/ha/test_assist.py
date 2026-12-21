@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import itertools
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from homeassistant.helpers import intent, llm
 
 from custom_components.hecs import assist
 from custom_components.hecs.const import DOMAIN
+from custom_components.hecs.core.planner import CHARGE, SELF_USE, PlanSlot
 
 from .common import FRONIUS, House, at
 from .test_learning import saved_day, start_with
@@ -83,7 +85,8 @@ async def test_why_is_the_battery_doing_that(house: House) -> None:
     assert now["in_control"] is True
     assert now["reason"] == house.hub.data.why
     assert len(now["reason"]) > 10
-    assert now["battery_is"] in assist.DOING.values()
+    assert now["battery_is"] in {"idle", "charging", "discharging"}
+    assert now["hecs_recommendation"] in assist.DOING.values()
     assert now["battery_percent"] == round(house.hub.data.meters.soc)
     assert "note" not in now
     said = await ask(house.hass, "HecsExplainNow")
@@ -106,7 +109,7 @@ async def test_the_plan_ahead_is_a_few_steps(house: House) -> None:
     plan = await call(house.hass, "hecs_plan")
     steps = plan["steps"]
     assert 1 <= len(steps) <= assist.MOST_STEPS
-    doing = [s["battery_will_be"] for s in steps]
+    doing = [s["planned_battery_action"] for s in steps]
     assert all(a != b for a, b in itertools.pairwise(doing))
     assert plan["battery_lowest"]["percent"] >= 0
     assert plan["house_use_tomorrow_kwh"] > 0
@@ -169,3 +172,78 @@ def test_a_question_cannot_ask_for_impossible_hours(hours: str) -> None:
     with pytest.raises(assist.vol.Invalid):
         schema({"hours": hours})
     assert schema({"hours": "3"}) == {"hours": 3.0}
+
+
+async def test_exact_75_minutes_and_no_sun_claim_for_battery_exports(
+    house: House,
+) -> None:
+    start = at("2026-06-10T15:45")
+    house.freezer.move_to(start)
+    await house.start()
+    plan = house.hub.data.plan
+    plan.slots = [
+        PlanSlot(
+            start + timedelta(minutes=offset),
+            duration,
+            SELF_USE,
+            0.0,
+            50 - i,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.2,
+            rate,
+            0.01,
+        )
+        for i, (offset, duration, rate) in enumerate(
+            [(0, 0.25, 0.80), (15, 0.5, 0.10), (45, 0.5, 0.10), (75, 0.5, 0.30)]
+        )
+    ]
+    result = await call(house.hass, "hecs_cheapest", hours=1.25)
+    assert result["start_at"] == "16:00"
+    assert result["for_hours"] == 1.25
+    assert result["price_then"] == pytest.approx(0.14)
+    assert not result["on_spare_sun"]
+    ahead = await call(house.hass, "hecs_plan")
+    assert ahead["battery_lowest"] == {"percent": 47, "at": "17:30"}
+    assert ahead["steps"][0]["slot_end"] == "16:00"
+    plan.slots.pop(1)
+    assert "note" in await call(house.hass, "hecs_cheapest", hours=1.25)
+
+
+async def test_read_only_intents_distinguish_advice_from_actual_flow(
+    house: House,
+) -> None:
+    await house.start({"watch_only": True})
+    data = house.hub.data
+    data.action = CHARGE
+    data.meters = replace(data.meters, batt_in=0.0, batt_out=2.1)
+    house.calls.clear()
+    result = await call(house.hass, "hecs_now")
+    assert result["battery_is"] == "discharging"
+    assert result["net_charge_kw"] == -2.1
+    assert result["hecs_recommendation"] == "charging from the grid"
+    assert "only watching" in await ask(house.hass, "HecsExplainNow")
+    assert not house.sent()
+
+
+async def test_no_battery_or_stale_yesterday_in_assist(house: House) -> None:
+    await house.start({"has_battery": False})
+    ahead = await call(house.hass, "hecs_plan")
+    assert not ahead["steps"]
+    assert "battery_lowest" not in ahead
+    assert "battery_is" not in await call(house.hass, "hecs_now")
+
+
+async def test_old_review_is_not_spoken_as_yesterday(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    house.freezer.move_to(at("2026-06-10T23:58"))
+    rows = saved_day(date(2026, 6, 10), load=1.0, grid_in=1.0, soc=10.0)
+    await start_with(house, hass_storage, rows)
+    await house.minutes(4)
+    house.freezer.move_to(at("2026-06-13T08:00"))
+    review = await call(house.hass, "hecs_yesterday")
+    assert review["last_reviewed_day"] == "2026-06-10"
+    assert "paid_for_energy" not in review

@@ -174,12 +174,16 @@ def is_charging(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     return raw.strip().lower() in CHARGING
 
 
-def age(hass: HomeAssistant, entity_ids: Iterable[str] | None) -> float | None:
-    """Seconds since the newest report from any of these entities."""
+def age(
+    hass: HomeAssistant, entity_ids: Iterable[str] | None, *, oldest: bool = False
+) -> float | None:
+    """Seconds since the newest report, or the oldest for a sum of meters."""
     now = dt_util.utcnow()
     ages = [
         (now - state.last_reported).total_seconds()
         for e in entity_ids or ()
         if (state := hass.states.get(e)) is not None
     ]
-    return min(ages) if ages else None
+    if not ages:
+        return None
+    return max(ages) if oldest else min(ages)

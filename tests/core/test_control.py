@@ -16,7 +16,7 @@ from custom_components.hecs.core.health import (
 )
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.loads import LoadController, LoadSpec
-from custom_components.hecs.core.planner import CHARGE, HOLD, SELF_USE, Limits
+from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE, Limits
 from custom_components.hecs.core.savings import (
     bill,
     compare_plans,
@@ -501,6 +501,16 @@ def test_less_power_never_waits_but_more_does():
     assert c.want(30, CHARGE, 2, 80, permitted=True).kw == 2
     assert c.want(60, CHARGE, 5, 80, permitted=True) is None
     assert c.want(90, CHARGE, 5, 80, permitted=True).kw == 5
+
+
+@pytest.mark.parametrize("mode", [CHARGE, EXPORT])
+def test_a_binding_power_limit_overrides_the_deadband(mode):
+    c = BatteryControl()
+    c.want(0, mode, 5, 80, permitted=True)
+    assert c.want(5, mode, 4.8, 80, permitted=True, ceiling_kw=6) is None
+    order = c.want(6, mode, 4.8, 80, permitted=True, ceiling_kw=4.9)
+    assert order is not None
+    assert order.kw == 4.8
 
 
 def test_appliance_run_and_cost():

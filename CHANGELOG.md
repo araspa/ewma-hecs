@@ -2,6 +2,45 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.1
+
+### Battery control and charging
+
+- A sudden level change can stop a forced charge or sale at its limit while HECS
+  waits for confirmation. It cannot start a new one.
+- An interrupted test cannot start a pending trial. Trial expiry takes effect before new
+  commands. A test stops if permission to sell is withdrawn or its power no longer fits.
+- A change of direct device invalidates the old test. A fresh phase or battery pack can no
+  longer stand in for a missing, invalid or stale reading from another.
+- Cars, the house battery and multiple bookings share the site limit. Lower power limits
+  take effect on the next decision. A monitored car without controls refuses Charge now.
+
+### Meter readings and comparisons
+
+- Automatic plan comparisons use the home's feed-in terms. A template cannot add
+  export credits the home does not receive. Separately entered offers keep their rates.
+- Energy crossing an hour boundary follows the measured ramp and the price on each side.
+  Tariff windows are weighted by duration. Duplicate and older readings are ignored.
+- Test runs preserve the order and power of decisions, reject incomplete coverage and
+  missing live prices, and value the energy left in the battery after charging losses.
+  Earlier totals are retained separately and no longer count towards this estimate.
+  Allow a fresh complete day in Watch only before expecting the first new comparison.
+- Replay accounts for taper and final battery level. If a new replay lacks sufficient
+  evidence the old result clears. Both comparisons are estimates.
+- The battery size estimate now shows the size used for planning separately. Efficiency
+  uses hours with matching meter totals and battery levels at both ends.
+
+### Dashboard and Assist
+
+- Regenerate the dashboard and control card after upgrading. Saved dashboards are not
+  replaced. Keep a copy of customised views and compare them before switching.
+- The dashboard distinguishes advice, tests and active control. It dates comparisons,
+  shows extra cost as well as savings, and handles missing values. The battery chart
+  starts at the measured level.
+- Assist separates measured battery power from advice, respects exact run lengths and
+  dates the battery level at the end of the interval. A missing review for yesterday
+  is reported as missing. See the updated answer fields in the automation guide.
+
 ## 2.1.0
 
 A fair test run while HECS only watches, so you can see it beat your own set-up before you hand

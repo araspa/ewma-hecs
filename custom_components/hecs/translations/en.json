@@ -371,7 +371,7 @@
         },
         "data_description": {
           "base_rate": "What you pay outside the special hours.",
-          "export_rate": "What you are paid for power you sell. 0 if nothing.",
+          "export_rate": "Check your bill for a credit. If you receive none, enter 0 here and remove every selling period on the next screens. A selling period overrides this price.",
           "supply": "The fixed charge for each day.",
           "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
           "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
@@ -863,7 +863,7 @@
         },
         "data_description": {
           "base_rate": "What you pay outside the special hours.",
-          "export_rate": "What you are paid for power you sell. 0 if nothing.",
+          "export_rate": "Check your bill for a credit. If you receive none, enter 0 here and remove every selling period on the next screens. A selling period overrides this price.",
           "supply": "The fixed charge for each day.",
           "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
           "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
@@ -1209,7 +1209,7 @@
           },
           "data_description": {
             "base_rate": "What you pay outside the special hours.",
-            "export_rate": "What you are paid for power you sell. 0 if nothing.",
+            "export_rate": "Check your bill for a credit. If you receive none, enter 0 here and remove every selling period on the next screens. A selling period overrides this price.",
             "supply": "The fixed charge for each day."
           }
         },
@@ -1559,19 +1559,19 @@
     },
     "sensor": {
       "battery_action": {
-        "name": "Battery action",
+        "name": "Battery command",
         "state": {
-          "charge": "Charging from the grid",
-          "export": "Selling to the grid",
-          "hold": "Holding its charge",
-          "self_use": "Running the house"
+          "charge": "Charge from the grid",
+          "export": "Sell to the grid",
+          "hold": "Hold charge",
+          "self_use": "Self-use"
         }
       },
       "backup_time": {
         "name": "Backup time left"
       },
       "capacity": {
-        "name": "Measured battery size",
+        "name": "Battery size estimate",
         "state_attributes": {
           "confirmed": {
             "name": "Confirmed",
@@ -1582,6 +1582,12 @@
           },
           "deep_discharges_measured": {
             "name": "Deep discharges measured"
+          },
+          "planning_size": {
+            "name": "Size used for planning (kWh)"
+          },
+          "discharges_measured": {
+            "name": "Discharges measured (at least 20 percentage points)"
           },
           "label_size": {
             "name": "Size on the label"
@@ -1715,7 +1721,7 @@
         "name": "Safety margin"
       },
       "missed_saving": {
-        "name": "Missed yesterday",
+        "name": "Missed on last scored day",
         "state_attributes": {
           "best_possible": {
             "name": "Best possible cost"
@@ -1759,7 +1765,7 @@
         "name": "Cost of the plan ahead"
       },
       "plan_score": {
-        "name": "Plan score yesterday",
+        "name": "Latest plan score",
         "state_attributes": {
           "caution": {
             "name": "Caution setting learned"
@@ -1797,7 +1803,7 @@
         "name": "Price period"
       },
       "review": {
-        "name": "Review of yesterday",
+        "name": "Latest review",
         "state_attributes": {
           "ai_note": {
             "name": "AI note"
@@ -1823,7 +1829,7 @@
         "name": "Battery runs low at"
       },
       "saved_month": {
-        "name": "Saved this month",
+        "name": "Estimated solar and battery saving this month",
         "state_attributes": {
           "by_battery": {
             "name": "Saved by the battery"
@@ -1831,7 +1837,7 @@
         }
       },
       "saved_today": {
-        "name": "Saved today",
+        "name": "Estimated solar and battery saving today",
         "state_attributes": {
           "by_battery": {
             "name": "Saved by the battery"
@@ -1908,7 +1914,7 @@
         }
       },
       "trust": {
-        "name": "Trust in the forecasts",
+        "name": "Forecast confidence score",
         "state_attributes": {
           "days_learned": {
             "name": "Days learned"
@@ -1931,7 +1937,7 @@
         "name": "Usual run energy"
       },
       "why": {
-        "name": "What is happening and why",
+        "name": "Plan and reason",
         "state_attributes": {
           "action": {
             "name": "Battery now",
@@ -2008,7 +2014,7 @@
         "name": "Grid to battery"
       },
       "battery_spare": {
-        "name": "Spare in the battery"
+        "name": "Battery surplus forecast over the next 12 hours"
       },
       "stage": {
         "name": "Mode",
@@ -2087,6 +2093,9 @@
           "summary": {
             "name": "Summary"
           },
+          "pending_trial": {
+            "name": "Trial pending after the test"
+          },
           "finished": {
             "name": "Finished"
           }
@@ -2124,7 +2133,7 @@
         }
       },
       "test_run_saving": {
-        "name": "Test run: HECS would have saved yesterday",
+        "name": "Test run saving estimate",
         "state_attributes": {
           "day": {
             "name": "Day"
@@ -2134,6 +2143,9 @@
           },
           "hecs_would_have_paid": {
             "name": "What HECS would have paid"
+          },
+          "hours": {
+            "name": "Hours compared on that day"
           },
           "days_compared": {
             "name": "Days compared"
@@ -2153,7 +2165,7 @@
         }
       },
       "replay_saving": {
-        "name": "What the plan would have saved",
+        "name": "Replay saving with hindsight",
         "state_attributes": {
           "days": {
             "name": "Days replayed"
@@ -2204,7 +2216,7 @@
         "name": "Value of a stored kWh"
       },
       "sun_lost_today": {
-        "name": "Sun lost to the selling limit today",
+        "name": "Forecast solar curtailment remaining today",
         "state_attributes": {
           "tomorrow_kwh": {
             "name": "Tomorrow"

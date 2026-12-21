@@ -234,6 +234,26 @@ def test_live_prices_use_the_recorded_price() -> None:
     assert result.actual == pytest.approx(7 * 24 * 1.0)
 
 
+def test_missing_live_prices_do_not_turn_into_a_fallback_replay() -> None:
+    live = replace(FLAT, live=True)
+    assert replay(plain_rows(7), live, perth, SPEC, NO_GRID) is None
+
+
+def test_replay_does_not_call_emptying_a_full_battery_a_saving() -> None:
+    rows = plain_rows(7, soc=100)
+    result = replay(rows, FLAT, perth, replace(SPEC, round_trip=1.0), NO_GRID)
+    assert result is not None
+    assert result.saved == pytest.approx(0.0)
+
+
+def test_replay_keeps_the_recorded_free_hour_on_a_fixed_tariff() -> None:
+    rows = plain_rows(7)
+    rows[8].price_in, rows[8].price_out = 0.0, 0.05
+    result = replay(rows, FLAT, perth, SPEC, NO_GRID)
+    assert result is not None
+    assert result.actual == pytest.approx((7 * 24 - 1) * 0.30)
+
+
 def test_tapered_battery_still_charges_as_planned() -> None:
     tapered = replace(SPEC, taper=(5.0, 5.0, 4.0, 2.0))
     result = replay(plain_rows(7), NIGHT, perth, tapered, Limits())

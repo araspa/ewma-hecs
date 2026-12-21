@@ -8,11 +8,26 @@ import pytest
 
 from custom_components.hecs.core.ledger import HourRow, Ledger, Snapshot
 from custom_components.hecs.core.loads import DONE, SMART, LoadController, LoadSpec
-from custom_components.hecs.core.savings import bill, compare_plans, cost_gap
+from custom_components.hecs.core.savings import (
+    bill,
+    compare_plans,
+    cost_gap,
+    hour_rates,
+)
 from custom_components.hecs.core.tariff import Tariff, Window
 from custom_components.hecs.core.thermal import Thermal, advise
 
 DAY = datetime(2026, 6, 10, tzinfo=UTC)
+
+
+def test_hour_prices_use_exact_minutes_for_both_directions():
+    plan = Tariff(
+        "Clock",
+        0.30,
+        [Window("Free", 0, 0, 5)],
+        export_windows=[Window("Bonus", 0.60, 10, 20)],
+    )
+    assert hour_rates(plan, DAY) == pytest.approx((0.275, 0.10))
 
 
 def clock(ts):

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
+from math import trunc
 from typing import Any
 
 import probatio as vol
@@ -715,7 +716,9 @@ class Inverter:
             kind = amount[1] if amount else ("raw" if step.role == "repeat" else "kw")
             value = amount[0] if amount else float(step.value)
             service = "set_value"
-            data["value"] = fit_number(state.attributes, value, kind, request)
+            data["value"] = fit_number(
+                state.attributes, value, kind, request, token=step.value
+            )
         await self.hass.services.async_call(
             domain, service, data, blocking=True, context=context
         )
@@ -732,7 +735,12 @@ def match_option(options: Sequence[str], wanted: Sequence[str]) -> str | None:
 
 
 def fit_number(
-    attributes: Mapping[str, Any], value: float, kind: str, request: Request
+    attributes: Mapping[str, Any],
+    value: float,
+    kind: str,
+    request: Request,
+    *,
+    token: str | float | None = None,
 ) -> float:
     """Convert to the number entity's own unit, then keep it in range."""
     if kind == "kw":
@@ -740,7 +748,11 @@ def fit_number(
         if unit == "w":
             value *= 1000
         elif unit == "%":
-            value = 100 * value / max(request.max_charge, 0.1)
+            discharge = token == MAX_DISCHARGE or (
+                token != MAX_CHARGE and request.mode == EXPORT
+            )
+            rating = request.max_discharge if discharge else request.max_charge
+            value = 100 * value / max(rating, 0.1)
         elif unit != "kw":
             raise InverterError(f"Cannot set a power in {unit}")
     low, high = attributes.get("min"), attributes.get("max")
@@ -748,7 +760,10 @@ def fit_number(
         value = clamp(value, low, high)
     step = attributes.get("step")
     if isinstance(step, int | float) and step > 0:
-        value = round(round(value / step) * step, 4)
+        # Do not round a power order past the available headroom, including
+        # negative power on inverters that use a signed number.
+        steps = trunc(round(value / step, 9)) if kind == "kw" else round(value / step)
+        value = round(steps * step, 4)
         if isinstance(high, int | float) and value > high:
             value = round(value - step, 4)
         if isinstance(low, int | float) and value < low:

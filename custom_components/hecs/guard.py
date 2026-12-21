@@ -34,9 +34,11 @@ from .const import (
     CONF_BATTERY_POWER,
     CONF_BATTERY_SOC,
     CONF_CURTAIL,
+    CONF_DRIVER,
     CONF_EXPORT_CONTROL,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
+    CONF_GRID_LAYOUT,
     CONF_GRID_POWER,
     CONF_GUST_WEATHER,
     CONF_HOST,
@@ -45,14 +47,18 @@ from .const import (
     CONF_INVERTER,
     CONF_INVERTER_ACTIONS,
     CONF_INVERTER_ROLES,
+    CONF_LINKS,
     CONF_LIVE_EXPORT,
     CONF_LIVE_IMPORT,
     CONF_PLAN,
     CONF_PLAN_TYPE,
+    CONF_PORT,
     CONF_SOLAR_POWER,
+    CONF_UNIT,
     CONF_WARNING_ENTITIES,
     DOMAIN,
     GUST_EVERY_S,
+    LAYOUT_SPLIT,
     PLAN_LIVE,
     PRICE_INTERVALS,
     PRICE_STALE_S,
@@ -144,6 +150,16 @@ TESTED_SETTINGS = (
 def fingerprint(options: Mapping[str, Any]) -> str:
     """A short fingerprint of the settings a battery test proves. Never raises."""
     chosen = {key: options.get(key) for key in TESTED_SETTINGS}
+    connections = options.get(CONF_LINKS)
+    if isinstance(connections, list | tuple) and connections:
+        # Port and unit identify which inverter receives the order. Neither a
+        # password nor a cosmetic rename changes what the owner has tested.
+        fields = (CONF_DRIVER, CONF_HOST, CONF_PORT, CONF_UNIT, "serial", "modes")
+        chosen[CONF_LINKS] = [
+            {k: link.get(k) for k in fields}
+            for link in connections
+            if isinstance(link, Mapping)
+        ]
     try:
         text = json.dumps(chosen, sort_keys=True, default=str)
     except (TypeError, ValueError):
@@ -242,6 +258,7 @@ class Guard:
         self.filters = {name: SpikeFilter() for name in SPIKY}
         self.accepted: dict[str, float] = {}
         self.jump = JumpGuard()
+        self.unconfirmed_soc: float | None = None
         self.fast = Stale(SOURCE_STALE_S)
         self.slow = Stale(SLOW_STALE_S)
         self.stale_fast: dict[str, int] = {}
@@ -370,14 +387,27 @@ class Guard:
                 changes[name] = self.accepted[name]
         if m.soc is not None:
             changes["soc"] = self.jump.read(now, m.soc)
+        # A jump cannot authorise an order. It can still stop one before
+        # the five-minute confirmation window ends.
+        self.unconfirmed_soc = m.soc if self.jump.doubted else None
         reported: dict[str, float | None] = {}
-        for name, keys in FAST.items():
+        for name, sources in FAST.items():
             if name == "solar" and (not hub.has_solar or _night(hub)):
                 continue
             if name == "battery" and not hub.has_battery:
                 continue
+            # Every phase and direction contributes to a sum. Ignore any
+            # leftover sensors from the other layout when checking freshness.
+            keys = sources
+            if name in ("grid", "battery"):
+                layout = CONF_GRID_LAYOUT if name == "grid" else CONF_BATTERY_LAYOUT
+                keys = (
+                    sources[1:]
+                    if hub.options.get(layout) == LAYOUT_SPLIT
+                    else sources[:1]
+                )
             ids = [e for key in keys for e in _ids(hub.options.get(key))]
-            age = readings.age(hub.hass, ids)
+            age = readings.age(hub.hass, ids, oldest=True)
             reported[name] = None if age is None else now - age
         quiet = self.fast.check(now, reported)
         self.stale_fast = {}
@@ -659,7 +689,21 @@ class Guard:
         # v2 X2: what the battery takes during the test, and while it settles
         # after, says nothing about how it charges by itself.
         hub.foresight.busy_until(now + TEST_SETTLE_S)
-        order = test.tick(now, Reading(m.batt_in, m.batt_out, m.soc))
+        reading = Reading(m.batt_in, m.batt_out, m.soc)
+        order = test.tick(now, reading)
+        # A fixed-power proof is meaningless if it no longer fits. Do not
+        # send it at a different power or keep selling without permission.
+        if (
+            order is not None
+            and order.mode in (CHARGE, EXPORT)
+            and (
+                self.jump.doubted
+                or order.kw > hub.battery_room(order.mode, m)
+                or (order.mode == EXPORT and not hub.allow_export)
+            )
+        ):
+            test.cancel(now)
+            order = test.tick(now, reading)
         if not test.active:
             self._finished()
         if order is None:
@@ -830,10 +874,13 @@ class Guard:
 
     # --------------------------------------------------------- each update
 
-    async def async_act(self, now: float, here: datetime, data: Data) -> None:
-        """End a trial on time and steer the export limit. Never raises."""
+    def expire_trial(self, now: float) -> None:
+        """Revoke trial control before any commands are issued."""
         if self.trial_until is not None and now >= self.trial_until:
             self._end_trial()
+
+    async def async_act(self, now: float, here: datetime, data: Data) -> None:
+        """Steer the export limit and report negative prices. Never raises."""
         try:
             await self._curtail(now, here, data)
         except Exception:

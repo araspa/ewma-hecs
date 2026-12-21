@@ -25,7 +25,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import KIND_AC
-from .coordinator import Data, HecsConfigEntry, HecsCoordinator
+from .coordinator import Data, HecsConfigEntry, HecsCoordinator, local
 from .core.flows import Flows
 from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
 from .core.hindsight import HECS_RAN, OTHERS_RAN, Hindsight, by_runner, totals
@@ -105,6 +105,7 @@ def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
         "steps": attrs["steps"],
         "summary": attrs["summary"],
         "finished": attrs["finished"],
+        "pending_trial": hub.guard.trial_pending,
     }
 
 
@@ -116,6 +117,9 @@ def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
         "plan": [
             {
                 "start": s.start.isoformat(timespec="minutes"),
+                "end": local(s.start.timestamp() + s.hours * 3600).isoformat(
+                    timespec="minutes"
+                ),
                 "action": s.action,
                 "battery": round(s.soc),
                 "solar": round(s.pv / s.hours, 2),
@@ -317,6 +321,7 @@ def _test_run(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     last, total = days[-1], tally(days)
     return {
         "day": last.day,
+        "hours": last.hours,
         "paid": round(last.paid, 2),
         "hecs_would_have_paid": round(last.hecs, 2),
         "days_compared": total.days,
@@ -522,7 +527,9 @@ SENSORS: tuple[HecsSensor, ...] = (
         attrs=lambda h, _d: {
             "confirmed": h.capacity.estimate(h.rated)[1],
             "label_size": h.rated,
-            "deep_discharges_measured": len(h.capacity.drops),
+            "planning_size": h.battery_spec().capacity,
+            "discharges_measured": len(h.capacity.drops),
+            "deep_discharges_measured": sum(fall >= 55 for fall, _ in h.capacity.drops),
         },
         when=_battery,
     ),

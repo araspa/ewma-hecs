@@ -80,7 +80,13 @@ def _legend(entries: Sequence[tuple[str, str]], y: float) -> list[str]:
     return parts
 
 
-def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
+def draw(
+    slots: Sequence[PlanSlot],
+    *,
+    has_battery: bool,
+    current_soc: float | None = None,
+    currency: str = "",
+) -> str:
     """Battery, price, and sun against house use, one under the other."""
     panels = 3 if has_battery else 2
     height = TOP + panels * PANEL + (panels - 1) * GAP + 34
@@ -135,14 +141,15 @@ def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
     if has_battery:
         frame(top, "Battery", "0%", "100%")
         y = _scale(0, 100, top)
-        points = " L".join(
-            f"{edge:.1f},{y(s.soc):.1f}"
-            for s, edge in zip(slots, edges[1:], strict=True)
-        )
-        line = f"M{edges[0]:.1f},{y(slots[0].soc):.1f} L{points}"
+        # Each planned SOC belongs at the end of its slot. If the meter is
+        # missing, leave the first interval blank instead of inventing "Now".
+        points = list(zip(edges[1:], (s.soc for s in slots), strict=True))
+        if current_soc is not None:
+            points.insert(0, (edges[0], current_soc))
+        line = "M" + " L".join(f"{edge:.1f},{y(soc):.1f}" for edge, soc in points)
         base = top + PANEL
         out.append(
-            f'<path class="batteryf soft" d="{line} V{base:.1f} H{edges[0]:.1f}Z"/>'
+            f'<path class="batteryf soft" d="{line} V{base:.1f} H{points[0][0]:.1f}Z"/>'
         )
         out.append(f'<path class="battery line" d="{line}"/>')
         seen = []
@@ -162,6 +169,8 @@ def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
     prices = [s.buy for s in slots]
     low, high = min(0.0, *prices), _nice(max(prices))
     frame(top, "Price per kWh", f"{low:.2f}", f"{high:.2f}")
+    if currency:
+        out.append(_text(WIDTH - RIGHT, top - 10, f"{currency}/kWh", "end"))
     y = _scale(low, high, top)
     for index, price in enumerate(prices):
         y0, y1 = sorted((y(price), y(0)))

@@ -146,6 +146,26 @@ def test_the_sentence_leaves_the_sun_out_at_night():
     assert empty.reason.startswith("The battery is at its reserve")
 
 
+def test_the_sentence_matches_the_actual_power_flows():
+    full = plan_battery([Slot(START, 1, 3, 1, 0.3, 0.05)], 100, SPEC, Limits())
+    assert full.slots[0].grid_out == 2
+    assert "filling" not in full.reason
+    assert "grid" in full.reason
+    capped = plan_battery([Slot(START, 1, 0, 12, 0.3, 0.05)], 100, SPEC, Limits())
+    assert capped.slots[0].soc > 40
+    assert "reserve" not in capped.reason
+    assert "battery" in capped.reason
+    assert "grid" in capped.reason
+
+
+def test_previous_sale_does_not_force_export_when_only_the_house_is_supplied():
+    slot = Slot(START, 0.5, 0, 0.2, 0.3, 0.5)
+    limits = Limits(allow_export=True, export_kw=0.0)
+    plan = plan_battery([slot], 80, SPEC, limits, previous=EXPORT)
+    assert plan.slots[0].grid_out == 0.0
+    assert plan.action == SELF_USE
+
+
 def test_export_only_when_allowed_and_worth_it():
     slots = day(start_hour=9, hours=30, load=0.2)
     slots = [
@@ -264,6 +284,18 @@ def test_a_deadline_inside_a_slot_books_only_the_time_before_it():
     assert total[2] == pytest.approx(0.5)  # 2 kW for the 15 minutes left
     assert total[3] == 0.0
     assert bookings[0].short == pytest.approx(0.0)
+
+
+def test_two_jobs_cannot_use_the_whole_slots_sun_and_grid_before_a_deadline():
+    # 15 minutes of a 30 minute slot. At 2 kW of sun plus 2 kW from
+    # the grid, the first car can use only 1 kWh and the second must wait.
+    slot = Slot(START, 0.5, 1.0, 0, 0.3, 0.05)
+    deadline = START + timedelta(minutes=15)
+    cars = [Job(k, 7, 3, latest=deadline) for k in ("one", "two")]
+    bookings, total = schedule(cars, [slot], [1.0], import_kw=2)
+    assert total == pytest.approx([1.0])
+    assert bookings[0].cost == pytest.approx(0.5 * (0.3 + 0.05))
+    assert bookings[1].short == 3
 
 
 def _plan(points: list[tuple[float, float]]) -> Plan:

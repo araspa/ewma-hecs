@@ -2008,6 +2008,17 @@
    "notes": ""
   },
   {
+   "id": "entity:sensor.test_run_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_test_run.py::test_days_show_and_survive_a_restart",
+    "tests/ha/test_views.py::test_money_distinguishes_simulation_from_replay"
+   ],
+   "notes": "The latest qualifying day may be older than yesterday."
+  },
+  {
    "id": "entity:sensor.replay_saving",
    "kind": "entity",
    "source": "translations/en.json entity.sensor",

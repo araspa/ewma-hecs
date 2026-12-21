@@ -471,8 +471,11 @@ def test_cancel_puts_the_battery_back_once_and_keeps_results():
         CHARGE, UNCLEAR, "The test was stopped."
     )
     assert test.finished_at == 80
-    assert test.passed is True
-    assert test.summary == "Passed: hold worked. Charge could not be judged."
+    assert test.passed is None
+    assert test.summary == "The test was stopped."
+    restored = SelfTest()
+    restored.load(test.dump())
+    assert restored.passed is None
     test.cancel(100)
     assert len(test.results) == 2
 
@@ -517,7 +520,8 @@ def test_a_restart_mid_test_stops_it_safely():
     ]
     assert fresh.results[1].note == "A restart stopped the test."
     assert fresh.finished_at == 200
-    assert fresh.passed is True
+    assert fresh.passed is None
+    assert fresh.summary == "A restart stopped the test."
 
 
 def test_a_restart_after_cancel_still_sends_the_release():

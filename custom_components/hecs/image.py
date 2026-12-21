@@ -40,7 +40,10 @@ class PlanImage(HecsEntity, ImageEntity):
 
     def _draw(self) -> None:
         drawn = draw(
-            self.hub.data.plan.slots, has_battery=self.hub.has_battery
+            self.hub.data.plan.slots,
+            has_battery=self.hub.has_battery,
+            current_soc=self.hub.data.meters.soc,
+            currency=self.hub.hass.config.currency,
         ).encode()
         if drawn != self._drawn:
             self._drawn = drawn

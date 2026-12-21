@@ -192,6 +192,10 @@ class SelfTest:
         found = {step.result for step in self._results}
         if FAILED in found:
             return False
+        # A partial run can show useful readings, but must never authorise a
+        # pending trial after a stop, a meter failure or a restart.
+        if any(s.note in (CANCELLED, RESTART_NOTE) for s in self._results):
+            return None
         return True if PASSED in found else None
 
     @property
@@ -218,6 +222,8 @@ class SelfTest:
                 rest = _join(others)
                 text += f" {rest[0].upper()}{rest[1:]} could not be judged."
             return text
+        if self._results[-1].note in (CANCELLED, RESTART_NOTE):
+            return self._results[-1].note
         if any(s.note in _SUN for s in self._results):
             return "Could not be judged. Try again after dark."
         return "Could not be judged."

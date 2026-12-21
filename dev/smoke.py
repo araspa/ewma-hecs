@@ -140,10 +140,10 @@ class Smoke:
 
         await self.until(f"inverter is in {mode}", same, minutes)
 
-    async def calm_down(self) -> None:
+    async def calm_down(self, soc: float = 85) -> None:
         """Every check starts with the battery in its normal mode."""
         await self.api.login()  # a login lasts half an hour
-        await self.sim(meters=True, plugged=True, cloud=0, soc=85, dark=False)
+        await self.sim(meters=True, plugged=True, cloud=0, soc=soc, dark=False)
         # Dear enough that buying never pays, whatever time of day this runs.
         await self.act("hecs.set_event", price=DEAR, hours=3)
         await self.act("hecs.back_to_auto")
@@ -240,7 +240,8 @@ async def check_battery_stops_at_target(s: Smoke) -> None:
     await s.act("hecs.charge_battery", target=70, hours=1)
     await s.mode_is("charge_from_grid", 1)
     await s.sim(soc=69.9)
-    await s.mode_is("auto", 8)
+    await s.mode_is("auto", 1)
+    assert await s.number("sensor.sim_battery_level") >= 70
 
 
 async def check_battery_reload(s: Smoke) -> None:
@@ -645,7 +646,10 @@ async def main() -> int:
             for name, check in checks.items():
                 print(f"{name}: {(check.__doc__ or '').strip()}", flush=True)
                 try:
-                    await house.calm_down()
+                    # Start manual battery checks close to the simulator's
+                    # initial 55%. A setup jump to 85% makes the level suspect
+                    # for five minutes before the actual test even starts.
+                    await house.calm_down(50 if name.startswith("battery_") else 85)
                     await check(house)
                     print("    PASS", flush=True)
                 except (AssertionError, RuntimeError) as err:

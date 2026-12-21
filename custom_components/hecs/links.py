@@ -8,6 +8,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import fields, replace
 from ipaddress import IPv4Network, ip_interface
+from math import isfinite
 from typing import Any
 
 from homeassistant.components import network
@@ -157,6 +158,14 @@ class Links:
         unknown: set[str] = set()
         for saved, answer in zip(self.saved, answers, strict=True):
             if isinstance(answer, Reading):
+                # Partial replies must not let a single working pack stand
+                # in for all the packs in a sum or weighted charge level.
+                for quantity in QUANTITIES:
+                    value = getattr(answer, quantity)
+                    if (value is None and quantity in saved["reads"]) or (
+                        value is not None and not isfinite(value)
+                    ):
+                        unknown.add(quantity)
                 good.append((answer, float(saved.get("capacity") or 1)))
             elif isinstance(answer, LinkError | TimeoutError | OSError):
                 name = saved.get("model") or saved.get("driver")

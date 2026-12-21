@@ -17,20 +17,22 @@ battery left fuller is not mistaken for money wasted.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from math import isfinite, nan
 from typing import Any
 
 from .battery import BatterySpec
-from .ewma import clamp
-from .ledger import HourRow
+from .ewma import clamp, saved_number
+from .ledger import FULL_HOUR_S, HourRow
 from .planner import CHARGE, EXPORT, HOLD, SELF_USE, Limits, Slot, step
 
 ACTIONS = (SELF_USE, HOLD, CHARGE, EXPORT)
 KEEP_DAYS = 60
-# A day counts only when most of it was followed. A restart or a gap in the meters
-# leaves a day out, never a guess in.
+COMPARISON_VERSION = 2  # requires contiguous hours and ordered decisions
+# Only unbroken days count. Daylight saving can make a whole day shorter.
 MIN_HOURS = 22
+HOUR_S = 3600
 # One gap between two decisions is never taken as more than this. Longer, and
 # HECS was not deciding, so the time is not counted.
 MAX_GAP_S = 600.0
@@ -66,14 +68,17 @@ class ShadowDay:
         """Rebuild from storage; None when the record is damaged."""
         if not isinstance(data, list) or len(data) != 4 or not isinstance(data[0], str):
             return None
-        paid, hecs, hours = data[1:]
-        if any(
-            isinstance(v, bool) or not isinstance(v, int | float) for v in (paid, hecs)
-        ):
+        try:
+            date.fromisoformat(data[0])
+        except ValueError:
             return None
-        if isinstance(hours, bool) or not isinstance(hours, int):
+        paid, hecs = saved_number(data[1], nan), saved_number(data[2], nan)
+        if not isfinite(paid) or not isfinite(hecs):
             return None
-        return cls(data[0], float(paid), float(hecs), hours)
+        hours = data[3]
+        if not isinstance(hours, int) or not MIN_HOURS <= hours <= 25:
+            return None
+        return cls(data[0], paid, hecs, hours)
 
 
 @dataclass
@@ -89,10 +94,16 @@ class Shadow:
     real_end: float | None = None  # kWh in the real battery at the last hour
     # This hour's decisions: action -> [seconds, kW x seconds]
     mix: dict[str, list[float]] = field(default_factory=dict)
+    # Keep consecutive decisions in order too. Charging, selling and charging
+    # again can leave a different level from doing all the charging first.
+    _runs: list[tuple[str, float, float]] = field(default_factory=list)
+    _next_ts: int | None = None
+    _ended: bool = False
     last_ts: float | None = None
     last_action: str = SELF_USE  # what HECS chose at last_ts
     last_kw: float = 0.0
     days: list[ShadowDay] = field(default_factory=list)
+    legacy_days: list[ShadowDay] = field(default_factory=list)
 
     # ------------------------------------------------------------ decisions
 
@@ -114,10 +125,14 @@ class Shadow:
         held = self.mix.setdefault(before, [0.0, 0.0])
         held[0] += gap
         held[1] += before_kw * gap
+        if self._runs and self._runs[-1][:2] == (before, before_kw):
+            gap += self._runs.pop()[2]
+        self._runs.append((before, before_kw, gap))
 
     def pause(self) -> None:
         """HECS stopped deciding (it took control, or it is off). Break the day."""
         self.mix.clear()
+        self._runs.clear()
         self.last_ts = None
         self.day = None
         self.energy = None
@@ -139,23 +154,40 @@ class Shadow:
         finished = None
         if day != self.day:
             finished = self._finish(spec)
-            self._start(day, start_soc, spec)
-        mix, self.mix = self.mix, {}
-        if self.energy is None or not row.complete or not mix:
-            # Not followed: no starting level, a broken hour, or no decisions.
+            self._start(day, start_soc if start.hour == 0 else None, spec)
+            self._next_ts = row.ts
+        # The coordinator closes the meter hour before recording the new
+        # decision. Split the last interval at the boundary, never count it twice.
+        end = row.ts + HOUR_S
+        if self.last_ts is not None and row.ts <= self.last_ts < end:
+            self.decide(end, self.last_action, self.last_kw)
+        runs, self._runs = self._runs, []
+        self.mix.clear()
+        total = sum(seconds for _, _, seconds in runs)
+        if (
+            self.energy is None
+            or row.ts != self._next_ts
+            or not row.complete
+            or not FULL_HOUR_S <= total <= HOUR_S + TINY
+        ):
+            # A missing hour, or only a few minutes of decisions, cannot be
+            # replaced by a full hour of an order that might not have lasted.
             self.energy = None
             return finished
-        total = sum(seconds for seconds, _ in mix.values())
+        self._next_ts = end
+        self._ended = start.hour == 23
         energy = self.energy
         cost = 0.0
-        for action, (seconds, kw_s) in mix.items():
+        for action, kw, seconds in runs:
             part = seconds / total
             slot = Slot(start, part, row.pv * part, row.load * part, buy, sell)
             fraction = 0.0
             if action == CHARGE:
-                kw = kw_s / max(seconds, TINY)
-                rate = max(spec.charge_limit(energy), TINY)
-                fraction = clamp(kw / rate, 0.0, 1.0)
+                # Apply the ordered kW to each taper band, then express the
+                # resulting energy as a fraction of the whole interval's room.
+                capped = replace(spec, max_charge=min(spec.max_charge, kw))
+                room = spec.charge_room(energy, part)
+                fraction = capped.charge_room(energy, part) / max(room, TINY)
             energy, grid_in, grid_out, _, _ = step(
                 slot, 0.0, energy, action, fraction, spec, limits
             )
@@ -165,14 +197,18 @@ class Shadow:
         self.paid += row.grid_in * buy - row.grid_out * sell
         self.hours += 1
         self.cheapest = buy if self.cheapest is None else min(self.cheapest, buy)
-        if row.soc is not None:
-            self.real_end = spec.capacity * clamp(row.soc, 0.0, 100.0) / 100
+        self.real_end = (
+            None
+            if row.soc is None
+            else spec.capacity * clamp(row.soc, 0.0, 100.0) / 100
+        )
         return finished
 
     def _start(self, day: str, start_soc: float | None, spec: BatterySpec) -> None:
         self.day = day
         self.paid = self.hecs = 0.0
         self.hours = 0
+        self._ended = False
         self.cheapest = self.real_end = None
         self.energy = (
             None
@@ -182,13 +218,13 @@ class Shadow:
 
     def _finish(self, spec: BatterySpec) -> ShadowDay | None:
         """Close the day that ends here, if enough of it was followed."""
-        if self.day is None or self.hours < MIN_HOURS:
+        if self.day is None or self.hours < MIN_HOURS or not self._ended:
             return None
         if self.energy is None or self.real_end is None or self.cheapest is None:
             return None
         # Energy left behind is worth what it would cost to buy back at the cheapest
         # price of the day, after the battery's own loss on the way in.
-        worth = max(self.cheapest, 0.0) * spec.one_way
+        worth = max(self.cheapest, 0.0) / spec.one_way
         hecs = self.hecs - (self.energy - self.real_end) * worth
         done = ShadowDay(
             self.day, round(self.paid, PLACES), round(hecs, PLACES), self.hours
@@ -200,8 +236,10 @@ class Shadow:
     # -------------------------------------------------------------- storage
 
     def dump(self) -> dict[str, Any]:
-        """Kept between restarts. The hour under way is not: it restarts empty."""
+        """Save prior comparisons separately until new days displace them."""
         return {
+            "comparison_version": COMPARISON_VERSION,
+            "ended": self._ended,
             "day": self.day,
             "energy": None if self.energy is None else round(self.energy, PLACES),
             "paid": round(self.paid, PLACES),
@@ -210,6 +248,11 @@ class Shadow:
             "cheapest": self.cheapest,
             "real_end": self.real_end,
             "days": [d.dump() for d in self.days],
+            "legacy_days": [
+                d.dump() for d in self.legacy_days[len(self.days) - KEEP_DAYS :]
+            ]
+            if len(self.days) < KEEP_DAYS
+            else [],
         }
 
     @classmethod
@@ -218,28 +261,38 @@ class Shadow:
         shadow = cls()
         if not isinstance(data, dict):
             return shadow
-        days = data.get("days")
-        shadow.days = [
-            d
-            for item in (days if isinstance(days, list) else [])
-            if (d := ShadowDay.restore(item))
-        ][-KEEP_DAYS:]
+
+        def read_days(key: str) -> list[ShadowDay]:
+            values = data.get(key)
+            if not isinstance(values, list):
+                return []
+            return [d for item in values if (d := ShadowDay.restore(item))][-KEEP_DAYS:]
+
+        if data.get("comparison_version") != COMPARISON_VERSION:
+            # Old daily totals lack the decision history needed to recalculate
+            # them. Preserve them outside the tally and abandon any open day.
+            shadow.legacy_days = read_days("days")
+            return shadow
+        shadow.days = read_days("days")
+        shadow.legacy_days = read_days("legacy_days")
 
         def number(key: str) -> float | None:
-            value = data.get(key)
-            if isinstance(value, bool) or not isinstance(value, int | float):
-                return None
-            return float(value)
+            value = saved_number(data.get(key), nan)
+            return value if isfinite(value) else None
 
         day, hours = data.get("day"), data.get("hours")
         paid, hecs = number("paid"), number("hecs")
         if (
-            isinstance(day, str)
+            data.get("ended") is True
+            and isinstance(day, str)
             and isinstance(hours, int)
-            and not isinstance(hours, bool)
+            and MIN_HOURS <= hours <= 25
             and paid is not None
             and hecs is not None
         ):
+            # A full day can be waiting for the first closed hour of tomorrow.
+            # Never resume a partial comparison across a restart.
+            shadow._ended = True
             shadow.day, shadow.hours = day, hours
             shadow.paid, shadow.hecs = paid, hecs
             shadow.energy = number("energy")

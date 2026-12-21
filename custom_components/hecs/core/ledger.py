@@ -117,8 +117,11 @@ class Ledger:
 
     def add(self, snap: Snapshot) -> list[HourRow]:
         """Add a reading. Returns hours that have just closed."""
-        previous, self.last = self.last, snap
-        if previous is None or snap.ts <= previous.ts:
+        previous = self.last
+        if previous is not None and snap.ts < previous.ts:
+            return []
+        self.last = snap
+        if previous is None or snap.ts == previous.ts:
             return []
         if snap.ts - previous.ts <= MAX_GAP_S:
             self._integrate(previous, snap)
@@ -137,33 +140,47 @@ class Ledger:
             seconds = end - start
             row = self.rows.setdefault(hour, HourRow(ts=hour))
             hours = seconds / 3600
-            for name in ("pv", "load", "ev", "flex", "grid_in", "grid_out"):
-                mean = (getattr(a, name) + getattr(b, name)) / 2
+            # A linear ramp crossing the hour has a different mean on each
+            # side. The price, unlike power, changes in a step at the boundary.
+            midpoint = ((start - a.ts) + seconds / 2) / (b.ts - a.ts)
+            rate = a if start == a.ts else b
+            for name in (
+                "pv",
+                "load",
+                "ev",
+                "flex",
+                "grid_in",
+                "grid_out",
+                "batt_in",
+                "batt_out",
+            ):
+                mean = getattr(a, name) * (1 - midpoint) + getattr(b, name) * midpoint
                 setattr(row, name, getattr(row, name) + mean * hours)
-            row.batt_in += (a.batt_in + b.batt_in) / 2 * hours
-            row.batt_out += (a.batt_out + b.batt_out) / 2 * hours
-            row.cost += (a.grid_in + b.grid_in) / 2 * hours * a.price_in
-            row.credit += (a.grid_out + b.grid_out) / 2 * hours * a.price_out
+                if name == "grid_in":
+                    row.cost += mean * hours * rate.price_in
+                elif name == "grid_out":
+                    row.credit += mean * hours * rate.price_out
             if b.t_out is not None:
                 total = row.seconds + seconds
                 old = b.t_out if row.t_out is None else row.t_out
                 row.t_out = (old * row.seconds + b.t_out * seconds) / total
-            if b.soc is not None:
-                row.soc = b.soc
+            row.soc = b.soc
+            if end < b.ts and a.soc is not None and b.soc is not None:
+                row.soc = a.soc + (b.soc - a.soc) * (end - a.ts) / (b.ts - a.ts)
             if b.throttled:
                 row.throttled_s += seconds
             if not b.usual:
                 row.unusual_s += seconds
-            if a.keep_price:
+            if rate.keep_price:
                 # The average covers only the time the price was kept, not the hour.
                 so_far = row.seconds if row.price_in is not None else 0.0
                 kept = self.kept_s.get(hour, so_far)
                 self.kept_s[hour] = kept + seconds
                 share = seconds / (kept + seconds)
-                old_in = a.price_in if row.price_in is None else row.price_in
-                old_out = a.price_out if row.price_out is None else row.price_out
-                row.price_in = old_in + (a.price_in - old_in) * share
-                row.price_out = old_out + (a.price_out - old_out) * share
+                old_in = rate.price_in if row.price_in is None else row.price_in
+                old_out = rate.price_out if row.price_out is None else row.price_out
+                row.price_in = old_in + (rate.price_in - old_in) * share
+                row.price_out = old_out + (rate.price_out - old_out) * share
             row.seconds += seconds
             start = end
 

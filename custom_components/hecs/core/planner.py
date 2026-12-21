@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
+from itertools import pairwise
 from statistics import NormalDist
 
 from .battery import BatterySpec
@@ -236,7 +237,10 @@ def _timing_costs(slots: Sequence[Slot]) -> list[float]:
     wait = 0  # slots until the price goes up
     for index in range(len(slots) - 1, -1, -1):
         buy = slots[index].buy
-        rises = index + 1 < len(slots) and slots[index + 1].buy > buy * 1.15 + 0.005
+        rises = (
+            index + 1 < len(slots)
+            and slots[index + 1].buy > buy + abs(buy) * 0.15 + 0.005
+        )
         wait = 0 if rises else wait + 1
         costs.append({0: LATE_COST, 1: LATE_COST / 2}.get(wait, EARLY_COST * wait))
     costs.reverse()
@@ -466,7 +470,7 @@ def _plan_once(
             money, penalty, result = _price_step(
                 slot, flexes[index], energy, option, spec, limits, late[index]
             )
-            if option[0] == EXPORT and result[4] < 0.01:
+            if option[0] == EXPORT and min(result[2], result[4]) < 0.01:
                 continue  # nothing left to sell
             sun = max(slot.pv - slot.load - flexes[index], 0.0)
             if option[0] == CHARGE and result[3] - sun < 0.01:
@@ -512,7 +516,7 @@ def _plan_once(
                 break
             run = item
         plan.target_soc = run.soc
-    plan.reason = explain(plan, limits)
+    plan.reason = explain(plan, limits, spec.min_soc)
     return plan
 
 
@@ -526,29 +530,54 @@ def _stored_value(table: Sequence[float], energy: float, size: float) -> float:
     return max(saved / (high - low), 0.0)
 
 
-def explain(plan: Plan, limits: Limits) -> str:
+def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
     """One plain sentence for what the battery is doing now."""
     first = plan.slots[0]
     dearest = max(plan.slots, key=lambda s: s.buy)
     if first.action == CHARGE:
         if limits.storm_soc and first.soc <= limits.storm_soc:
             return f"Filling to at least {limits.storm_soc:.0f}% for the storm reserve"
+        if dearest.buy <= first.buy:
+            return f"Buying at {first.buy:.3f} per kWh to charge to {plan.target_soc or 0:.0f}%"
         return (
-            f"Buying at {first.buy:.3f} now to avoid {dearest.buy:.3f} "
-            f"at {dearest.start:%H:%M}; stopping at {plan.target_soc or 0:.0f}%"
+            f"Buying at {first.buy:.3f} per kWh before the price rises to "
+            f"{dearest.buy:.3f} at {dearest.start:%H:%M}, stopping at {plan.target_soc or 0:.0f}%"
         )
     if first.action == EXPORT:
-        return f"Selling at {first.sell:.3f}; the house is still covered afterwards"
-    if first.action == HOLD:
         return (
-            f"Power is {first.buy:.3f} now, so the battery is saved for "
+            f"Selling at {first.sell:.3f} per kWh down to {plan.target_soc or 0:.0f}%"
+        )
+    if first.action == HOLD:
+        if dearest.buy <= first.buy:
+            return "Keeping the battery charge for later"
+        return (
+            f"Power is {first.buy:.3f} per kWh now, so the battery is saved for "
             f"{dearest.buy:.3f} at {dearest.start:%H:%M}"
         )
-    if first.pv > first.load + first.flex:
+    demand = first.load + first.flex
+    if first.charge_kw > 0:
+        if demand == 0:
+            return "Solar is filling the battery"
         return "Solar is running the house and filling the battery"
-    if first.load > 0 and first.grid_in > first.load * 0.5:
-        return "The battery is at its reserve, so the grid is running the house"
-    if first.pv < first.load * 0.05:
+    if first.grid_out > 0:
+        return "Spare solar is going to the grid"
+    if first.lost > 0:
+        return "The export limit is cutting back spare solar"
+    if demand == 0:
+        return "The house needs no power right now"
+    if first.grid_in > 0:
+        if demand - first.pv - first.grid_in > 1e-6:
+            if first.pv > 0:
+                return "Solar, battery and grid are running the house"
+            return "The battery and grid are running the house"
+        if first.pv > 0:
+            return "Solar and grid are running the house"
+        if first.soc <= max(limits.reserve_soc, min_soc):
+            return "The battery is at its reserve, so the grid is running the house"
+        return "The grid is running the house"
+    if first.pv >= demand:
+        return "Solar is running the house"
+    if first.pv < demand * 0.05:
         return "The battery is running the house"
     return "Solar and battery are running the house"
 
@@ -606,23 +635,34 @@ def schedule(
     the export limit would throw away, which is free. Returns the bookings and the
     total kWh they add to each slot.
     """
-    left = list(spare)
-    free = list(lost) if lost is not None else [0.0] * len(slots)
-    used = list(grid_in) if grid_in is not None else [0.0] * len(slots)
+    # Split at deadlines before sharing sun and grid headroom. Two jobs due
+    # halfway through a slot must share only the first half's available energy.
+    deadlines = {job.latest for job in jobs if job.latest is not None}
+    parts: list[tuple[int, datetime, float]] = []
+    left, free, used = [], [], []
+    for original, slot in enumerate(slots):
+        if slot.hours <= 0:
+            continue
+        end = slot.start + timedelta(hours=slot.hours)
+        cuts = sorted(t for t in deadlines if slot.start < t < end)
+        for start, until in pairwise([slot.start, *cuts, end]):
+            hours = (until - start).total_seconds() / 3600
+            share = hours / slot.hours
+            parts.append((original, start, hours))
+            left.append(spare[original] * share)
+            free.append(lost[original] * share if lost is not None else 0.0)
+            used.append(grid_in[original] * share if grid_in is not None else 0.0)
     total = [0.0] * len(slots)
     bookings = []
     for job in jobs:
         allowed = []
-        for index, slot in enumerate(slots):
-            if job.latest and slot.start >= job.latest:
+        for index, (original, start, hours) in enumerate(parts):
+            slot = slots[original]
+            if job.latest and start >= job.latest:
                 continue
             if job.earliest and slot.start < job.earliest:
                 continue
-            # A slot that ends after the deadline only counts up to the deadline.
-            hours = slot.hours
-            if job.latest:
-                hours = min(hours, (job.latest - slot.start).total_seconds() / 3600)
-            headroom = max(import_kw * slot.hours - used[index], 0.0) + left[index]
+            headroom = max(import_kw * hours - used[index], 0.0) + left[index]
             kwh = min(job.kw * hours, headroom)
             if job.solar_only:
                 kwh = min(kwh, left[index])
@@ -646,14 +686,17 @@ def schedule(
                 booked[index] = min(kwh, need)
                 need -= booked[index]
         cost = 0.0
+        combined: dict[int, float] = {}
         for index, kwh in booked.items():
-            cost += slot_cost(slots[index], left[index], kwh, free[index])
+            original = parts[index][0]
+            cost += slot_cost(slots[original], left[index], kwh, free[index])
             sun = min(left[index], kwh)
             left[index] -= sun
             free[index] = max(free[index] - sun, 0.0)
             used[index] += kwh - sun
-            total[index] += kwh
-        bookings.append(Booking(job.key, booked, cost, max(need, 0.0)))
+            total[original] += kwh
+            combined[original] = combined.get(original, 0.0) + kwh
+        bookings.append(Booking(job.key, combined, cost, max(need, 0.0)))
     return bookings, total
 
 

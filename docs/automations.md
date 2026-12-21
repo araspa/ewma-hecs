@@ -393,6 +393,20 @@ sentences of your own with
 [custom sentences](https://www.home-assistant.io/voice_control/custom_sentences/). The answer is
 a plain sentence.
 
+### Reading answers from 2.1.1
+
+- The current answer reports measured battery direction in `battery_is` and net kW
+  in `net_charge_kw` (positive when charging). `hecs_recommendation` describes the
+  decision. Control being on does not prove the inverter followed it.
+- Plan steps use `planned_battery_action` and `battery_percent_at_slot_end` in place
+  of `battery_will_be` and `battery_percent_then`. `from` starts the interval and
+  `slot_end` dates the forecast level. A home without a battery has no battery steps.
+- The cheapest time is an unbroken interval inside the next 24 hours. The price is
+  an estimate per extra kWh. An appliance drawing more than the available sun can
+  cost more. Use the best-time action with the appliance power for a load estimate.
+- Yesterday means the previous local calendar day. If there is no such result,
+  the answer gives the last reviewed date when available.
+
 The answers have the names you gave your cars, and go to the assistant you chose. See
 [privacy](privacy.md).
 

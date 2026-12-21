@@ -117,7 +117,7 @@ def test_tariff_events_beat_live_prices():
     assert t.import_rate(noon) == 0.0
 
 
-@pytest.mark.parametrize("bad", ["25:00", "12:75", "x"])
+@pytest.mark.parametrize("bad", ["25:00", "12:75", "12:-1", "x"])
 def test_bad_times(bad):
     with pytest.raises(ValueError):  # noqa: PT011
         parse_time(bad)
@@ -148,6 +148,25 @@ def test_ledger_leaves_gaps_alone():
     row = ledger.rows[0]
     assert row.seconds == 30
     assert not row.complete
+
+
+def test_late_snapshots_do_not_make_the_ledger_bill_twice():
+    ledger = Ledger()
+    for ts in (0, 120, 60, 180):
+        ledger.add(snap(ts, price_out=0.10))
+    assert ledger.rows[0].seconds == 180
+    assert ledger.rows[0].credit == pytest.approx(0.005)
+
+
+def test_linear_meter_ramp_is_split_at_the_hour_before_pricing():
+    ledger = Ledger()
+    ledger.add(snap(3540, grid_out=0, price_out=0.10, keep_price=True))
+    ledger.add(snap(3660, grid_out=6, price_out=0.30, keep_price=True))
+    # The ramp is at 3 kW on the boundary, averaging 1.5 then 4.5 kW.
+    assert ledger.rows[0].grid_out == pytest.approx(1.5 / 60)
+    assert ledger.rows[3600].grid_out == pytest.approx(4.5 / 60)
+    assert ledger.rows[0].credit == pytest.approx(1.5 / 60 * 0.10)
+    assert ledger.rows[3600].credit == pytest.approx(4.5 / 60 * 0.30)
 
 
 def test_ledger_round_trips_and_drops_junk():

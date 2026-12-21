@@ -72,9 +72,10 @@ Prices in cents per kWh, including GST, from a real bill.
 | **Midday Saver** | 8.852 (09:00 to 15:00) | 55.3253 (15:00 to 21:00) | | 24.3431 | 132.7806 |
 | **Home Plan (A1)** | | | | 33.2621 all day | 119.2419 |
 
-All three include the buyback price of 10 cents from 15:00 to 21:00 and 2.25 cents at other
-times. Not everybody is on that buyback scheme. If you are not, remove the *Evening buyback*
-period and type your own feed-in price.
+All three templates start with a buyback price of 10 cents from 15:00 to 21:00 and 2.25 cents
+at other times. Check your buyback agreement before saving. If you receive no export credit,
+set the feed-in price to zero **and** remove the *Evening buyback* period. For a different
+agreement, enter the feed-in price and export periods that apply to you.
 
 ### Other Australian states: free midday power
 
@@ -244,6 +245,10 @@ have saved, even when the gap is too small to name it.
 their area (it reads the time zone in Home Assistant's settings), they are compared without you
 adding them. Today that is the three Synergy plans for houses on Perth time. They are marked
 `added_by_hecs`. A plan with the same name as one of yours is not added twice.
+
+Automatic comparisons use the import prices and daily charge from each template, with the
+fixed feed-in price and export periods you configured on your own plan. To compare an offer
+with different buyback terms, add it yourself and enter those terms.
 
 HECS takes what you really bought and sold in each hour and prices it on each plan. It does
 **not** guess how you would change your habits. On a new plan HECS would charge at different

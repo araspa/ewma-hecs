@@ -12,7 +12,8 @@ Every answer only reads. Nothing here can change a setting or reach the inverter
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from math import isfinite
 from typing import TYPE_CHECKING, Any
 
 import probatio as vol
@@ -73,28 +74,53 @@ def right_now(hub: HecsCoordinator) -> dict[str, Any]:
         "problems": list(data.problems.values()),
     }
     if hub.has_battery:
-        answer["battery_is"] = DOING.get(data.action, data.action)
+        # A planned action is neither a meter reading nor proof the inverter obeyed.
+        incoming, outgoing = data.meters.batt_in, data.meters.batt_out
+        if data.ok and incoming is not None and outgoing is not None:
+            net = incoming - outgoing
+            answer["battery_is"] = (
+                "charging" if net > 0.05 else "discharging" if net < -0.05 else "idle"
+            )
+            answer["net_charge_kw"] = round(net, 3)
+        else:
+            answer["battery_is"] = "unknown"
+        answer["hecs_recommendation"] = (
+            DOING.get(data.action, data.action) if data.ok else None
+        )
         answer["battery_percent"] = _round(data.meters.soc, 0)
-    if not hub.control:
-        answer["note"] = "HECS is only watching. It is not controlling the battery."
+    if hub.guard.selftest.active:
+        answer["note"] = "A battery control test is running."
+    elif not hub.control:
+        answer["note"] = "HECS is only watching. Automatic control is off."
+    elif aside := hub.guard.aside(dt_util.utcnow().timestamp()):
+        answer["note"] = aside
+    elif hub.has_battery and hub.inverter.preset is None:
+        answer["note"] = (
+            "No inverter control is set up. Battery actions are advice only."
+        )
+    if "price" in data.problems:
+        answer["price_warning"] = data.problems["price"]
     return answer
 
 
 def coming_up(hub: HecsCoordinator) -> dict[str, Any]:
     """The plan for the hours ahead, as the moments where it changes."""
-    slots = hub.data.plan.slots
+    slots = hub.data.plan.slots if hub.has_battery else []
     steps: list[dict[str, Any]] = []
+    previous: str | None = None
     for slot in slots:
-        if steps and steps[-1]["battery_will_be"] == DOING.get(slot.action):
+        if previous == slot.action:
             continue
         if len(steps) == MOST_STEPS:
             break
+        previous = slot.action
         steps.append(
             {
                 "from": _clock(slot.start),
-                "battery_will_be": DOING.get(slot.action, slot.action),
+                "planned_battery_action": DOING.get(slot.action, slot.action),
                 "price_to_buy": round(slot.buy, 4),
-                "battery_percent_then": round(slot.soc),
+                "battery_percent_at_slot_end": round(slot.soc),
+                "slot_end": _clock(_end(slot.start, slot.hours)),
             }
         )
     answer: dict[str, Any] = {
@@ -105,33 +131,76 @@ def coming_up(hub: HecsCoordinator) -> dict[str, Any]:
     }
     if slots:
         low = min(slots, key=lambda s: s.soc)
-        answer["battery_lowest"] = {"percent": round(low.soc), "at": _clock(low.start)}
+        answer["battery_lowest"] = {
+            "percent": round(low.soc),
+            "at": _clock(_end(low.start, low.hours)),
+        }
+        answer["note"] = "This is a forecast, not a record of what the battery did."
+        if (
+            not hub.control
+            or hub.inverter.preset is None
+            or hub.guard.aside(dt_util.utcnow().timestamp())
+        ):
+            answer["note"] = "This is advice only. HECS is not controlling the battery."
     return answer
 
 
+def _end(start: datetime, hours: float) -> datetime:
+    """Use elapsed time, including a change of UTC offset."""
+    return datetime.fromtimestamp(start.timestamp() + hours * 3600, UTC)
+
+
 def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
-    """The best time in the next day to run something that takes `hours`."""
-    slots = [
-        s for s in hub.data.plan.slots if s.start < dt_util.now() + _DAY and s.hours > 0
-    ]
-    need = max(round(hours * 2), 1)
-    if len(slots) < need:
-        return {"note": "There is no plan to look at yet."}
-
-    def price(first: int) -> float:
-        # Sun that would be sold anyway costs what it would have earned.
-        run = slots[first : first + need]
-        return sum(s.sell if s.grid_out > 0.05 else s.buy for s in run) / need
-
-    start = min(range(len(slots) - need + 1), key=lambda i: (round(price(i), 6), i))
-    run = slots[start : start + need]
-    return {
-        "start_at": _clock(run[0].start),
-        "for_hours": need / 2,
-        "price_then": round(price(start), 4),
+    """Lowest marginal energy price over a continuous run in the next 24 hours."""
+    if not isfinite(hours) or not 0.5 <= hours <= 24:
+        return {"note": "Choose a duration from half an hour to 24 hours."}
+    now = dt_util.utcnow().timestamp()
+    stop = now + _DAY.total_seconds()
+    duration = hours * 3600
+    # The first slot can be short or already partly elapsed. A minimum occurs
+    # when either end of the requested run coincides with a price boundary.
+    spans: list[tuple[float, float, float, bool]] = []
+    starts = {now, stop - duration}
+    for slot in hub.data.plan.slots:
+        start = max(now, slot.start.timestamp())
+        end = min(stop, slot.start.timestamp() + slot.hours * 3600)
+        if end <= start:
+            continue
+        sun = slot.grid_out > 0.05 and slot.pv > slot.load + slot.flex
+        spans.append((start, end, slot.sell if sun else slot.buy, sun))
+        starts.update((start, end - duration))
+    best: tuple[float, float, bool] | None = None
+    for start in sorted(starts):
+        if start < now or start + duration > stop:
+            continue
+        cursor, total, sunny = start, 0.0, True
+        for left, right, rate, sun in spans:
+            if left > cursor + 0.001:
+                break
+            seconds = min(right, start + duration) - cursor
+            if seconds <= 0:
+                continue
+            total += seconds * rate
+            sunny &= sun
+            cursor += seconds
+        if cursor < start + duration - 0.001:
+            continue
+        if best is None or round(total / duration, 6) < round(best[0], 6):
+            best = total / duration, start, sunny
+    if best is None:
+        return {"note": "There is no continuous plan covering that duration yet."}
+    price, start, sunny = best
+    result: dict[str, Any] = {
+        "start_at": _clock(datetime.fromtimestamp(start, UTC)),
+        "for_hours": hours,
+        "price_then": round(price, 4),
         "price_now": _round(hub.data.price, 4),
-        "on_spare_sun": all(s.grid_out > 0.05 for s in run),
+        "on_spare_sun": sunny,
+        "basis": "Estimated price per extra kWh. Exported sun is valued at the sale price. Appliance power is unknown.",
     }
+    if "price" in hub.data.problems:
+        result["price_warning"] = hub.data.problems["price"]
+    return result
 
 
 def yesterday(hub: HecsCoordinator) -> dict[str, Any]:
@@ -139,6 +208,8 @@ def yesterday(hub: HecsCoordinator) -> dict[str, Any]:
     look = hub.hindsight[-1] if hub.hindsight else None
     if look is None:
         return {"note": "No finished day has been judged yet."}
+    if look.day != (dt_util.now().date() - timedelta(days=1)).isoformat():
+        return {"note": "No review for yesterday.", "last_reviewed_day": look.day}
     lost, score = totals(hub.hindsight)
     review = hub.review if hub.review.get("day") == look.day else {}
     return {
@@ -198,7 +269,7 @@ ANSWERS: dict[str, tuple[str, str, Answer, dict[Any, Any]]] = {
     ),
     "plan": (
         "HecsPlanAhead",
-        "What the home battery will do over the coming hours and how much sun "
+        "What HECS plans for the battery over the coming hours and how much sun "
         "and house use HECS expects",
         coming_up,
         {},
