@@ -22,8 +22,8 @@ Please test in this order and stop at the first surprise:
 
 Issues and pull requests are public for good, and editing one does not remove the old
 text. Never post tokens, passwords, your address, serial numbers, VINs, or the address
-of your Home Assistant. The diagnostics file hides these things, but read it before you
-attach it.
+of your Home Assistant. Keep diagnostics and bills private. Use simulated data
+to demonstrate a problem.
 
 ## Change the code
 

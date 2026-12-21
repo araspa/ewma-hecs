@@ -87,7 +87,7 @@ and the air conditioning advice does not work well.
 
 ### In Australia: the Bureau of Meteorology
 
-I use the Bureau of Meteorology at my house. If your Home Assistant is set to Australia, the
+If your Home Assistant is set to Australia, the
 wizard's list of things worth having names the *Bureau of Meteorology* integration from HACS, with
 a link. Install it, then pick its weather entity under **Your house**.
 

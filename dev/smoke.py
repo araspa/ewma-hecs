@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Plays a real house through its worst half hour and checks what HECS does.
+"""Exercise HECS in Home Assistant with a simulated installation.
 
 python dev/smoke.py          everything, about an hour
 python dev/smoke.py battery  only the checks whose name contains "battery"

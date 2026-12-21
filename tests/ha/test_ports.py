@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Rules carried over from a real house: old weather, alarms, battery to car."""
+"""Test stale weather, alarm handling and battery-to-car charging."""
 
 from __future__ import annotations
 

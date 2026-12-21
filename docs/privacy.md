@@ -82,12 +82,12 @@ a report that you copy and post yourself.
 
 ## Posting a bug report
 
-**The anonymous report** is the easiest thing to share. The action `hecs.get_report` gives a short
-report: what kind of house it is, how well HECS forecasts there and how close the plan came to the
-best possible. It has no names, entities, addresses, places, prices or money, and the battery size
-is given as a range. It is not sent anywhere. You copy it yourself.
+**Keep reports and diagnostic files local.** The action `hecs.get_report` returns
+a summary with equipment types, counts, battery size ranges and performance
+metrics. These details can identify an installation even without a name.
+Use synthetic examples when reporting a problem.
 
-**Download diagnostics** gives you a file that is meant to be safe to share:
+**Download diagnostics** applies some redactions.
 
 - Entity names are replaced with numbers.
 - The names you typed, your notify service, your own inverter actions, the plan name and your
@@ -99,11 +99,9 @@ is given as a range. It is not sent anywhere. You copy it yourself.
 It does have your meter readings, prices, battery size, the plan and what HECS learned about your
 house.
 
-**Read it before you post it.** The names you typed are also taken out of the lines under `problems`
-and `why`, but no program catches everything. Logs and screenshots are not cleaned at all. Cover addresses,
-number plates, account numbers and the names of people.
+Logs and screenshots are not automatically redacted. Avoid uploading them.
 
-## About this project
+## Documentation and examples
 
-HECS grew out of one real house. Nothing from that house is in this project: no names, addresses,
-meter data or passwords. The numbers in the screenshots are made up.
+Use simulated data for public examples and screenshots. Keep bills, diagnostics,
+equipment identifiers and installation details out of issues and pull requests.

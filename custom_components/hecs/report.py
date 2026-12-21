@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A short report on how HECS is doing in one house, with nothing that tells whose.
+"""Local report for reviewing HECS performance.
 
-It holds counts, yes and no answers, percentages and the kinds of equipment. It
-never holds a name, an entity, an address, a place, a price or an amount of money,
-so it can be pasted into a public discussion as it is.
+Equipment details and metrics can identify an installation even without names.
 """
 
 from __future__ import annotations

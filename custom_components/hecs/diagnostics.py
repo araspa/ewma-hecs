@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Diagnostics that are safe to post in a public bug report."""
+"""Local diagnostics with partial redaction. Keep the results private."""
 
 from __future__ import annotations
 

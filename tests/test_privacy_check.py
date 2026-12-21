@@ -38,3 +38,15 @@ def test_missing_git_history_fails_closed(monkeypatch):
     monkeypatch.setattr(subprocess, "run", fail)
     with pytest.raises(subprocess.CalledProcessError):
         list(privacy_check.in_history([]))
+
+
+def test_project_copy_uses_examples_instead_of_personal_accounts():
+    first_person = "my"
+    copy = [
+        "Check the tariff for your installation.",
+        f"At {first_person} home the display was different.",
+        f"Which option works for {first_person} house?",
+        f"Look for inverters on {first_person} network",
+        "We " + "installed a demonstration unit.",
+    ]
+    assert list(privacy_check.narrative("\n".join(copy))) == [2, 5]

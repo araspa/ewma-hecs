@@ -332,7 +332,7 @@ there are two things to put in order.
 The first in line takes what it can use. The next one gets the rest, and so on down the list.
 What nobody takes is sold.
 
-**The usual order** needs no setting. It is the order my own house uses:
+**Default priority** applies until you choose a different order.
 
 1. The home battery
 2. The cars. One that is charging already goes first, then the emptiest.

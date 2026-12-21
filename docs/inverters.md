@@ -12,11 +12,9 @@ There are two ways to let HECS work with your battery.
 If both are possible, use the one that already works for you. Only one of them should control
 the battery.
 
-> **Tested status.** I have a Fronius GEN24 and a BYD battery. For every brand on this page I
-> followed the manufacturer's specs and the source code of the integration it uses. None is
-> confirmed on real hardware with this version yet, mine included. Follow
-> [Test it safely](#test-it-safely), and please open an issue to say how it went. I would love your
-> feedback.
+> **Tested status.** These connections are based on manufacturer specifications
+> and integration documentation. Tests use simulated equipment. Follow
+> [Test it safely](#test-it-safely) to verify compatibility with your inverter.
 
 ## The four things HECS can ask for
 
@@ -417,7 +415,7 @@ at no more than 1 kW. Run it after dark. See [The battery test](safety.md#the-ba
 
 ## BYD batteries
 
-I have one. A BYD Battery-Box has no controls of its own that HECS could use. The inverter it is
+A BYD Battery-Box has no controls of its own that HECS could use. The inverter it is
 wired to decides when it charges, so everything goes through the inverter.
 
 **What to do**

@@ -5,9 +5,8 @@ With the air-con off, the indoor temperature moves as
 
     dT/dt = k * (T_out - T_in) + g * sun
 
-k is how leaky the house is and g is how much the sun heats it. Newton cooling
-alone explained about a fifth of one real house; adding the sun term explained
-more than half, so both are fitted, by recursive least squares.
+The coefficient k describes heat exchange and g describes solar gain.
+Recursive least squares estimates both coefficients from observations.
 """
 
 from __future__ import annotations

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Exponentially weighted learners.
 
-Every learned number in HECS is one of these. The rules come from the controller
-this project grew out of, which runs a real house:
+The learners use the following rules.
 
 * the first few samples count as a plain average, so one odd day cannot set it;
 * every sample is bounded, so a meter glitch cannot teach nonsense;

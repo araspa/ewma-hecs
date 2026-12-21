@@ -2406,8 +2406,8 @@
       "description": "Writes one card with the mode, the reason, the switches and the power flows of your house, to paste into any dashboard."
     },
     "get_report": {
-      "name": "Get an anonymous report",
-      "description": "Writes a short report on how HECS is doing in your house: what kind of house it is, how well it forecasts and how close the plan came to the best possible. It holds no names, entities, addresses, prices or money, so it is safe to paste into a public discussion."
+      "name": "Get a local report",
+      "description": "Summarises equipment, forecast errors and planning results. Keep the report private. The information can identify an installation."
     },
     "get_dashboard": {
       "name": "Get a dashboard",

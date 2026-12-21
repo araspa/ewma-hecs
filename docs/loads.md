@@ -71,8 +71,7 @@ sun is gone it puts your own setting back.
 
 ## Only an energy meter
 
-This is how my own pool pump and air conditioning are set up. Each has an energy meter and
-nothing that Home Assistant can switch.
+A power meter is enough to monitor a load without a controllable switch.
 
 Add the load, leave **What switches it** empty and pick the **power sensor**. HECS then:
 

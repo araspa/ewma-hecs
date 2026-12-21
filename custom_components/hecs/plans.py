@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Power plan templates for the set-up wizard.
 
-Prices change. Only the templates marked `checked` carry prices, and those came from
-real bills. The others know the hours and ask for the prices.
+Templates marked `checked` include prices. Other templates supply the hours
+and ask for prices. Confirm all rates before use.
 """
 
 from __future__ import annotations

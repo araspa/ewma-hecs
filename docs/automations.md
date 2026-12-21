@@ -129,12 +129,9 @@ mode, the reason, the switches and where the power is going.
 
 ### `hecs.get_report`
 
-Gives you an anonymous report. The answer is the report itself, in sections: `house`, `plan`,
-`running`, `forecast_error_percent`, `hindsight` and `ai`. It says what kind of house it is, how
-long HECS has run, how far off the forecasts are, how the nightly look back went and whether an
-AI is set up. It has no
-names, entities, addresses, places, prices or money, so it is safe to paste into an issue. It is
-not sent anywhere.
+Returns a local report with equipment categories, forecast errors and planning
+statistics. The result may identify an installation. Keep it private and use
+simulated examples in public reports.
 
 ## Examples
 

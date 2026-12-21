@@ -3,9 +3,8 @@
 HECS can only be as clever as the prices you give it. Ten minutes with your bill is the best
 thing you can do for it.
 
-> **Only the Synergy prices were checked against a real bill**, and even those can change. The
-> other templates know the hours and ask you for the prices. Hours change too. Always compare
-> with your own bill.
+> Check every rate and time window against the current contract. Some templates
+> include prices, while others supply only the hours.
 
 ## Find your plan (Australia)
 
@@ -73,7 +72,7 @@ If your company is not in the list, pick **Live prices** and choose the sensor y
 
 ### Western Australia: Synergy
 
-Prices in cents per kWh, including GST, from a real bill.
+Template rates include GST. Energy rates are in cents per kWh and supply charges are in cents per day.
 
 | Plan | Cheap | Peak | Overnight | Other hours | Daily charge |
 | --- | --- | --- | --- | --- | --- |

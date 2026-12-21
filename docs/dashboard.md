@@ -141,8 +141,7 @@ the band adds 2 °C·h above it. Gaps in a room's readings do not count.
 
 ![The control card](images/control.png)
 
-This is the one I keep on my phone. It is a single card with everything you look at and everything
-you press.
+The control card combines status and actions in a single mobile view.
 
 1. Open **Developer tools > Actions**.
 2. Choose `hecs.get_control_card` and press **Perform action**.

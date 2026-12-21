@@ -1,5 +1,5 @@
 name: Add or fix a power plan
-description: Share your plan, or tell us that the hours or prices changed.
+description: Suggest a published tariff or an update to a public price schedule.
 title: "[Plan] "
 labels: [power plan]
 body:
@@ -26,9 +26,9 @@ body:
       label: Prices and hours
       description: Tax included. Say which days and months each price is for.
       placeholder: |
-        Peak: 15:00 to 21:00, every day, 55.3 cents
-        Other hours: 24.3 cents
-        Daily charge: 132.8 cents
+        Peak: 16:00 to 20:00, every day, 40 cents
+        Other hours: 20 cents
+        Daily charge: 100 cents
         Paid for export: 2 cents
     validations:
       required: true

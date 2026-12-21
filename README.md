@@ -24,24 +24,6 @@ and [room forecasts](docs/room-forecasts.md) show how much evidence is available
 Peak protection starts off. Generate a fresh copy of the dashboard to see the
 additional sections.
 
-## Sound familiar?
-
-You paid for solar panels and a battery. The bill is still higher than it should be.
-
-- The battery fills itself with bought power at night. Then the sun comes up and has nowhere
-  to go, so you sell it for a few cents.
-- On a cloudy day it bought too little. The house runs out in the dearest hours.
-- The car charges the moment you plug it in, at six in the evening, at the highest price of
-  the day.
-- The pool pump runs on a timer you set two summers ago.
-- You do not really know where the money goes. The bill comes once a quarter and says one
-  number.
-
-On many plans you buy power back after dark for several times what you were paid for it at
-midday. Every kWh of sun that leaves the house cheaply and comes back dear is money gone.
-
-I had all of these problems in my own house. HECS is what I built to fix them.
-
 ## What HECS does
 
 Every five minutes HECS looks at your sun, your battery, your car, your power plan and the
@@ -54,14 +36,11 @@ next day and a half?**
 - It tells you in one plain sentence what it is doing and why.
 
 It runs entirely inside your own Home Assistant. No HECS account, no subscription, no server.
-Nothing about your house is sent to me.
+HECS does not send telemetry to the project.
 
 ![The dashboard that HECS builds for you](docs/images/dashboard.png)
 
 ## Why HECS, and what makes it different
-
-There are other ways to run a home battery. These are the reasons I think HECS is the one
-to try first.
 
 1. **One plan for the whole house.** The battery, every car, the pool pump, the hot water and
    the air-con share one plan and one queue for the spare sun, in the order you choose. Most
@@ -82,13 +61,12 @@ to try first.
    keeps a storm reserve when a warning goes up. It ignores a price feed that has gone stale.
 6. **Built for Australian power plans.** Find your plan from the published retailer data
    without sending your postcode anywhere, demand charges, free midday power, Amber and
-   Bureau of Meteorology warnings. It works anywhere, but it was born here.
+   Bureau of Meteorology warnings. Custom tariffs are available in other regions.
 7. **It talks like a person.** One sentence on what it is doing and why, a short alert on
    your phone when something needs you, and the three changes worth most to your house in
    dollars.
-8. **It is tested like it matters.** More than 1,400 automated tests, a real Home Assistant
-   started and stopped with a simulated house, and a simulated month against timers. It
-   runs every day beside my own house's battery automations, in Watch only.
+8. **Simulation tests.** Automated checks run Home Assistant with simulated equipment
+   and compare control strategies under the same conditions.
 
 ### Tomorrow morning
 
@@ -177,9 +155,7 @@ You also need sensors for grid power and, if you have them, solar power, battery
 battery level. If your Energy dashboard works, you very likely have them. If not, HECS can
 [connect to many inverters itself](docs/connect.md) and make them.
 
-## Does it work? What I have measured
-
-I would rather show you how I checked it than promise you a number.
+## How HECS is tested
 
 **A simulated month.** `dev/race.py` runs three identical pretend houses through the same
 weather, with a forecast that is wrong by up to a fifth. The controllers are the real HECS
@@ -215,12 +191,9 @@ the weather and the use that really happened, so it shows the most the plan coul
 not what it will save. Then HECS keeps score every day: what the day cost, what a perfect plan
 would have cost, and what the solar and battery saved.
 
-**Real hardware.** My own house still runs the older private version this grew out of. Since
-December 2026 this public version runs beside it in **Watch only**: same meters, same plans,
-scored every day, controlling nothing. The inverter connections were written from the makers'
-specs and the source of the integrations that already drive them, and are tested in simulation.
-That is why the battery self-test exists. If you try it on your inverter, please
-[tell me how it went](https://github.com/araspa/ewma-hecs/issues).
+**Hardware support.** Inverter connections are based on manufacturer specifications
+and integration documentation. Simulation cannot confirm the behaviour of a physical
+device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling control.
 
 ## Compared with doing it yourself
 
@@ -381,8 +354,6 @@ Every car gets one of five modes. You pick it on the car's tile, or for every ca
 
 ## What it will not do
 
-I would rather you read this here than find it out later.
-
 - **Demand charges: whole half hours or none.** The battery covers whole half hours of the
   window. It does not hold the house at a set kW through a window it cannot cover in full.
 - **Find my plan does not cover Western Australia or the Northern Territory.** They are not in
@@ -441,18 +412,7 @@ tells me what to build next.
 
 Always compare the prices HECS shows with your own bill.
 
-## Why I built it
-
-I have an ordinary house with solar panels, a big battery, electric cars, a pool and a power
-plan with three or four prices a day.
-
-My first version was the automation most people write: *charge the battery in the cheap
-hours*. It worked, and it wasted money. On sunny days the battery was already full of bought
-power when the free power arrived. On cloudy days it had not bought enough.
-
-The right amount to buy was different every night. It depended on the sun, the weather, the
-day of the week, whether the cars were home, and how wrong the forecast usually is. No fixed
-rule could know that. So the house had to learn it.
+## How HECS works
 
 ![How HECS works](docs/images/how-it-works.svg)
 
@@ -464,9 +424,8 @@ fridge or someone working from home moves it within a week or two.
 tries the ways the next 36 hours could go, half an hour at a time, picks the cheapest one that
 keeps the house running, does only the first step, then looks again.
 
-Most of the code exists because something went wrong once. The lessons are in
-[how it learns](docs/how-it-learns.md). The ideas stand on the work of more than 30 open
-projects, listed with thanks in [credits](docs/credits.md).
+Read [how it learns](docs/how-it-learns.md) for the forecasting methods and
+[credits](docs/credits.md) for related projects.
 
 ## Staying safe
 
@@ -502,15 +461,13 @@ Please read [safety](docs/safety.md) before you turn control on.
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |
 | [Questions](docs/faq.md) | Short answers |
 | [Privacy](docs/privacy.md) | What is stored and every address HECS can contact |
-| [Credits](docs/credits.md) | The projects that taught me |
+| [Credits](docs/credits.md) | Related projects |
 
 ## Helping
 
-Reports from real hardware are the most useful thing you can give me. Open an issue and say
-which inverter or charger you have, which integration you use, and what the battery self-test
-said. Attach the diagnostics file from the integration page. Names, places and entity ids are
-taken out of it, but read it before you post it. [CONTRIBUTING.md](CONTRIBUTING.md) explains
-how to change the code.
+Describe the behaviour and steps to reproduce it using simulated inputs. Keep
+diagnostics, bills, screenshots of live systems and installation details private.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development instructions.
 
 ## Use of this code and the ideas in it
 

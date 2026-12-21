@@ -140,7 +140,7 @@ chose that one.
 
 | Charger or car | What to pick |
 | --- | --- |
-| **Tesla** (Tessie, Tesla Fleet, Teslemetry) | I use Tessie. Switch *Charge*, number *Charge current*, button *Wake*, and the car's battery level, location and charging sensors. Set the car's own *Charge limit* at or above your HECS target. |
+| **Tesla** (Tessie, Tesla Fleet, Teslemetry) | Switch *Charge*, number *Charge current*, button *Wake*, and the car's battery level, location and charging sensors. Set the car's own *Charge limit* at or above your HECS target. |
 | **Tesla over Bluetooth** | A local Bluetooth proxy can give you the same controls without the cloud |
 | **Tesla Wall Connector** (built in) | Read only. Use it for *Plugged in* and power, and the car for the switch and amps. |
 | **OCPP chargers** (OCPP, HACS) | The charge control switch and the *Maximum current* number. Or use actions with `ocpp.set_charge_rate`. |
@@ -151,7 +151,7 @@ chose that one.
 | **OpenEVSE** (built in) | Number for the charge rate, and actions that set the override |
 | **KEBA** (built in) | Use actions: `keba.set_current`, `keba.enable`, `keba.disable` |
 | **Ohme** (built in) | Ohme plans charging by itself. Use actions that choose its charge mode, and turn its own smart plan off. |
-| **BYD cars** | The community *BYD Vehicle* integration from HACS gives the battery level and whether the car is charging. I have not used it myself. Let HECS start and stop the **charger**, with a switch or actions, and use the car only for its battery level. |
+| **BYD cars** | The community *BYD Vehicle* integration from HACS gives the battery level and whether the car is charging. Let HECS start and stop the **charger**, with a switch or actions, and use the car only for its battery level. |
 | **A plain smart plug or relay** | The switch, and the power sensor if it has one. It must be rated for hours at full load. |
 | **Others** (Kia, Hyundai, Ford, Volkswagen, BMW and so on) | Often good for battery level and location. For starting and stopping, the charger is usually more reliable than the car's cloud. |
 

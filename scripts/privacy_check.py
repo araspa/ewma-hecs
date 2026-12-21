@@ -97,6 +97,27 @@ def look(line: str, name: str, own: list[re.Pattern[str]]) -> Iterator[str]:
             yield f"private word number {number}"
 
 
+# Screen project copy separately from historical commits. Product UI labels and
+# reader questions can use first-person wording without describing an installation.
+PERSONAL_ACCOUNT = re.compile(
+    r"\b(?:my|our)\s+(?:own\s+)?(?:house|home installation|setup|inverter setup|"
+    r"battery installation|power bill|electricity bill)\b"
+    r"|\b(?:I|we)\s+(?:use|installed|run|bought|paid|measured)\b"
+    r"|\b(?:at|in|on|for)\s+my\s+(?:own\s+)?(?:home|roof|network|phone)\b",
+    re.IGNORECASE,
+)
+
+
+def narrative(text: str) -> Iterator[int]:
+    """Report line numbers without echoing private prose into CI logs."""
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.strip().rstrip("*").endswith("?"):
+            continue
+        text_to_check = line.replace("inverters on my network", "")
+        if PERSONAL_ACCOUNT.search(text_to_check):
+            yield number
+
+
 def in_files(own: list[re.Pattern[str]]) -> Iterator[str]:
     """Files git knows about, and new ones it does not ignore."""
     listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
@@ -111,7 +132,11 @@ def in_files(own: list[re.Pattern[str]]) -> Iterator[str]:
             if any(mark in raw for mark in IMAGE_METADATA):
                 yield f"{name}: the image carries hidden metadata"
             continue
-        for number, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
+        text = raw.decode("utf-8", "replace")
+        if name.endswith((".md", ".rst", ".py")):
+            for number in narrative(text):
+                yield f"{name}:{number}: review first-person installation details"
+        for number, line in enumerate(text.splitlines(), 1):
             for what in look(line, name, own):
                 yield f"{name}:{number}: {what}"
 

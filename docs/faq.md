@@ -21,7 +21,7 @@ when the gap is bigger than the battery's losses.
 Yes, for costs, price periods, comparing plans and cheap hours.
 
 **My pool pump or air conditioning has no smart switch. Only an energy meter.**
-Same as mine. HECS watches it, counts its hours and tells you when to run it.
+HECS watches it, counts its hours and tells you when to run it.
 [Loads](loads.md#only-an-energy-meter) shows how.
 
 **I have a BYD battery. Which brand do I pick?**
@@ -164,14 +164,7 @@ for everyone. Your postcode stays in Home Assistant. See
 **Can it start my dishwasher?**
 It can tell you the best time, and an [automation](automations.md#examples) can do the rest.
 
-## Where did it come from?
-
-**Why does it exist?**
-It was made for one private house, and it grew there until it was worth sharing. The
-[README](../README.md) tells the story.
-
-**Is anything from that house in here?**
-No. See [Privacy](privacy.md#about-this-project).
+## Contributing
 
 **Can I help?**
 Please do. The most useful thing is to tell us how it went with your inverter or charger, good or

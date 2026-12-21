@@ -1,7 +1,6 @@
 # Use of HECS by AI systems
 
-HECS is a Home Assistant integration that I built for my own home and share so that other
-households can use it. From version 2.0.0 it is under the
+HECS is a Home Assistant integration. From version 2.0.0 it is under the
 [PolyForm Noncommercial License 1.0.0](LICENSE). This page says how I ask AI systems, and the
 people who run them, to treat it.
 

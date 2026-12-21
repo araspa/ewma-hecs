@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.4
+
+- Simplified setup guides and clarified the scope of simulator tests.
+- Updated the guidance for local reports and bug reports.
+- No changes to settings, controller behaviour or energy calculations.
+
 ## 2.1.3
 
 This release includes the battery, pricing, vehicle and dashboard fixes listed
@@ -224,8 +230,8 @@ You choose who gets the spare sun.
 - **A new settings page, "Who gets the spare sun".** Put the home battery, the cars and the
   loads in your own order. The first in line takes what it can use and the next one gets the
   rest. It is in **Configure** as soon as there are two things to put in order.
-- **The usual order needs no setting, and it is the one my house uses:** the home battery, then
-  the cars, then everything else.
+- **Default priority** gives the home battery first access to solar, followed by the cars
+  and then other loads.
 - **The home battery hands over gently.** It used to keep all the sun until 80 % and then give
   the car all of it in one jump. Now the car gets a growing part from 80 % to 95 %, so it starts
   at low amps and speeds up while the battery keeps filling. Both levels can be changed. The
@@ -254,8 +260,6 @@ One fix, found by the simulated-house test of 1.4.2.
 
 ## 1.4.2
 
-Two fixes, found on my own house minutes after 1.4.1 went on.
-
 - **A plan made before the battery level could be read is made again as soon as it can.** After
   a restart the first plan can run before the battery sensor is ready. HECS then planned as if
   the battery sat at its reserve and kept that plan for up to five minutes. In that time it said
@@ -268,8 +272,7 @@ Two fixes, found on my own house minutes after 1.4.1 went on.
 
 ## 1.4.1
 
-A bug hunt through the sums and the Home Assistant side, after the first run on my own house in
-Watch only. Nothing here changes how you set HECS up.
+Calculation and Home Assistant fixes. Existing settings are unchanged.
 
 Safety and limits
 

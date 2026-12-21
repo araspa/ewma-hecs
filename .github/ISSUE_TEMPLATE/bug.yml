@@ -45,23 +45,10 @@ body:
     validations:
       required: true
   - type: textarea
-    id: diagnostics
+    id: reproduction
     attributes:
-      label: Diagnostics file
-      description: "Go to Settings, Devices and services, EWMA + HECS, the three dots, Download diagnostics. Drag the file in here. It hides names and locations, but read it first."
-    validations:
-      required: true
-  - type: textarea
-    id: report
-    attributes:
-      label: Anonymous report (optional)
-      description: "In Developer tools, Actions, run hecs.get_report and paste the answer. It has no names, entities, places or money in it."
-      render: text
-  - type: textarea
-    id: log
-    attributes:
-      label: Log lines that mention hecs
-      render: text
+      label: Steps to reproduce with simulated inputs
+      description: "Keep diagnostic files, reports, logs, actual readings and bills private."
   - type: checkboxes
     id: private
     attributes:

@@ -115,10 +115,10 @@ winning, and that is worth an issue.
 off. If your recorder has history, HECS reads up to 60 past days on its first start and skips most
 of this.
 
-Those past days come from hourly averages. If one sensor measures the grid in both directions,
-buying and selling inside the same hour cancel out, so the cost of a past day can read a few
-per cent low. On my house it was 2 %. From the first start on, HECS reads the meters every 30
-seconds and adds the two directions up apart.
+Historical hourly averages can combine imports and exports within an hour.
+If a meter reports both directions as a single signed value, this can understate
+historical costs. After setup, HECS samples every 30 seconds and totals each
+direction separately.
 
 ### Learning the battery
 
