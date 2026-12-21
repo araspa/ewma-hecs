@@ -10,9 +10,19 @@
   <a href="docs/inverters.md">Inverters</a> ·
   <a href="docs/chargers.md">Cars and chargers</a> ·
   <a href="docs/power-plans.md">Power plans</a> ·
+  <a href="docs/energy-model.md">Energy model and validation</a> &middot;
   <a href="docs/safety.md">Safety</a> ·
   <a href="docs/troubleshooting.md">Help</a>
 </p>
+
+## Compare before handing over control
+
+Version 2.1.3 adds a [five-minute comparison](docs/field-comparison.md) while
+HECS watches your existing setup. Check coverage, battery energy left over
+and meter discrepancies before drawing conclusions. The new [battery calibration](docs/battery-calibration.md)
+and [room forecasts](docs/room-forecasts.md) show how much evidence is available.
+Peak protection starts off. Generate a fresh copy of the dashboard to see the
+additional sections.
 
 ## Sound familiar?
 

@@ -140,10 +140,10 @@ class Smoke:
 
         await self.until(f"inverter is in {mode}", same, minutes)
 
-    async def calm_down(self) -> None:
+    async def calm_down(self, soc: float = 85) -> None:
         """Every check starts with the battery in its normal mode."""
         await self.api.login()  # a login lasts half an hour
-        await self.sim(meters=True, plugged=True, cloud=0, soc=85, dark=False)
+        await self.sim(meters=True, plugged=True, cloud=0, soc=soc, dark=False)
         # Dear enough that buying never pays, whatever time of day this runs.
         await self.act("hecs.set_event", price=DEAR, hours=3)
         await self.act("hecs.back_to_auto")
@@ -211,6 +211,7 @@ async def check_watch_only(s: Smoke) -> None:
     """With control off nothing is touched."""
     await s.sim(cloud=0, soc=60, car_soc=50)
     for _ in range(25):
+        assert await s.state("control") == "off", "Watch-only check ran with control on"
         assert await s.state(MODE) == "auto"
         assert await s.state("switch.sim_car_charge") == "off"
         assert await s.state("switch.sim_pool_pump") == "off"
@@ -240,7 +241,8 @@ async def check_battery_stops_at_target(s: Smoke) -> None:
     await s.act("hecs.charge_battery", target=70, hours=1)
     await s.mode_is("charge_from_grid", 1)
     await s.sim(soc=69.9)
-    await s.mode_is("auto", 8)
+    await s.mode_is("auto", 1)
+    assert await s.number("sensor.sim_battery_level") >= 70
 
 
 async def check_battery_reload(s: Smoke) -> None:
@@ -288,6 +290,19 @@ async def check_battery_crash(s: Smoke) -> None:
     await s.boot()
     assert await s.state(MODE) == "charge_from_grid"
     await s.mode_is("auto", 5)
+
+
+# Keep this with the manual charge tests at 50%. Resetting the simulator
+# from the solar tests' full battery would first trigger the level-jump guard.
+async def check_battery_blind(s: Smoke) -> None:
+    """Losing the meters lets go of the battery after a few minutes."""
+    await s.act("hecs.charge_battery", target=95, hours=1)
+    await s.mode_is("charge_from_grid", 1)
+    await s.sim(meters=False)
+    await asyncio.sleep(120)
+    assert await s.state(MODE) == "charge_from_grid", "it let go too early"
+    await s.mode_is("auto", 5)
+    await s.sim(meters=True)
 
 
 async def check_car_follows_sun(s: Smoke) -> None:
@@ -371,17 +386,6 @@ async def check_battery_free_power(s: Smoke) -> None:
     await s.act("hecs.set_event", price=DEAR, hours=2)
     await s.sim(cloud=0, soc=85)
     await s.mode_is("auto", 12)
-
-
-async def check_battery_blind(s: Smoke) -> None:
-    """Losing the meters lets go of the battery after a few minutes."""
-    await s.act("hecs.charge_battery", target=95, hours=1)
-    await s.mode_is("charge_from_grid", 1)
-    await s.sim(meters=False)
-    await asyncio.sleep(120)
-    assert await s.state(MODE) == "charge_from_grid", "it let go too early"
-    await s.mode_is("auto", 5)
-    await s.sim(meters=True)
 
 
 async def check_answers(s: Smoke) -> None:
@@ -634,18 +638,26 @@ async def main() -> int:
         if name.startswith("check_")
         and (not args.only or any(only in name for only in args.only))
     }
+    if not checks:
+        parser.error("no smoke scenarios match the selected names")
     await prepare_house(args.config)
     failed = 0
     async with aiohttp.ClientSession() as session:
         house = Smoke(Api(session, PORT), args.config)
         await house.boot()
-        if args.only:
-            await house.act("switch.turn_on", entity_id=house.ids["control"])
         try:
+            enable_control = bool(args.only)
             for name, check in checks.items():
+                # Filtering must preserve the initial control-off observation.
+                if enable_control and name != "watch_only":
+                    await house.act("switch.turn_on", entity_id=house.ids["control"])
+                    enable_control = False
                 print(f"{name}: {(check.__doc__ or '').strip()}", flush=True)
                 try:
-                    await house.calm_down()
+                    # Start manual battery checks close to the simulator's
+                    # initial 55%. A setup jump to 85% makes the level suspect
+                    # for five minutes before the actual test even starts.
+                    await house.calm_down(50 if name.startswith("battery_") else 85)
                     await check(house)
                     print("    PASS", flush=True)
                 except (AssertionError, RuntimeError) as err:

@@ -328,6 +328,12 @@
       "top_saving": {
         "default": "mdi:piggy-bank-outline"
       },
+      "field_comparison": {
+        "default": "mdi:scale-balance"
+      },
+      "room_forecasts": {
+        "default": "mdi:home-thermometer-outline"
+      },
       "test_run_saving": {
         "default": "mdi:scale-balance"
       },
@@ -368,6 +374,9 @@
       },
       "grid_charging": {
         "default": "mdi:transmission-tower-export"
+      },
+      "protect_peak": {
+        "default": "mdi:battery-clock-outline"
       }
     },
     "time": {

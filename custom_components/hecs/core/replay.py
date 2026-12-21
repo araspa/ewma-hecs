@@ -13,12 +13,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
+from math import isfinite
 
 from .battery import BatterySpec
 from .ewma import clamp
 from .ledger import HourRow
-from .planner import CHARGE, Limits, Slot, plan_battery, step
-from .savings import Clock, _energy_before, hour_rates, row_rates
+from .planner import Limits, Slot, plan_battery
+from .savings import Clock, _energy_before, row_rates
 from .tariff import Tariff
 
 HOUR = 3600  # seconds between the starts of two hours in a row
@@ -27,10 +28,12 @@ START_SOC = 50.0  # percent, the level used when the history does not show it
 SHORT_DAY, LONG_DAY = 23, 25  # hours in a day when clocks change
 LITTLE = 0.01  # a saving under 1% of the bill is too small to matter
 PLACES = 4  # money per day is kept to a hundredth of a cent
-TINY = 1e-9  # kW, keeps a battery that takes nothing from dividing by zero
 NOTE = (  # how far to trust the result
-    "This uses the real sun and use of each day as if they were known ahead, so it "
-    "is the most the plan could have saved. Real forecasts are never perfect."
+    "This estimates the saving if the day's sun and use were known ahead. "
+    "Real forecasts are never perfect."
+)
+NOTE_WEAR = (
+    " The comparison includes the difference in battery wear at the configured rate."
 )
 NOTE_LITTLE = " On this plan and this house there was little to gain."  # small saving
 
@@ -41,7 +44,7 @@ class Replay:
 
     days: int  # whole days replayed
     actual: float  # what those days cost, from the meters
-    planned: float  # what they would have cost with the HECS plan
+    planned: float  # HECS energy cost with inventory and incremental wear
     saved: float  # actual - planned (can be negative)
     per_day: tuple[tuple[date, float, float], ...]  # (day, actual, planned)
     best_day: tuple[date, float] | None  # the day with the largest saving
@@ -58,13 +61,25 @@ def replay(
     min_days: int = 7,
 ) -> Replay | None:
     """Replay whole days of history as run and as planned, or None if too few."""
-    if spec.capacity <= 0:
+    if spec.capacity <= 0 or not isfinite(limits.wear) or limits.wear < 0:
         return None
-    runs = _runs(_whole_days(rows, clock))
-    if sum(len(run) for run in runs) < min_days:
+    days = _whole_days(rows, clock)
+    if limits.wear:
+        days = [
+            (day, hours)
+            for day, hours in days
+            if all(isfinite(r.batt_out) and r.batt_out >= 0 for r in hours)
+        ]
+    if tariff.live:
+        days = [
+            (day, hours)
+            for day, hours in days
+            if all(r.price_in is not None and r.price_out is not None for r in hours)
+        ]
+    if not days or len(days) < min_days:
         return None
     per_day: list[tuple[date, float, float]] = []
-    for run in runs:
+    for run in _runs(days):
         per_day += _replay_run(run, tariff, clock, spec, limits)
     actual = round(sum(d[1] for d in per_day), PLACES)
     planned = round(sum(d[2] for d in per_day), PLACES)
@@ -79,7 +94,9 @@ def replay(
         saved=saved,
         per_day=tuple(per_day),
         best_day=(best[0], gain) if gain > 0 else None,
-        note=NOTE + (NOTE_LITTLE if little else ""),
+        note=NOTE
+        + (NOTE_LITTLE if little else "")
+        + (NOTE_WEAR if limits.wear else ""),
     )
 
 
@@ -118,15 +135,6 @@ def _runs(
     return runs
 
 
-def _rates(row: HourRow, tariff: Tariff, clock: Clock) -> tuple[float, float]:
-    """Buying and selling price of an hour, the same way savings.what_if prices it."""
-    return (
-        row_rates(row, tariff, clock)
-        if tariff.live
-        else hour_rates(tariff, clock(row.ts))
-    )
-
-
 def _replay_run(
     run: list[tuple[date, list[HourRow]]],
     tariff: Tariff,
@@ -138,18 +146,33 @@ def _replay_run(
     rows = [row for _, hours in run for row in hours]
     slots = []
     for row in rows:
-        buy, sell = _rates(row, tariff, clock)
+        buy, sell = row_rates(row, tariff, clock)
         slots.append(Slot(clock(row.ts), 1.0, row.pv, row.load, buy, sell))
     start = _energy_before(rows[0], spec)
     energy = spec.capacity * START_SOC / 100 if start is None else start
     found = []
     first = 0
+    carry = 0.0
     for day, hours in run:
+        today = slots[first : first + len(hours)]
         actual = sum(
             row.grid_in * slot.buy - row.grid_out * slot.sell
-            for row, slot in zip(hours, slots[first : first + len(hours)], strict=True)
+            for row, slot in zip(hours, today, strict=True)
         )
         planned, energy = _planned_day(slots, first, len(hours), energy, spec, limits)
+        # Keep the metered bill as the reference. _planned_day already charges
+        # for simulated discharge, so deduct the wear the actual house incurred.
+        if limits.wear:
+            planned -= limits.wear * sum(row.batt_out for row in hours)
+        # Taking energy that the real house kept is not a saving. Settle the
+        # difference at replacement cost and reverse yesterday's credit once.
+        end_soc = hours[-1].soc
+        if end_soc is not None:
+            real = spec.capacity * clamp(end_soc, 0.0, 100.0) / 100
+            worth = max(min(s.buy for s in today), 0.0) / spec.one_way
+            credit = (energy - real) * worth
+            planned += carry - credit
+            carry = credit
         found.append((day, round(actual, PLACES), round(planned, PLACES)))
         first += len(hours)
     return found
@@ -167,13 +190,15 @@ def _planned_day(
     soc = clamp(100 * energy / spec.capacity, 0.0, 100.0)
     plan = plan_battery(slots[first : first + AHEAD], soc, spec, limits)
     cost = 0.0
-    for slot, planned in zip(slots[first : first + hours], plan.slots, strict=False):
-        fraction = 0.0
-        if planned.action == CHARGE:
-            rate = max(spec.charge_limit(energy), TINY)
-            fraction = clamp(planned.charge_kw / rate, 0.0, 1.0)
-        energy, grid_in, grid_out, _, discharged = step(
-            slot, 0.0, energy, planned.action, fraction, spec, limits
+    for slot in plan.slots[:hours]:
+        # These exact AC flows already include taper and curtailment. Applying
+        # the rounded average kW as a fraction of the initial rate tapers twice.
+        net = slot.pv + slot.grid_in - slot.grid_out - slot.load - slot.lost
+        discharged = max(-net, 0.0)
+        energy += max(net, 0.0) * spec.one_way - discharged / spec.one_way
+        cost += (
+            slot.grid_in * slot.buy
+            - slot.grid_out * slot.sell
+            + limits.wear * discharged
         )
-        cost += grid_in * slot.buy - grid_out * slot.sell + limits.wear * discharged
     return cost, energy

@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from .common import House
-from .test_cars import Charger, begin, choose
+from .test_cars import TRACKER, Charger, begin, choose
 
 LIMIT = "input_number.test_limit"
 
@@ -82,6 +82,29 @@ async def test_raised_while_charging_then_put_back(
     assert limit(house) == 80
     await house.minutes(10)
     assert writes(house) == [95.0, 80.0]
+
+
+@pytest.mark.parametrize("manual", [False, True])
+async def test_tracked_limit_waits_for_home(
+    hass: HomeAssistant, house: House, car: LimitCharger, manual: bool
+) -> None:
+    """A raise and its later restore both wait for a positive home reading."""
+    await begin(house, "2026-06-10T20:00", limit_entity=LIMIT, tracker=TRACKER)
+    await target(house, 92)
+    await house.minutes(2)
+    assert writes(house) == []
+    hass.states.async_set(TRACKER, "home")
+    await house.minutes(2)
+    assert writes(house) == [95.0]
+    hass.states.async_set(TRACKER, "unavailable")
+    await house.control(False)
+    await house.minutes(2)
+    assert writes(house) == [95.0]
+    if manual:
+        await house.call("input_number.set_value", LIMIT, value=60)
+    hass.states.async_set(TRACKER, "home")
+    await house.minutes(3)
+    assert writes(house) == [95.0, 60.0 if manual else 80.0]
 
 
 async def test_watch_only_never_raises(house: House, car: LimitCharger) -> None:
@@ -199,6 +222,34 @@ async def test_stays_raised_while_charging_pauses(
     car.plugged = False
     await house.minutes(2)
     assert writes(house) == [95.0, 80.0]
+
+
+@pytest.mark.parametrize("manual", [False, True])
+async def test_tracked_removed_limit_waits_across_restart(
+    hass: HomeAssistant, house: House, car: LimitCharger, manual: bool
+) -> None:
+    """Removing settings cannot bypass the tracker or undo a later manual edit."""
+    hass.states.async_set(TRACKER, "home")
+    await begin(house, "2026-06-10T20:00", limit_entity=LIMIT, tracker=TRACKER)
+    await target(house, 92)
+    await house.minutes(2)
+    assert writes(house) == [95.0]
+    hass.states.async_set(TRACKER, "not_home")
+    entry = house.entry
+    assert entry
+    (sub,) = [s for s in entry.subentries.values() if s.subentry_type == "car"]
+    hass.config_entries.async_remove_subentry(entry, sub.subentry_id)
+    for _ in range(2):
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await house.minutes(1)
+        assert writes(house) == [95.0]
+    if manual:
+        await house.call("input_number.set_value", LIMIT, value=65)
+    hass.states.async_set(TRACKER, "home")
+    await house.minutes(2)
+    assert writes(house) == [95.0, 65.0 if manual else 80.0]
+    assert not house.hub.care.orphans
 
 
 async def test_put_back_when_the_limit_is_taken_out_of_the_settings(

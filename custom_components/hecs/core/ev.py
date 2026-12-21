@@ -37,7 +37,8 @@ CHEAP_WORD = "Charging on cheap power"
 BOOKED_WORD = "Charging in its booked cheap time"
 # A car charging on bought power. The home battery must not run it.
 BOUGHT = (NOW_WORD, CHEAP_WORD, BOOKED_WORD)
-PART_SUN = "Charging on spare sun, with a little from the grid"
+PART_SUN = "Charging with partial solar cover. Grid power is allowed"
+LOW_SUN = "Spare solar is low. Charging will pause if the shortage continues"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
 
 # Who gets the spare sun. The home battery's place in the order has this name.
@@ -89,6 +90,17 @@ class CarState:
     target_soc: float = 80.0
     home: bool | None = None
     grid_soc: float = 100.0  # bought power fills it no higher than this; sun goes on
+    tracked: bool = False
+
+    @property
+    def location_ok(self) -> bool:
+        """A configured tracker must positively place the car at home."""
+        return self.home is True or (not self.tracked and self.home is None)
+
+    @property
+    def home_kw(self) -> float:
+        """Only a charge at this house contributes to its power balance."""
+        return self.kw if self.location_ok else 0.0
 
 
 @dataclass(frozen=True)
@@ -377,13 +389,15 @@ class CarController:
         to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
         on half and the grid gives the rest.
         """
+        # Even releasing control can issue a stop. Never stop a charge elsewhere.
+        if not car.location_ok:
+            self._reset()
+            reason = "Car is away" if car.home is False else "Car location is unknown"
+            return CarCommand(None, 0, reason)
         self._watch(mode, car, site.ts)
         charging = bool(car.charging)
         if mode == OFF:
             return self._release(charging, site, "Charging control is off")
-        if car.home is False:
-            self._reset()
-            return CarCommand(None, 0, "Car is away")
         if car.plugged is False:
             self._reset()
             return CarCommand(None, 0, "Not plugged in")
@@ -430,6 +444,8 @@ class CarController:
         )
         if command.on and fed > spare_kw:
             return replace(command, reason=FED)
+        if command.reason == LOW_SUN:
+            return command
         if command.on and not grid_ok and mode in (CHEAP, SMART):
             return replace(
                 command,
@@ -516,6 +532,8 @@ class CarController:
             new = max(min(want, now + STEP_UP), now - STEP_DOWN, least)
             if new != self.amps:
                 self.amps, self.changed_at = new, site.ts
+        if self.short_since is not None:
+            return CarCommand(True, self.amps or least, LOW_SUN)
         if spare_kw < full_kw - 0.15 and share < 1.0:
             return CarCommand(True, self.amps or least, PART_SUN)
         return CarCommand(True, self.amps or least, "Charging on spare sun")
@@ -543,7 +561,12 @@ class CarController:
         fits = max(min(self.spec.amps(spare_kw), ceiling), least)
         self.amps = fits if self.spec.adjustable else self.spec.max_amps
         self.changed_at, self.ours = site.ts, True
-        return CarCommand(True, self.amps, "Charging on spare sun")
+        reason = (
+            PART_SUN
+            if spare_kw < self.spec.kw(least) - 0.15
+            else "Charging on spare sun"
+        )
+        return CarCommand(True, self.amps, reason)
 
 
 def battery_feed(spare_kwh: float | None, running: bool) -> float:

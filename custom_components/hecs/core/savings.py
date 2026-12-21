@@ -17,12 +17,9 @@ Clock = Callable[[int], datetime]  # UTC timestamp to local time
 
 
 def hour_rates(tariff: Tariff, when: datetime) -> tuple[float, float]:
-    """Average buy and sell price over the hour, sampled each quarter."""
-    points = [when + timedelta(minutes=m) for m in (0, 15, 30, 45)]
-    return (
-        sum(tariff.import_rate(p) for p in points) / 4,
-        sum(tariff.export_price(p) for p in points) / 4,
-    )
+    """Average buy and sell prices, weighted by the duration of each rate."""
+    end = when + timedelta(hours=1)
+    return tariff.import_over(when, end), tariff.export_over(when, end)
 
 
 def row_rates(row: HourRow, tariff: Tariff, clock: Clock) -> tuple[float, float]:

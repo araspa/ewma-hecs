@@ -118,5 +118,5 @@ async def test_a_restart_and_an_unknown_level(
 async def test_the_words(house: House) -> None:
     await morning(house, LIMITED)
     attrs = house.attributes("sensor", "sun_lost_today")
-    assert attrs["friendly_name"].endswith("Sun lost to the selling limit today")
+    assert attrs["friendly_name"].endswith("Forecast solar curtailment remaining today")
     assert attrs["unit_of_measurement"] == "kWh"

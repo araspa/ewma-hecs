@@ -194,6 +194,21 @@ async def test_sleeping_solar_does_not_hide_the_battery(
     assert "asleep" in pair.problem
 
 
+@pytest.mark.parametrize("lost", [None, float("nan")])
+async def test_missing_one_pack_does_not_show_partial_totals(
+    lost: float | None,
+) -> None:
+    """One link still answers, but its two battery values have gone away."""
+    pair = Links({"links": [SAVED, {**SAVED, "host": "10.0.0.23"}]})
+    pair.links = [
+        Pretend(),
+        Pretend(Reading(pv=2.0, grid=-0.5, battery=lost, soc=lost, load=0.5)),
+    ]
+    assert await pair.async_read() == Reading(pv=4.0, grid=-0.5)
+    pair.links[1] = Pretend()
+    assert await pair.async_read() == Reading(pv=4.0, grid=-0.5, battery=2.0, soc=60.0)
+
+
 async def test_a_silent_inverter_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
     """A timeout has no words of its own, so Health still says what happened."""
     slow = Pretend()

@@ -85,9 +85,10 @@ from .const import (
 )
 from .core import ev, loads, opinion
 from .core.appliances import ApplianceTracker, Run
-from .core.battery import BatterySpec, CapacityLearner, Margin, round_trip
+from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import BatteryControl
 from .core.ewma import Ewma, clamp
+from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
 from .core.health import (
     LEARNING,
@@ -109,6 +110,8 @@ from .core.hindsight import (
 )
 from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
 from .core.load import MORNING_HOURS, SPLIT_HOUR, InDay, LoadModel, Skill
+from .core.outlook import weather_risk
+from .core.peak import PeakTarget, peak_target
 from .core.planner import (
     CHARGE,
     EXPORT,
@@ -128,6 +131,7 @@ from .core.planner import (
     spare_energy,
     three_days,
 )
+from .core.rooms import RoomModels
 from .core.savings import (
     Bill,
     bill,
@@ -136,6 +140,7 @@ from .core.savings import (
     retimed_costs,
     row_rates,
 )
+from .core.seasons import seasonal_comparison
 from .core.shadow import Shadow
 from .core.solar import SolarModel
 from .core.tariff import Tariff
@@ -198,6 +203,8 @@ class Data:
     meters: Meters = field(default_factory=Meters)
     ok: bool = False
     plan: Plan = field(default_factory=Plan)
+    peak_target: PeakTarget | None = None
+    weather_risk: dict[str, float] | None = None
     load_kw: float | None = None
     base_kw: float | None = None
     spare_kw: float | None = None
@@ -209,6 +216,7 @@ class Data:
     cheap: bool = False
     why: str = "Starting up"
     action: str = SELF_USE
+    action_charge_kw: float = 0.0
     solar_today: float | None = None
     solar_left: float | None = None
     solar_tomorrow: float | None = None
@@ -299,6 +307,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.load_skill = Skill()
         self.today_ratio = 1.0
         self.thermal = Thermal()
+        self.rooms = RoomModels(o.get(CONF_INDOOR))
+        self.field_trial = FieldTrial()
+        self.seasons: dict[str, dict[str, Any]] = {}
+        self._season_day: date | None = None
         self.capacity = CapacityLearner()
         self.margin = Margin(self.rated)
         self.strings = StringWatch()
@@ -325,6 +337,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # Settings people change from the dashboard. Saved, so a restart keeps them.
         self.control = False
         self.allow_grid_charge = True
+        self.protect_peak = False
         self.allow_export = False
         self.reserve_soc = max(self.min_soc, 5.0)
         self.storm_soc = 80.0
@@ -415,13 +428,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             value = saved.get(name)
             return value if isinstance(value, dict) else {}
 
-        self.ledger.load(history.get("rows"))
+        self.ledger.load(history.get("rows"), history.get("kept_s"))
         self.forecasts.load(saved.get("forecasts"))
         self.solar.load(saved.get("solar"))
         self.load_model.load(saved.get("load"))
         self.in_day.load(saved.get("in_day"))
         self.load_skill.load(saved.get("load_skill"))
         self.thermal.load(saved.get("thermal"))
+        self.rooms.load(saved.get("rooms"))
+        self.field_trial.load(saved.get("field_trial"))
         self.capacity.load(saved.get("capacity"))
         self.margin.load(saved.get("margin"))
         self.strings.load(saved.get("strings"))
@@ -483,6 +498,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "in_day": self.in_day.dump(),
             "load_skill": self.load_skill.dump(),
             "thermal": self.thermal.dump(),
+            "rooms": self.rooms.dump(),
+            "field_trial": self.field_trial.dump(),
             "capacity": self.capacity.dump(),
             "margin": self.margin.dump(),
             "strings": self.strings.dump(),
@@ -514,6 +531,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         return {
             "control": self.control,
             "grid_charge": self.allow_grid_charge,
+            "protect_peak": self.protect_peak,
             "export": self.allow_export,
             "reserve": self.reserve_soc,
             "storm": self.storm_soc,
@@ -532,6 +550,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
         self.control = data.get("control") is True and not self.watch_only
         self.allow_grid_charge = data.get("grid_charge") is not False
+        self.protect_peak = data.get("protect_peak") is True
         self.allow_export = data.get("export") is True
         for field_name, key in (("reserve_soc", "reserve"), ("storm_soc", "storm")):
             value = data.get(key)
@@ -590,8 +609,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         await self.store.async_save(self._dump())
         # A year of hours takes a moment, so not on the main loop.
         rows = list(self.ledger.rows.values())
+        kept_s = self.ledger.dump_kept()
         saved = await self.hass.async_add_executor_job(dump_rows, rows)
-        await self.history_store.async_save({"rows": saved})
+        await self.history_store.async_save({"rows": saved, "kept_s": kept_s})
 
     async def async_close(self) -> None:
         """Hand the battery back and save. Runs on stop, reload and removal."""
@@ -660,16 +680,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # The limit now: a flexible-export sensor can lower it through the day.
         return full and (m.grid_out or 0.0) >= self.export_limit - 0.2
 
+    def calibration(self) -> Calibration:
+        """Cross-check usable energy in both directions before using learned values."""
+        return self.capacity.calibration(
+            self.rated, float(self.options.get(CONF_ROUND_TRIP) or 90) / 100
+        )
+
     def battery_spec(self) -> BatterySpec:
         """The battery with its measured size, once that has been confirmed."""
         o = self.options
-        size, confirmed = self.capacity.estimate(self.rated)
+        calibration = self.calibration()
         return BatterySpec(
-            capacity=size if confirmed else self.rated,
+            capacity=calibration.planning_capacity,
             max_charge=float(o.get(CONF_MAX_CHARGE) or 3),
             max_discharge=float(o.get(CONF_MAX_DISCHARGE) or 3),
             min_soc=self.min_soc,
-            round_trip=float(o.get(CONF_ROUND_TRIP) or 90) / 100,
+            round_trip=calibration.planning_round_trip,
         )
 
     @property
@@ -809,9 +835,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         data = self.data
         data.meters, data.ok = meters, meters.ok
         for car in self.cars.values():
+            was_here = car.state.location_ok
             car.read(now)
+            if car.state.location_ok != was_here:
+                self._replan = True
             car.learn(now, meters.load)
-            if car.state.plugged is False:
+            if car.state.plugged is False or car.state.home is False:
                 car.end_now()
         for load in self.loads.values():
             load.read()
@@ -831,6 +860,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._record(now, here, meters, data)
         self._health(now, meters, data)
         self._stage(now, data)
+        if self._bad_since is not None and meters.ok:
+            self._replan = True  # missing readings may have changed the best action
         if self._planned_blind and meters.soc is not None:
             # The last plan had to guess the battery level. Now it can be read.
             self._replan = True
@@ -839,10 +870,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         async with self._act_lock:
             # Checked with the lock held: the battery may just have been handed back.
             if not self._closing:
+                self.guard.expire_trial(dt_util.utcnow().timestamp())
                 await self._act(now, here, meters, data)
                 await self.guard.async_act(now, here, data)
                 await self.care.act(now, here)
         self._shadow_decide(now, data)
+        if self.has_battery:
+            try:
+                self._field_decision(now, data)
+            except Exception:
+                self.field_trial.observe(now, None, local, "Measurement unavailable")
+                _LOGGER.exception("Could not compare the last five minutes")
         if now - self._bills_at >= PLAN_EVERY_S:
             self._bills_at = now
             self._money(here, data)
@@ -852,6 +890,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.compare, 30
             )
             data.plans_added = [p.name for p in self.company_plans]
+            if self._season_day != here.date():
+                try:
+                    self.seasons = await self.hass.async_add_executor_job(
+                        self._seasonal, here
+                    )
+                    self._season_day = here.date()
+                except Exception:
+                    self.seasons = {}
+                    _LOGGER.exception("Could not compare complete tariff days")
         # v2 Y2: close the night, find savings, replay the last weeks
         await self.insight.async_tick(here)
         if now - self._saved_at >= SAVE_EVERY_S:
@@ -916,6 +963,70 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         spread = high - low
         data.cheap = spread > 0.01 and data.price <= low + 0.2 * spread
 
+    def _seasonal(self, here: datetime) -> dict[str, dict[str, Any]]:
+        """Price completed calendar days without changing batteries or loads."""
+        own = replace(self.tariff, events=[], dynamic_import=[], dynamic_export=[])
+        return seasonal_comparison(
+            self.ledger.rows,
+            [own, *self.other_plans, *self.company_plans],
+            here,
+            own=own,
+            kept_s=self.ledger.live_s,
+            demand=bool(self.foresight.demand or self.foresight.demand_problem),
+        )
+
+    def _known_prices(self, here: datetime) -> bool:
+        """Both directions must be observed when live pricing is configured."""
+        if not self.tariff.is_known(here):
+            return False
+        if not self.tariff.live or not (self.options.get(CONF_PLAN) or {}).get(
+            CONF_LIVE_EXPORT
+        ):
+            return True
+        return any(
+            start.timestamp() <= here.timestamp() < end.timestamp()
+            for start, end, _ in self.tariff.dynamic_export
+        )
+
+    def _field_decision(self, now: float, data: Data) -> None:
+        """Use the same meter snapshot as the planner. No actuation path."""
+        snap = self.ledger.last
+        trial = self.field_trial
+        if self.control or self.guard.selftest.active or self.battery.owned:
+            trial.observe(now, None, local, "Paused during control or testing")
+        elif self.foresight.demand or self.foresight.demand_problem:
+            trial.observe(
+                now, None, local, "Demand charge needs a billing-period comparison"
+            )
+        elif not self._known_prices(local(now)) or "price" in data.problems:
+            trial.observe(now, None, local, "Waiting for both tariff prices")
+        elif (
+            not data.ok
+            or not snap
+            or snap.ts != now
+            or self.guard.unconfirmed_soc is not None
+            or not data.plan.slots
+        ):
+            trial.observe(now, None, local)
+        else:
+            refill = min(
+                (s.buy for s in self.slots if s.start.timestamp() < now + 86400),
+                default=snap.price_in,
+            )
+            trial.observe(
+                now,
+                Decision(
+                    snap,
+                    data.action,
+                    data.action_charge_kw,
+                    self.foresight.spec(self.battery_spec()),
+                    self.limits(),
+                    max(0.0, refill),
+                    data.meters.independent_load,
+                ),
+                local,
+            )
+
     def _record(self, now: float, here: datetime, m: Meters, data: Data) -> None:
         """Keep history and teach the models that learn all day."""
         o = self.options
@@ -926,6 +1037,27 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if data.t_out is None and outlook:
             data.t_out = outlook[0]
         data.t_in = readings.average_temperature(self.hass, o.get(CONF_INDOOR))
+        if self.rooms.ids:
+            indoor = {
+                e: readings.temperature(self.hass, e, 3600) for e in self.rooms.ids
+            }
+            bands = {
+                load.comfort for load in self.loads.values() if load.kind == KIND_AC
+            }
+            band = next(iter(bands)) if len(bands) == 1 else None
+            self.rooms.update(
+                now,
+                indoor,
+                mode=self._aircon_mode(),
+                t_out=readings.temperature(
+                    self.hass, o.get(CONF_OUTDOOR), OUTDOOR_MAX_AGE_S
+                )
+                if o.get(CONF_OUTDOOR)
+                else data.t_out,
+                weather=outlook,
+                low=band[3] if band else None,
+                high=band[1] if band else None,
+            )
         data.throttled = self._throttled(m)
         for key, (_, entity_id, tracker) in self.appliances.items():
             kw = readings.power(self.hass, [entity_id])
@@ -946,11 +1078,18 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             batt_in=m.batt_in if self.has_battery else 0.0,
             batt_out=m.batt_out if self.has_battery else 0.0,
         )
+        if self.has_battery:
+            self.capacity.update(
+                now,
+                m.soc if m.ok and self.guard.unconfirmed_soc is None else None,
+                m.batt_in,
+                m.batt_out,
+            )
         if m.load is None or not m.ok:
             data.load_kw = data.base_kw = data.spare_kw = data.spare_share = None
             self.ledger.last = None
             return
-        car_kw = sum(c.state.kw for c in self.cars.values())
+        car_kw = sum(c.state.home_kw for c in self.cars.values())
         flex_kw = sum(
             x.kw
             for x in self.loads.values()
@@ -974,6 +1113,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             throttled=data.throttled,
             usual=self.house == HOUSE_NORMAL,
             keep_price=self.tariff.keep_price(here),
+            live_price=self.tariff.live and self._known_prices(here),
         )
         closed = self.ledger.add(snap)
         self.insight.hours_closed(closed)  # v2 Y2
@@ -981,7 +1121,6 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._shadow_hour(row)
         data.load_kw, data.base_kw = m.load, snap.base_load
         if self.has_battery and m.soc is not None:
-            self.capacity.update(now, m.soc, m.batt_in or 0.0, m.batt_out or 0.0)
             # The low point of the night decides tomorrow's safety margin.
             if here.hour >= 17 or here.hour < 9:
                 low = self.lowest_soc
@@ -995,6 +1134,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
         try:
             start = local(row.ts)
+            if self.tariff.live and (
+                row.price_in is None
+                or row.price_out is None
+                or self.ledger.live_s.get(row.ts, 0.0) + 0.001 < row.seconds
+            ):
+                # A blended hour containing any fallback price isn't an observed price.
+                self.shadow.pause()
+                return
             buy, sell = row_rates(row, self.tariff, local)
             before = self.ledger.rows.get(row.ts - 3600)
             soc = before.soc if before is not None else None
@@ -1013,16 +1160,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     def _shadow_decide(self, now: float, data: Data) -> None:
         """Keep what HECS would do now, while something else runs the battery."""
-        if not self.has_battery or self.control:
-            # HECS runs the battery itself, so the real days are its own.
-            if self.shadow.last_ts is not None:
-                self.shadow.pause()
+        if not self.has_battery or self.control or self.guard.selftest.active:
+            # A self-test moves real energy even with automatic control off.
+            self.shadow.pause()
             return
         if not data.ok:
             # Blind, so this moment's decision is an old one: leave the time out.
             self.shadow.last_ts = None
             return
-        kw = data.plan.charge_kw if data.action == CHARGE else 0.0
+        kw = data.action_charge_kw if data.action == CHARGE else 0.0
         self.shadow.decide(now, data.action, kw)
 
     def _close_night(self, now: float) -> None:
@@ -1163,7 +1309,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         slots = []
         start = now
         end: float = first_end
-        while start < now + HORIZON_HOURS * 3600:
+        # Only extend a fixed-price plan with evidence of solar coverage.
+        # Do not turn the edge of a provider's forecast into an invented night.
+        extended = (
+            self.protect_peak
+            and self.has_battery
+            and not self.tariff.live
+            and (not self.has_solar or any(t >= now + 47 * 3600 for t in solar))
+        )
+        horizon = 48 if extended else HORIZON_HOURS
+        while start < now + horizon * 3600:
             when = local(start)
             hours = (end - start) / 3600
             key = int(start) // SLOT_S * SLOT_S
@@ -1243,6 +1398,36 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             options["scenarios"] = self.foresight.scenarios(options["scenarios"])
         except Exception:
             _LOGGER.exception("Could not add the planning extras")
+        # An economic buffer is optional and never replaces a personal goal.
+        # History is small (at most 14 blocks) and read before the executor.
+        target = None
+        if (
+            self.protect_peak
+            and self.has_battery
+            and not blind
+            and not self.tariff.live
+            and not self.tariff.events
+            and not self.tariff.dynamic_import
+            and not self.tariff.dynamic_export
+            and not self.override
+            and not self.nobody_home
+            and "price" not in data.problems
+            and data.ok
+        ):
+            target = peak_target(
+                slots,
+                self.ledger.rows,
+                spec,
+                limits,
+                # The ledger records only controllable non-climate loads as
+                # flex, but all cars share a single historical EV channel.
+                exclude_cars=any(c.controllable for c in self.cars.values()),
+            )
+            if target:
+                slots = list(slots)
+                slots[target.slot] = replace(
+                    slots[target.slot], goal_soc=target.target_soc
+                )
         jobs = self._jobs(now, here, slots)
         ahead = self._before_battery()
 
@@ -1267,11 +1452,29 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             )
 
         _, bookings, plan = await self.hass.async_add_executor_job(work)
+        if self._replan:
+            # A setting changed while the planner was in the executor. A
+            # superseded plan must not send even one order before the next tick.
+            slots, bookings, plan, target = [], [], Plan(), None
         # Together, so that a question asked meanwhile never reads new slots
         # against the old plan.
         self.slots = slots
         self.bookings = {b.key: b for b in bookings}
         data.plan = plan
+        data.peak_target = target
+        data.weather_risk = (
+            weather_risk(
+                slots,
+                plan,
+                soc,
+                spec,
+                limits,
+                self.solar.relative_std if self.has_solar else 0.0,
+                self.load_model.relative_std,
+            )
+            if self.has_battery and not blind and data.ok
+            else None
+        )
         for car in self.cars.values():
             booking = self.bookings.get(car.key)
             car.next_start = booking.starts(slots) if booking else None
@@ -1329,7 +1532,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         jobs: list[Job] = []
         for car in self.cars.values():
             state, spec = car.state, car.control.spec
-            if state.plugged is not True or state.home is False:
+            if state.plugged is not True or not state.location_ok:
                 continue
             # Bought power fills the car only to its grid limit. Charge now goes on.
             level = car.target_soc
@@ -1435,6 +1638,30 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     async def _act(self, now: float, here: datetime, m: Meters, data: Data) -> None:
         if not self.control:
             self._cancel_requests()
+        # Settings can also change while we wait to acquire the actuation lock.
+        if data.peak_target and (
+            not m.ok
+            or m.soc is None
+            or self._replan
+            or self.override
+            or not self.protect_peak
+            or not self.allow_grid_charge
+            or self.nobody_home
+            or self.storm
+            or "price" in data.problems
+        ):
+            data.peak_target = None
+            data.weather_risk = None
+            data.plan = Plan()
+            data.runs_low_at = None
+            self.slots = []
+            self.bookings.clear()
+            for car in self.cars.values():
+                car.next_start = None
+                car.short_kwh = 0.0
+            for load in self.loads.values():
+                load.next_start = None
+            self._replan = True
         if not m.ok:
             if self._bad_since is None:
                 self._bad_since = now
@@ -1443,6 +1670,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.guard.blind(now)
             if let_go:
                 await self._release(now, data)
+            data.stored_spare = None
+            data.weather_risk = None
+            data.peak_target = None
+            data.coast_hours = None
             data.why = f"Waiting for {', '.join(m.missing)}"
             await self._act_blind(now, let_go)
             return
@@ -1476,10 +1707,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     ),
                 ),
                 (m.pv or 0.0) if self.has_solar else 0.0,
-                sum(c.state.kw for c in self.cars.values()),
+                sum(c.state.home_kw for c in self.cars.values()),
             ),
         )
-        flexible = sum(c.state.kw for c in self.cars.values() if c.control.ours)
+        flexible = sum(c.state.home_kw for c in self.cars.values() if c.control.ours)
         flexible += sum(x.kw for x in self.loads.values() if x.control.ours and x.is_on)
         if data.action != self._shared_action:
             # The battery does something else now, so what it took is old news.
@@ -1493,6 +1724,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         minute = here.hour * 60 + here.minute
         data.stored_spare = self._stored_spare(data)
         feed = self._car_feed()
+        # All cars see the same meter snapshot. Reserve increases already
+        # ordered on this tick. Reductions only free power once measured.
+        pending = 0.0
+        if self.battery.owned and self.battery.mode == CHARGE:
+            pending = max(self.battery.kw - (m.batt_in or 0.0), 0.0)
         # First in line sees all the sun the house does not need. The home battery
         # keeps its part when its turn comes, and each one after it gets the rest.
         for key in self.spare_order():
@@ -1506,11 +1742,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 )
                 spare -= kept
             elif key in self.cars:
+                car = self.cars[key]
+                budget = replace(site, import_kw=site.import_kw + pending)
                 spare, feed = await self._run_car(
-                    now, self.cars[key], site, spare, data.cheap, feed
+                    now, car, budget, spare, data.cheap, feed
                 )
+                if car.command.on:
+                    wanted = car.control.spec.kw(car.command.amps)
+                    pending += max(wanted - car.state.kw, 0.0)
             else:
-                spare = await self._run_load(now, minute, self.loads[key], spare, data)
+                load = self.loads[key]
+                spare = await self._run_load(now, minute, load, spare, data)
+                if load.command.on and not load.is_on:
+                    pending += load.control.spec.kw
         data.spare_kw = max(total - kept, 0.0)
 
     def spare_order(self) -> list[str]:
@@ -1575,6 +1819,27 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return sooner, sooner + full - start
         return start, full
 
+    def battery_room(self, mode: str, m: Meters) -> float:
+        """Maximum battery power allowed by the current loads and site limits."""
+        net = (m.load or 0.0) - (m.pv or 0.0)
+        # The house sensor can miss a charger on another circuit. Remove the
+        # battery from the grid balance and honour the more restrictive meter
+        # in each direction, even before the next plan.
+        metered = (
+            (m.grid_in or 0.0)
+            - (m.grid_out or 0.0)
+            + (m.batt_out or 0.0)
+            - (m.batt_in or 0.0)
+        )
+        spec = self.battery_spec()
+        if mode == CHARGE:
+            room = self.import_limit - max(net, metered)
+            return max(0.0, min(spec.max_charge, room))
+        if mode == EXPORT:
+            room = self.export_limit + min(net, metered)
+            return max(0.0, min(spec.max_discharge, room))
+        return 0.0
+
     async def _run_battery(self, now: float, data: Data, m: Meters) -> None:
         if not self.has_battery:
             data.action, data.why = SELF_USE, data.plan.reason
@@ -1591,6 +1856,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         plan = data.plan
         mode, kw, target = plan.action, plan.charge_kw, plan.target_soc or 100.0
         reason = self.guard.storm_note(plan.reason, switch=self.storm_switch)
+        uncertain = self.guard.unconfirmed_soc
         if self.override and self.override_over(now, m):
             self.override = None
             self._replan = True
@@ -1599,20 +1865,39 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             target, reason = self.override.target_soc, "Because you asked"
         if mode == EXPORT:
             # The limit now, so a flexible-export sensor that lowers it is obeyed.
-            room = self.export_limit + (m.load or 0.0) - (m.pv or 0.0)
-            kw = min(self.battery_spec().max_discharge, room)
-            floor = max(self.reserve_soc, self.battery_spec().min_soc)
+            kw = self.battery_room(mode, m)
+            # Some inverters accept only a power setting. Enforce the
+            # advertised end of the sale here as well as the owner's floor.
+            floor = max(
+                self.reserve_soc,
+                self.storm_soc if self.storm else 0.0,
+                self.battery_spec().min_soc,
+                plan.target_soc or 0.0,
+            )
+            if uncertain is not None and self.battery.mode == EXPORT:
+                floor = max(floor, self.battery.target_soc)
+            target = floor
             if kw < 0.2:
                 mode, reason = SELF_USE, "The sun already fills the export limit"
-            elif m.soc is not None and m.soc <= floor:
+            elif (m.soc is not None and m.soc <= floor) or (
+                uncertain is not None and uncertain <= floor
+            ):
                 mode, reason = SELF_USE, "The battery has sold all it can spare"
         if mode == CHARGE:
-            others = (m.load or 0.0) - (m.pv or 0.0)
-            kw = min(kw, max(self.import_limit - others, 0.0))
-            if m.soc is not None and m.soc >= target:
+            kw = min(kw, self.battery_room(mode, m))
+            if self._charge_target_reached(m, target):
                 mode, reason = HOLD, f"Reached {target:.0f}%, holding it"
             elif kw < 0.2:
                 mode, reason = HOLD, "The house is near its power limit"
+        if (
+            uncertain is not None
+            and mode in (CHARGE, EXPORT)
+            and (
+                self.battery.mode != mode
+                or (mode == CHARGE and uncertain >= self.battery.target_soc)
+            )
+        ):
+            mode, kw, reason = SELF_USE, 0.0, "Waiting for the battery level to settle"
         for_car = False
         if mode == SELF_USE and (car := self._bought_car(now)):
             mode, kw, for_car = HOLD, 0.0, True
@@ -1632,6 +1917,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             mode = HOLD
             reason = "The battery is at its reserve, so the grid is running the house"
         data.action, data.why = mode, reason
+        data.action_charge_kw = kw if mode == CHARGE else 0.0
         if (aside := self.guard.aside(now)) is not None:
             # Something else steers the battery. One order gives it back to normal,
             # then nothing more is sent: no retry, no renewal, no hand back on stop.
@@ -1655,7 +1941,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         elif not self.inverter.can(mode):
             mode = SELF_USE
         # The car already draws bought power, so the hold does not wait its turn.
-        urgent = for_car and mode == HOLD
+        urgent = mode == HOLD and (for_car or self.battery.mode in (CHARGE, EXPORT))
         await self._battery(now, data, mode, kw, target, reason, urgent=urgent)
 
     def _holds_for_cars(self, now: float) -> bool:
@@ -1691,7 +1977,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return None
         for car in self.cars.values():
             command = car.command
-            if car.state.charging and command.on and command.reason in ev.BOUGHT:
+            if (
+                car.location_ok
+                and car.state.charging
+                and command.on
+                and command.reason in ev.BOUGHT
+            ):
                 return car.name
         return None
 
@@ -1701,7 +1992,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if m.soc is None or floor <= self.battery_spec().min_soc:
             return False
         slack = 2.0 if self.battery.mode == HOLD else 0.0
-        return m.soc <= floor + slack and (m.load or 0.0) >= (m.pv or 0.0)
+        level = m.soc
+        if self.guard.unconfirmed_soc is not None:
+            level = min(level, self.guard.unconfirmed_soc)
+        return level <= floor + slack and (m.load or 0.0) >= (m.pv or 0.0)
 
     async def _battery(
         self,
@@ -1735,6 +2029,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             permitted=permitted,
             reason=reason,
             asked=test or urgent or self.override is not None,
+            ceiling_kw=self.battery_room(mode, data.meters)
+            if mode in (CHARGE, EXPORT)
+            else None,
         )
         if order is None:
             return
@@ -1756,12 +2053,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
         self.guard.sent()
 
+    def _charge_target_reached(self, m: Meters, target: float) -> bool:
+        """Stop on either reading. Planning still uses only the filtered level."""
+        uncertain = self.guard.unconfirmed_soc
+        return (m.soc is not None and m.soc >= target) or (
+            uncertain is not None and uncertain >= target
+        )
+
     def override_over(self, now: float, m: Meters) -> bool:
         """Whether a request from a person has been carried out."""
         o = self.override
         if o is None:
             return True
-        reached = o.mode == CHARGE and m.soc is not None and m.soc >= o.target_soc
+        reached = o.mode == CHARGE and self._charge_target_reached(m, o.target_soc)
         return now >= o.until or reached
 
     async def _run_car(
@@ -1797,7 +2101,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             booked = bool(booking and 0 in booking.slots)
             word = self._car_watch(car, booked, spare, cheap)
             car.command = replace(car.command, reason=word)
-        elif mode == ev.OFF and car.mode != ev.OFF and not car.command.on:
+        elif (
+            car.state.location_ok
+            and mode == ev.OFF
+            and car.mode != ev.OFF
+            and not car.command.on
+        ):
             word = "Learning: control is off"
             if not car.controllable:
                 word = (
@@ -1825,6 +2134,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         state, spec = car.state, car.control.spec
         if state.home is False:
             return f"{WATCHING_ONLY}: car is away"
+        if not state.location_ok:
+            return f"{WATCHING_ONLY}: car location is unknown"
         if state.plugged is False:
             return f"{WATCHING_ONLY}: not plugged in"
         if car.mode == ev.OFF:
@@ -1980,34 +2291,59 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if load.is_on:
             return f"Running, {load.kw:.1f} kW"
         if spare >= load.control.spec.kw:
-            return "Spare sun can run it for free now"
+            return "There is enough spare solar power to run it now"
         if data.cheap:
             return "Power is cheap now"
         return "Off. No spare sun or cheap power right now"
 
     def _stored_spare(self, data: Data) -> float | None:
         """KWh in the battery that the plan does not need in the next 12 hours."""
-        if not self.has_battery or not data.plan.slots:
+        if not self.has_battery or not data.plan.slots or data.meters.soc is None:
             return None
         spec = self.battery_spec()
-        lowest = min(s.soc for s in data.plan.slots[:24])
-        floor = max(self.reserve_soc, spec.min_soc)
+        # A future top-up is not energy the house can spare right now.
+        now = dt_util.utcnow().timestamp()
+        lowest = data.meters.soc
+        for slot in data.plan.slots:
+            start = slot.start.timestamp()
+            if start >= now + 12 * 3600:
+                break
+            if start + slot.hours * 3600 > now:
+                lowest = min(lowest, slot.soc)
+        floor = max(
+            self.reserve_soc, spec.min_soc, self.storm_soc if self.storm else 0.0
+        )
         return max(lowest - floor, 0.0) / 100 * spec.capacity
 
     def _advise(self, load: Load, spare: float, data: Data) -> None:
         """Ask the house physics whether running the air-con now saves money."""
         load.advice = None
+        data.coast_hours = None
         load.choose_direction(data.t_in, data.t_out)
         if data.t_in is None or not self.slots:
             return
-        ahead = self.slots[1:25]
+        now = dt_util.utcnow().timestamp()
+        ahead = [s for s in self.slots if s.start.timestamp() + s.hours * 3600 > now][
+            :24
+        ]
+        if not ahead or ahead[0].start.timestamp() > now + 1:
+            return
+        first = min(
+            ahead[0].hours,
+            (ahead[0].start.timestamp() + ahead[0].hours * 3600 - now) / 3600,
+        )
         weather = [(s.t_out, s.sun) for s in ahead if s.t_out is not None]
         if len(weather) != len(ahead):
             return
         cool_to, too_hot, heat_to, too_cold = load.comfort
-        load.cooling = max(w[0] for w in weather) - too_hot >= too_cold - min(
-            w[0] for w in weather
-        )
+        if data.t_in > too_hot:
+            load.cooling = True
+        elif data.t_in < too_cold:
+            load.cooling = False
+        else:
+            load.cooling = max(w[0] for w in weather) - too_hot >= too_cold - min(
+                w[0] for w in weather
+            )
         typed: list[tuple[float, float]] = [(float(t or 0), s) for t, s in weather]
         load.advice = advise(
             self.thermal,
@@ -2020,11 +2356,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             surplus_kw=spare,
             ac_kw=load.control.spec.kw,
             step_h=0.5,
+            first_step_h=first,
             running=bool(load.is_on and load.control.ours),
-            stored_kwh=data.stored_spare,
+            stored_kwh=(
+                data.stored_spare * self.battery_spec().one_way
+                if data.stored_spare is not None
+                else None
+            ),
         )
         data.coast_hours = self.thermal.coast_hours(
-            data.t_in, too_hot if load.cooling else too_cold, typed, 0.5, load.cooling
+            data.t_in,
+            too_hot if load.cooling else too_cold,
+            typed,
+            0.5,
+            load.cooling,
+            first_step_h=first,
         )
 
     # ----------------------------------------------------- numbers for people
@@ -2459,6 +2805,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             raise HomeAssistantError("HECS cannot charge this battery from the grid")
         if not self.control:
             raise HomeAssistantError("Turn on HECS control first")
+        self._replan = True
         self.override = Override(
             CHARGE,
             dt_util.utcnow().timestamp() + hours * 3600,
@@ -2472,11 +2819,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         car = self.cars[key]
         if not self.control:
             raise HomeAssistantError("Turn on HECS control first")
+        if not car.controllable:
+            raise HomeAssistantError(
+                f"HECS cannot start {car.name}. Set up a charging switch or start and stop actions first."
+            )
         if car.state.plugged is False:
             raise HomeAssistantError(f"{car.name} is not plugged in")
+        car.charge_now()
         if target_soc is not None:
             car.target_soc = target_soc
-        car.charge_now()
         self.save_soon()
         self.replan()
 
@@ -2561,8 +2912,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def company_plans(self) -> list[Tariff]:
         """Checked plans sold where the house is, compared without being added."""
         taken = {self.tariff.name, *(p.name for p in self.other_plans)}
+        # A local import offer does not establish eligibility for a buyback scheme.
+        # Only an explicitly added plan can change the house's export terms.
         return [
-            build_tariff(o, self.is_holiday)
+            replace(
+                build_tariff(o, self.is_holiday),
+                export_rate=self.tariff.export_rate,
+                export_windows=list(self.tariff.export_windows),
+            )
             for o in company_plans(self.hass.config.time_zone, taken)
         ]
 
@@ -2593,16 +2950,28 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def measured_round_trip(self) -> float | None:
         """Round-trip efficiency over the last month."""
         now = dt_util.utcnow().timestamp()
-        rows = [r for r in self.ledger.between(now - 30 * DAY_S, now) if r.complete]
-        socs = [r.soc for r in rows if r.soc is not None]
-        if len(socs) < 48:
+        # SoC belongs to the end of its hour. Pair every energy interval
+        # with its own start and end so a gap cannot become a battery loss.
+        hours = 0
+        charged = discharged = change = 0.0
+        for row in self.ledger.between(now - 30 * DAY_S, now):
+            before = self.ledger.rows.get(row.ts - 3600)
+            if (
+                not row.complete
+                or row.ts + 3600 > now
+                or row.soc is None
+                or before is None
+                or not before.complete
+                or before.soc is None
+            ):
+                continue
+            charged += row.batt_in
+            discharged += row.batt_out
+            change += row.soc - before.soc
+            hours += 1
+        if hours < 48:
             return None
-        return round_trip(
-            sum(r.batt_in for r in rows),
-            sum(r.batt_out for r in rows),
-            self.battery_spec().capacity,
-            socs[-1] - socs[0],
-        )
+        return round_trip(charged, discharged, self.battery_spec().capacity, change)
 
     @property
     def custom_inverter(self) -> bool:

@@ -268,10 +268,9 @@ class Insight:
         finally:
             self._busy = False
         self._replay_worked = result is not None
-        if result is None:
-            return
         self.replayed = result
-        self._tell(result)
+        if result is not None:
+            self._tell(result)
         hub.async_update_listeners()
 
     def _tell(self, result: Replay) -> None:

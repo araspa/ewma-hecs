@@ -245,7 +245,7 @@ def run(job: tuple[House, str, int, int]) -> tuple[str, str, float, float]:
                 trim.learn(look)
             rows, day_start_soc = [], 100 * energy / SPEC.capacity
     cheapest = min(house.cheap[2], house.other)
-    cost -= (energy - start) * cheapest * SPEC.one_way
+    cost -= (energy - start) * max(cheapest, 0.0) / SPEC.one_way
     return house.name, way, cost / days, trim.value
 
 

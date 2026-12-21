@@ -130,3 +130,14 @@ async def test_watch_only_writes_nothing(
     assert house.hub.insight.replayed is not None
     assert house.hub.insight.looked
     assert house.sent() == []
+
+
+async def test_replay_without_enough_recent_history_clears_the_previous_estimate(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    await restart_with(house, hass_storage, rows=saved_days(DAY, 9, **BOUGHT))
+    assert house.state("sensor", "replay_saving") != STATE_UNKNOWN
+    house.hub.ledger.rows.clear()
+    await house.hub.insight.async_replay()
+    assert house.state("sensor", "replay_saving") == STATE_UNKNOWN
+    assert house.attributes("sensor", "replay_saving")["days"] is None

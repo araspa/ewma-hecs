@@ -65,6 +65,7 @@ class BatteryControl:
         permitted: bool,
         reason: str = "",
         asked: bool = False,
+        ceiling_kw: float | None = None,
     ) -> Order | None:
         """The wish for now. Returns an order when something must be sent.
 
@@ -93,6 +94,9 @@ class BatteryControl:
             )
         step = max(0.2 * self.kw, 0.3)
         moved = abs(kw - self.kw) > step or abs(target_soc - self.target_soc) >= 3
+        # The normal deadband must not preserve an order that no longer fits.
+        if ceiling_kw is not None and self.kw > ceiling_kw + 1e-6 and kw < self.kw:
+            return self._send(ts, mode, kw, target_soc, reason)
         # Less power never waits: the kettle may just have gone on.
         if self.kw - kw > step or (moved and age >= RETRY_EVERY_S):
             return self._send(ts, mode, kw, target_soc, reason)

@@ -10,13 +10,20 @@ from .core.planner import CHARGE, EXPORT, HOLD, PlanSlot
 
 WIDTH = 800.0
 LEFT, RIGHT = 52.0, 16.0
+# Extra viewBox space for signed prices and larger labels. The data
+# coordinates remain independent of the font used by the viewer.
+GUTTER = 72.0
 PANEL = 96.0
 GAP = 52.0
 TOP = 40.0
 
 _STYLE = """
-text{font:12px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;fill:#666}
-.bg{fill:#fff}.title{font-weight:600;font-size:13px;fill:#191919}
+text{font:24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;fill:#555}
+.bg{fill:#fff}.title{font-weight:600;font-size:25px;fill:#191919}
+@media (min-width:520px){
+text{font-size:18px}.title{font-size:20px}}
+@media (min-width:700px){
+text{font-size:14px}.title{font-size:16px}}
 .grid{stroke:#e6e6e6;stroke-width:1}.day{stroke:#b5b5b5;stroke-width:1}
 .battery{stroke:#008a17}.batteryf{fill:#008a17}.solar{stroke:#f2a600}
 .solarf{fill:#f2a600}.house{stroke:#257de0}.housef{fill:#257de0}.price{fill:#6a4ce2}
@@ -64,34 +71,42 @@ def _nice(value: float) -> float:
     return value
 
 
-def _legend(entries: Sequence[tuple[str, str]], y: float) -> list[str]:
-    """Small swatches with words, right-aligned."""
-    parts: list[str] = []
-    x = WIDTH - RIGHT
-    for kind, words in reversed(entries):
-        x -= len(words) * 6.4
-        parts.append(_text(x, y, words))
-        x -= 15
-        parts.append(
-            f'<rect class="{kind}" x="{x:.1f}" y="{y - 9:.1f}" '
-            'width="10" height="10" rx="2"/>'
-        )
-        x -= 14
-    return parts
+def _legend(entries: Sequence[tuple[str, str]], y: float) -> str:
+    """Let the renderer measure the swatches and labels in the actual font."""
+    if not entries:
+        return ""
+    labels = "&#8195;".join(
+        f'<tspan class="{kind}">&#9632;</tspan> {escape(words)}'
+        for kind, words in entries
+    )
+    return (
+        f'<text x="{WIDTH - RIGHT:.1f}" y="{y:.1f}" text-anchor="end">{labels}</text>'
+    )
 
 
-def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
+def draw(
+    slots: Sequence[PlanSlot],
+    *,
+    has_battery: bool,
+    current_soc: float | None = None,
+    currency: str = "",
+) -> str:
     """Battery, price, and sun against house use, one under the other."""
     panels = 3 if has_battery else 2
-    height = TOP + panels * PANEL + (panels - 1) * GAP + 34
+    height = TOP + panels * PANEL + (panels - 1) * GAP + 52
+    width = WIDTH + GUTTER
     out = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH:.0f} '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-GUTTER:.0f} 0 {width:.0f} '
         f'{height:.0f}" role="img" aria-label="Energy plan">',
         f"<style>{_STYLE}</style>",
-        f'<rect class="bg" width="{WIDTH:.0f}" height="{height:.0f}" rx="12"/>',
+        f'<rect class="bg" x="{-GUTTER:.0f}" width="{width:.0f}" height="{height:.0f}" rx="12"/>',
     ]
     if len(slots) < 2:
-        out.append(_text(WIDTH / 2, height / 2, "The plan is not ready yet", "middle"))
+        out.append(
+            _text(
+                (WIDTH - GUTTER) / 2, height / 2, "The plan is not ready yet", "middle"
+            )
+        )
         return "".join([*out, "</svg>"])
 
     begin = slots[0].start.timestamp()
@@ -102,7 +117,8 @@ def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
         return LEFT + (ts - begin) / span * (WIDTH - LEFT - RIGHT)
 
     edges = [x(s.start.timestamp()) for s in slots] + [x(stop)]
-    bottom = height - 34
+    label_y = height - 14
+    previous = LEFT + 58
 
     for slot, left in zip(slots, edges, strict=False):
         if slot.start.minute or slot.start.hour % 6:
@@ -116,11 +132,13 @@ def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
                 f'<line class="{kind}" x1="{left:.1f}" x2="{left:.1f}" '
                 f'y1="{above:.0f}" y2="{above + PANEL:.0f}"/>'
             )
-        label = f"{slot.start:%A}" if midnight else f"{slot.start:%H:%M}"
-        clear_of_now = left - 4 * len(label) > LEFT + 32
-        if clear_of_now and left < WIDTH - 45:
-            out.append(_text(left, bottom + 18, label, "middle"))
-    out.append(_text(LEFT, bottom + 18, "Now"))
+        # Keep all grid lines, even when the interval is too close to Now
+        # or the preceding label for a readable tick on the narrow card.
+        label = f"{slot.start:%a}" if midnight else f"{slot.start:%H:%M}"
+        if left - 38 >= previous and left < WIDTH - 45:
+            out.append(_text(left, label_y, label, "middle"))
+            previous = left + 44
+    out.append(_text(LEFT, label_y, "Now"))
 
     def frame(top: float, title: str, low: str, high: str) -> None:
         out.append(_text(LEFT, top - 10, title, kind="title"))
@@ -135,14 +153,15 @@ def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
     if has_battery:
         frame(top, "Battery", "0%", "100%")
         y = _scale(0, 100, top)
-        points = " L".join(
-            f"{edge:.1f},{y(s.soc):.1f}"
-            for s, edge in zip(slots, edges[1:], strict=True)
-        )
-        line = f"M{edges[0]:.1f},{y(slots[0].soc):.1f} L{points}"
+        # Each planned SOC belongs at the end of its slot. If the meter is
+        # missing, leave the first interval blank instead of inventing "Now".
+        points = list(zip(edges[1:], (s.soc for s in slots), strict=True))
+        if current_soc is not None:
+            points.insert(0, (edges[0], current_soc))
+        line = "M" + " L".join(f"{edge:.1f},{y(soc):.1f}" for edge, soc in points)
         base = top + PANEL
         out.append(
-            f'<path class="batteryf soft" d="{line} V{base:.1f} H{edges[0]:.1f}Z"/>'
+            f'<path class="batteryf soft" d="{line} V{base:.1f} H{points[0][0]:.1f}Z"/>'
         )
         out.append(f'<path class="battery line" d="{line}"/>')
         seen = []
@@ -156,12 +175,14 @@ def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
                 f'y="{base + 4:.1f}" height="6" '
                 f'width="{max(edges[index + 1] - edges[index], 1):.1f}"/>'
             )
-        out += _legend([(a, _WORDS[a]) for a in seen], top - 10)
+        out.append(_legend([(a, _WORDS[a]) for a in seen], top - 10))
         top += PANEL + GAP
 
     prices = [s.buy for s in slots]
     low, high = min(0.0, *prices), _nice(max(prices))
     frame(top, "Price per kWh", f"{low:.2f}", f"{high:.2f}")
+    if currency:
+        out.append(_text(WIDTH - RIGHT, top - 10, f"{currency}/kWh", "end"))
     y = _scale(low, high, top)
     for index, price in enumerate(prices):
         y0, y1 = sorted((y(price), y(0)))
@@ -183,5 +204,7 @@ def draw(slots: Sequence[PlanSlot], *, has_battery: bool) -> str:
     )
     out.append(f'<path class="solar line" d="{path}"/>')
     out.append(f'<path class="house line" d="{_steps(house, edges, y)}"/>')
-    out += _legend([("solarf", "Sun"), ("housef", "House, cars and loads")], top - 10)
+    out.append(
+        _legend([("solarf", "Sun"), ("housef", "House, cars and loads")], top - 10)
+    )
     return "".join([*out, "</svg>"])

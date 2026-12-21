@@ -279,6 +279,7 @@ async def test_dashboard_shows_what_matters_first(house: House) -> None:
     assert sorted(headings) == [
         "Choices",
         "How well it knows the house",
+        "Metered vs modelled",
         "Money",
         "Now",
         "Plan",

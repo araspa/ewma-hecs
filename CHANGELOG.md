@@ -2,6 +2,89 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.3
+
+This release includes the battery, pricing, vehicle and dashboard fixes listed
+under 2.1.1 and 2.1.2 below. Existing dashboards are preserved. Regenerate a
+copy of the Energy page and control card to see the new sections.
+
+- Compare metered energy cost with the battery decisions HECS recorded in
+  Watch only. The five-minute comparison shows matched hours, gaps, stock
+  credit, additional wear and meter discrepancies. It estimates an alternative
+  cost. Your electricity bill remains the reference.
+- Check battery capacity and round-trip efficiency against separate charge and
+  discharge runs. Planning keeps the configured values while evidence is weak.
+- Test the schedule against less solar and more household demand. The optional
+  peak feature can use a longer fixed-price forecast. Check the backup reserve
+  separately from energy above the reserve.
+- See a forecast and a simple baseline for each configured room. Comfort
+  observations do not start or stop heating or cooling.
+- Compare tariffs on complete calendar days. Preserve verified live-price
+  coverage across restarts. Display measured power separately from advice.
+- Plan charts use larger labels on phones and preserve every plotted interval.
+  The self-use explanation identifies projected flows. A charging car reports
+  the solar shortfall during the delay before an automatic pause.
+  Filtered smoke tests verify that the control switch stays off during the
+  initial observation. Unknown scenario names can no longer pass an empty run.
+- Watch only hides immediate controls. Existing manual choices, inverter limits,
+  storm protection and charge permissions still apply. For mobile EVs configure
+  a location sensor. Confirm actual export eligibility before entering a credit.
+
+Read [the comparison guide](https://github.com/araspa/ewma-hecs/blob/v2.1.3/docs/field-comparison.md)
+for the assumptions, limitations and first checks.
+
+## 2.1.2
+
+- Added optional battery protection before a peak price window on fixed plans with
+  no export credit. It starts off. The plan reports the evidence and projected charge.
+- Added a way to specify unpaid exports during setup. Confirm the actual credit on a bill.
+- Climate advice now uses the rest of the current price interval, accounts for heat loss
+  during preconditioning, rejects unreachable targets and compares usable AC energy.
+  A room already outside comfort sets the heating or cooling direction.
+- A car with a configured location must be confirmed home for charging commands.
+  Checks cover delayed tasks, retries and restoration. Away charging no longer counts
+  as local car demand.
+- Added a guide to the energy model, comparison projects and reproducible field checks.
+
+## 2.1.1
+
+### Battery control and charging
+
+- A sudden level change can stop a forced charge or sale at its limit while HECS
+  waits for confirmation. It cannot start a new one.
+- An interrupted test cannot start a pending trial. Trial expiry takes effect before new
+  commands. A test stops if permission to sell is withdrawn or its power no longer fits.
+- A change of direct device invalidates the old test. A fresh phase or battery pack can no
+  longer stand in for a missing, invalid or stale reading from another.
+- Cars, the house battery and multiple bookings share the site limit. Lower power limits
+  take effect on the next decision. A monitored car without controls refuses Charge now.
+
+### Meter readings and comparisons
+
+- Automatic plan comparisons use the home's feed-in terms. A template cannot add
+  export credits the home does not receive. Separately entered offers keep their rates.
+- Energy crossing an hour boundary follows the measured ramp and the price on each side.
+  Tariff windows are weighted by duration. Duplicate and older readings are ignored.
+- Test runs preserve the order and power of decisions, reject incomplete coverage and
+  missing live prices, and value the energy left in the battery after charging losses.
+  Earlier totals are retained separately and no longer count towards this estimate.
+  Allow a fresh complete day in Watch only before expecting the first new comparison.
+- Replay accounts for taper and final battery level. If a new replay lacks sufficient
+  evidence the old result clears. Both comparisons are estimates.
+- The battery size estimate now shows the size used for planning separately. Efficiency
+  uses hours with matching meter totals and battery levels at both ends.
+
+### Dashboard and Assist
+
+- Regenerate the dashboard and control card after upgrading. Saved dashboards are not
+  replaced. Keep a copy of customised views and compare them before switching.
+- The dashboard distinguishes advice, tests and active control. It dates comparisons,
+  shows extra cost as well as savings, and handles missing values. The battery chart
+  starts at the measured level.
+- Assist separates measured battery power from advice, respects exact run lengths and
+  dates the battery level at the end of the interval. A missing review for yesterday
+  is reported as missing. See the updated answer fields in the automation guide.
+
 ## 2.1.0
 
 A fair test run while HECS only watches, so you can see it beat your own set-up before you hand

@@ -3,7 +3,8 @@
 
 Three things here write to a device: a car's own charge limit, a car's own
 timer and a set temperature. Each writes only while the Control switch is on.
-The one exception is putting back a value HECS itself raised, which always goes.
+Putting back a value HECS raised can run with control off. For a tracked car
+even this waits for a confirmed home location.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import logging
 from dataclasses import replace
 from datetime import datetime, time, timedelta
 from math import ceil, isfinite
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import probatio as vol
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -37,7 +38,7 @@ from .const import (
 )
 from .core import ev, loads
 from .core.raised import RETRIES, RETRY_S
-from .devices import NOT_STARTING, Car, Load
+from .devices import NOT_STARTING, Car, Load, tracker_home
 
 if TYPE_CHECKING:
     from .coordinator import Data, HecsCoordinator
@@ -80,6 +81,15 @@ def _clock(state: State | None) -> time | None:
         return None
 
 
+class _RemovedLimit(NamedTuple):
+    """A deferred restore, including the location check after removing a car."""
+
+    entity_id: str
+    saved: float
+    tracker: str | None = None
+    raised: float | None = None
+
+
 class Care:
     """Runs the car and load helpers for one house."""
 
@@ -96,7 +106,7 @@ class Care:
         self.heating: set[str] = set()  # tanks told as heating on spare sun
         # v2: limits HECS raised on a car, or a limit entity, since taken out
         # of the settings. Each is put back once, then forgotten.
-        self.orphans: list[tuple[str, float]] = []
+        self.orphans: list[_RemovedLimit] = []
 
     @property
     def hass(self) -> HomeAssistant:
@@ -112,7 +122,7 @@ class Care:
         for car in hub.cars.values():
             state = car.state
             car.depart.update(here, state.home)
-            plugged = False if state.home is False else state.plugged
+            plugged = state.plugged if state.location_ok else state.home
             kw = state.kw if state.charging else 0.0
             closed |= None is not car.sessions.update(
                 now,
@@ -191,7 +201,7 @@ class Care:
     def _car_news(self, car: Car) -> None:
         """A car that reached its target, or a charger that shows no power."""
         push, key, state = self.hub.push, car.key, car.state
-        plugged = state.plugged is True and state.home is not False
+        plugged = state.plugged is True and state.location_ok
         if plugged and state.charging:
             self.charged.add(key)  # a car plugged in already full is not news
         full = (
@@ -287,44 +297,64 @@ class Care:
     # v2
     def adopt_orphans(self, saved: dict[str, Any], cars: dict[str, Car]) -> None:
         """Find raised limits whose car or limit entity is no longer set up."""
-        found: dict[str, float] = {}
+        found: dict[str, _RemovedLimit] = {}
         # A damaged file never stops the start: a part of the wrong shape is empty.
         orphans = saved.get("limit_orphans")
         stored = saved.get("cars")
         for item in orphans if isinstance(orphans, list) else []:
             if (
                 isinstance(item, list | tuple)
-                and len(item) == 2
+                and len(item) in (2, 4)
                 and isinstance(item[0], str)
                 and isinstance(item[1], int | float)
                 and isfinite(item[1])
             ):
-                found[item[0]] = float(item[1])
+                tracker, raised = item[2:] if len(item) == 4 else (None, None)
+                if tracker is None or isinstance(tracker, str):
+                    found[item[0]] = _RemovedLimit(
+                        item[0], float(item[1]), tracker, _number(raised)
+                    )
         for key, data in (stored if isinstance(stored, dict) else {}).items():
             if not isinstance(data, dict):
                 continue
             entity_id = data.get("limit_entity")
             limit = data.get("limit")
-            value = limit.get("saved") if isinstance(limit, dict) else None
-            if not isinstance(entity_id, str) or not isinstance(value, int | float):
+            if not isinstance(entity_id, str) or not isinstance(limit, dict):
+                continue
+            value = _number(limit.get("saved"))
+            if value is None:
                 continue
             car = cars.get(key)
             if car is not None and car.limit_entity == entity_id:
                 continue  # still set up: the car puts it back itself
-            found[entity_id] = float(value)
+            tracker = data.get("tracker") or (car.tracker if car else None)
+            if tracker is not None and not isinstance(tracker, str):
+                continue
+            raised = _number(limit.get("shown")) or _number(limit.get("written"))
+            found[entity_id] = _RemovedLimit(entity_id, value, tracker, raised)
             if car is not None:
                 car.limit.load({})  # its new limit starts with nothing raised
-        self.orphans = sorted(found.items())
+        self.orphans = sorted(found.values())
 
     async def _put_back_orphans(self) -> None:
         """Write the owner's value back to each limit no longer set up."""
-        left: list[tuple[str, float]] = []
-        for entity_id, value in self.orphans:
+        left: list[_RemovedLimit] = []
+        for item in self.orphans:
+            entity_id, value, tracker, raised = item
+            if tracker and tracker_home(self.hass, tracker) is not True:
+                left.append(item)
+                continue
             if self.hass.states.get(entity_id) is None:
                 continue  # the entity is gone: nothing to put back
             current = readings.number(self.hass, entity_id)
             if current is not None and abs(current - value) <= 0.5:
                 continue
+            if (
+                current is not None
+                and raised is not None
+                and abs(current - raised) > 0.5
+            ):
+                continue  # the owner changed it while HECS was waiting
             done = current is not None and await self._send(
                 f"the charge limit {entity_id}",
                 entity_id.partition(".")[0],
@@ -332,7 +362,7 @@ class Care:
                 {ATTR_ENTITY_ID: entity_id, "value": value},
             )
             if not done:
-                left.append((entity_id, value))
+                left.append(item)
         if left != self.orphans:
             self.orphans = left
             self.hub.save_soon()
@@ -347,6 +377,8 @@ class Care:
                 _LOGGER.exception("Car and load care failed for %s", key)
 
     async def _limit(self, now: float, car: Car, allowed: bool) -> None:
+        if not car.location_ok:
+            return  # defer restores too, without consuming a retry
         entity_id = car.limit_entity or ""
         state = self.hass.states.get(entity_id)
         current = readings.number(self.hass, entity_id)
@@ -357,7 +389,6 @@ class Care:
             and car.controllable
             and car.mode != ev.OFF
             and car_state.plugged is True
-            and car_state.home is not False
         ):
             # v2: while plugged in, not only while charging: a passing cloud
             # would otherwise write the car's limit twice, waking the car.
@@ -380,6 +411,7 @@ class Care:
         booking = hub.bookings.get(car.key)
         if (
             not allowed
+            or not car.location_ok
             or car.controllable
             or car.mode != ev.SMART
             or car.state.charging is not False
@@ -406,6 +438,8 @@ class Care:
         if times is None:
             return
         for entity_id, value in zip(ids, times, strict=True):
+            if not car.location_ok:
+                return  # the first service call may have yielded to a tracker update
             domain = entity_id.partition(".")[0]
             await self._send(
                 f"the timer of {car.name}",

@@ -222,8 +222,8 @@ async def test_a_quiet_battery_level_is_told_once(
     await house.minutes(1)
     real = guard_module.readings.age
 
-    def age(hass: HomeAssistant, ids: Any) -> float | None:
-        return 7 * 3600.0 if SOC in (ids or ()) else real(hass, ids)
+    def age(hass: HomeAssistant, ids: Any, *, oldest: bool = False) -> float | None:
+        return 7 * 3600.0 if SOC in (ids or ()) else real(hass, ids, oldest=oldest)
 
     monkeypatch.setattr(guard_module.readings, "age", age)
     await house.minutes(5)

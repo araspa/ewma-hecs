@@ -5,6 +5,9 @@ box.
 
 ![How EWMA + HECS learns](images/learning.svg)
 
+For the battery cost equations, thermal response and a comparison with other
+energy projects, see [Energy model and validation](energy-model.md).
+
 ## The average that forgets
 
 Almost everything HECS knows is an *exponentially weighted moving average*, EWMA for short:
@@ -57,7 +60,7 @@ app. Then:
 - Everything else goes on: learning, the plan, the advice, the nightly score and the plan
   comparison.
 
-The **Plan score yesterday** sensor keeps two averages: `score_when_hecs_ran` with
+The **Latest plan score** sensor keeps two averages: `score_when_hecs_ran` with
 `days_hecs_ran`, and `score_when_others_ran` with `days_others_ran`. A day counts for HECS only
 if **Control** was on when the day began and still on when it was scored. So you can run SmartShift for a month, HECS for a month, and
 compare the two scores.
@@ -121,7 +124,7 @@ seconds and adds the two directions up apart.
 
 The label says 10 kWh. The truth is often less, and falls with age. HECS counts the energy that
 comes out while the level falls by at least a fifth. After seven deep, steady discharges that
-agree, it trusts its own number and uses it. Until then it uses the label. The **Measured battery size** sensor
+agree, it trusts its own number and uses it. Until then it uses the label. The **Battery size used** sensor
 says which.
 
 ### How charging slows near full
@@ -228,14 +231,14 @@ to plan again, and the three sensors below are not made.
 
 | Sensor | What it tells you |
 | --- | --- |
-| **Plan score yesterday** | How much of the saving that was possible HECS won, from 0 to 100 |
-| **Missed yesterday** | The gap in money. Two parts teach: lost by running short and buying dear power, and lost by buying or keeping more than the day needed. The rest has other causes, such as timing, and teaches nothing. |
-| **Review of yesterday** | The main cause in one sentence, such as *there was 30% less sun than forecast* |
+| **Latest plan score** | How much of the saving that was possible HECS won, from 0 to 100 |
+| **Missed on last scored day** | The gap in money. Two parts teach: lost by running short and buying dear power, and lost by buying or keeping more than the day needed. The rest has other causes, such as timing, and teaches nothing. |
+| **Latest review** | The main cause in one sentence, such as *there was 30% less sun than forecast* |
 
 The split is the lesson. After days that ran short, the poor day counts for more in the next
 plans. After days where power was bought for nothing, it counts for less. One day moves this by a
 few percent at most, it has fixed limits in both directions, and a day that went well changes
-nothing. The **Plan score yesterday** sensor shows the current value as `caution`: 1 is neutral.
+nothing. The **Latest plan score** sensor shows the current value as `caution`: 1 is neutral.
 
 On a flat price there is nothing to win by planning, so no score is given.
 
@@ -281,7 +284,7 @@ other things. If you pick an AI Task entity in the settings, HECS uses it for th
 - **Your calendar, if you pick one.** A day away looks nothing like a day at home, and no meter
   knows which one tomorrow is. With a calendar, the AI sees tomorrow's events before it guesses.
 - **A note on yesterday.** After the nightly look back it gets the day's numbers and writes two
-  sentences: what happened, and one thing to try. They are on the **Review of yesterday** sensor.
+  sentences: what happened, and one thing to try. They are on the **Latest review** sensor.
 - **Reading a bill.** In the power plan step you can paste the text of a bill. The AI turns the
   price lines into a plan, and you check every number before it is saved.
 - **Answering questions.** Home Assistant's Assist can ask HECS why the battery is doing what it

@@ -42,7 +42,7 @@ These are on the car's settings page too. Each one is optional.
 | **Fill from the grid up to** | Bought power stops at this level. Spare sun carries on to the target. Leave it at 100 % to use one limit. On the dashboard it is the **Grid limit** number. |
 | **Start on spare sun when it covers** | At 100 % the car waits until spare sun can run it alone. At 50 % it starts when the sun covers half of its lowest charge speed and the grid gives the rest. |
 | **Be ready for when it usually leaves** | Off at first. HECS learns when the car leaves on each day of the week and has it charged 15 minutes before. Until it knows a day, it uses the ready-by time. See [how it learns](how-it-learns.md#when-the-car-leaves). |
-| **The car's own charge limit** | For a car that stops itself at its own limit. While the car is plugged in at home and HECS looks after it, HECS raises that limit to your target, and puts your value back when the car is unplugged or leaves. |
+| **The car's own charge limit** | For a car that stops itself at its own limit. While the car is plugged in at home and HECS looks after it, HECS raises that limit to your target, and can restore your value when unplugged at home. Restoration waits for a confirmed home location when a tracker is configured. |
 | **The car's timer: start** and **end** | For a car that cannot be started and stopped from Home Assistant. HECS writes the cheap time it booked into the car's own timer. Choose both or neither. It only writes while the car is plugged in and not charging. |
 
 **Last charge** shows the last session: how much came from the sun, the battery and the grid,
@@ -272,3 +272,14 @@ plugged-in sensor of **the car** so that HECS knows which one is there.
 
 Turn off scheduled charging in the car's app and in the charger's app. If they stop the car
 while HECS wants it to charge, it looks like a fault.
+
+
+## When location is uncertain
+
+For a car that can charge elsewhere, configure **Location**. HECS then requires a
+confirmed home state to operate that car, including retries, wake requests, timers
+and limit changes. When the tracker is away or unavailable, HECS sends no remote
+stop either. Do not rely on leaving the home zone to stop a charge. Without a tracker
+HECS cannot tell where the car is. A script that has already started can keep
+running after a location change. Check the location again in your own script before
+any delayed action.

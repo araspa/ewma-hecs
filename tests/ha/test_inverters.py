@@ -626,6 +626,13 @@ def test_numbers_fit(
     assert fit_number(attributes, value, kind, ORDER) == pytest.approx(expected)
 
 
+def test_discharge_percent_uses_discharge_rating_and_rounds_down() -> None:
+    request = replace(ORDER, mode=EXPORT, max_charge=3, max_discharge=5)
+    assert fit_number(PERCENT, 2.54, "kw", request) == 50
+    assert fit_number(KILOWATTS, 2.549, "kw", request) == 2.54
+    assert fit_number(WATTS, -2.5499, "kw", request) == -2549
+
+
 def test_a_power_in_amps_is_refused() -> None:
     with pytest.raises(InverterError, match="Cannot set a power in a"):
         fit_number({"unit_of_measurement": "A"}, 2.5, "kw", ORDER)

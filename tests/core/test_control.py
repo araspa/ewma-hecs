@@ -16,7 +16,7 @@ from custom_components.hecs.core.health import (
 )
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.loads import LoadController, LoadSpec
-from custom_components.hecs.core.planner import CHARGE, HOLD, SELF_USE, Limits
+from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE, Limits
 from custom_components.hecs.core.savings import (
     bill,
     compare_plans,
@@ -128,6 +128,16 @@ def test_reasons_not_to_charge(car, text):
 def test_unknown_is_not_no():
     car = CarState(plugged=None, charging=None, soc=None, home=None)
     assert CarController(CAR).decide(ev.NOW, car, site(0), 0).on
+
+
+@pytest.mark.parametrize("home", [False, None])
+@pytest.mark.parametrize("mode", [ev.OFF, ev.NOW])
+def test_tracked_car_requires_home_even_for_a_stop(home, mode):
+    controller = CarController(CAR, ours=True)
+    car = CarState(True, True, kw=7, home=home, tracked=True)
+    assert controller.decide(mode, car, site(30), 9).on is None
+    assert not controller.ours
+    assert car.home_kw == 0
 
 
 def test_stops_at_target():
@@ -501,6 +511,16 @@ def test_less_power_never_waits_but_more_does():
     assert c.want(30, CHARGE, 2, 80, permitted=True).kw == 2
     assert c.want(60, CHARGE, 5, 80, permitted=True) is None
     assert c.want(90, CHARGE, 5, 80, permitted=True).kw == 5
+
+
+@pytest.mark.parametrize("mode", [CHARGE, EXPORT])
+def test_a_binding_power_limit_overrides_the_deadband(mode):
+    c = BatteryControl()
+    c.want(0, mode, 5, 80, permitted=True)
+    assert c.want(5, mode, 4.8, 80, permitted=True, ceiling_kw=6) is None
+    order = c.want(6, mode, 4.8, 80, permitted=True, ceiling_kw=4.9)
+    assert order is not None
+    assert order.kw == 4.8
 
 
 def test_appliance_run_and_cost():

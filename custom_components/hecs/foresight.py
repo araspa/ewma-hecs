@@ -201,7 +201,9 @@ class Foresight:
         hub = self.hub
         started = False
         for key, car in hub.cars.items():
-            started |= self._started(key, bool(car.state.charging))
+            started |= self._started(
+                key, car.state.location_ok and bool(car.state.charging)
+            )
         for key, load in hub.loads.items():
             started |= self._started(key, bool(load.is_on))
         if started:
@@ -370,7 +372,7 @@ class Foresight:
         return (
             self.guard
             and mode not in (ev.OFF, ev.NOW)
-            and state.home is not False
+            and state.location_ok
             and state.plugged is not False
             and (state.soc is None or state.soc < car.target_soc)
         )

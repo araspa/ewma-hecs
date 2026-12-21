@@ -246,7 +246,7 @@ async def test_a_pool_pump_with_only_a_meter(hass: HomeAssistant, house: House) 
     house.pv = 4.0
     await house.minutes(3)
     assert house.state("sensor", "pump_load_status") == (
-        "Spare sun can run it for free now"
+        "There is enough spare solar power to run it now"
     )
     hass.states.async_set(METER, "950", WATTS)
     house.extra = lambda: 0.95

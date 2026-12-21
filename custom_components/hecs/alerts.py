@@ -286,6 +286,9 @@ class Alerts:
         day = timedelta(hours=20)
         for car in self.hub.cars.values():
             state, name = car.state, car.name
+            if not state.location_ok:
+                self._spare_sun(now, car)
+                continue
             charged = state.soc is not None and state.soc >= car.target_soc
             # v2 W: a house that chose its topics hears these from care.py.
             told = self.push.chosen
@@ -306,7 +309,6 @@ class Alerts:
                 )
             elif (
                 state.plugged is False
-                and state.home is not False
                 and state.soc is not None
                 and state.soc < car.target_soc - 25
                 and self._at(now, self.plug_at)
@@ -334,7 +336,7 @@ class Alerts:
         sold = hub.data.meters.grid_out or 0.0
         waiting = (
             state.plugged is False
-            and state.home is not False
+            and state.location_ok
             and state.soc is not None
             and state.soc < car.target_soc - 10
             and 8 <= now.hour < 19
@@ -356,7 +358,7 @@ class Alerts:
         if not (
             self._at(now, DEAD_END)
             and state.plugged
-            and state.home is not False
+            and state.location_ok
             and car.mode == ev.SOLAR
             and state.soc is not None
             and state.soc < car.target_soc - 10
@@ -528,7 +530,7 @@ class Alerts:
             state = car.state
             if not (
                 state.plugged is False
-                and state.home is not False
+                and state.location_ok
                 and car.mode in PLANNED
                 and state.soc is not None
                 and state.soc < car.target_soc

@@ -700,6 +700,56 @@ async def test_company_sensors_are_found(hass: HomeAssistant) -> None:
     assert suggest_live(hass, "tibber") == (None, None)
 
 
+@pytest.mark.parametrize("buyback", [False, True])
+async def test_automatic_offers_keep_configured_buyback(
+    hass: HomeAssistant, house: House, buyback: bool
+) -> None:
+    """An automatic offer cannot add export credits the house does not get."""
+    await hass.config.async_update(time_zone="Australia/Perth")
+    own = {
+        **TOU,
+        "export_rate": 0.04 if buyback else 0.0,
+        "windows": list(TOU["windows"]),
+    }
+    if buyback:
+        own["windows"].append(
+            {
+                "name": "Morning credit",
+                "direction": "export",
+                "start": "08:00",
+                "end": "10:00",
+                "rate": 0.11,
+            }
+        )
+    manual = "Synergy Midday Saver"
+    offer = part(
+        "plan", "p1", manual, {**FLAT, "plan_name": manual, "export_rate": 0.13}
+    )
+    await house.start({"plan": own, "has_battery": False}, [offer])
+    remember(house, 1, None)
+    for row in house.hub.ledger.rows.values():
+        row.grid_in = 0.0
+    baseline = await house.call("hecs.compare_plans", days=7)
+    assert baseline
+    costs = {p["plan"]: p["cost"] for p in baseline["plans"]}
+    for row in house.hub.ledger.rows.values():
+        row.grid_out = 1.0
+    answer = await house.call("hecs.compare_plans", days=7)
+    assert answer
+    assert len(answer["plans"]) == len(costs) == 4
+    for plan in answer["plans"]:
+        name = plan["plan"]
+        assert plan["added_by_hecs"] is (name not in {manual, own["plan_name"]})
+        credit = 22 * 0.04 + 2 * 0.11 if buyback else 0.0
+        assert costs[name] - plan["cost"] == pytest.approx(
+            24 * 0.13 if name == manual else credit
+        )
+    automatic = {p.name: p for p in house.hub.company_plans}
+    assert (
+        automatic["Synergy EV Add-On"].import_rate(at("2026-06-10T16:00")) == 0.553253
+    )
+
+
 async def test_synergy_plans_are_compared_in_perth(
     hass: HomeAssistant, house: House
 ) -> None:

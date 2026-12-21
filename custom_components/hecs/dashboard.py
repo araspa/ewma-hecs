@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from string import Template
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers import entity_platform
@@ -37,6 +38,11 @@ FLOW_NOISE_KW = 0.05
 # learned yet, is "unknown", and a tile that says only that tells nobody anything.
 ONLY_WHEN_KNOWN = (
     "runs_low_at",
+    "backup_time",
+    "next_price_change",
+    "cheapest_plan",
+    "round_trip",
+    "cost_gap",
     "review",
     "second_opinion",
     "solar_error",
@@ -72,24 +78,40 @@ ONLY_WHILE: dict[str, tuple[tuple[str, str], ...]] = {
     "stop_test": (("control_test", "running"),),
 }
 
-# Buttons that do nothing in some state of another entity: Watch only refuses
-# a test and a trial, and a trial needs Control off.
-NOT_WHILE: dict[str, tuple[tuple[str, str], ...]] = {
-    "test_control": (("stage", "watching"), ("control_test", "running")),
-    "try_control": (("stage", "watching"), ("control", "on")),
-}
+# Starting a test or a trial can send inverter orders, even with Control off.
+# Require a known stage and an idle test rather than treating missing as safe.
+START_TEST = ["not_run", "passed", "failed", "unclear"]
 
 # Shown only while another entity has a value: a trial can only end while it runs.
 KNOWN_WHILE = {"end_trial": "trial_ends"}
 
-# Sentences, not numbers: they get the whole width so nothing is cut off.
+# Sentences and labels that clip in the half-width tiles on phones.
 WIDE = (
+    "protect_peak",
+    "trust",
+    "cheap_power",
+    "solar_tomorrow",
+    "runs_low_at",
+    "cheapest_plan",
+    "stored_value",
+    "grid_charging",
+    "battery_export",
+    "control_test",
+    "load_error",
+    "capacity",
+    "missed_saving",
+    "cost_gap",
     "car_status",
     "load_status",
     "comfort_advice",
     "review",
     "goal_status",
     "top_saving",
+    "battery_spare",
+    "saved_today",
+    "saved_month",
+    "test_run_saving",
+    "replay_saving",
 )
 
 
@@ -99,6 +121,20 @@ def _card_name(key: str) -> str | None:
     """The short name on the card, if this row has one."""
     if key == "reserve":
         return "Reserve"
+    if key == "battery_spare":
+        return "12 h battery surplus"
+    if key == "backup_time":
+        return "Backup estimate"
+    if key == "battery_goal_by":
+        return "Goal by"
+    if key == "storm_reserve":
+        return "Storm reserve"
+    if key.endswith("_car_target"):
+        return "Charge up to"
+    if key.endswith("_ready_by"):
+        return "Ready by"
+    if key.endswith("_load_status"):
+        return "Status"
     if key.endswith("comfort_advice"):
         return "Advice"
     return None
@@ -125,23 +161,56 @@ def _conditions(key: str, ids: dict[str, str]) -> list[Card]:
         found.append({"condition": "state", "entity": entity_id, "state": "on"})
     elif key.endswith(ONLY_WHEN_SOME):
         found.append({"condition": "numeric_state", "entity": entity_id, "above": 0})
+    if key == "control" and "stage" in ids:
+        # A user must still be able to switch off Control if a sensor drops out.
+        found.append(
+            {"condition": "state", "entity": ids["stage"], "state_not": ["watching"]}
+        )
+    if "stage" in ids and (
+        key in ("battery_action", "back_to_auto", "take_back")
+        or key.endswith("_car_mode")
+        or _needs_control(key)
+    ):
+        found.append(
+            {
+                "condition": "state",
+                "entity": ids["stage"],
+                "state": ["learning", "ready", "control"],
+            }
+        )
     for other, state in ONLY_WHILE.get(key, ()):
         if other in ids:
             found.append({"condition": "state", "entity": ids[other], "state": state})
-    for other, state in NOT_WHILE.get(key, ()):
-        if other in ids:
+    if key in ("test_control", "try_control"):
+        trial = key == "try_control"
+        allowed = ["learning", "ready"] if trial else ["learning", "ready", "control"]
+        found += [
+            {"condition": "state", "entity": ids["stage"], "state": allowed},
+            {"condition": "state", "entity": ids["control_test"], "state": START_TEST},
+        ]
+        if trial:
             found.append(
-                {"condition": "state", "entity": ids[other], "state_not": [state]}
+                {"condition": "state", "entity": ids["control"], "state": "off"}
             )
+    if _needs_control(key):
+        found.append({"condition": "state", "entity": ids["control"], "state": "on"})
     if (needs := KNOWN_WHILE.get(key)) and needs in ids:
         found += _known(ids[needs])
     return found
+
+
+def _needs_control(key: str) -> bool:
+    """The action itself refuses to run with Control off."""
+    return key == "charge_battery" or key.endswith(("_charge_now", "_run_now"))
 
 
 def _tile(ids: dict[str, str], key: str) -> Card:
     """One tile. The heading above it already says which device it is."""
     entity_id = ids[key]
     tile: Card = {"type": "tile", "entity": entity_id, "name": {"type": "entity"}}
+    if key == "backup_time":
+        tile["name"] = "Backup time estimate"
+        tile.update(FULL)
     if entity_id.startswith("button."):
         tile["hide_state"] = True  # it would say "unknown" until the first press
     if entity_id.startswith(("switch.", "button.")):
@@ -159,25 +228,271 @@ def _tile(ids: dict[str, str], key: str) -> Card:
     return tile
 
 
-def _summary(ids: dict[str, str]) -> str:
-    """What HECS is doing, what needs you, and what it learned from yesterday."""
+def _watch_notice(ids: dict[str, str]) -> str:
+    """A mode change while watching only updates the plan and future choices."""
+    if "stage" not in ids:
+        return ""
+    return (
+        "{% if not has_value('" + ids["stage"] + "') %}\n"
+        "HECS is not reporting right now.\n"
+        "{% elif is_state('" + ids["stage"] + "', 'watching') %}\n"
+        "**Watch only.** Modes, targets and limits are saved for planning. "
+        "Automatic control is disabled.\n{% endif %}\n"
+    )
+
+
+def _summary(ids: dict[str, str], *, include_stage: bool = False) -> str:
+    """Give active battery exceptions priority over the general Control setting."""
     words = ""
-    if "why" in ids:
-        words += "**{{ states('" + ids["why"] + "') }}**\n"
-    if "health" in ids and "problem" in ids:
+    if "control_test" in ids:
+        test = ids["control_test"]
         words += (
-            "{% if is_state('" + ids["problem"] + "', 'on') %}\n"
-            # Home Assistant's own warning box, not an emoji.
+            "{% if is_state('" + test + "', 'running') %}\n"
+            "**Battery test in progress.** HECS can send battery commands even with Control off.\n"
+            "{% if state_attr('" + test + "', 'pending_trial') %}\n"
+            "A 24-hour trial of control will start if the test passes. "
+            "Stop the test to cancel both.\n{% endif %}\n{% else %}\n"
+        )
+    if "stepped_aside" in ids:
+        words += (
+            "{% if is_state('" + ids["stepped_aside"] + "', 'on') %}\n"
+            "**HECS has stepped aside from battery control.**\n{% else %}\n"
+        )
+    if include_stage and "stage" in ids:
+        words += STAGE_WORDS.format(stage=ids["stage"]) + "\n"
+    else:
+        words += _watch_notice(ids)
+    if "why" in ids:
+        why = ids["why"]
+        words += f"{{% if has_value('{why}') %}}**{{{{ states('{why}') | e }}}}**{{% endif %}}\n"
+    for key in ("stepped_aside", "control_test"):
+        if key in ids:
+            words += "{% endif %}\n"
+    if "health" in ids or "problem" in ids:
+        fault = (
+            "is_state('" + ids["problem"] + "', 'on')" if "problem" in ids else "issues"
+        )
+        issues = (
+            "state_attr('" + ids["health"] + "', 'problems') or []"
+            if "health" in ids
+            else "[]"
+        )
+        words += (
+            "{% set issues = " + issues + " %}\n"
+            "{% if " + fault + " %}\n"
             '<ha-alert alert-type="warning" title="Needs you">'
-            "{{ states('" + ids["health"] + "') }}</ha-alert>\n{% endif %}\n"
+            "{{ (issues | join(' ') | e) if issues else 'Check HECS health.' }}</ha-alert>\n"
+            "{% elif issues %}{{ issues | join(' ') | e }}\n{% endif %}\n"
         )
     if "review" in ids:
         review = ids["review"]
         words += (
             "{% if states('" + review + "') not in ['unknown', 'unavailable', ''] %}\n"
-            "Yesterday: {{ states('" + review + "') }}.\n{% endif %}\n"
+            "**Review {{ state_attr('" + review + "', 'day') or '' }}** "
+            "{{ states('" + review + "') | e }}\n{% endif %}\n"
         )
+    if "why" in ids:
+        words += WEATHER_RISK.substitute(entity=ids["why"])
     return words
+
+
+WEATHER_RISK = Template("""\
+{% set risk = state_attr('$entity', 'weather_risk') %}
+{% if has_value('$entity') and risk is mapping and risk.get('horizon_hours') is number and risk.horizon_hours > 0 %}
+{% set shown = namespace(rows=[]) %}
+{% for key, label, unit in [
+    ('extra_import_kwh', 'Extra grid energy', 'kWh'),
+    ('projected_peak_import_kwh', 'Projected peak import', 'kWh'),
+    ('minimum_soc_pct', 'Lowest battery level', '%'),
+    ('headroom_kwh', 'Room for solar input now (AC)', 'kWh'),
+    ('spill_kwh', 'Unused solar energy', 'kWh')] %}
+{% set value = risk.get(key) %}
+{% if value is number and is_number(value) %}
+{% set shown.rows = shown.rows + ['- ' ~ label ~ ' · ' ~ (value | round(2)) ~ ' ' ~ unit] %}
+{% endif %}
+{% endfor %}
+{% if shown.rows %}
+
+**Less sun and higher household demand · {{ risk.horizon_hours | round(2) }} h**
+
+This scenario keeps the current plan and flexible loads unchanged.
+
+{{ shown.rows | join('\\n') }}
+{% endif %}
+{% endif %}
+""")
+
+
+# Use one contract for both layouts. HA can expose attributes while the state
+# is unknown, e.g. when every interval was rejected. Keep the explanation visible.
+FIELD_SUMMARY = Template("""\
+{% set e = '$entity' %}
+{% set unit = state_attr(e, 'unit_of_measurement') %}
+{% set measured = state_attr(e, 'measured_cost') %}
+{% set modelled = state_attr(e, 'modelled_cost') %}
+{% set matched = state_attr(e, 'matched_intervals') %}
+{% set rejected = state_attr(e, 'rejected_intervals') %}
+{% set hours = state_attr(e, 'hours') %}
+{% set delta = states(e) | float(none) %}
+{% set valid = is_number(delta) and unit and measured is number and modelled is number
+    and is_number(measured) and is_number(modelled) and matched is number and matched > 0 %}
+{% macro money(v) %}{{ ('%.2f' if v == v | round(2) else '%.4f') | format(v) }} {{ unit }}{% endmacro %}
+**Five-minute comparison · last 30 local calendar days**
+
+{% if valid %}
+Metered household cost **{{ money(measured) }}**
+
+HECS modelled cost **{{ money(modelled) }}**
+
+{% if delta == 0 %}Both costs agree to the cent.
+{% else %}**Modelled {{ 'saving' if delta > 0 else 'extra cost' }} of {{ money(delta | abs) }}**
+{% endif %}
+{% else %}
+No cost comparison available yet.
+{% endif %}
+
+{% if not is_state(e, 'unavailable') %}
+{% if matched is number %}{{ matched }} interval{{ 's' if matched != 1 }} matched{% if hours is number %} ({{ hours | round(2) }} h){% endif %}.{% endif %}
+{% if rejected is number %}{{ rejected }} rejected.{% endif %}
+{% if state_attr(e, 'status') %}{{ state_attr(e, 'status') | e }}{% endif %}
+{% endif %}
+Only matched intervals count. Fixed charges are excluded. Gaps and model assumptions can change the result.
+""")
+
+FIELD_DETAIL = """\
+{% if not is_state(e, 'unavailable') %}
+{% set action = state_attr(e, 'last_action') %}
+{% set reason = state_attr(e, 'last_reason') %}
+{% if action or reason %}
+
+**Current HECS decision** {{ (action or '') | replace('_', ' ') | e }}
+
+{{ (reason or '') | e }}
+{% endif %}
+{% set first = as_datetime(state_attr(e, 'first'), none) %}
+{% set last = as_datetime(state_attr(e, 'last'), none) %}
+{% if first and last and matched %}
+
+**Coverage** · {{ first.strftime('%d %b %Y %H:%M') }} to {{ last.strftime('%d %b %Y %H:%M') }} local time.
+{% endif %}
+{% if valid %}
+
+**How the HECS estimate is adjusted**
+
+{% for key, label in [('raw_modelled_cost', 'Modelled energy cost'), ('stock_credit', 'Subtract ending battery energy credit'), ('wear_difference', 'Add difference in battery wear')] %}
+{% set value = state_attr(e, key) %}
+- {{ label }} · {{ money(value) if value is number and is_number(value) else 'unavailable' }}
+{% endfor %}
+{% for flow in ['import', 'export'] %}
+{% set actual = state_attr(e, 'measured_' ~ flow ~ '_kwh') %}
+{% set model = state_attr(e, 'modelled_' ~ flow ~ '_kwh') %}
+{% if actual is number and model is number %}
+- Grid {{ flow }} · {{ actual | round(3) }} kWh metered, {{ model | round(3) }} kWh modelled
+{% endif %}
+{% endfor %}
+{% endif %}
+
+**Meter checks and model inputs**
+
+{% set direct = state_attr(e, 'independent_intervals') %}
+{% if direct is number and matched %}
+Independent house readings for {{ direct }} of {{ matched }} intervals.
+{% if direct < matched %}A complete independent balance check is unavailable.{% endif %}
+{% endif %}
+{% if state_attr(e, 'calibration') %}Battery calibration confidence · {{ state_attr(e, 'calibration') | e }}.{% endif %}
+
+{% for key, label, suffix in [('balance_error_kwh', 'Total absolute AC imbalance', 'kWh'), ('battery_error_kwh', 'Stored energy change, measured minus predicted', 'kWh'), ('capacity_kwh', 'Battery capacity', 'kWh'), ('round_trip_pct', 'Round-trip efficiency', '%')] %}
+{% set value = state_attr(e, key) %}
+- {{ label }} · {{ (value | round(3)) ~ ' ' ~ suffix if value is number and is_number(value) else 'unavailable' }}
+{% endfor %}
+{% set wear = state_attr(e, 'wear_per_kwh') %}
+{% if valid and is_number(wear) %}
+- Battery wear · {{ wear | round(4) }} {{ unit }}/kWh
+{% endif %}
+{% endif %}
+"""
+
+SOLAR_OVERLAP = """\
+{% set overlap = state_attr(e, 'solar_headroom_kwh') %}
+{% if matched and not is_state(e, 'unavailable') %}
+{% if overlap is number and is_number(overlap) %}
+
+**Solar overlap** · Later solar exports might have replaced up to {{ overlap | round(3) }} kWh of grid charging. The timing of demand and battery limits matter.
+{% endif %}
+{% set spill = state_attr(e, 'modelled_spill_kwh') %}
+{% if spill is number %}Modelled solar left unused · {{ spill | round(3) }} kWh.{% endif %}
+{% endif %}
+"""
+
+ROOMS = Template("""\
+{% set rooms = state_attr('$entity', 'rooms') %}
+{% if rooms is mapping and rooms and not is_state('$entity', 'unavailable') %}
+{% for entity, room in rooms.items() if room is mapping %}
+**{{ (state_attr(entity, 'friendly_name') or entity) | e }}**
+
+Now {{ ('%.1f' | format(room.temperature)) ~ ' °C' if is_number(room.get('temperature')) else 'unavailable' }}.
+{% if room.get('source') in ['model', 'persistence'] and is_number(room.get('forecast')) %}
+{% set due = as_datetime(room.get('due'), none) %}
+30-minute forecast{% if due %} for {{ as_local(due).strftime('%H:%M') }}{% endif %} **{{ '%.1f' | format(room.forecast) }} °C** ({{ 'learned model' if room.source == 'model' else 'initial temperature held steady' }}).
+{% else %}No 30-minute forecast yet.{% endif %}
+{% if room.get('samples') is number %}{{ room.samples }} samples.{% endif %}
+{% if room.get('scored') and is_number(room.get('mae')) %}
+Model mean absolute error over {{ room.scored }} forecasts · {{ room.mae | round(2) }} °C.
+{% if is_number(room.get('persistence_mae')) %}Holding steady · {{ room.persistence_mae | round(2) }} °C.{% endif %}
+{% else %}Forecast accuracy pending.{% endif %}
+{% if room.get('observed_hours') and is_number(room.get('hot_degree_hours')) and is_number(room.get('cold_degree_hours')) %}
+Outside the comfort band over {{ room.observed_hours | round(1) }} h · {{ room.hot_degree_hours | round(2) }} °C·h above and {{ room.cold_degree_hours | round(2) }} °C·h below.
+{% endif %}
+
+{% endfor %}
+{% else %}Waiting for room readings.{% endif %}
+""")
+
+
+# Both outcomes are simulations. A day with incomplete readings is skipped, so
+# the latest day need not be yesterday. Missing money is never a zero.
+COMPARISON = Template("""\
+{% set entity = '$entity' %}
+{% set delta = states(entity) | float(none) %}
+{% set unit = state_attr(entity, 'unit_of_measurement') %}
+{% set paid = state_attr(entity, '$paid') %}
+{% set model = state_attr(entity, '$model') %}
+{% if delta is not none and unit and paid is number and model is number %}
+**$title**
+
+Metered energy cost {{ '%.2f' | format(paid) }} {{ unit }}.
+HECS estimate {{ '%.2f' | format(model) }} {{ unit }}.
+{% if delta != 0 %}
+HECS would have cost {{ '%.2f' | format(delta | abs) }} {{ unit }} {{ 'less' if delta > 0 else 'more' }}.
+{% else %}Both costs are equal to the cent.{% endif %}
+$note
+{% endif %}
+""")
+
+
+def _comparison(key: str, entity_id: str) -> Card:
+    """Show the actual figures, when they were measured and how to read the estimate."""
+    if key == "test_run_saving":
+        title = "Test run {{ state_attr(entity, 'day') or '' }}"
+        paid, model = "paid", "hecs_would_have_paid"
+        note = (
+            "Based on decisions HECS made at the time."
+            "{% if state_attr(entity, 'hours') is number %}"
+            " Compared {{ state_attr(entity, 'hours') }} hours.{% endif %}"
+        )
+    else:
+        title = "Replay over {{ state_attr(entity, 'days') }} days"
+        paid, model = "actual", "planned"
+        note = "{{ (state_attr(entity, 'note') or 'This assumes perfect forecasts.') | e }}"
+    content = COMPARISON.substitute(
+        entity=entity_id, paid=paid, model=model, title=title, note=note
+    )
+    return {
+        "type": "markdown",
+        "content": content,
+        "visibility": _known(entity_id),
+        **FULL,
+    }
 
 
 def _ids(hub: HecsCoordinator) -> dict[str, str]:
@@ -194,11 +509,38 @@ def _ids(hub: HecsCoordinator) -> dict[str, str]:
         if platform.config_entry and platform.config_entry.entry_id == entry_id
         for entity_id in platform.entities
     }
-    return {
+    ids = {
         e.unique_id.removeprefix(f"{entry_id}_"): e.entity_id
         for e in er.async_entries_for_config_entry(registry, entry_id)
         if e.disabled_by is None and e.entity_id in live
     }
+    if hub.inverter.preset is None:
+        for key in (
+            "battery_action",
+            "control_test",
+            "test_control",
+            "stop_test",
+            "try_control",
+            "take_back",
+        ):
+            ids.pop(key, None)
+    if "stage" not in ids or "control_test" not in ids:
+        ids.pop("test_control", None)
+        ids.pop("try_control", None)
+    if "control" not in ids:
+        ids.pop("try_control", None)
+        ids = {key: value for key, value in ids.items() if not _needs_control(key)}
+    if hub.watch_only:
+        # A mode selector includes Charge now. Keep targets, limits and other
+        # planning settings, but never offer a command the house cannot use.
+        ids = {
+            key: value
+            for key, value in ids.items()
+            if key not in ("control", "battery_action")
+            and not key.endswith("_car_mode")
+            and (not value.startswith("button.") or key == "send_test_alert")
+        }
+    return ids
 
 
 # The battery test, the day-long trial and what keeps the house safe. The ones
@@ -229,18 +571,20 @@ CAR_ROWS = [
 
 
 STAGE_WORDS = """\
+{{% if has_value('{stage}') %}}
 ## {{{{ state_translated('{stage}') }}}}
+{{% endif %}}
 {{% if is_state('{stage}', 'learning') %}}
-HECS is watching and learning, and changes nothing.
-{{% set left = state_attr('{stage}', 'days_to_go') | int(0) %}}
-{{% if left > 0 %}}About {{{{ left }}}} more day{{{{ 's' if left != 1 }}}} before it is ready.
-{{% else %}}It has learned enough, but something needs your attention first.{{% endif %}}
+HECS is watching and learning. Automatic control is off.
+{{% set left = state_attr('{stage}', 'days_to_go') | int(none) %}}
+{{% if left is not none and left > 0 %}}About {{{{ left }}}} more day{{{{ 's' if left != 1 }}}} of learning.
+{{% elif left == 0 %}}It has learned enough, but something needs your attention first.{{% endif %}}
 {{% elif is_state('{stage}', 'ready') %}}
 HECS knows this house well enough. Turn on **Control** when you are ready.
 {{% elif is_state('{stage}', 'control') %}}
-HECS is running the house. Turn off **Control** to take it back.
+Automatic control is on. Turn off **Control** to take it back.
 {{% elif is_state('{stage}', 'watching') %}}
-HECS only watches. Something else runs the house, and HECS never takes control.
+HECS only watches. Modes, targets and limits are saved for planning. Automatic control is disabled in settings.
 {{% else %}}
 HECS is not reporting right now.
 {{% endif %}}
@@ -279,17 +623,17 @@ def control_card(hub: HecsCoordinator) -> Card:
             "entities": found,
         }
 
-    words = ""
-    if "stage" in ids:
-        words += STAGE_WORDS.format(stage=ids["stage"]) + "\n"
-    words += _summary(ids)
+    words = _summary(ids, include_stage=True)
+    if "field_comparison" in ids:
+        words += "\n" + FIELD_SUMMARY.substitute(entity=ids["field_comparison"])
     cards: list[Card | None] = [{"type": "markdown", "content": words}]
     cards.append(
         entities(
-            "Control",
+            "Planning settings" if hub.watch_only else "Control",
             [
                 "control",
                 "grid_charging",
+                "protect_peak",
                 "battery_export",
                 "household",
                 "reserve",
@@ -326,10 +670,12 @@ def control_card(hub: HecsCoordinator) -> Card:
                 "next_price_change",
                 "spare_power",
                 "battery_spare",
+                "backup_time",
                 "runs_low_at",
                 "battery_goal_status",
                 "sun_lost_today",
                 "demand_peak",
+                "room_forecasts",
             ],
         )
     )
@@ -350,11 +696,13 @@ def control_card(hub: HecsCoordinator) -> Card:
 
 # What each charging mode does, under the names the mode list shows.
 CAR_WORDS = """\
-**Spare sun only**: only sun that would otherwise be sold goes into the car.
-**Spare sun and cheap power**: the same, plus grid power while it is cheap.
-**Ready by a set time**: the target level by the time you set, at the lowest cost.
-**Charge now**: straight away, then back to the mode it had before.
-**Off**: HECS leaves the car alone.
+Modes apply when Control is on. Use Charge now only while Control is enabled.
+
+- **Spare sun only** uses spare solar power. The home battery can help if you allow it.
+- **Spare sun and cheap power** also allows cheap grid power.
+- **Ready by a set time** aims for your target using the cheapest available times.
+- **Charge now** requests charging at any price, then returns to the previous mode.
+- **Off** ends HECS charging and leaves other charging alone.
 """
 
 # The modes the "All cars" buttons set, with their names and icons.
@@ -389,14 +737,30 @@ def build_cars(hub: HecsCoordinator) -> Card:
     """One view for the cars: pick each car's mode, or every car's at once."""
     ids = _ids(hub)
     sections: list[Card] = []
-    modes = [ids[f"{key}_car_mode"] for key in hub.cars if f"{key}_car_mode" in ids]
+    modes = [
+        ids[f"{key}_car_mode"]
+        for key, car in hub.cars.items()
+        if car.controllable and f"{key}_car_mode" in ids
+    ]
+    if hub.watch_only:
+        guide = "Targets and limits help HECS plan."
+    elif modes:
+        guide = CAR_WORDS
+    else:
+        guide = "HECS has no charger switches here. Targets and limits help it plan."
     head: list[Card] = [
         {"type": "heading", "heading": "Cars", "icon": "mdi:car-electric"},
-        {"type": "markdown", "content": CAR_WORDS, **FULL},
+        {"type": "markdown", "content": _watch_notice(ids) + guide, **FULL},
     ]
     if len(modes) > 1:
         head.append(
-            {"type": "heading", "heading": "All cars", "heading_style": "subtitle"}
+            {
+                "type": "heading",
+                "heading": "All cars"
+                if len(modes) == len(hub.cars)
+                else "Cars with charger control",
+                "heading_style": "subtitle",
+            }
         )
         for option, name, icon in ALL_CARS:
             button: Card = {
@@ -412,8 +776,13 @@ def build_cars(hub: HecsCoordinator) -> Card:
                 "grid_options": {"columns": 4, "rows": 2},
             }
             if option == "now":
+                if "control" not in ids:
+                    continue
+                button["visibility"] = [
+                    {"condition": "state", "entity": ids["control"], "state": "on"}
+                ]
                 button["tap_action"]["confirmation"] = {
-                    "text": "Charge every car now, at any price?"
+                    "text": f"Request charging for {len(modes)} cars now, at any price?"
                 }
             head.append(button)
     if "spare_power" in ids:
@@ -424,7 +793,7 @@ def build_cars(hub: HecsCoordinator) -> Card:
                 "content": (
                     "{% set order = state_attr('" + spare + "', 'order') or [] %}"
                     "{% if order %}Who gets the spare sun, first to last: "
-                    "{{ order | join(', ') }}. Change it in HECS's settings.{% endif %}"
+                    "{{ order | join(', ') | e }}. Change it in HECS's settings.{% endif %}"
                 ),
                 **FULL,
             }
@@ -435,6 +804,15 @@ def build_cars(hub: HecsCoordinator) -> Card:
             {"type": "heading", "heading": car.name, "icon": "mdi:car-electric"},
             *_car_tiles(ids, key),
         ]
+        if not car.controllable:
+            note = "No charger control is configured for this car."
+            if car.has_timer:
+                note = (
+                    "HECS will not program this car's timer in Watch only."
+                    if hub.watch_only
+                    else "Only Ready by a set time can program this car's own timer."
+                )
+            cards.insert(1, {"type": "markdown", "content": note, **FULL})
         graphed = [
             {"entity": entity_id}
             for entity_id in (car.data.get(CONF_SOC), car.data.get(CONF_POWER))
@@ -467,6 +845,11 @@ def build(hub: HecsCoordinator) -> Card:
 
     def tiles(title: str, icon: str, keys: list[str]) -> Card | None:
         cards = [_tile(ids, k) for k in keys if k in ids]
+        cards.extend(
+            _comparison(key, ids[key])
+            for key in ("test_run_saving", "replay_saving")
+            if key in keys and key in ids
+        )
         if not cards:
             return None
         head: Card = {"type": "heading", "heading": title, "icon": icon}
@@ -499,6 +882,7 @@ def build(hub: HecsCoordinator) -> Card:
                 "house_power",
                 "spare_power",
                 "battery_spare",
+                "backup_time",
                 "solar_left",
                 "solar_tomorrow",
                 "runs_low_at",
@@ -506,6 +890,34 @@ def build(hub: HecsCoordinator) -> Card:
                 "demand_peak",
             ],
         ),
+        tiles("Where the power is going", "mdi:transit-connection", list(FLOW_KEYS)),
+    ]
+
+    def report(title: str, icon: str, content: str) -> Card:
+        return {
+            "type": "grid",
+            "cards": [
+                {"type": "heading", "heading": title, "icon": icon},
+                {"type": "markdown", "content": content, **FULL},
+            ],
+        }
+
+    if "field_comparison" in ids:
+        content = (
+            FIELD_SUMMARY.substitute(entity=ids["field_comparison"]) + FIELD_DETAIL
+        )
+        if hub.has_solar:
+            content += SOLAR_OVERLAP
+        sections.append(report("Metered vs modelled", "mdi:scale-balance", content))
+    if "room_forecasts" in ids:
+        sections.append(
+            report(
+                "Room forecasts",
+                "mdi:home-thermometer-outline",
+                ROOMS.substitute(entity=ids["room_forecasts"]),
+            )
+        )
+    sections += [
         tiles(
             "Money",
             "mdi:piggy-bank",
@@ -524,11 +936,12 @@ def build(hub: HecsCoordinator) -> Card:
             ],
         ),
         tiles(
-            "Choices",
+            "Planning settings" if hub.watch_only else "Choices",
             "mdi:tune",
             [
                 "household",
                 "grid_charging",
+                "protect_peak",
                 "battery_export",
                 "reserve",
                 "storm_reserve",
@@ -541,9 +954,6 @@ def build(hub: HecsCoordinator) -> Card:
         ),
         tiles("Safety", "mdi:shield-check", SAFETY),
     ]
-    sections.insert(
-        2, tiles("Where the power is going", "mdi:transit-connection", list(FLOW_KEYS))
-    )
     for key, car in hub.cars.items():
         sections.append(
             tiles(car.name, "mdi:car-electric", [f"{key}_{n}" for n in CAR_ROWS])

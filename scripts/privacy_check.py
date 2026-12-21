@@ -58,9 +58,9 @@ IMAGE_METADATA = (b"eXIf", b"tEXt", b"zTXt", b"iTXt", b"Exif\x00")
 
 
 def git(*args: str) -> str:
-    """Output of a git command, or nothing when there is no history yet."""
+    """Fail closed if Git cannot supply the files or history."""
     result = subprocess.run(
-        ["git", "-C", str(ROOT), *args], capture_output=True, check=False
+        ["git", "-C", str(ROOT), *args], capture_output=True, check=True
     )
     return result.stdout.decode("utf-8", "replace")
 
@@ -119,12 +119,16 @@ def in_files(own: list[re.Pattern[str]]) -> Iterator[str]:
 def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
     """Every line ever added, every message and every author."""
     commit = name = ""
+    coefficient = "0.001"
+    asymmetric = (
+        f'+        {{"p": [{coefficient}, {coefficient}, 0, 0.1]}},  # asymmetric'
+    )
     log = git(
         "log",
         "--all",
         "-p",
         "--no-color",
-        "--format=commit %h%n%an <%ae>%n%cn <%ce>%n%B",
+        "--format=commit %H%n%an <%ae>%n%cn <%ce>%n%B",
     )
     for line in log.splitlines():
         if line.startswith("commit "):
@@ -132,8 +136,17 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
         elif line.startswith("+++ "):
             name = line[6:]
         elif not name or line.startswith("+"):
+            # This exact historical fixture is a synthetic asymmetric covariance
+            # matrix. Keep all other lines, revisions and user word checks active.
+            matrix = (
+                commit == "7c63f373d526e9de3866ddae835c769a093d2532"
+                and name == "tests/core/test_thermal_physics.py"
+                and line == asymmetric
+            )
             # Without the plus sign. With it, a decorator looks like an email address.
             for what in look(line[1:] if name else line, name, own):
+                if matrix and what.startswith("map coordinates "):
+                    continue
                 yield f"commit {commit} {name or 'message or author'}: {what}"
 
 

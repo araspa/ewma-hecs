@@ -260,12 +260,16 @@ class Api:
 
 async def start(config: Path, port: int) -> asyncio.subprocess.Process:
     """Run Home Assistant."""
+    folder = await asyncio.to_thread(config.resolve)
     return await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
         "homeassistant",
         "-c",
-        str(config),
+        str(folder),
+        # From the repo root Python can load custom_components before HA adds
+        # its config folder, hiding the simulator in dev/custom_components.
+        cwd=folder,
         env={**os.environ, "SETUP_PORT": str(port)},
     )
 

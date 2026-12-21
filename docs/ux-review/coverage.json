@@ -1798,6 +1798,17 @@
    "notes": "Read live from the demo house; see entities.md."
   },
   {
+   "id": "entity:switch.protect_peak",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_peak_protection.py::test_peak_protection_is_opt_in",
+    "docs/ux-review/entities.md"
+   ],
+   "notes": "Home Assistant fixture checks opt-in, time, persistence, grid permission and Watch only."
+  },
+  {
    "id": "entity:time.ready_by",
    "kind": "entity",
    "source": "translations/en.json entity.time",
@@ -2006,6 +2017,17 @@
     "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
    ],
    "notes": ""
+  },
+  {
+   "id": "entity:sensor.test_run_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_test_run.py::test_days_show_and_survive_a_restart",
+    "tests/ha/test_views.py::test_money_distinguishes_simulation_from_replay"
+   ],
+   "notes": "The latest qualifying day may be older than yesterday."
   },
   {
    "id": "entity:sensor.replay_saving",
@@ -2686,6 +2708,18 @@
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
   },
   {
+   "id": "doc:energy-model",
+   "kind": "doc",
+   "source": "docs/energy-model.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/test_docs.py::test_links_between_the_guides_work",
+    "tests/core/test_peak.py::test_quantile_uses_stored_kwh_and_net_value_after_wear"
+   ],
+   "notes": "Reviewed units, gate conditions, model assumptions, comparison sources and limits on savings claims."
+  },
+  {
    "id": "doc:faq",
    "kind": "doc",
    "source": "docs/faq.md",
@@ -2944,6 +2978,96 @@
     "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
    ],
    "notes": ""
+  },
+  {
+   "id": "entity:sensor.field_comparison",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_actual_intervals_and_reload"
+   ],
+   "notes": "Measured power and prospective orders survive reload as matched totals."
+  },
+  {
+   "id": "entity:sensor.room_forecasts",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_room_and_backup_sensor"
+   ],
+   "notes": "A temperature conversion and the passive forecast are checked in Home Assistant."
+  },
+  {
+   "id": "dash:planning_settings",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_watching_explains_saved_settings_and_hides_commands"
+   ],
+   "notes": "The full page separates planning from equipment actions."
+  },
+  {
+   "id": "dash:metered_vs_modelled",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_metered_comparison_renders_the_same_costs_on_both_cards"
+   ],
+   "notes": "The currency, signs, evidence period and missing values agree on both layouts."
+  },
+  {
+   "id": "dash:room_forecasts",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_room_cards_name_the_model_and_missing_readings"
+   ],
+   "notes": "The room forecast includes the source and handles missing data."
+  },
+  {
+   "id": "card:planning_settings",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_watching_explains_saved_settings_and_hides_commands"
+   ],
+   "notes": "Watch only leaves planning settings visible without immediate commands."
+  },
+  {
+   "id": "doc:battery-calibration",
+   "kind": "doc",
+   "source": "docs/battery-calibration.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_unslop.py::test_docs_read_plainly"
+   ],
+   "notes": "Checked the calibration thresholds, fallback conditions and units."
+  },
+  {
+   "id": "doc:field-comparison",
+   "kind": "doc",
+   "source": "docs/field-comparison.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_field.py::test_frozen_decisions_stock_wear_and_signed_difference"
+   ],
+   "notes": "Checked costs, sign, metering boundaries and evidence exclusions."
+  },
+  {
+   "id": "doc:room-forecasts",
+   "kind": "doc",
+   "source": "docs/room-forecasts.md",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_room_and_backup_sensor"
+   ],
+   "notes": "Checked room learning, comfort limits and fallback semantics."
   }
  ]
 }
