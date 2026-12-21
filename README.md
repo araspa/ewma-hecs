@@ -15,6 +15,15 @@
   <a href="docs/troubleshooting.md">Help</a>
 </p>
 
+## Compare before handing over control
+
+Version 2.1.3 adds a [five-minute comparison](docs/field-comparison.md) while
+HECS watches your existing setup. Check coverage, battery energy left over
+and meter discrepancies before drawing conclusions. The new [battery calibration](docs/battery-calibration.md)
+and [room forecasts](docs/room-forecasts.md) show how much evidence is available.
+Peak protection starts off. Generate a fresh copy of the dashboard to see the
+additional sections.
+
 ## Sound familiar?
 
 You paid for solar panels and a battery. The bill is still higher than it should be.

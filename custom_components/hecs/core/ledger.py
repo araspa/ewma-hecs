@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from .ewma import saved_number
+
 MAX_GAP_S = 180.0
 FULL_HOUR_S = 3300.0
 LATER_FIELDS = 3  # added after the first saved histories
@@ -36,6 +38,7 @@ class Snapshot:
     throttled: bool = False
     usual: bool = True  # nobody away, no guests
     keep_price: bool = False  # the plan alone cannot tell this price later
+    live_price: bool = False  # live import and any required export price verified
 
     @property
     def base_load(self) -> float:
@@ -111,9 +114,10 @@ class Ledger:
     keep_hours: int = 24 * 400
     rows: dict[int, HourRow] = field(default_factory=dict)
     last: Snapshot | None = None
-    # Seconds of each open hour that had a price worth keeping. Not saved: after a
-    # restart in the middle of such an hour, the whole hour so far is used instead.
+    # A price worth keeping can also be a fixed-plan event. Only separately
+    # verified seconds may qualify the hour for a live tariff comparison.
     kept_s: dict[int, float] = field(default_factory=dict, repr=False)
+    live_s: dict[int, float] = field(default_factory=dict, repr=False)
 
     def add(self, snap: Snapshot) -> list[HourRow]:
         """Add a reading. Returns hours that have just closed."""
@@ -173,9 +177,10 @@ class Ledger:
                 row.unusual_s += seconds
             if rate.keep_price:
                 # The average covers only the time the price was kept, not the hour.
-                so_far = row.seconds if row.price_in is not None else 0.0
-                kept = self.kept_s.get(hour, so_far)
+                kept = self.kept_s.get(hour, 0.0)
                 self.kept_s[hour] = kept + seconds
+                if rate.live_price:
+                    self.live_s[hour] = self.live_s.get(hour, 0.0) + seconds
                 share = seconds / (kept + seconds)
                 old_in = rate.price_in if row.price_in is None else row.price_in
                 old_out = rate.price_out if row.price_out is None else row.price_out
@@ -188,7 +193,8 @@ class Ledger:
         oldest = newest - self.keep_hours * 3600
         for ts in [ts for ts in self.rows if ts < oldest]:
             del self.rows[ts]
-        self.kept_s = {h: s for h, s in self.kept_s.items() if h >= newest - 3600}
+            self.kept_s.pop(ts, None)
+            self.live_s.pop(ts, None)
 
     def between(self, start: float, end: float) -> list[HourRow]:
         """Rows whose hour starts in start <= ts < end, oldest first."""
@@ -198,11 +204,35 @@ class Ledger:
         """Everything worth saving."""
         return dump_rows(list(self.rows.values()))
 
-    def load(self, data: Any) -> None:
+    def dump_kept(self) -> dict[str, list[float]]:
+        """Price coverage stored alongside the original compact hourly rows."""
+        return {
+            str(ts): [round(seconds, 4), round(self.live_s.get(ts, 0.0), 4)]
+            for ts, seconds in self.kept_s.items()
+            if ts in self.rows
+        }
+
+    def load(self, data: Any, kept_s: Any = None) -> None:
         """Restore saved rows, dropping malformed ones."""
         if not isinstance(data, list):
             return
         for item in data:
             row = HourRow.restore(item)
             if row is not None:
-                self.rows[int(row.ts)] = row
+                ts = int(row.ts)
+                self.rows[ts] = row
+                self.kept_s.pop(ts, None)
+                self.live_s.pop(ts, None)
+                coverage = kept_s.get(str(ts)) if isinstance(kept_s, dict) else None
+                if (
+                    row.price_in is None
+                    or row.price_out is None
+                    or not isinstance(coverage, list)
+                    or len(coverage) != 2
+                ):
+                    continue
+                kept, live = (saved_number(v, -1.0) for v in coverage)
+                if 0 <= live <= kept <= min(row.seconds, 3600.0) and kept > 0:
+                    self.kept_s[ts] = kept
+                    if live:
+                        self.live_s[ts] = live

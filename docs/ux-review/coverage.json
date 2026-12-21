@@ -2978,6 +2978,96 @@
     "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
    ],
    "notes": ""
+  },
+  {
+   "id": "entity:sensor.field_comparison",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_actual_intervals_and_reload"
+   ],
+   "notes": "Measured power and prospective orders survive reload as matched totals."
+  },
+  {
+   "id": "entity:sensor.room_forecasts",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_room_and_backup_sensor"
+   ],
+   "notes": "A temperature conversion and the passive forecast are checked in Home Assistant."
+  },
+  {
+   "id": "dash:planning_settings",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_watching_explains_saved_settings_and_hides_commands"
+   ],
+   "notes": "The full page separates planning from equipment actions."
+  },
+  {
+   "id": "dash:metered_vs_modelled",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_metered_comparison_renders_the_same_costs_on_both_cards"
+   ],
+   "notes": "The currency, signs, evidence period and missing values agree on both layouts."
+  },
+  {
+   "id": "dash:room_forecasts",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_room_cards_name_the_model_and_missing_readings"
+   ],
+   "notes": "The room forecast includes the source and handles missing data."
+  },
+  {
+   "id": "card:planning_settings",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_watching_explains_saved_settings_and_hides_commands"
+   ],
+   "notes": "Watch only leaves planning settings visible without immediate commands."
+  },
+  {
+   "id": "doc:battery-calibration",
+   "kind": "doc",
+   "source": "docs/battery-calibration.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_unslop.py::test_docs_read_plainly"
+   ],
+   "notes": "Checked the calibration thresholds, fallback conditions and units."
+  },
+  {
+   "id": "doc:field-comparison",
+   "kind": "doc",
+   "source": "docs/field-comparison.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_field.py::test_frozen_decisions_stock_wear_and_signed_difference"
+   ],
+   "notes": "Checked costs, sign, metering boundaries and evidence exclusions."
+  },
+  {
+   "id": "doc:room-forecasts",
+   "kind": "doc",
+   "source": "docs/room-forecasts.md",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_room_and_backup_sensor"
+   ],
+   "notes": "Checked room learning, comfort limits and fallback semantics."
   }
  ]
 }

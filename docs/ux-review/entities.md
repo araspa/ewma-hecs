@@ -117,3 +117,15 @@ unknown until HECS has learned how the house holds its heat.
 - Buy and sell prices use three decimals, so 10c shows as 0.100 rather than 0.1.
 - Power is in kW and energy in kWh. Percentages are whole numbers.
 - A number HECS does not know yet shows as unknown, and the dashboard hides it.
+
+
+## Added in 2.1.3
+
+| Platform | Key | Name | Unit | Verification |
+| --- | --- | --- | --- | --- |
+| sensor | `field_comparison` | Five-minute comparison | Home Assistant currency | Signed model advantage after matched windows, unknown before the first window |
+| sensor | `room_forecasts` | Room forecasts | count | One entry per configured room, with forecast availability and comparison errors |
+
+The original demo table above is a historical snapshot. The new sensors are
+covered by the integration and template tests in `tests/ha/test_field_comparison.py`
+and `tests/ha/test_views.py`.

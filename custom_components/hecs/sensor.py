@@ -113,6 +113,10 @@ def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     return {
         "action": data.action,
         "planned_action": data.plan.action,
+        "weather_risk": data.weather_risk,
+        "energy_cost": round(data.plan.energy_cost, 4),
+        "wear_cost": round(data.plan.wear_cost, 4),
+        "discharged_kwh": round(data.plan.discharged_kwh, 3),
         "target_soc": data.plan.target_soc,
         "peak_protection": (
             {
@@ -330,6 +334,71 @@ def _top_saving(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     return {"insights": hub.insight.listed(), "days": hub.insight.days}
 
 
+def _field(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    """Matched metered energy and counterfactual decisions over the same minutes."""
+    trial = hub.field_trial
+    r = trial.total()
+    spec = hub.battery_spec()
+    return {
+        "measured_cost": round(r.paid, 4) if r.matched else None,
+        "modelled_cost": round(r.simulated - r.credit + r.wear, 4)
+        if r.matched
+        else None,
+        "raw_modelled_cost": round(r.simulated, 4) if r.matched else None,
+        "stock_credit": round(r.credit, 4) if r.matched else None,
+        "wear_difference": round(r.wear, 4) if r.matched else None,
+        "matched_intervals": r.matched,
+        "rejected_intervals": r.rejected,
+        "hours": round(r.matched / 12, 2),
+        "first": local(r.first).isoformat() if r.first else None,
+        "last": local(r.last).isoformat() if r.last else None,
+        "status": trial.status,
+        "last_action": data.action,
+        "last_reason": data.why,
+        "balance_error_kwh": round(r.balance_error, 4)
+        if r.independent == r.matched and r.matched
+        else None,
+        "independent_intervals": r.independent,
+        "battery_error_kwh": round(r.battery_error, 4) if r.matched else None,
+        "solar_headroom_kwh": round(r.overlap, 4) if r.matched else None,
+        "modelled_spill_kwh": round(r.lost_solar, 4) if r.matched else None,
+        "measured_import_kwh": round(r.bought, 4) if r.matched else None,
+        "measured_export_kwh": round(r.sold, 4) if r.matched else None,
+        "modelled_import_kwh": round(r.model_import, 4) if r.matched else None,
+        "modelled_export_kwh": round(r.model_export, 4) if r.matched else None,
+        "capacity_kwh": round(spec.capacity, 3),
+        "round_trip_pct": round(spec.round_trip * 100, 2),
+        "wear_per_kwh": hub.limits().wear,
+        "calibration": hub.calibration().confidence,
+        "note": "Positive means lower modelled cost. Same loads, measured power, no fixed charges. No bill saving is guaranteed.",
+    }
+
+
+def _backup(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    """Separate physical discharge floor from a discretionary backup reserve."""
+    spec = hub.battery_spec()
+    soc = data.meters.soc if data.ok else None
+    floor = max(spec.min_soc, hub.reserve_soc, hub.storm_soc if hub.storm else 0.0)
+    protected = (
+        max(0.0, min(soc, floor) - spec.min_soc) * spec.capacity * spec.one_way / 100
+        if soc is not None
+        else None
+    )
+    spare = (
+        max(0.0, soc - floor) * spec.capacity * spec.one_way / 100
+        if soc is not None
+        else None
+    )
+    return {
+        "reserve_soc": floor,
+        "protected_ac_kwh": protected,
+        "above_reserve_ac_kwh": spare,
+        "assumed_load_kw": max(data.base_kw, 0.2) if data.base_kw is not None else None,
+        "minimum_soc": spec.min_soc,
+        "note": "Constant base load, no solar. Island operation and protected circuits are not verified.",
+    }
+
+
 def _test_run(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     """The test run: HECS's own decisions against the days as really run."""
     days = hub.shadow.days
@@ -523,6 +592,7 @@ SENSORS: tuple[HecsSensor, ...] = (
                 n: round(c, 2) for n, c in d.plans_retimed.items() if c is not None
             },
             "added_by_hecs": d.plans_added,
+            "complete_periods": h.seasons,
         },
         when=lambda h: bool(h.other_plans or h.company_plans),
     ),
@@ -532,6 +602,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         native_unit_of_measurement=UnitOfTime.HOURS,
         suggested_display_precision=1,
         value=lambda h, _d: h.backup_hours(),
+        attrs=_backup,
         when=_battery,
     ),
     HecsSensor(
@@ -540,9 +611,19 @@ SENSORS: tuple[HecsSensor, ...] = (
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda h, _d: h.capacity.estimate(h.rated)[0],
+        value=lambda h, _d: h.calibration().capacity,
         attrs=lambda h, _d: {
-            "confirmed": h.capacity.estimate(h.rated)[1],
+            "confirmed": (c := h.calibration()).confirmed,
+            "paired": c.paired,
+            "confidence": c.confidence,
+            "reason": c.reason,
+            "planning_efficiency_pct": round(c.planning_round_trip * 100, 3),
+            "paired_efficiency_pct": round(c.round_trip * 100, 3) if c.paired else None,
+            "qualified_charges": c.charges,
+            "qualified_discharges": c.discharges,
+            "days_each_way": c.days,
+            "spread_pct": c.spread_pct,
+            "rejected": c.rejected,
             "label_size": h.rated,
             "planning_size": h.battery_spec().capacity,
             "discharges_measured": len(h.capacity.drops),
@@ -673,6 +754,23 @@ SENSORS: tuple[HecsSensor, ...] = (
         key="top_saving",
         value=lambda h, _d: (top := h.insight.top()) and top[:255],
         attrs=_top_saving,
+    ),
+    HecsSensor(
+        key="field_comparison",
+        native_unit_of_measurement=MONEY,
+        value=lambda h, _d: (
+            round(x, 4) if (x := h.field_trial.total().advantage) is not None else None
+        ),
+        attrs=_field,
+        when=_battery,
+    ),
+    HecsSensor(
+        key="room_forecasts",
+        value=lambda h, _d: sum(
+            v["forecast"] is not None for v in h.rooms.report().values()
+        ),
+        attrs=lambda h, _d: {"rooms": h.rooms.report(), "forecast_minutes": 30},
+        when=lambda h: bool(h.rooms.ids),
     ),
     HecsSensor(
         key="test_run_saving",

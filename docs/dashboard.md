@@ -17,8 +17,9 @@ there is nothing else to install.
 
 You now have a page called **Energy**.
 
-Run the action again after you add a car, a load or an appliance. The page does not change by
-itself, and your own changes are safe until you paste a new one over them.
+Run the action again after you add a car, a load, a room sensor or an appliance, or change
+**Watch only**. The page does not change by itself, and your own changes are safe until
+you paste a new one over them.
 
 ### After an update
 
@@ -56,8 +57,10 @@ Add it as a second view the same way. You get a page called **Cars**:
 | **Plan** | What HECS plans and why, any problem that needs you, the latest review with its date, and a picture of the day ahead |
 | **Now** | The mode, Control, the battery command, the price now and when it changes, the house, spare sun, sun still to come, forecast battery surplus, when the battery runs low, forecast curtailment for the rest of today, and the highest half hour this month on a demand tariff |
 | **Where the power is going** | Sun to house, sun to battery, sun to grid, battery to house, battery to grid, grid to house and grid to battery, in kW. Only the flows carrying power right now are shown |
+| **Metered vs modelled** | Household and modelled costs for matching five-minute intervals, decisions, energy, battery adjustments and meter checks |
+| **Room forecasts** | Temperatures, 30-minute forecasts, model accuracy and observed comfort for each configured room sensor |
 | **Money** | Cost and savings today and this month, **Missed this month**: what perfect forecasts would still have saved, the demand charge this month, the value of a stored kWh, the top saving, the latest dated test run and a separate replay with hindsight |
-| **Choices** | Household, grid charging, export, reserves, the battery goal and its status, charge now and back to automatic |
+| **Choices** | Household, grid charging, peak price protection, export, reserves, the battery goal and its status, charge now and back to automatic |
 | **Safety** | Stepped aside, storm watch, selling stopped, the battery test and its buttons, the trial of control and its end, take control back, and send a test alert |
 | **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |
 | **Each load** | Status, mode, minutes today, run now |
@@ -79,15 +82,52 @@ Some tiles only show while they matter:
 - A new number, such as **Top saving** or **Demand charge this month**, only once HECS knows it.
   A house without a demand charge, a battery or storm watch has none of those tiles.
 
-**Watch only** keeps the planning settings available. Changes to modes, limits and targets
-are saved and can affect what happens if you enable control later. The **Control** switch
-is hidden in this mode. The immediate charge and run buttons require Control to be on.
+In **Watch only**, the **Planning settings** section keeps limits, targets and other planning
+choices available. Those settings can affect what happens if you enable control later.
+Newly generated views omit the **Control** switch, immediate actions, battery command,
+car mode picker and group buttons. The mode picker includes **Charge now**. You can still
+send a test alert. Regenerate both views and the control card after changing this setting.
 
 When you explicitly start a battery test, HECS can send real inverter commands even while
 Control is off. If a 24-hour trial is waiting on the result, stopping the test cancels both.
 
 ### Reading the numbers
 
+**Metered vs modelled** reads the **Five-minute comparison** sensor. Each result covers
+only the matching five-minute intervals from the last 30 local calendar days. Check the
+matched hours, rejected intervals, first and last timestamps and status before using it.
+Gaps can leave a small sample even when the first and last timestamps are weeks apart.
+The current decision explains what HECS would do now. The comparison pauses during
+control and testing.
+
+The first cost uses the electricity the house imported and exported. The second models
+the same loads under HECS battery decisions. Both exclude fixed charges. HECS subtracts
+the value of extra energy left in the modelled battery and adds the difference in battery
+wear. A positive difference means a modelled saving. A negative difference means an
+extra cost. With no matched intervals, the cards leave the costs out.
+
+- **AC imbalance** adds up absolute differences between incoming and outgoing energy.
+  A house load derived from the same meters cannot provide an independent check.
+- **Stored energy change** is the measured battery change minus the change predicted
+  from power and efficiency. Sensor accuracy, timing and battery assumptions all matter.
+- **Solar overlap** flags earlier grid charging followed by exported solar. The amount
+  is a possible overlap in kWh. It cannot establish a cash saving.
+
+**Room forecasts** uses the friendly names of configured indoor sensors. Each room
+shows its current reading and the target time of its 30-minute forecast. A forecast
+can use the learned model or hold the starting temperature steady. Compare their
+mean absolute errors on the same scored periods. Lower is better. The comfort totals
+cover observed hours since the current comfort band was set. One hour at 2 °C above
+the band adds 2 °C·h above it. Gaps in a room's readings do not count.
+
+### Other estimates
+
+- **Backup time estimate** assumes a constant base load of at least 0.2 kW, no new solar
+  power and discharge down to the configured minimum. The estimate cannot verify which
+  circuits will work during an outage.
+- **Less sun and higher household demand** shows what could happen under those conditions
+  if HECS kept the plan and flexible loads unchanged. Room for solar input is the AC
+  energy the battery could take now. The scenario appears only when data is available.
 - **Battery command** is the mode HECS tracks. Use the power flows to see where energy is moving.
 - **Battery size estimate** can change after one discharge. Check **Confirmed** and
   **Size used for planning**. The planner keeps the configured capacity until the
@@ -113,8 +153,8 @@ you press.
 
 | Part | What you see |
 | --- | --- |
-| **The top lines** | The mode (learning, ready or in control), how many days are left, what HECS is doing and why, any problem that needs you, and the latest review with its date |
-| **Control** | Control, charge from the grid, sell from the battery, household, the reserves, the battery goal and its time, and two buttons: charge the battery now, and back to automatic. There is no switch in the heading, so one tap never turns everything on |
+| **The top lines** | Stage, current decision, problems, latest review and the five-minute comparison with costs and coverage |
+| **Control** | Control, grid charging, peak price protection, battery export, household, reserves, battery goal and time, charge now and back to automatic. There is no switch in the heading. Watch only shows planning settings. |
 | **Where the power is going** | The flows carrying power right now, in kW |
 | **Now** | The battery command, the price and when it changes, spare sun, forecast battery surplus, when the battery runs low, the battery goal status, forecast curtailment for the rest of today, and the highest half hour this month |
 | **Safety** | The same safety rows as the page, shown by the same rules |

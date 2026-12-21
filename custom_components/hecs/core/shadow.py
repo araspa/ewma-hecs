@@ -22,7 +22,7 @@ from datetime import date, datetime
 from math import isfinite, nan
 from typing import Any
 
-from .battery import BatterySpec
+from .battery import BatterySpec, one_way
 from .ewma import clamp, saved_number
 from .ledger import FULL_HOUR_S, HourRow
 from .planner import CHARGE, EXPORT, HOLD, SELF_USE, Limits, Slot, step
@@ -99,6 +99,8 @@ class Shadow:
     _runs: list[tuple[str, float, float]] = field(default_factory=list)
     _next_ts: int | None = None
     _ended: bool = False
+    _capacity: float | None = field(default=None, init=False)
+    _round_trip: float | None = field(default=None, init=False)
     last_ts: float | None = None
     last_action: str = SELF_USE  # what HECS chose at last_ts
     last_kw: float = 0.0
@@ -135,6 +137,7 @@ class Shadow:
         self._runs.clear()
         self.last_ts = None
         self.day = None
+        self._capacity = self._round_trip = None
         self.energy = None
 
     # ---------------------------------------------------------------- hours
@@ -153,7 +156,7 @@ class Shadow:
         """Play one finished hour. Returns a day when this hour began a new one."""
         finished = None
         if day != self.day:
-            finished = self._finish(spec)
+            finished = self._finish()
             self._start(day, start_soc if start.hour == 0 else None, spec)
             self._next_ts = row.ts
         # The coordinator closes the meter hour before recording the new
@@ -166,6 +169,8 @@ class Shadow:
         total = sum(seconds for _, _, seconds in runs)
         if (
             self.energy is None
+            or self._capacity is None
+            or self._round_trip is None
             or row.ts != self._next_ts
             or not row.complete
             or not FULL_HOUR_S <= total <= HOUR_S + TINY
@@ -176,6 +181,10 @@ class Shadow:
             return finished
         self._next_ts = end
         self._ended = start.hour == 23
+        # The same percentage must represent the same stored kWh all day.
+        # Update live power limits and taper, but adopt a new calibration only
+        # at tomorrow's observed opening level.
+        spec = replace(spec, capacity=self._capacity, round_trip=self._round_trip)
         energy = self.energy
         cost = 0.0
         for action, kw, seconds in runs:
@@ -209,6 +218,7 @@ class Shadow:
         self.paid = self.hecs = 0.0
         self.hours = 0
         self._ended = False
+        self._capacity, self._round_trip = spec.capacity, spec.round_trip
         self.cheapest = self.real_end = None
         self.energy = (
             None
@@ -216,15 +226,20 @@ class Shadow:
             else spec.capacity * clamp(start_soc, 0.0, 100.0) / 100
         )
 
-    def _finish(self, spec: BatterySpec) -> ShadowDay | None:
+    def _finish(self) -> ShadowDay | None:
         """Close the day that ends here, if enough of it was followed."""
         if self.day is None or self.hours < MIN_HOURS or not self._ended:
             return None
-        if self.energy is None or self.real_end is None or self.cheapest is None:
+        if (
+            self.energy is None
+            or self.real_end is None
+            or self.cheapest is None
+            or self._round_trip is None
+        ):
             return None
         # Energy left behind is worth what it would cost to buy back at the cheapest
         # price of the day, after the battery's own loss on the way in.
-        worth = max(self.cheapest, 0.0) / spec.one_way
+        worth = max(self.cheapest, 0.0) / one_way(self._round_trip)
         hecs = self.hecs - (self.energy - self.real_end) * worth
         done = ShadowDay(
             self.day, round(self.paid, PLACES), round(hecs, PLACES), self.hours
@@ -240,6 +255,8 @@ class Shadow:
         return {
             "comparison_version": COMPARISON_VERSION,
             "ended": self._ended,
+            "capacity": self._capacity,
+            "round_trip": self._round_trip,
             "day": self.day,
             "energy": None if self.energy is None else round(self.energy, PLACES),
             "paid": round(self.paid, PLACES),
@@ -282,8 +299,13 @@ class Shadow:
 
         day, hours = data.get("day"), data.get("hours")
         paid, hecs = number("paid"), number("hecs")
+        capacity, efficiency = number("capacity"), number("round_trip")
         if (
             data.get("ended") is True
+            and capacity is not None
+            and capacity > 0
+            and efficiency is not None
+            and 0.5 <= efficiency <= 1
             and isinstance(day, str)
             and isinstance(hours, int)
             and MIN_HOURS <= hours <= 25
@@ -292,6 +314,9 @@ class Shadow:
         ):
             # A full day can be waiting for the first closed hour of tomorrow.
             # Never resume a partial comparison across a restart.
+            # Older pending days lack the model used to price their inventory.
+            # Completed historical totals above remain valid.
+            shadow._capacity, shadow._round_trip = capacity, efficiency
             shadow._ended = True
             shadow.day, shadow.hours = day, hours
             shadow.paid, shadow.hecs = paid, hecs

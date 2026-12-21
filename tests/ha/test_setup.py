@@ -85,6 +85,7 @@ NUMBERS = {
     "battery_spare": "kWh",
     "capacity": "kWh",
     "coast_time": "h",
+    "field_comparison": "money",
     "cost_gap": "money",
     "cost_month": "money",
     "cost_today": "money",

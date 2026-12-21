@@ -2138,6 +2138,12 @@
           }
         }
       },
+      "field_comparison": {
+        "name": "Five-minute comparison"
+      },
+      "room_forecasts": {
+        "name": "Room forecasts"
+      },
       "test_run_saving": {
         "name": "Test run saving estimate",
         "state_attributes": {

@@ -104,6 +104,14 @@ class Plan:
     stored_value: float | None = None  # what one more stored kWh is worth to the plan
     peak_over: float = 0.0  # kW the plan adds to the month's highest half hour
 
+    discharged_kwh: float = 0.0
+    wear_cost: float = 0.0
+
+    @property
+    def energy_cost(self) -> float:
+        """Energy purchases less export credits. Total cost already includes wear."""
+        return self.cost - self.wear_cost
+
     @property
     def lost(self) -> float:
         """KWh of sun the plan expects the export limit to throw away."""
@@ -484,6 +492,8 @@ def _plan_once(
             break
         action, money, (energy, grid_in, grid_out, charged, discharged) = best
         plan.cost += money
+        plan.discharged_kwh += discharged
+        plan.wear_cost += discharged * limits.wear
         if index == 0:
             # The table also holds penalties; a stored kWh is never worth more
             # than the best price it could be used at.

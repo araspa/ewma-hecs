@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -387,3 +388,73 @@ def test_closing_credit_matches_cost_to_replace_stored_energy():
     )
     assert done is not None
     assert done.saved == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_calibration_does_not_revalue_a_day_in_progress(restart):
+    first = BatterySpec(10, 5, 5, round_trip=0.81)
+    second = BatterySpec(8, 5, 5, round_trip=1.0)
+    shadow = Shadow()
+    for h in range(24):
+        when = START + timedelta(hours=h)
+        row = HourRow(ts=int(when.timestamp()), seconds=3600, soc=50)
+        for k in range(13):
+            shadow.decide(when.timestamp() + k * 300, CHARGE if h == 23 else HOLD, 1.0)
+        shadow.hour(
+            "2026-11-01", when, row, 0.3, 0.05, 50.0, first if h < 9 else second, LIMITS
+        )
+        shadow.last_ts = None
+    assert shadow.real_end == pytest.approx(5.0)
+    assert shadow.energy == pytest.approx(5.9)
+    if restart:
+        shadow = Shadow.restore(shadow.dump())
+    when = START + timedelta(days=1)
+    for k in range(13):
+        shadow.decide(when.timestamp() + k * 300, HOLD, 0)
+    done = shadow.hour(
+        "2026-11-02",
+        when,
+        HourRow(int(when.timestamp()), seconds=3600, soc=50),
+        0.3,
+        0.05,
+        50.0,
+        second,
+        LIMITS,
+    )
+    assert done is not None
+    assert done.saved == pytest.approx(0)
+    assert shadow.energy == pytest.approx(4)
+    assert shadow.real_end == pytest.approx(4)
+
+
+def test_pending_day_without_known_calibration_is_not_repriced_after_upgrade():
+    shadow = Shadow()
+    run_day(shadow, 0, self_use)
+    run_day(shadow, 1, self_use)
+    state = shadow.dump()
+    state.pop("round_trip")
+    old = Shadow.restore(state)
+    assert old.days == shadow.days
+    assert old.day is None
+    assert close(old, 1) is None
+
+
+def test_calibration_lock_does_not_freeze_power_limits():
+    shadow = Shadow()
+    for h in range(2):
+        when = START + timedelta(hours=h)
+        for k in range(13):
+            shadow.decide(when.timestamp() + k * 300, CHARGE, 3.0)
+        spec = SPEC if h == 0 else replace(SPEC, max_charge=0.0)
+        shadow.hour(
+            "2026-11-01",
+            when,
+            HourRow(int(when.timestamp()), seconds=3600, soc=50),
+            0.3,
+            0.05,
+            50.0,
+            spec,
+            LIMITS,
+        )
+        shadow.last_ts = None
+    assert shadow.hecs == pytest.approx(0.9)

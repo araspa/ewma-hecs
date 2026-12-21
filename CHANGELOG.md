@@ -2,6 +2,32 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.3
+
+This release includes the battery, pricing, vehicle and dashboard fixes listed
+under 2.1.1 and 2.1.2 below. Existing dashboards are preserved. Regenerate a
+copy of the Energy page and control card to see the new sections.
+
+- Compare metered energy cost with the battery decisions HECS recorded in
+  Watch only. The five-minute comparison shows matched hours, gaps, stock
+  credit, additional wear and meter discrepancies. It estimates an alternative
+  cost. Your electricity bill remains the reference.
+- Check battery capacity and round-trip efficiency against separate charge and
+  discharge runs. Planning keeps the configured values while evidence is weak.
+- Test the schedule against less solar and more household demand. The optional
+  peak feature can use a longer fixed-price forecast. Check the backup reserve
+  separately from energy above the reserve.
+- See a forecast and a simple baseline for each configured room. Comfort
+  observations do not start or stop heating or cooling.
+- Compare tariffs on complete calendar days. Preserve verified live-price
+  coverage across restarts. Display measured power separately from advice.
+- Watch only hides immediate controls. Existing manual choices, inverter limits,
+  storm protection and charge permissions still apply. For mobile EVs configure
+  a location sensor. Confirm actual export eligibility before entering a credit.
+
+Read [the comparison guide](https://github.com/araspa/ewma-hecs/blob/v2.1.3/docs/field-comparison.md)
+for the assumptions, limitations and first checks.
+
 ## 2.1.2
 
 - Added optional battery protection before a peak price window on fixed plans with

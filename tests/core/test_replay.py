@@ -277,3 +277,23 @@ def test_clock_in_utc_moves_the_days() -> None:
     assert result is not None
     # Perth midnight is 16:00 UTC, so the first and last UTC days are broken.
     assert result.days == 8
+
+
+def test_replay_charges_only_incremental_wear_across_identical_discharge():
+    rows = self_use_rows(7)
+    worn = replay(
+        rows, FLAT, perth, SPEC, replace(NO_GRID, wear=0.04, allow_hold=False)
+    )
+    assert worn is not None
+    assert abs(worn.saved) < 0.01
+    assert "difference in battery wear" in worn.note
+    assert worn.actual == pytest.approx(
+        sum(row.grid_in * 0.3 - row.grid_out * 0.05 for row in rows), abs=0.001
+    )
+
+
+def test_replay_rejects_missing_or_invalid_wear_inputs():
+    rows = plain_rows(7)
+    rows[9].batt_out = float("nan")
+    assert replay(rows, NIGHT, perth, SPEC, Limits(wear=0.01)) is None
+    assert replay(rows, NIGHT, perth, SPEC, Limits(wear=-0.01)) is None

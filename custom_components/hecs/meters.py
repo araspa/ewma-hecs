@@ -45,6 +45,7 @@ class Meters:
     soc: float | None = None
     load: float | None = None
     missing: tuple[str, ...] = ()
+    independent_load: bool = False
 
     @property
     def ok(self) -> bool:
@@ -125,6 +126,7 @@ def read_meters(
     load = readings.power(hass, o.get(CONF_LOAD_POWER))
     if link and not o.get(CONF_LOAD_POWER):
         load = link.load
+    independent_load = load is not None and bool(o.get(CONF_LOAD_POWER))
     if (
         load is None
         and pv is not None
@@ -152,7 +154,17 @@ def read_meters(
     age = readings.age(hass, watched)
     if not missing and age is not None and age > STALE_AFTER_S:
         missing.append("fresh readings")
-    return Meters(pv, grid_in, grid_out, batt_in, batt_out, soc, load, tuple(missing))
+    return Meters(
+        pv,
+        grid_in,
+        grid_out,
+        batt_in,
+        batt_out,
+        soc,
+        load,
+        tuple(missing),
+        independent_load,
+    )
 
 
 def _is_night(hass: HomeAssistant) -> bool:

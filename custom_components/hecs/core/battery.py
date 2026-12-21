@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from math import isnan, nan, sqrt
-from statistics import mean, stdev
+from math import isfinite, nan, sqrt
+from statistics import median, stdev
 from typing import Any
 
 from .ewma import Ewma, clamp, saved_number
@@ -72,71 +72,300 @@ def one_way(round_trip: float) -> float:
     return sqrt(clamp(round_trip, 0.5, 1.0))
 
 
+@dataclass(frozen=True)
+class Calibration:
+    """Battery estimates and the separate values safe to use in plans."""
+
+    capacity: float
+    round_trip: float
+    confirmed: bool
+    planning_capacity: float
+    planning_round_trip: float
+    confidence: str
+    reason: str
+    paired: bool
+    discharges: int
+    charges: int
+    days: int
+    spread_pct: float | None
+    rejected: int
+
+
+@dataclass(frozen=True)
+class _Run:
+    """A completed uninterrupted run. Positive span means charging."""
+
+    ts: float
+    span: float
+    scale: float  # AC kWh normalised to a 100 percentage point change
+    rate: float  # mean kW
+
+
+def _consistent(runs: list[_Run]) -> tuple[list[_Run], float | None]:
+    """Exclude isolated excursions and report worst retained relative deviation."""
+    if not runs:
+        return [], None
+    centre = median(r.scale for r in runs)
+    kept = [r for r in runs if abs(r.scale - centre) <= 0.10 * centre]
+    if not kept:
+        return [], None
+    return kept, max(abs(r.scale / centre - 1) * 100 for r in kept)
+
+
+def _diverse(runs: list[_Run]) -> bool:
+    """Require more than repeated measurements of the same operating point."""
+    spans = [abs(r.span) for r in runs]
+    rates = [r.rate for r in runs]
+    return max(spans) - min(spans) >= 10 or max(rates) >= 1.25 * min(rates)
+
+
 @dataclass
 class CapacityLearner:
-    """Measures usable kWh from real discharges.
+    """Learn stored capacity and round-trip efficiency from ordinary battery use.
 
-    Rated size is often optimistic. One 44 kWh battery measured 36 to 41 kWh.
+    Only completed runs survive restart. Legacy discharge-only samples can still
+    inform the display but can never authorise changing the planning assumptions.
     """
 
     drops: list[tuple[float, float]] = field(default_factory=list)
     start_soc: float | None = None
     energy: float = 0.0
     last_ts: float | None = None
+    rejected: int = 0
+    _runs: list[_Run] = field(default_factory=list)
+    _start_ts: float = 0
+    _soc: float = 0
+    _power: float = 0
+    _extreme: float = 0
+
+    def _cancel(self) -> None:
+        if self.start_soc is not None:
+            self.rejected += 1
+        self.start_soc = None
+        self.energy = 0.0
+
+    def _finish(self, ts: float) -> bool:
+        """Close at the last same-direction reading, before a turn or rest."""
+        if self.start_soc is None:
+            return False
+        span = self._soc - self.start_soc
+        self.start_soc = None
+        if abs(span) < 20 or span * self._power <= 0 or ts <= self._start_ts:
+            return False
+        scale = self.energy * 100 / abs(span)
+        rate = self.energy * 3600 / (ts - self._start_ts)
+        if not 0 < scale <= 1000 or not 0 < rate <= 250:
+            self.rejected += 1
+            return False
+        self._runs = [*self._runs[-59:], _Run(ts, span, scale, rate)]
+        if span < 0:
+            self.drops = [*self.drops[-29:], (-span, scale)]
+            return True
+        return False
 
     def update(
-        self, ts: float, soc: float | None, charge_kw: float, discharge_kw: float
+        self,
+        ts: float,
+        soc: float | None,
+        charge_kw: float | None,
+        discharge_kw: float | None,
     ) -> bool:
-        """Feed one reading. Returns True when a discharge was counted."""
-        previous, self.last_ts = self.last_ts, ts
-        if soc is None or previous is None or not 0 < ts - previous <= 180:
-            self.start_soc = None
+        """Feed a simultaneous meter sample. Return True on a completed discharge."""
+        previous = self.last_ts
+        if not isfinite(ts) or ts < 0 or (previous is not None and ts <= previous):
+            self._cancel()
             return False
-        if self.start_soc is None:
-            if charge_kw <= 0.3 and discharge_kw > 0.3:
-                self.start_soc, self.energy = soc, 0.0
+        # A missing sample also advances the age of earlier evidence.
+        self.last_ts = ts
+        if (
+            soc is None
+            or not 0 <= soc <= 100
+            or charge_kw is None
+            or not 0 <= charge_kw <= 250
+            or discharge_kw is None
+            or not 0 <= discharge_kw <= 250
+            or min(charge_kw, discharge_kw) > 0.05
+        ):
+            self._cancel()
             return False
-        self.energy += (discharge_kw - charge_kw) * (ts - previous) / 3600
-        if charge_kw <= 1.0:
-            return False
-        fall, energy, self.start_soc = self.start_soc - soc, self.energy, None
-        if fall < 20 or energy <= 0:
-            return False
-        self.drops = [*self.drops[-29:], (fall, 100 * energy / fall)]
-        return True
+        if previous is None or ts - previous > 180:
+            self._cancel()
+        power = charge_kw - discharge_kw
+        counted = False
+        if self.start_soc is not None and previous is not None:
+            if abs(power) < 0.05 or power * self._power <= 0:
+                counted = self._finish(previous)
+            else:
+                elapsed = ts - previous
+                direction = 1 if power > 0 else -1
+                if (
+                    abs(soc - self._soc) > max(4.0, elapsed / 12)
+                    or direction * (self._extreme - soc) > 2
+                ):
+                    self._cancel()
+                    return False
+                self._extreme = (
+                    max(soc, self._extreme) if power > 0 else min(soc, self._extreme)
+                )
+                self.energy += (abs(power) + abs(self._power)) * elapsed / 7200
+        if self.start_soc is None and abs(power) > 0.3:
+            self.start_soc = self._extreme = soc
+            self._start_ts, self.energy = ts, 0.0
+        self._power, self._soc = power, soc
+        return counted
 
     def estimate(self, rated: float) -> tuple[float, bool]:
-        """(usable kWh, confirmed). Unconfirmed means keep using the rated size."""
+        """Legacy full-scale AC discharge estimate. Use calibration for planning."""
         deep = [kwh for fall, kwh in self.drops if fall >= 55][-10:]
         chosen = deep if len(deep) >= 3 else [kwh for _, kwh in self.drops][-10:]
         if not chosen:
             return rated, False
-        value = mean(chosen)
+        value = median(chosen)
         steady = len(deep) >= 7 and stdev(deep) / sqrt(len(deep)) <= max(
             0.035 * rated, 0.3
         )
         return value, steady and 0.4 * rated <= value <= 1.2 * rated
 
-    def dump(self) -> list[list[float]]:
-        """State worth keeping. An open discharge is dropped on restart."""
-        return [[round(a, 2), round(b, 3)] for a, b in self.drops]
+    def calibration(self, rated: float, configured_round_trip: float) -> Calibration:
+        """Compare independent charge and discharge runs on the same AC boundary."""
+        newest = (
+            self.last_ts
+            if self.last_ts is not None
+            else max((r.ts for r in self._runs), default=0.0)
+        )
+        recent = [
+            r
+            for r in self._runs
+            if 0 <= newest - r.ts <= 60 * 86400 and abs(r.span) >= 40
+        ]
+        ins = [r for r in recent if r.span > 0]
+        outs = [r for r in recent if r.span < 0]
+        charged, in_spread = _consistent(
+            [r for r in ins if 0.4 * rated <= r.scale <= 1.6 * rated]
+        )
+        discharged, out_spread = _consistent(
+            [r for r in outs if 0.3 * rated <= r.scale <= 1.2 * rated]
+        )
+        spread = (
+            max(in_spread or 0.0, out_spread or 0.0) if charged and discharged else None
+        )
+        rejected = len(recent) - len(charged) - len(discharged)
+        days = min(
+            len({int(r.ts // 86400) for r in group}) for group in (charged, discharged)
+        )
+        capacity = self.estimate(rated)[0]
+        if not 0.3 * rated <= capacity <= 1.2 * rated:
+            capacity = rated
+        efficiency = configured_round_trip
+        reason = "collecting"
+        paired = False
+        if charged and discharged:
+            bought = median(r.scale for r in charged)
+            supplied = median(r.scale for r in discharged)
+            size = sqrt(bought * supplied)
+            ratio = supplied / bought
+            paired = 0.4 * rated <= size <= 1.2 * rated and 0.6 <= ratio <= 1
+            if paired:
+                capacity, efficiency = size, ratio
+            if (
+                not paired
+                or len(charged) < 0.8 * len(ins)
+                or len(discharged) < 0.8 * len(outs)
+                or spread is None
+                or spread > 6
+            ):
+                reason = "inconsistent"
+            elif all(
+                len(g) >= 7 and sum(abs(r.span) >= 55 for r in g) >= 3
+                for g in (charged, discharged)
+            ):
+                if days < 5:
+                    reason = "limited_days"
+                elif not _diverse(charged) or not _diverse(discharged):
+                    reason = "limited_range"
+                else:
+                    reason = "confirmed"
+        elif rejected:
+            reason = "inconsistent"
+        ok = reason == "confirmed"
+        confidence = (
+            "high"
+            if ok
+            else "medium"
+            if paired
+            and reason != "inconsistent"
+            and min(len(charged), len(discharged)) >= 3
+            else "low"
+        )
+        return Calibration(
+            capacity,
+            efficiency,
+            ok,
+            capacity if ok else rated,
+            efficiency if ok else configured_round_trip,
+            confidence,
+            reason,
+            paired,
+            len(discharged),
+            len(charged),
+            days,
+            spread,
+            self.rejected + rejected,
+        )
+
+    def dump(self) -> dict[str, Any]:
+        """Persist completed measurements only."""
+        return {
+            "version": 2,
+            "as_of": self.last_ts,
+            "drops": [[a, b] for a, b in self.drops],
+            "runs": [[r.ts, r.span, r.scale, r.rate] for r in self._runs],
+            "rejected": self.rejected,
+        }
 
     def load(self, data: Any) -> None:
-        """Restore saved state."""
+        """Restore current runs, or only display evidence from a legacy list."""
+        self.start_soc = self.last_ts = None
+        self.energy = 0
+        self._runs, self.drops, self.rejected = [], [], 0
+        if isinstance(data, dict) and data.get("version") == 2:
+            self.rejected = max(0, int(saved_number(data.get("rejected"), 0)))
+            runs = data.get("runs")
+            if isinstance(runs, list):
+                for item in runs[-60:]:
+                    if not isinstance(item, list) or len(item) != 4:
+                        continue
+                    ts, span, scale, rate = (saved_number(x, nan) for x in item)
+                    if (
+                        ts >= 0
+                        and 20 <= abs(span) <= 100
+                        and 0 < scale <= 1000
+                        and 0 < rate <= 250
+                        and (not self._runs or ts > self._runs[-1].ts)
+                    ):
+                        self._runs.append(_Run(ts, span, scale, rate))
+            as_of = saved_number(data.get("as_of"), nan)
+            if as_of >= 0 and (not self._runs or as_of >= self._runs[-1].ts):
+                self.last_ts = as_of
+            data = data.get("drops")
         if isinstance(data, list):
-            pairs = [
-                (saved_number(item[0], nan), saved_number(item[1], nan))
-                for item in data
-                if isinstance(item, list | tuple) and len(item) == 2
-            ]
-            self.drops = [p for p in pairs if not isnan(p[0] + p[1])][-30:]
+            for item in data[-30:]:
+                if isinstance(item, list | tuple) and len(item) == 2:
+                    fall, kwh = (saved_number(x, nan) for x in item)
+                    if 20 <= fall <= 100 and 0 < kwh <= 1000:
+                        self.drops.append((fall, kwh))
 
 
 def round_trip(
     energy_in: float, energy_out: float, capacity: float, soc_change: float
 ) -> float | None:
     """Round-trip efficiency over a long period, allowing for the SoC change."""
-    if energy_in < capacity * 3 or energy_out <= 0:
+    if (
+        not all(isfinite(x) for x in (energy_in, energy_out, capacity, soc_change))
+        or capacity <= 0
+        or energy_in < capacity * 3
+        or energy_out <= 0
+    ):
         return None
     stored = capacity * soc_change / 100
     one_way = (stored + sqrt(stored * stored + 4 * energy_in * energy_out)) / (

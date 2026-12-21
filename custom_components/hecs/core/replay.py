@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
+from math import isfinite
 
 from .battery import BatterySpec
 from .ewma import clamp
@@ -31,6 +32,9 @@ NOTE = (  # how far to trust the result
     "This estimates the saving if the day's sun and use were known ahead. "
     "Real forecasts are never perfect."
 )
+NOTE_WEAR = (
+    " The comparison includes the difference in battery wear at the configured rate."
+)
 NOTE_LITTLE = " On this plan and this house there was little to gain."  # small saving
 
 
@@ -40,7 +44,7 @@ class Replay:
 
     days: int  # whole days replayed
     actual: float  # what those days cost, from the meters
-    planned: float  # what they would have cost with the HECS plan
+    planned: float  # HECS energy cost with inventory and incremental wear
     saved: float  # actual - planned (can be negative)
     per_day: tuple[tuple[date, float, float], ...]  # (day, actual, planned)
     best_day: tuple[date, float] | None  # the day with the largest saving
@@ -57,9 +61,15 @@ def replay(
     min_days: int = 7,
 ) -> Replay | None:
     """Replay whole days of history as run and as planned, or None if too few."""
-    if spec.capacity <= 0:
+    if spec.capacity <= 0 or not isfinite(limits.wear) or limits.wear < 0:
         return None
     days = _whole_days(rows, clock)
+    if limits.wear:
+        days = [
+            (day, hours)
+            for day, hours in days
+            if all(isfinite(r.batt_out) and r.batt_out >= 0 for r in hours)
+        ]
     if tariff.live:
         days = [
             (day, hours)
@@ -84,7 +94,9 @@ def replay(
         saved=saved,
         per_day=tuple(per_day),
         best_day=(best[0], gain) if gain > 0 else None,
-        note=NOTE + (NOTE_LITTLE if little else ""),
+        note=NOTE
+        + (NOTE_LITTLE if little else "")
+        + (NOTE_WEAR if limits.wear else ""),
     )
 
 
@@ -148,6 +160,10 @@ def _replay_run(
             for row, slot in zip(hours, today, strict=True)
         )
         planned, energy = _planned_day(slots, first, len(hours), energy, spec, limits)
+        # Keep the metered bill as the reference. _planned_day already charges
+        # for simulated discharge, so deduct the wear the actual house incurred.
+        if limits.wear:
+            planned -= limits.wear * sum(row.batt_out for row in hours)
         # Taking energy that the real house kept is not a saving. Settle the
         # difference at replacement cost and reverse yesterday's credit once.
         end_soc = hours[-1].soc

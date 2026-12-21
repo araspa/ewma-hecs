@@ -85,9 +85,10 @@ from .const import (
 )
 from .core import ev, loads, opinion
 from .core.appliances import ApplianceTracker, Run
-from .core.battery import BatterySpec, CapacityLearner, Margin, round_trip
+from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import BatteryControl
 from .core.ewma import Ewma, clamp
+from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
 from .core.health import (
     LEARNING,
@@ -109,6 +110,7 @@ from .core.hindsight import (
 )
 from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
 from .core.load import MORNING_HOURS, SPLIT_HOUR, InDay, LoadModel, Skill
+from .core.outlook import weather_risk
 from .core.peak import PeakTarget, peak_target
 from .core.planner import (
     CHARGE,
@@ -129,6 +131,7 @@ from .core.planner import (
     spare_energy,
     three_days,
 )
+from .core.rooms import RoomModels
 from .core.savings import (
     Bill,
     bill,
@@ -137,6 +140,7 @@ from .core.savings import (
     retimed_costs,
     row_rates,
 )
+from .core.seasons import seasonal_comparison
 from .core.shadow import Shadow
 from .core.solar import SolarModel
 from .core.tariff import Tariff
@@ -200,6 +204,7 @@ class Data:
     ok: bool = False
     plan: Plan = field(default_factory=Plan)
     peak_target: PeakTarget | None = None
+    weather_risk: dict[str, float] | None = None
     load_kw: float | None = None
     base_kw: float | None = None
     spare_kw: float | None = None
@@ -302,6 +307,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.load_skill = Skill()
         self.today_ratio = 1.0
         self.thermal = Thermal()
+        self.rooms = RoomModels(o.get(CONF_INDOOR))
+        self.field_trial = FieldTrial()
+        self.seasons: dict[str, dict[str, Any]] = {}
+        self._season_day: date | None = None
         self.capacity = CapacityLearner()
         self.margin = Margin(self.rated)
         self.strings = StringWatch()
@@ -419,13 +428,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             value = saved.get(name)
             return value if isinstance(value, dict) else {}
 
-        self.ledger.load(history.get("rows"))
+        self.ledger.load(history.get("rows"), history.get("kept_s"))
         self.forecasts.load(saved.get("forecasts"))
         self.solar.load(saved.get("solar"))
         self.load_model.load(saved.get("load"))
         self.in_day.load(saved.get("in_day"))
         self.load_skill.load(saved.get("load_skill"))
         self.thermal.load(saved.get("thermal"))
+        self.rooms.load(saved.get("rooms"))
+        self.field_trial.load(saved.get("field_trial"))
         self.capacity.load(saved.get("capacity"))
         self.margin.load(saved.get("margin"))
         self.strings.load(saved.get("strings"))
@@ -487,6 +498,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "in_day": self.in_day.dump(),
             "load_skill": self.load_skill.dump(),
             "thermal": self.thermal.dump(),
+            "rooms": self.rooms.dump(),
+            "field_trial": self.field_trial.dump(),
             "capacity": self.capacity.dump(),
             "margin": self.margin.dump(),
             "strings": self.strings.dump(),
@@ -596,8 +609,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         await self.store.async_save(self._dump())
         # A year of hours takes a moment, so not on the main loop.
         rows = list(self.ledger.rows.values())
+        kept_s = self.ledger.dump_kept()
         saved = await self.hass.async_add_executor_job(dump_rows, rows)
-        await self.history_store.async_save({"rows": saved})
+        await self.history_store.async_save({"rows": saved, "kept_s": kept_s})
 
     async def async_close(self) -> None:
         """Hand the battery back and save. Runs on stop, reload and removal."""
@@ -666,16 +680,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # The limit now: a flexible-export sensor can lower it through the day.
         return full and (m.grid_out or 0.0) >= self.export_limit - 0.2
 
+    def calibration(self) -> Calibration:
+        """Cross-check usable energy in both directions before using learned values."""
+        return self.capacity.calibration(
+            self.rated, float(self.options.get(CONF_ROUND_TRIP) or 90) / 100
+        )
+
     def battery_spec(self) -> BatterySpec:
         """The battery with its measured size, once that has been confirmed."""
         o = self.options
-        size, confirmed = self.capacity.estimate(self.rated)
+        calibration = self.calibration()
         return BatterySpec(
-            capacity=size if confirmed else self.rated,
+            capacity=calibration.planning_capacity,
             max_charge=float(o.get(CONF_MAX_CHARGE) or 3),
             max_discharge=float(o.get(CONF_MAX_DISCHARGE) or 3),
             min_soc=self.min_soc,
-            round_trip=float(o.get(CONF_ROUND_TRIP) or 90) / 100,
+            round_trip=calibration.planning_round_trip,
         )
 
     @property
@@ -855,6 +875,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 await self.guard.async_act(now, here, data)
                 await self.care.act(now, here)
         self._shadow_decide(now, data)
+        if self.has_battery:
+            try:
+                self._field_decision(now, data)
+            except Exception:
+                self.field_trial.observe(now, None, local, "Measurement unavailable")
+                _LOGGER.exception("Could not compare the last five minutes")
         if now - self._bills_at >= PLAN_EVERY_S:
             self._bills_at = now
             self._money(here, data)
@@ -864,6 +890,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.compare, 30
             )
             data.plans_added = [p.name for p in self.company_plans]
+            if self._season_day != here.date():
+                try:
+                    self.seasons = await self.hass.async_add_executor_job(
+                        self._seasonal, here
+                    )
+                    self._season_day = here.date()
+                except Exception:
+                    self.seasons = {}
+                    _LOGGER.exception("Could not compare complete tariff days")
         # v2 Y2: close the night, find savings, replay the last weeks
         await self.insight.async_tick(here)
         if now - self._saved_at >= SAVE_EVERY_S:
@@ -928,6 +963,70 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         spread = high - low
         data.cheap = spread > 0.01 and data.price <= low + 0.2 * spread
 
+    def _seasonal(self, here: datetime) -> dict[str, dict[str, Any]]:
+        """Price completed calendar days without changing batteries or loads."""
+        own = replace(self.tariff, events=[], dynamic_import=[], dynamic_export=[])
+        return seasonal_comparison(
+            self.ledger.rows,
+            [own, *self.other_plans, *self.company_plans],
+            here,
+            own=own,
+            kept_s=self.ledger.live_s,
+            demand=bool(self.foresight.demand or self.foresight.demand_problem),
+        )
+
+    def _known_prices(self, here: datetime) -> bool:
+        """Both directions must be observed when live pricing is configured."""
+        if not self.tariff.is_known(here):
+            return False
+        if not self.tariff.live or not (self.options.get(CONF_PLAN) or {}).get(
+            CONF_LIVE_EXPORT
+        ):
+            return True
+        return any(
+            start.timestamp() <= here.timestamp() < end.timestamp()
+            for start, end, _ in self.tariff.dynamic_export
+        )
+
+    def _field_decision(self, now: float, data: Data) -> None:
+        """Use the same meter snapshot as the planner. No actuation path."""
+        snap = self.ledger.last
+        trial = self.field_trial
+        if self.control or self.guard.selftest.active or self.battery.owned:
+            trial.observe(now, None, local, "Paused during control or testing")
+        elif self.foresight.demand or self.foresight.demand_problem:
+            trial.observe(
+                now, None, local, "Demand charge needs a billing-period comparison"
+            )
+        elif not self._known_prices(local(now)) or "price" in data.problems:
+            trial.observe(now, None, local, "Waiting for both tariff prices")
+        elif (
+            not data.ok
+            or not snap
+            or snap.ts != now
+            or self.guard.unconfirmed_soc is not None
+            or not data.plan.slots
+        ):
+            trial.observe(now, None, local)
+        else:
+            refill = min(
+                (s.buy for s in self.slots if s.start.timestamp() < now + 86400),
+                default=snap.price_in,
+            )
+            trial.observe(
+                now,
+                Decision(
+                    snap,
+                    data.action,
+                    data.action_charge_kw,
+                    self.foresight.spec(self.battery_spec()),
+                    self.limits(),
+                    max(0.0, refill),
+                    data.meters.independent_load,
+                ),
+                local,
+            )
+
     def _record(self, now: float, here: datetime, m: Meters, data: Data) -> None:
         """Keep history and teach the models that learn all day."""
         o = self.options
@@ -938,6 +1037,27 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if data.t_out is None and outlook:
             data.t_out = outlook[0]
         data.t_in = readings.average_temperature(self.hass, o.get(CONF_INDOOR))
+        if self.rooms.ids:
+            indoor = {
+                e: readings.temperature(self.hass, e, 3600) for e in self.rooms.ids
+            }
+            bands = {
+                load.comfort for load in self.loads.values() if load.kind == KIND_AC
+            }
+            band = next(iter(bands)) if len(bands) == 1 else None
+            self.rooms.update(
+                now,
+                indoor,
+                mode=self._aircon_mode(),
+                t_out=readings.temperature(
+                    self.hass, o.get(CONF_OUTDOOR), OUTDOOR_MAX_AGE_S
+                )
+                if o.get(CONF_OUTDOOR)
+                else data.t_out,
+                weather=outlook,
+                low=band[3] if band else None,
+                high=band[1] if band else None,
+            )
         data.throttled = self._throttled(m)
         for key, (_, entity_id, tracker) in self.appliances.items():
             kw = readings.power(self.hass, [entity_id])
@@ -958,6 +1078,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             batt_in=m.batt_in if self.has_battery else 0.0,
             batt_out=m.batt_out if self.has_battery else 0.0,
         )
+        if self.has_battery:
+            self.capacity.update(
+                now,
+                m.soc if m.ok and self.guard.unconfirmed_soc is None else None,
+                m.batt_in,
+                m.batt_out,
+            )
         if m.load is None or not m.ok:
             data.load_kw = data.base_kw = data.spare_kw = data.spare_share = None
             self.ledger.last = None
@@ -986,6 +1113,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             throttled=data.throttled,
             usual=self.house == HOUSE_NORMAL,
             keep_price=self.tariff.keep_price(here),
+            live_price=self.tariff.live and self._known_prices(here),
         )
         closed = self.ledger.add(snap)
         self.insight.hours_closed(closed)  # v2 Y2
@@ -993,7 +1121,6 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._shadow_hour(row)
         data.load_kw, data.base_kw = m.load, snap.base_load
         if self.has_battery and m.soc is not None:
-            self.capacity.update(now, m.soc, m.batt_in or 0.0, m.batt_out or 0.0)
             # The low point of the night decides tomorrow's safety margin.
             if here.hour >= 17 or here.hour < 9:
                 low = self.lowest_soc
@@ -1010,7 +1137,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if self.tariff.live and (
                 row.price_in is None
                 or row.price_out is None
-                or self.ledger.kept_s.get(row.ts, 0.0) + 0.001 < row.seconds
+                or self.ledger.live_s.get(row.ts, 0.0) + 0.001 < row.seconds
             ):
                 # A blended hour containing any fallback price isn't an observed price.
                 self.shadow.pause()
@@ -1182,7 +1309,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         slots = []
         start = now
         end: float = first_end
-        while start < now + HORIZON_HOURS * 3600:
+        # Only extend a fixed-price plan with evidence of solar coverage.
+        # Do not turn the edge of a provider's forecast into an invented night.
+        extended = (
+            self.protect_peak
+            and self.has_battery
+            and not self.tariff.live
+            and (not self.has_solar or any(t >= now + 47 * 3600 for t in solar))
+        )
+        horizon = 48 if extended else HORIZON_HOURS
+        while start < now + horizon * 3600:
             when = local(start)
             hours = (end - start) / 3600
             key = int(start) // SLOT_S * SLOT_S
@@ -1326,6 +1462,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.bookings = {b.key: b for b in bookings}
         data.plan = plan
         data.peak_target = target
+        data.weather_risk = (
+            weather_risk(
+                slots,
+                plan,
+                soc,
+                spec,
+                limits,
+                self.solar.relative_std if self.has_solar else 0.0,
+                self.load_model.relative_std,
+            )
+            if self.has_battery and not blind and data.ok
+            else None
+        )
         for car in self.cars.values():
             booking = self.bookings.get(car.key)
             car.next_start = booking.starts(slots) if booking else None
@@ -1502,6 +1651,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             or "price" in data.problems
         ):
             data.peak_target = None
+            data.weather_risk = None
             data.plan = Plan()
             data.runs_low_at = None
             self.slots = []
@@ -1521,6 +1671,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if let_go:
                 await self._release(now, data)
             data.stored_spare = None
+            data.weather_risk = None
             data.peak_target = None
             data.coast_hours = None
             data.why = f"Waiting for {', '.join(m.missing)}"

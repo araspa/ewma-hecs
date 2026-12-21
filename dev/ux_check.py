@@ -69,6 +69,12 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     dash = _source(root, "dashboard.py")
     for title in re.findall(r'tiles\(\s*"([^"]+)"', dash):
         add("dashboard", f"dash:{_slug(title)}", "dashboard.py build()")
+    for title in re.findall(r'report\(\s*"([^"]+)"', dash):
+        add("dashboard", f"dash:{_slug(title)}", "dashboard.py build()")
+    for title in re.findall(
+        r'tiles\(\s*"[^"]+" if hub.watch_only else "([^"]+)"', dash
+    ):
+        add("dashboard", f"dash:{_slug(title)}", "dashboard.py build()")
     if '"heading": "Plan"' in dash:
         add("dashboard", "dash:plan", "dashboard.py build()")
     for name, marker in (
@@ -82,6 +88,10 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     for title in re.findall(r'entities\(\s*"([^"]+)"', card):
         add("card", f"card:{_slug(title)}", "dashboard.py control_card()")
     for title in re.findall(r'"title": "([^"]+)"', card):
+        add("card", f"card:{_slug(title)}", "dashboard.py control_card()")
+    for title in re.findall(
+        r'entities\(\s*"[^"]+" if hub.watch_only else "([^"]+)"', card
+    ):
         add("card", f"card:{_slug(title)}", "dashboard.py control_card()")
     if '"type": "markdown"' in card:
         add("card", "card:summary", "dashboard.py control_card()")
