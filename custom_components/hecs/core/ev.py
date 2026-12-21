@@ -89,6 +89,17 @@ class CarState:
     target_soc: float = 80.0
     home: bool | None = None
     grid_soc: float = 100.0  # bought power fills it no higher than this; sun goes on
+    tracked: bool = False
+
+    @property
+    def location_ok(self) -> bool:
+        """A configured tracker must positively place the car at home."""
+        return self.home is True or (not self.tracked and self.home is None)
+
+    @property
+    def home_kw(self) -> float:
+        """Only a charge at this house contributes to its power balance."""
+        return self.kw if self.location_ok else 0.0
 
 
 @dataclass(frozen=True)
@@ -377,13 +388,15 @@ class CarController:
         to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
         on half and the grid gives the rest.
         """
+        # Even releasing control can issue a stop. Never stop a charge elsewhere.
+        if not car.location_ok:
+            self._reset()
+            reason = "Car is away" if car.home is False else "Car location is unknown"
+            return CarCommand(None, 0, reason)
         self._watch(mode, car, site.ts)
         charging = bool(car.charging)
         if mode == OFF:
             return self._release(charging, site, "Charging control is off")
-        if car.home is False:
-            self._reset()
-            return CarCommand(None, 0, "Car is away")
         if car.plugged is False:
             self._reset()
             return CarCommand(None, 0, "Not plugged in")

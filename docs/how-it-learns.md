@@ -5,6 +5,9 @@ box.
 
 ![How EWMA + HECS learns](images/learning.svg)
 
+For the battery cost equations, thermal response and a comparison with other
+energy projects, see [Energy model and validation](energy-model.md).
+
 ## The average that forgets
 
 Almost everything HECS knows is an *exponentially weighted moving average*, EWMA for short:

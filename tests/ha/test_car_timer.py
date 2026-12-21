@@ -4,12 +4,13 @@
 from __future__ import annotations
 
 from datetime import time
+from typing import Any
 
 import pytest
 from homeassistant.setup import async_setup_component
 
 from .common import TOU, House, at, part
-from .test_cars import CAR, Charger, begin, choose
+from .test_cars import CAR, TRACKER, Charger, begin, choose
 
 START = "input_datetime.test_timer_start"
 END = "input_datetime.test_timer_end"
@@ -53,6 +54,28 @@ async def test_the_booked_time_is_written(house: House, car: Charger) -> None:
     count = len(writes(house))
     await house.minutes(60)
     assert len(writes(house)) == count  # the timer already says so
+
+
+async def test_tracked_timer_rechecks_location(
+    house: House, car: Charger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An existing booking must not write away, even midway through a pair."""
+    car.soc = 70
+    house.hass.states.async_set(TRACKER, "home")
+    await begin(house, "2026-06-10T18:00", plan=TOU, tracker=TRACKER, **TIMER)
+    care = house.hub.care
+    send = care._send
+
+    async def leave(*args: Any) -> bool:
+        result = await send(*args)
+        house.hass.states.async_set(TRACKER, "not_home")
+        return result
+
+    monkeypatch.setattr(care, "_send", leave)
+    await choose(house, "smart")
+    await house.minutes(2)
+    assert [entity for entity, _ in writes(house)] == [START]
+    assert "car" not in house.hub.bookings
 
 
 async def test_watch_only_never_writes(house: House, car: Charger) -> None:

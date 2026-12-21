@@ -88,6 +88,7 @@ unit it is in (`tests/ha/test_setup.py::test_every_number_has_a_unit`).
 | sensor | `usual_run_energy` | Dishwasher Usual run energy | unknown | kWh |
 | switch | `control` | HECS Control | off |  |
 | switch | `grid_charging` | HECS Charge from the grid | on |  |
+| switch | `protect_peak` | HECS Protect against peak prices | off | Optional planner setting. Tested in simulated Watch only. |
 | switch | `battery_export` | HECS Sell from the battery | off |  |
 | time | `ready_by` | My car Ready by | 07:00:00 |  |
 

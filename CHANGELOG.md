@@ -2,6 +2,19 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.2
+
+- Added optional battery protection before a peak price window on fixed plans with
+  no export credit. It starts off. The plan reports the evidence and projected charge.
+- Added a way to specify unpaid exports during setup. Confirm the actual credit on a bill.
+- Climate advice now uses the rest of the current price interval, accounts for heat loss
+  during preconditioning, rejects unreachable targets and compares usable AC energy.
+  A room already outside comfort sets the heating or cooling direction.
+- A car with a configured location must be confirmed home for charging commands.
+  Checks cover delayed tasks, retries and restoration. Away charging no longer counts
+  as local car demand.
+- Added a guide to the energy model, comparison projects and reproducible field checks.
+
 ## 2.1.1
 
 ### Battery control and charging

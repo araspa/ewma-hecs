@@ -424,6 +424,7 @@ def control_card(hub: HecsCoordinator) -> Card:
             [
                 "control",
                 "grid_charging",
+                "protect_peak",
                 "battery_export",
                 "household",
                 "reserve",
@@ -697,6 +698,7 @@ def build(hub: HecsCoordinator) -> Card:
             [
                 "household",
                 "grid_charging",
+                "protect_peak",
                 "battery_export",
                 "reserve",
                 "storm_reserve",

@@ -10,6 +10,7 @@
   <a href="docs/inverters.md">Inverters</a> ·
   <a href="docs/chargers.md">Cars and chargers</a> ·
   <a href="docs/power-plans.md">Power plans</a> ·
+  <a href="docs/energy-model.md">Energy model and validation</a> &middot;
   <a href="docs/safety.md">Safety</a> ·
   <a href="docs/troubleshooting.md">Help</a>
 </p>

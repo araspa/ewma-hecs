@@ -114,6 +114,23 @@ def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
         "action": data.action,
         "planned_action": data.plan.action,
         "target_soc": data.plan.target_soc,
+        "peak_protection": (
+            {
+                "target_soc": round(target.target_soc, 1),
+                "by": local(
+                    data.plan.slots[target.slot].start.timestamp()
+                    + data.plan.slots[target.slot].hours * 3600
+                ).isoformat(timespec="minutes"),
+                "sample_days": target.days,
+                "percentile": round(target.percentile * 100, 1),
+                "history_kwh": round(target.risk_kwh, 2),
+                "forecast_kwh": round(target.forecast_kwh, 2),
+                "projected_soc": round(data.plan.slots[target.slot].soc, 1),
+            }
+            if (target := data.peak_target) is not None
+            and target.slot < len(data.plan.slots)
+            else None
+        ),
         "plan": [
             {
                 "start": s.start.isoformat(timespec="minutes"),

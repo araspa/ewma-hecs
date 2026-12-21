@@ -362,6 +362,7 @@
           "plan_name": "Plan name",
           "base_rate": "Normal price per kWh",
           "export_rate": "Feed-in price per kWh",
+          "no_export_credit": "I receive no credit for exported power",
           "supply": "Daily charge",
           "demand_rate": "Demand charge per kW per day",
           "demand_start": "Demand window from",
@@ -371,7 +372,8 @@
         },
         "data_description": {
           "base_rate": "What you pay outside the special hours.",
-          "export_rate": "Check your bill for a credit. If you receive none, enter 0 here and remove every selling period on the next screens. A selling period overrides this price.",
+          "export_rate": "Check your bill. Selling periods override this price, even when it is zero.",
+          "no_export_credit": "Select this to set the feed-in price to zero and remove all selling periods, including template defaults. Buying prices stay in place.",
           "supply": "The fixed charge for each day.",
           "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
           "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
@@ -395,7 +397,7 @@
           "name": "For example Peak or Off-peak.",
           "start": "A period may go over midnight, such as 23:00 to 06:00. 00:00 to 00:00 means all day.",
           "days": "Public holidays count as weekend if you have Workday.",
-          "direction": "Choose selling for hours with a better feed-in price.",
+          "direction": "Choose selling for a different feed-in price. Only buying is available if you selected no export credit.",
           "months": "Leave empty for the whole year.",
           "remove": "Leaves it out."
         }
@@ -854,6 +856,7 @@
           "plan_name": "Plan name",
           "base_rate": "Normal price per kWh",
           "export_rate": "Feed-in price per kWh",
+          "no_export_credit": "I receive no credit for exported power",
           "supply": "Daily charge",
           "demand_rate": "Demand charge per kW per day",
           "demand_start": "Demand window from",
@@ -863,7 +866,8 @@
         },
         "data_description": {
           "base_rate": "What you pay outside the special hours.",
-          "export_rate": "Check your bill for a credit. If you receive none, enter 0 here and remove every selling period on the next screens. A selling period overrides this price.",
+          "export_rate": "Check your bill. Selling periods override this price, even when it is zero.",
+          "no_export_credit": "Select this to set the feed-in price to zero and remove all selling periods, including template defaults. Buying prices stay in place.",
           "supply": "The fixed charge for each day.",
           "demand_rate": "Some plans charge for your highest half hour of buying in a set window each month. HECS keeps buying low in that window, and pauses cars and flexible loads when a half hour is heading for a new high. Type it in the same unit as your other prices. Leave empty if your plan has none.",
           "demand_keep_under": "HECS treats any half hour under this as fine, even early in the month."
@@ -887,7 +891,7 @@
           "name": "For example Peak or Off-peak.",
           "start": "A period may go over midnight, such as 23:00 to 06:00. 00:00 to 00:00 means all day.",
           "days": "Public holidays count as weekend if you have Workday.",
-          "direction": "Choose selling for hours with a better feed-in price.",
+          "direction": "Choose selling for a different feed-in price. Only buying is available if you selected no export credit.",
           "months": "Leave empty for the whole year.",
           "remove": "Leaves it out."
         }
@@ -1205,11 +1209,13 @@
             "plan_name": "Plan name",
             "base_rate": "Normal price per kWh",
             "export_rate": "Feed-in price per kWh",
+            "no_export_credit": "I receive no credit for exported power",
             "supply": "Daily charge"
           },
           "data_description": {
             "base_rate": "What you pay outside the special hours.",
-            "export_rate": "Check your bill for a credit. If you receive none, enter 0 here and remove every selling period on the next screens. A selling period overrides this price.",
+            "export_rate": "Check your bill. Selling periods override this price, even when it is zero.",
+            "no_export_credit": "Select this to set the feed-in price to zero and remove all selling periods, including template defaults. Buying prices stay in place.",
             "supply": "The fixed charge for each day."
           }
         },
@@ -1231,7 +1237,7 @@
             "name": "For example Peak or Off-peak.",
             "start": "A period may go over midnight, such as 23:00 to 06:00. 00:00 to 00:00 means all day.",
             "days": "Public holidays count as weekend if you have Workday.",
-            "direction": "Choose selling for hours with a better feed-in price.",
+            "direction": "Choose selling for a different feed-in price. Only buying is available if you selected no export credit.",
             "months": "Leave empty for the whole year.",
             "remove": "Leaves it out."
           }
@@ -2284,6 +2290,9 @@
       },
       "grid_charging": {
         "name": "Charge from the grid"
+      },
+      "protect_peak": {
+        "name": "Protect against peak prices"
       }
     },
     "time": {

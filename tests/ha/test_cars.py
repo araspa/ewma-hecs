@@ -12,6 +12,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.const import DOMAIN
+from custom_components.hecs.core.ev import CarCommand
 
 from .common import FLAT, FRONIUS, TOU, House, at, part
 
@@ -21,6 +22,7 @@ POWER = "sensor.test_charger_power"
 PLUG = "binary_sensor.test_plug"
 LEVEL = "sensor.test_car_level"
 WAKE = "input_button.test_wake"
+TRACKER = "device_tracker.test_car"
 
 CAR = {
     "name": "Test car",
@@ -402,6 +404,75 @@ async def test_a_car_that_is_out(
     await house.minutes(6)
     assert car.said() == []
     assert house.state("sensor", "car_car_status") == "Car is away"
+
+
+@pytest.mark.parametrize("location", [None, "unknown", "unavailable", "not_home"])
+async def test_tracked_car_requires_home(
+    hass: HomeAssistant, house: House, car: Charger, location: str | None
+) -> None:
+    """Missing or away means no actions, bookings or queued charge-now requests."""
+    if location:
+        hass.states.async_set(TRACKER, location)
+    house.pv = 6.0
+    await begin(house, "2026-06-10T11:00", "smart", tracker=TRACKER, wake=WAKE)
+    await house.minutes(4)
+    vehicle = house.hub.cars["car"]
+    assert vehicle.key not in house.hub.bookings
+    assert car.said() == []
+    if location != "not_home":
+        assert "location is unknown" in vehicle.command.reason
+    with pytest.raises(HomeAssistantError, match="at home"):
+        await house.hub.async_charge_car(vehicle.key, 95)
+    with pytest.raises(HomeAssistantError, match="at home"):
+        await choose(house, "now")
+    assert vehicle.mode == "smart"
+    assert vehicle.target_soc == 80
+    hass.states.async_set(TRACKER, "home")
+    await house.tick()
+    await choose(house, "now")
+    await house.minutes(1)
+    assert car.on
+
+
+async def test_tracked_stop_retry_after_departure(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    """A cached home reading cannot authorise a queued stop or an amps reset."""
+    hass.states.async_set(TRACKER, "home")
+    car.stuck_on = True
+    await begin(house, "2026-06-10T20:00", tracker=TRACKER)
+    vehicle = house.hub.cars["car"]
+    assert vehicle.state.home
+    assert vehicle.state.charging
+    vehicle.stopping = 2
+    vehicle.command = CarCommand(None, 0, "Stopped")
+    hass.states.async_set(TRACKER, "not_home")
+    await vehicle.apply(house.freezer().timestamp(), None)
+    assert vehicle.stopping == 0
+    await house.minutes(2)
+    hass.states.async_set(TRACKER, "home")
+    await house.minutes(2)
+    assert car.said() == []
+
+
+async def test_tracked_location_changes_during_start(
+    hass: HomeAssistant, house: House, car: Charger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The car can leave during the first of a pair of writes."""
+    tracker = "binary_sensor.test_at_home"
+    hass.states.async_set(tracker, "on")
+    await begin(house, "2026-06-10T20:00", tracker=tracker)
+    vehicle = house.hub.cars["car"]
+    set_amps = vehicle._set_amps
+
+    async def leave(amps: int, context: Any) -> None:
+        await set_amps(amps, context)
+        hass.states.async_set(tracker, "unavailable")
+
+    monkeypatch.setattr(vehicle, "_set_amps", leave)
+    vehicle.command = CarCommand(True, 16, "Testing")
+    await vehicle.apply(house.freezer().timestamp(), None)
+    assert car.said() == [("amps", 16.0)]
 
 
 async def test_your_own_actions(hass: HomeAssistant, house: House) -> None:

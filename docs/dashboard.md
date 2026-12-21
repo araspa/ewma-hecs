@@ -175,3 +175,21 @@ them the numbers.
 
 > **Your entity ids may be different.** Pick them from the list in the card editor. If you already
 > had something called HECS, Home Assistant adds a number.
+
+
+## Protect against peak prices
+
+This battery switch is **off** at first. It appears with grid charging on eligible
+systems. Regenerate a saved dashboard to include new controls. Test in Watch only
+first. If enabled on a supported fixed plan, HECS may plan extra grid charging
+before the highest rate starts. It needs grid charging permission, zero export
+prices and at least seven usable earlier days. Switching it off leaves normal
+battery planning in place.
+
+Open **Plan and reason** in Developer Tools and look for the `peak_protection`
+attribute. A blank value means the current plan has no extra goal. When present,
+`by` is the local deadline, `target_soc` the desired percentage and `projected_soc`
+the expected percentage then. `history_kwh` and `forecast_kwh` are stored energy
+above reserve. `sample_days` and `percentile` describe the historical estimate.
+The ordinary `target_soc` outside this group refers to the present action. Neither
+value is a measured charge level. See [how the target is chosen](energy-model.md#optional-peak-protection).

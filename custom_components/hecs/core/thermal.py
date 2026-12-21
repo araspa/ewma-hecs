@@ -14,13 +14,36 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from math import expm1, isclose, isfinite, log1p, nan, sqrt
 from typing import Any
 
-from .ewma import Ewma, clamp
+from .ewma import Ewma, clamp, saved_number
 
 FORGET = 0.998
 # The battery must hold this many times the air-con's need before buying is skipped.
 SPARE_BATTERY = 1.5
+
+
+def _factor(k: float, hours: float) -> float:
+    """Multiply the initial slope by this to get the exact change in one slot."""
+    return -expm1(-k * hours) / k if k else hours
+
+
+def _travel_hours(k: float, gap: float, speed: float) -> float | None:
+    """Time to travel a positive gap as the initial speed decays exponentially."""
+    if gap <= 0:
+        return 0.0
+    # At the equilibrium itself the remaining speed is zero. The target is
+    # approached asymptotically, even if the midpoint speed is substantial.
+    if speed <= k * gap or isclose(speed, k * gap, rel_tol=1e-12):
+        return None
+    hours = -log1p(-k * gap / speed) / k if k else gap / speed
+    return hours if isfinite(hours) else None
+
+
+def _valid_weather(t_out: float, sun: float) -> bool:
+    # The weather provider allows up to 1200 W/m².
+    return isfinite(t_out) and 0 <= sun <= 1.2
 
 
 @dataclass
@@ -47,33 +70,40 @@ class Thermal:
         self, t_start: float, t_end: float, t_out: float, sun: float, hours: float
     ) -> bool:
         """Learn from a stretch with the air-con off."""
-        if not 0.2 <= hours <= 2:
+        if (
+            not 0.2 <= hours <= 2
+            or not _valid_weather(t_out, sun)
+            or not isfinite(t_start)
+            or not isfinite(t_end)
+        ):
             return False
         y = (t_end - t_start) / hours
         if abs(y) > 3:  # a door was opened or a sensor jumped
             return False
-        x0, x1 = t_out - (t_start + t_end) / 2, sun
+        # Integrate k*(outside - inside) over the observation. With constant
+        # weather the time average lies this far between the two readings.
+        z = self.k * hours
+        fraction = 0.5 + z / 12 if z < 0.001 else -1 / expm1(-z) - 1 / z
+        x0, x1 = t_out - (t_start + (t_end - t_start) * fraction), sun
         p00, p01, p10, p11 = self.p
         px0, px1 = p00 * x0 + p01 * x1, p10 * x0 + p11 * x1
         denominator = FORGET + x0 * px0 + x1 * px1
+        if not isfinite(denominator) or denominator <= 0:
+            return False
         gain0, gain1 = px0 / denominator, px1 / denominator
         residual = y - (self.k * x0 + self.g * x1)
+        if not isfinite(residual):
+            return False
         self.error.update(abs(residual))
         self.k = clamp(self.k + gain0 * residual, 0.002, 0.5)
         self.g = clamp(self.g + gain1 * residual, 0.0, 3.0)
-        updated = (
-            (p00 - gain0 * px0) / FORGET,
-            (p01 - gain0 * px1) / FORGET,
-            (p10 - gain1 * px0) / FORGET,
-            (p11 - gain1 * px1) / FORGET,
-        )
-        # Keep the estimator from winding up through weeks of sameness.
-        self.p = [
-            clamp(updated[0], 1e-7, 0.01),
-            clamp(updated[1], -0.05, 0.05),
-            clamp(updated[2], -0.05, 0.05),
-            clamp(updated[3], 1e-6, 1.0),
-        ]
+        # Bounding the diagonals alone can leave an indefinite covariance
+        # after weeks of similar weather. Preserve symmetry and b² < a*d.
+        a = clamp((p00 - gain0 * px0) / FORGET, 1e-7, 0.01)
+        d = clamp((p11 - gain1 * px1) / FORGET, 1e-6, 1.0)
+        bound = min(0.05, sqrt(a * d) * (1 - 1e-9))
+        b = clamp((p01 - gain0 * px1) / FORGET, -bound, bound)
+        self.p = [a, b, b, d]
         self.n += 1
         return True
 
@@ -87,21 +117,44 @@ class Thermal:
         cooling: bool,
     ) -> bool:
         """Learn how fast the air-con moves the house, net of the weather."""
-        if not 0.2 <= hours <= 3:
+        if (
+            not 0.2 <= hours <= 3
+            or not _valid_weather(t_out, sun)
+            or not isfinite(t_start)
+            or not isfinite(t_end)
+        ):
             return False
-        natural = self.drift((t_start + t_end) / 2, t_out, sun)
-        rate = (t_end - t_start) / hours - natural
+        natural = self.drift(t_start, t_out, sun)
+        rate = (t_end - t_start) / _factor(self.k, hours) - natural
         return (self.cool_rate if cooling else self.heat_rate).update(
             -rate if cooling else rate
         )
 
     def forecast(
-        self, t_in: float, weather: Sequence[tuple[float, float]], step_h: float
+        self,
+        t_in: float,
+        weather: Sequence[tuple[float, float]],
+        step_h: float,
+        *,
+        first_step_h: float | None = None,
     ) -> list[float]:
-        """Indoor temperature with the air-con off, one value per step."""
+        """End temperatures with the air-con off, or no forecast for a bad input."""
+        first = step_h if first_step_h is None else first_step_h
+        if (
+            not isfinite(t_in)
+            or not isfinite(step_h)
+            or not isfinite(first)
+            or min(step_h, first) <= 0
+        ):
+            return []
         temps = []
-        for t_out, sun in weather:
-            t_in += self.drift(t_in, t_out, sun) * step_h
+        for index, (t_out, sun) in enumerate(weather):
+            if not _valid_weather(t_out, sun):
+                return []
+            hours = step_h if index else first
+            t_in += self.drift(t_in, t_out, sun) * _factor(self.k, hours)
+            if not isfinite(t_in):
+                return []
             temps.append(t_in)
         return temps
 
@@ -112,26 +165,36 @@ class Thermal:
         weather: Sequence[tuple[float, float]],
         step_h: float,
         cooling: bool,
+        *,
+        first_step_h: float | None = None,
     ) -> float:
         """How long the house stays comfortable after the air-con stops."""
-        for index, temp in enumerate(self.forecast(t_in, weather, step_h)):
-            if (temp > limit) if cooling else (temp < limit):
-                return index * step_h
-        return len(weather) * step_h
+        direction = 1 if cooling else -1
+        if not isfinite(limit) or direction * (t_in - limit) > 0:
+            return 0.0
+        first = step_h if first_step_h is None else first_step_h
+        temps = self.forecast(t_in, weather, step_h, first_step_h=first)
+        elapsed = 0.0
+        for index, temp in enumerate(temps):
+            if direction * (temp - limit) > 0:
+                speed = direction * self.drift(t_in, *weather[index])
+                crossing = _travel_hours(self.k, direction * (limit - t_in), speed)
+                return elapsed + (crossing or 0.0)
+            elapsed += step_h if index else first
+            t_in = temp
+        return elapsed
 
     def lead_hours(
         self, t_in: float, target: float, t_out: float, sun: float, cooling: bool
     ) -> float | None:
         """Hours of running needed to reach the target; None if out of reach."""
+        if not _valid_weather(t_out, sun) or not isfinite(t_in) or not isfinite(target):
+            return None
         gap = t_in - target if cooling else target - t_in
-        if gap <= 0:
-            return 0.0
-        natural = self.drift((t_in + target) / 2, t_out, sun)
+        natural = self.drift(t_in, t_out, sun)
         rate = (self.cool_rate if cooling else self.heat_rate).get(2.0)
         net = rate - natural if cooling else rate + natural
-        if net < 0.2:
-            return None
-        return gap / net
+        return _travel_hours(self.k, gap, net)
 
     @property
     def ready(self) -> bool:
@@ -148,7 +211,7 @@ class Thermal:
         return {
             "k": self.k,
             "g": self.g,
-            "p": self.p,
+            "p": self.p.copy(),
             "n": self.n,
             "error": self.error.dump(),
             "cool": self.cool_rate.dump(),
@@ -159,13 +222,25 @@ class Thermal:
         """Restore saved state."""
         if not isinstance(data, dict):
             return
-        try:
-            k, g, n = float(data["k"]), float(data["g"]), int(data["n"])
-            p = [float(v) for v in data["p"]]
-        except (KeyError, TypeError, ValueError):
+        k = saved_number(data.get("k"), nan)
+        g = saved_number(data.get("g"), nan)
+        n = saved_number(data.get("n"), nan)
+        p = data.get("p")
+        if not isinstance(p, list | tuple) or len(p) != 4:
             return
-        if 0.002 <= k <= 0.5 and 0 <= g <= 3 and len(p) == 4:
-            self.k, self.g, self.n, self.p = k, g, n, p
+        a, b, c, d = (saved_number(v, nan) for v in p)
+        if (
+            0.002 <= k <= 0.5
+            and 0 <= g <= 3
+            and n.is_integer()
+            and n >= 0
+            and 1e-7 <= a <= 0.01
+            and 1e-6 <= d <= 1
+            and abs(b) <= 0.05
+            and isclose(b, c, abs_tol=1e-12)
+            and b * b < a * d
+        ):
+            self.k, self.g, self.n, self.p = k, g, int(n), [a, b, b, d]
         self.error.load(data.get("error"))
         self.cool_rate.load(data.get("cool"))
         self.heat_rate.load(data.get("heat"))
@@ -194,16 +269,43 @@ def advise(
     step_h: float,
     running: bool = False,
     stored_kwh: float | None = None,
+    first_step_h: float | None = None,
 ) -> ClimateAdvice:
     """Pre-cool (or pre-heat) on cheap or spare power, then coast through peak.
 
-    weather and prices are per step, starting now. stored_kwh is what the home
-    battery holds beyond what the plan needs; None when there is no battery.
+    weather and prices are per step, starting now. stored_kwh is AC energy the home
+    battery can deliver beyond what the plan needs, None when there is no battery.
     """
     word = "cool" if cooling else "heat"
     if not weather or len(weather) != len(prices):
         return ClimateAdvice("idle", "No weather forecast yet")
-    temps = model.forecast(t_in, weather, step_h)
+    if (
+        not all(isfinite(v) for v in (comfort, pre_target, surplus_kw, ac_kw))
+        or not all(isfinite(p) for p in prices)
+        or (stored_kwh is not None and not isfinite(stored_kwh))
+        or ac_kw <= 0
+        or (pre_target > comfort if cooling else pre_target < comfort)
+    ):
+        return ClimateAdvice("idle", "Check the temperatures, power and prices")
+    first = step_h if first_step_h is None else first_step_h
+    temps = model.forecast(t_in, weather, step_h, first_step_h=first)
+    if not temps:
+        return ClimateAdvice("idle", "No reliable temperature forecast yet")
+    hot_or_cold = (t_in > comfort) if cooling else (t_in < comfort)
+    sunny = surplus_kw >= (ac_kw * 0.5 if running else ac_kw * 0.9)
+    reached = (t_in <= pre_target) if cooling else (t_in >= pre_target)
+    solar_reason = f"Spare sun can help {word} the house"
+    if not model.ready:
+        # Its forecasts cannot be trusted yet: only act on what is measured.
+        if sunny and not reached and (hot_or_cold or running):
+            return ClimateAdvice("run", solar_reason, pre_target)
+        return ClimateAdvice("idle", "Still learning this house")
+    if hot_or_cold and running:
+        # Do not stop a running unit for possible savings while outside
+        # comfort. Starting one still requires the usual sun or price test.
+        return ClimateAdvice(
+            "run", f"Outside the comfort limit, keep {word}ing", pre_target
+        )
     breach = next(
         (
             i
@@ -212,44 +314,45 @@ def advise(
         ),
         None,
     )
-    if not model.ready:
-        # Its forecasts cannot be trusted yet: only act on what is measured.
-        hot = (t_in > comfort) if cooling else (t_in < comfort)
-        free = surplus_kw >= (ac_kw * 0.5 if running else ac_kw * 0.9)
-        reached = (t_in <= pre_target) if cooling else (t_in >= pre_target)
-        if free and not reached and (hot or running):
-            return ClimateAdvice(
-                "run", f"Spare sun can {word} the house for free", pre_target
-            )
-        return ClimateAdvice("idle", "Still learning this house")
     if breach is None:
+        if hot_or_cold:
+            return ClimateAdvice("idle", "The house should return to comfort by itself")
         return ClimateAdvice("idle", "The house stays comfortable by itself")
-    now_price = prices[0]
-    later = max(prices[breach:], default=now_price)
-    reached = (t_in <= pre_target) if cooling else (t_in >= pre_target)
     # A quarter-degree band stops it hunting around the target.
     nearly = (t_in <= pre_target + 0.25) if cooling else (t_in >= pre_target - 0.25)
-    if reached or (nearly and not running):
-        return ClimateAdvice("coast", f"Already {word}ed enough; coasting")
-    sunny = surplus_kw >= (ac_kw * 0.5 if running else ac_kw * 0.9)
-    if sunny:
+    if reached or (nearly and not running and not hot_or_cold):
+        return ClimateAdvice("coast", f"Already {word}ed enough to coast")
+    lead = model.lead_hours(t_in, pre_target, *weather[0], cooling)
+    if lead is None:
         return ClimateAdvice(
-            "run", f"Spare sun can {word} the house for free", pre_target
+            "idle", f"Cannot {word} to the target in the current weather"
         )
-    if later > now_price * 1.3 and later - now_price > 0.02:
-        lead = model.lead_hours(t_in, pre_target, *weather[0], cooling)
-        need = ac_kw * (2.0 if lead is None else max(lead, 0.5))
+    if sunny:
+        return ClimateAdvice("run", solar_reason, pre_target)
+    now_price = prices[0]
+    expensive = [p > now_price * 1.3 and p - now_price > 0.02 for p in prices]
+    dear = next(
+        (
+            i
+            for i in range(breach, len(temps))
+            if expensive[i] and (temps[i] > comfort if cooling else temps[i] < comfort)
+        ),
+        None,
+    )
+    if dear is not None:
+        need = ac_kw * max(lead, 0.5)
         if stored_kwh is not None and stored_kwh >= need * SPARE_BATTERY:
-            # The same energy would run it later for nothing, and less would leak.
+            # Running later avoids losing the early heat or cooling.
             return ClimateAdvice(
                 "idle",
                 f"The battery covers the dear period, so no need to {word} early",
             )
-        dear = next(
-            (i for i, p in enumerate(prices) if p > now_price * 1.3), len(prices)
-        )
-        hours_left = dear * step_h
-        if lead is None or hours_left <= lead + 0.5:
+        # Cheap power ends at the start of the costly interval, even when
+        # the room would first cross its limit several slots into it.
+        while dear > 1 and expensive[dear - 1]:
+            dear -= 1
+        hours_left = first + (dear - 1) * step_h
+        if hours_left <= lead + 0.5:
             return ClimateAdvice(
                 "run", f"Pre-{word}ing now while power is cheaper", pre_target
             )

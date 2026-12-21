@@ -90,15 +90,27 @@ NOT_STARTING = "The car did not start charging when asked"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
+def tracker_home(hass: HomeAssistant, tracker: str | None) -> bool | None:
+    """Read the current location, keeping an unavailable tracker unknown."""
+    value = readings.text(hass, tracker)
+    if not tracker or value is None:
+        return None
+    return value.lower() == ("on" if tracker.startswith("binary_sensor.") else "home")
+
+
 async def run_actions(
     hass: HomeAssistant,
     sequence: list[dict[str, Any]],
     name: str,
     variables: dict[str, Any],
     context: Context | None,
+    *,
+    tracker: str | None = None,
 ) -> None:
     """Run actions the owner chose in the settings."""
     steps = await async_validate_actions_config(hass, cv.SCRIPT_SCHEMA(sequence))
+    if tracker and tracker_home(hass, tracker) is not True:
+        return
     script = Script(hass, steps, name, DOMAIN)
     await script.async_run(variables, context)
 
@@ -218,6 +230,18 @@ class Car:
         return self.data.get(CONF_LIMIT_ENTITY) or None
 
     @property
+    def tracker(self) -> str | None:
+        """The owner's location entity, if configured."""
+        return self.data.get(CONF_TRACKER) or None
+
+    @property
+    def location_ok(self) -> bool:
+        """Check both the decision and the latest location before each write."""
+        return self.state.location_ok and (
+            not self.tracker or tracker_home(self.hass, self.tracker) is True
+        )
+
+    @property
     def has_timer(self) -> bool:
         """Whether HECS may write its booked time into the car's own timer."""
         data = self.data
@@ -257,7 +281,7 @@ class Car:
         state = self.state
         # The car's own reading, not a carried one, or it would learn from itself.
         self.pack.update(ts, self.raw_soc, state.kw, bool(state.charging))
-        self.match.update(ts, house_kw, state.kw)
+        self.match.update(ts, house_kw, state.home_kw)
 
     def read(self, ts: float | None = None) -> CarState:
         """Read the car. Unknown stays unknown.
@@ -281,7 +305,7 @@ class Car:
         plugged = readings.plugged(hass, plug)
         if charging:
             plugged = True  # some cars report the plug late
-        home = readings.text(hass, data.get(CONF_TRACKER))
+        home = tracker_home(hass, self.tracker)
         soc = readings.number(hass, data.get(CONF_SOC))
         self.raw_soc = soc = soc if soc is not None and 0 <= soc <= 100 else None
         if ts is not None:
@@ -302,13 +326,16 @@ class Car:
             kw=max(kw, 0.0),
             soc=soc,
             target_soc=self.target_soc,
-            home=None if home is None else home.lower() in ("home", "on"),
+            home=home,
+            tracked=bool(self.tracker),
             grid_soc=self.grid_soc,
         )
         return self.state
 
     def charge_now(self) -> None:
         """A person wants this car charged right away."""
+        if not self.location_ok:
+            raise HomeAssistantError(f"Cannot confirm {self.name} is at home")
         if self.mode != NOW:
             self.before, self.mode = self.mode, NOW
 
@@ -343,12 +370,17 @@ class Car:
             "depart": self.depart.dump(),
             "limit": self.limit.dump(),
             "limit_entity": self.limit_entity,  # v2: put back if it changes
+            "tracker": self.tracker,  # still required when restoring a removed limit
             "timer": self.timer.dump(),
             "sessions": self.sessions.dump(),
         }
 
     async def apply(self, ts: float, context: Context | None) -> None:
         """Carry out the last command, and try again if the car did not react."""
+        if not self.location_ok:
+            self.tries = self.stopping = 0
+            self.problem = None
+            return
         command = self.command
         charging = self.state.charging
         if command.on is None:
@@ -394,6 +426,8 @@ class Car:
                 if start and self.tries > 1 and data.get(CONF_WAKE):
                     await switch(hass, data[CONF_WAKE], True, context)
                 await self._set_amps(command.amps, context)
+                if not self.location_ok:
+                    return
                 if data.get(CONF_START):
                     await run_actions(
                         hass,
@@ -401,6 +435,7 @@ class Car:
                         f"HECS start {self.name}",
                         variables,
                         context,
+                        tracker=self.tracker,
                     )
                 elif start and data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], True, context)
@@ -412,6 +447,7 @@ class Car:
                         f"HECS stop {self.name}",
                         variables,
                         context,
+                        tracker=self.tracker,
                     )
                 elif data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], False, context)
@@ -424,7 +460,7 @@ class Car:
 
     async def _set_amps(self, amps: int, context: Context | None) -> None:
         entity_id = self.data.get(CONF_CURRENT)
-        if not entity_id:
+        if not entity_id or not self.location_ok:
             return
         state = self.hass.states.get(entity_id)
         if state is None:

@@ -368,6 +368,9 @@
       },
       "grid_charging": {
         "default": "mdi:transmission-tower-export"
+      },
+      "protect_peak": {
+        "default": "mdi:battery-clock-outline"
       }
     },
     "time": {

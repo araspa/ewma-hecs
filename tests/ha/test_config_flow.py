@@ -417,6 +417,7 @@ async def test_plan_from_a_bill(
         "plan_name": "Home plan",
         "base_rate": pytest.approx(31.5),
         "export_rate": pytest.approx(4),
+        "no_export_credit": False,
         "supply": pytest.approx(110.2),
     }
     await walk.answer("plan_rates")
@@ -462,6 +463,42 @@ async def test_ready_made_plan(hass: HomeAssistant, place: str) -> None:
     rates = [w["rate"] for w in windows]
     assert rates == [0.08852, 0.553253, 0.199172, 0.1]  # privacy: ok
     assert windows[-1]["direction"] == "export"
+
+
+@pytest.mark.parametrize("unit", ["small", "whole"])
+async def test_no_export_credit_keeps_template_imports(
+    hass: HomeAssistant, place: str, unit: str
+) -> None:
+    """Removing buyback must preserve the full buying and daily charge precision."""
+    template = config_flow.TEMPLATES["synergy_ev"].options()
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="synergy_ev", price_unit=unit)
+    assert walk.offered()["no_export_credit"] is False
+    await walk.answer("plan_rates", no_export_credit=True)
+    imports = [w for w in template["windows"] if w["direction"] == "import"]
+    await _bare_windows(walk, len(imports))
+    await walk.answer("house")
+    await walk.answer("alerts")
+    assert walk.done["plan"] == {
+        **template,
+        "price_unit": unit,
+        "export_rate": 0.0,
+        "windows": imports,
+    }
+
+
+async def test_no_export_credit_custom_period(hass: HomeAssistant, place: str) -> None:
+    """Starting from a blank plan must still ask for a buying period."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="own", price_unit="small")
+    await walk.answer(
+        "plan_rates", base_rate=30, export_rate=0.3, no_export_credit=True
+    )
+    await walk.answer("plan_window", name="Night", rate=12, start="01:00", end="06:00")
+    await walk.answer("house")
+    await walk.answer("alerts")
+    assert walk.done["plan"]["export_rate"] == 0
+    assert walk.done["plan"]["windows"][0]["direction"] == "import"
 
 
 async def test_price_mistakes(hass: HomeAssistant, place: str) -> None:
@@ -538,6 +575,7 @@ async def test_live_plan_needs_a_normal_price(hass: HomeAssistant, place: str) -
     hass.states.async_set("sensor.price", "0.28", {"unit_of_measurement": "AUD/kWh"})
     walk = await to_plan(hass)
     await walk.answer("plan", template="live", price_unit="small")
+    assert "no_export_credit" not in walk.result["data_schema"].schema
     await walk.answer("plan_live", live_import="sensor.price")
     assert walk.errors == {"base_rate": "price_needed"}
 
@@ -1099,6 +1137,38 @@ async def test_settings_keep_a_period_left_alone(
     assert (saved["days"], saved["direction"]) == ("weekdays", "export")
 
 
+async def test_settings_no_export_credit_after_edits(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    """Only buying periods remain available when editing or adding hours."""
+    night, peak = TOU["windows"]
+    sold = {**peak, "name": "Buyback", "direction": "export"}
+    plan = {**TOU, "windows": [sold, night, {**sold, "days": "weekends"}, peak]}
+    hass.config_entries.async_update_entry(entry, options={**BASE, "plan": plan})
+    walk = await (await settings(hass, entry)).choose("init", "plan")
+    await walk.answer("plan")
+    assert walk.offered()["no_export_credit"] is False
+    await walk.answer("plan_rates", base_rate=0.3, no_export_credit=True)
+    assert walk.errors == {"base_rate": "price_too_small"}
+    assert walk.offered()["no_export_credit"] is True
+    assert walk.offered()["export_rate"] == 5
+    await walk.answer("plan_rates", base_rate=30)
+    assert walk.offered()["name"] == night["name"]
+    await walk.answer("plan_window", rate=9)
+    assert walk.offered()["name"] == peak["name"]
+    await walk.answer("plan_window", another=True)
+    assert walk.result["data_schema"].schema["direction"].config["options"] == [
+        "import"
+    ]
+    await walk.answer("plan_window", name="Noon", start="12:00", end="13:00", rate=0)
+    saved = entry.options["plan"]
+    assert saved["export_rate"] == 0
+    assert saved["windows"][:2] == [{**night, "rate": 0.09}, peak]
+    assert [w["direction"] for w in saved["windows"]] == ["import"] * 3
+    assert saved["windows"][2]["rate"] == 0
+    assert plan["windows"][0] == sold
+
+
 # ------------------------------------------- cars, loads, appliances, plans
 
 
@@ -1211,6 +1281,25 @@ async def test_add_plan_to_compare(
     await walk.answer("plan_window")
     assert walk.result["type"] is FlowResultType.CREATE_ENTRY
     assert walk.result["title"] == "Synergy Home Plan (A1)"
+    assert walk.result["data"]["export_rate"] == 0.0225
+    assert walk.result["data"]["windows"][0]["direction"] == "export"
+
+
+@pytest.mark.parametrize("template", ["flat", "synergy_a1"])
+async def test_no_export_credit_comparison_plan(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry, template: str
+) -> None:
+    """A plan without buying periods finishes without asking for an empty period."""
+    walk = await part(hass, entry, "plan")
+    await walk.answer("plan", template=template, price_unit="small")
+    assert walk.offered()["no_export_credit"] is False
+    await walk.answer("plan_rates", base_rate=32, export_rate=5, no_export_credit=True)
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    saved = walk.result["data"]
+    assert saved["plan_type"] == "flat"
+    assert saved["export_rate"] == 0
+    assert saved["windows"] == []
+    assert entry.options["plan"] == TOU
 
 
 # ------------------------------------------------------------------ the words

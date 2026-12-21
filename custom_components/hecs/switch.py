@@ -37,6 +37,13 @@ SWITCHES: tuple[HecsSwitch, ...] = (
         ),
     ),
     HecsSwitch(
+        key="protect_peak",
+        field="protect_peak",
+        when=lambda h: (
+            h.has_battery and (h.inverter.preset is None or h.inverter.can(CHARGE))
+        ),
+    ),
+    HecsSwitch(
         key="battery_export",
         field="allow_export",
         when=lambda h: h.has_battery and h.inverter.can(EXPORT),

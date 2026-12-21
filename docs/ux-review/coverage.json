@@ -1798,6 +1798,17 @@
    "notes": "Read live from the demo house; see entities.md."
   },
   {
+   "id": "entity:switch.protect_peak",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_peak_protection.py::test_peak_protection_is_opt_in",
+    "docs/ux-review/entities.md"
+   ],
+   "notes": "Home Assistant fixture checks opt-in, time, persistence, grid permission and Watch only."
+  },
+  {
    "id": "entity:time.ready_by",
    "kind": "entity",
    "source": "translations/en.json entity.time",
@@ -2695,6 +2706,18 @@
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:energy-model",
+   "kind": "doc",
+   "source": "docs/energy-model.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/test_docs.py::test_links_between_the_guides_work",
+    "tests/core/test_peak.py::test_quantile_uses_stored_kwh_and_net_value_after_wear"
+   ],
+   "notes": "Reviewed units, gate conditions, model assumptions, comparison sources and limits on savings claims."
   },
   {
    "id": "doc:faq",

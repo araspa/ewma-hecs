@@ -228,6 +228,7 @@ PROBE_WITHIN_S = 60
 
 CURRENT_PLAN = "current"
 BILL_PLAN = "bill"
+NO_EXPORT_CREDIT = "no_export_credit"
 _PRICE = sel.NumberSelector(sel.NumberSelectorConfig(min=-10, max=1000, step="any"))
 BILL_STRUCTURE = vol.Schema(
     {
@@ -387,6 +388,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
 
     plan: dict[str, Any]
     _unit = UNIT_SMALL
+    _no_export_credit = False
     _drafts: list[dict[str, Any]]
     _kept: list[dict[str, Any]]
 
@@ -442,7 +444,10 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """A stored price in the unit the person types in."""
         if rate is None:
             return None
-        return round(float(rate) * (100 if self._unit == UNIT_SMALL else 1), 4)
+        # An edit to buyback terms must round-trip fixed import prices and
+        # daily charges at the same precision as _stored, even in whole units.
+        digits = 4 if self.plan.get(CONF_PLAN_TYPE) == PLAN_LIVE else 7
+        return round(float(rate) * (100 if self._unit == UNIT_SMALL else 1), digits)
 
     def _stored(self, rate: Any) -> float:
         return round(float(rate or 0) / (100 if self._unit == UNIT_SMALL else 1), 7)
@@ -640,8 +645,14 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """Prices that apply outside any special period."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            self._no_export_credit = user_input.get(NO_EXPORT_CREDIT, False)
+            rates = (
+                {**user_input, CONF_EXPORT_RATE: 0.0}
+                if self._no_export_credit
+                else user_input
+            )
             for key in (CONF_BASE_RATE, CONF_EXPORT_RATE):
-                if problem := self._check_rate(user_input.get(key)):
+                if problem := self._check_rate(rates.get(key)):
                     errors[key] = problem
             if user_input.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
@@ -653,10 +664,14 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 self.plan[CONF_PLAN_NAME] = user_input[CONF_PLAN_NAME]
                 self._notes = ()  # v2 Y2
                 for key in (CONF_BASE_RATE, CONF_EXPORT_RATE, CONF_SUPPLY):
-                    self.plan[key] = self._stored(user_input.get(key))
-                self._drafts = list(self.plan.get(CONF_WINDOWS) or ())
+                    self.plan[key] = self._stored(rates.get(key))
+                drafts = list(self.plan.get(CONF_WINDOWS) or ())
+                self._drafts = self._applicable_periods(drafts)
+                # A blank custom plan needs its first period. A template whose
+                # only periods were for selling becomes a flat plan instead.
+                needs_period = not drafts and self.plan.get(CONF_PLAN_TYPE) == PLAN_TOU
                 self._kept = []
-                if self._drafts or self.plan.get(CONF_PLAN_TYPE) == PLAN_TOU:
+                if self._drafts or needs_period:
                     return await self.async_step_plan_window()
                 return await self._finish_windows()
         money = _number(-1000, 100000)
@@ -665,6 +680,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 vol.Required(CONF_PLAN_NAME): TEXT,
                 vol.Optional(CONF_BASE_RATE): money,
                 vol.Optional(CONF_EXPORT_RATE): money,
+                vol.Optional(NO_EXPORT_CREDIT, default=False): YES,
                 vol.Optional(CONF_SUPPLY): money,
                 **self._demand_fields(),  # v2 X2
             }
@@ -729,7 +745,10 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             ),
             vol.Required(
                 "direction", default=draft.get("direction") or "import"
-            ): _choice(["import", "export"], "direction"),
+            ): _choice(
+                ["import"] if self._no_export_credit else ["import", "export"],
+                "direction",
+            ),
             vol.Optional("months"): _choice(
                 [str(m) for m in range(1, 13)], "months", multiple=True
             ),
@@ -768,7 +787,18 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         )
         return "\n".join(["So far:", *rows]) + "\n\n"
 
+    def _applicable_periods(
+        self, periods: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Enforce the choice on both the initial drafts and the final edits."""
+        if self._no_export_credit:
+            return [w for w in periods if w.get("direction") != "export"]
+        return periods
+
     async def _finish_windows(self) -> Any:
+        self._kept = self._applicable_periods(self._kept)
+        if self._no_export_credit:
+            self.plan.pop(CONF_LIVE_EXPORT, None)
         self.plan[CONF_WINDOWS] = self._kept
         if self._kept:
             self.plan[CONF_PLAN_TYPE] = PLAN_TOU

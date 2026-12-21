@@ -130,6 +130,16 @@ def test_unknown_is_not_no():
     assert CarController(CAR).decide(ev.NOW, car, site(0), 0).on
 
 
+@pytest.mark.parametrize("home", [False, None])
+@pytest.mark.parametrize("mode", [ev.OFF, ev.NOW])
+def test_tracked_car_requires_home_even_for_a_stop(home, mode):
+    controller = CarController(CAR, ours=True)
+    car = CarState(True, True, kw=7, home=home, tracked=True)
+    assert controller.decide(mode, car, site(30), 9).on is None
+    assert not controller.ours
+    assert car.home_kw == 0
+
+
 def test_stops_at_target():
     controller = CarController(CAR)
     _, _ = drive(controller, ev.NOW, lambda ts: 0, 60)

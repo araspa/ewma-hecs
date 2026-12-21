@@ -37,6 +37,15 @@ The same choice is there when you add a plan to compare, and under **Configure**
 
 ## Templates
 
+On **Your prices**, select **I receive no credit for exported power** if your provider pays
+nothing for exports. HECS sets the feed-in price to zero and removes all selling periods
+from that plan. You can still review, change and add buying periods. To update an existing
+plan, open **Configure**, choose **Power plan and prices**, then **The plan I have now**.
+
+The box starts unchecked. Saving a plan with the box checked stores the zero price and
+removes the selling periods. If you receive credit only at certain hours, leave it
+unchecked, enter zero for the normal feed-in price and keep those selling periods.
+
 ### Anywhere
 
 | Template | What it fills in |
@@ -73,9 +82,9 @@ Prices in cents per kWh, including GST, from a real bill.
 | **Home Plan (A1)** | | | | 33.2621 all day | 119.2419 |
 
 All three templates start with a buyback price of 10 cents from 15:00 to 21:00 and 2.25 cents
-at other times. Check your buyback agreement before saving. If you receive no export credit,
-set the feed-in price to zero **and** remove the *Evening buyback* period. For a different
-agreement, enter the feed-in price and export periods that apply to you.
+at other times. Check your buyback agreement before saving. Selecting **I receive no credit
+for exported power** also removes the *Evening buyback* period. For a different agreement,
+enter the feed-in price and export periods that apply to you.
 
 ### Other Australian states: free midday power
 
