@@ -188,6 +188,18 @@ def test_part_sun_stops_when_the_sun_falls_under_the_share():
     assert any(c.reason == "Stopped: not enough spare sun" for _ts, c in log)
 
 
+def test_a_solar_dip_is_reported_while_charging_waits_to_pause():
+    controller = CarController(CAR)
+    _log, car = follow(controller, ev.SOLAR, lambda ts: 3.0, 600)
+    assert car.charging
+    log, car = follow(controller, ev.SOLAR, lambda ts: 0.0, 120, 600, car=car)
+    assert car.charging
+    assert any(command.on and command.reason == ev.LOW_SUN for _, command in log)
+    assert all(command.reason != "Charging on spare sun" for _, command in log)
+    log, _car = follow(controller, ev.SOLAR, lambda ts: 3.0, 120, 720, car=car)
+    assert log[-1][1].reason == "Charging on spare sun"
+
+
 def test_part_sun_with_plenty_of_sun_says_so_plainly():
     controller = CarController(CAR)
     log, _car = follow(controller, ev.SOLAR, lambda ts: 3.0, 600, sun_share=0.5)

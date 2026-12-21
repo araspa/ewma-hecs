@@ -541,7 +541,7 @@ def _stored_value(table: Sequence[float], energy: float, size: float) -> float:
 
 
 def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
-    """One plain sentence for what the battery is doing now."""
+    """Describe the planned interval separately from the metered power flows."""
     first = plan.slots[0]
     dearest = max(plan.slots, key=lambda s: s.buy)
     if first.action == CHARGE:
@@ -567,29 +567,33 @@ def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
     demand = first.load + first.flex
     if first.charge_kw > 0:
         if demand == 0:
-            return "Solar is filling the battery"
-        return "Solar is running the house and filling the battery"
+            return "The plan expects solar to fill the battery"
+        return "The plan expects solar to supply the house and charge the battery"
     if first.grid_out > 0:
-        return "Spare solar is going to the grid"
+        return "The plan expects spare solar to go to the grid"
     if first.lost > 0:
-        return "The export limit is cutting back spare solar"
+        return "The plan expects the export limit to curtail spare solar"
     if demand == 0:
-        return "The house needs no power right now"
+        return "The plan expects no household demand in this interval"
     if first.grid_in > 0:
         if demand - first.pv - first.grid_in > 1e-6:
             if first.pv > 0:
-                return "Solar, battery and grid are running the house"
-            return "The battery and grid are running the house"
+                return (
+                    "The plan expects solar, battery and grid power to supply the house"
+                )
+            return "The plan expects the battery and grid to supply the house"
         if first.pv > 0:
-            return "Solar and grid are running the house"
+            return "The plan expects solar and grid power to supply the house"
         if first.soc <= max(limits.reserve_soc, min_soc):
-            return "The battery is at its reserve, so the grid is running the house"
-        return "The grid is running the house"
+            return (
+                "The plan expects the grid to supply the house at the battery reserve"
+            )
+        return "The plan expects the grid to supply the house"
     if first.pv >= demand:
-        return "Solar is running the house"
+        return "The plan expects solar to supply the house"
     if first.pv < demand * 0.05:
-        return "The battery is running the house"
-    return "Solar and battery are running the house"
+        return "The plan expects the battery to supply the house"
+    return "The plan expects solar and battery power to supply the house"
 
 
 @dataclass(frozen=True)

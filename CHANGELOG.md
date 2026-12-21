@@ -21,6 +21,11 @@ copy of the Energy page and control card to see the new sections.
   observations do not start or stop heating or cooling.
 - Compare tariffs on complete calendar days. Preserve verified live-price
   coverage across restarts. Display measured power separately from advice.
+- Plan charts use larger labels on phones and preserve every plotted interval.
+  The self-use explanation identifies projected flows. A charging car reports
+  the solar shortfall during the delay before an automatic pause.
+  Filtered smoke tests verify that the control switch stays off during the
+  initial observation. Unknown scenario names can no longer pass an empty run.
 - Watch only hides immediate controls. Existing manual choices, inverter limits,
   storm protection and charge permissions still apply. For mobile EVs configure
   a location sensor. Confirm actual export eligibility before entering a credit.

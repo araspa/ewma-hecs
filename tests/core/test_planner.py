@@ -139,11 +139,20 @@ def test_the_sentence_leaves_the_sun_out_at_night():
         ]
 
     night = plan_battery(flat(0.0), 50, SPEC, Limits())
-    assert night.reason == "The battery is running the house"
+    assert night.reason == "The plan expects the battery to supply the house"
     dusk = plan_battery(flat(0.2), 50, SPEC, Limits())
-    assert dusk.reason == "Solar and battery are running the house"
+    assert dusk.reason == "The plan expects solar and battery power to supply the house"
     empty = plan_battery(flat(0.0), 0, SPEC, Limits())
-    assert empty.reason.startswith("The battery is at its reserve")
+    assert (
+        empty.reason
+        == "The plan expects the grid to supply the house at the battery reserve"
+    )
+    surplus = plan_battery(flat(2.0), 50, SPEC, Limits())
+    assert surplus.slots[0].charge_kw > 0
+    assert (
+        surplus.reason
+        == "The plan expects solar to supply the house and charge the battery"
+    )
 
 
 def test_the_sentence_matches_the_actual_power_flows():

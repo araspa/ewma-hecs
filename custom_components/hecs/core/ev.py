@@ -37,7 +37,8 @@ CHEAP_WORD = "Charging on cheap power"
 BOOKED_WORD = "Charging in its booked cheap time"
 # A car charging on bought power. The home battery must not run it.
 BOUGHT = (NOW_WORD, CHEAP_WORD, BOOKED_WORD)
-PART_SUN = "Charging on spare sun, with a little from the grid"
+PART_SUN = "Charging with partial solar cover. Grid power is allowed"
+LOW_SUN = "Spare solar is low. Charging will pause if the shortage continues"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
 
 # Who gets the spare sun. The home battery's place in the order has this name.
@@ -443,6 +444,8 @@ class CarController:
         )
         if command.on and fed > spare_kw:
             return replace(command, reason=FED)
+        if command.reason == LOW_SUN:
+            return command
         if command.on and not grid_ok and mode in (CHEAP, SMART):
             return replace(
                 command,
@@ -529,6 +532,8 @@ class CarController:
             new = max(min(want, now + STEP_UP), now - STEP_DOWN, least)
             if new != self.amps:
                 self.amps, self.changed_at = new, site.ts
+        if self.short_since is not None:
+            return CarCommand(True, self.amps or least, LOW_SUN)
         if spare_kw < full_kw - 0.15 and share < 1.0:
             return CarCommand(True, self.amps or least, PART_SUN)
         return CarCommand(True, self.amps or least, "Charging on spare sun")
@@ -556,7 +561,12 @@ class CarController:
         fits = max(min(self.spec.amps(spare_kw), ceiling), least)
         self.amps = fits if self.spec.adjustable else self.spec.max_amps
         self.changed_at, self.ours = site.ts, True
-        return CarCommand(True, self.amps, "Charging on spare sun")
+        reason = (
+            PART_SUN
+            if spare_kw < self.spec.kw(least) - 0.15
+            else "Charging on spare sun"
+        )
+        return CarCommand(True, self.amps, reason)
 
 
 def battery_feed(spare_kwh: float | None, running: bool) -> float:
