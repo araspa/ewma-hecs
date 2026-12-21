@@ -328,6 +328,9 @@
       "top_saving": {
         "default": "mdi:piggy-bank-outline"
       },
+      "test_run_saving": {
+        "default": "mdi:scale-balance"
+      },
       "replay_saving": {
         "default": "mdi:history"
       },

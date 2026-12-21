@@ -136,6 +136,7 @@ from .core.savings import (
     retimed_costs,
     row_rates,
 )
+from .core.shadow import Shadow
 from .core.solar import SolarModel
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
@@ -342,6 +343,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.own_error = Ewma(alpha=0.2, low=0.0, high=5.0)
         self.trim = Trim()
         self.hindsight: list[Hindsight] = []
+        # v2.1: the test run, HECS's own decisions played against the real days
+        self.shadow = Shadow()
         self.expect: dict[str, Any] = {}  # this morning's totals, judged at night
         self.review: dict[str, Any] = {}
         self.weak_strings: list[tuple[str, float]] = []
@@ -436,6 +439,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for item in (looks if isinstance(looks, list) else [])
             if (look := Hindsight.restore(item))
         ]
+        self.shadow = Shadow.restore(saved.get("shadow"))
         if isinstance(saved.get("expect"), dict):
             self.expect = saved["expect"]
         if isinstance(saved.get("review"), dict):
@@ -489,6 +493,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "morning": self.morning,
             "trim": self.trim.dump(),
             "hindsight": [look.dump() for look in self.hindsight],
+            "shadow": self.shadow.dump(),
             "expect": self.expect,
             "review": self.review,
             "lowest_soc": self.lowest_soc,
@@ -837,6 +842,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 await self._act(now, here, meters, data)
                 await self.guard.async_act(now, here, data)
                 await self.care.act(now, here)
+        self._shadow_decide(now, data)
         if now - self._bills_at >= PLAN_EVERY_S:
             self._bills_at = now
             self._money(here, data)
@@ -971,6 +977,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         closed = self.ledger.add(snap)
         self.insight.hours_closed(closed)  # v2 Y2
+        for row in closed:
+            self._shadow_hour(row)
         data.load_kw, data.base_kw = m.load, snap.base_load
         if self.has_battery and m.soc is not None:
             self.capacity.update(now, m.soc, m.batt_in or 0.0, m.batt_out or 0.0)
@@ -980,6 +988,42 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.lowest_soc = m.soc if low is None else min(low, m.soc)
             elif self.lowest_soc is not None:
                 self._close_night(now)
+
+    def _shadow_hour(self, row: HourRow) -> None:
+        """Play a finished hour in the test run. Never stops the house."""
+        if not self.has_battery:
+            return
+        try:
+            start = local(row.ts)
+            buy, sell = row_rates(row, self.tariff, local)
+            before = self.ledger.rows.get(row.ts - 3600)
+            soc = before.soc if before is not None else None
+            self.shadow.hour(
+                start.date().isoformat(),
+                start,
+                row,
+                buy,
+                sell,
+                soc,
+                self.battery_spec(),
+                self.limits(),
+            )
+        except Exception:
+            _LOGGER.exception("The test run could not follow an hour")
+
+    def _shadow_decide(self, now: float, data: Data) -> None:
+        """Keep what HECS would do now, while something else runs the battery."""
+        if not self.has_battery or self.control:
+            # HECS runs the battery itself, so the real days are its own.
+            if self.shadow.last_ts is not None:
+                self.shadow.pause()
+            return
+        if not data.ok:
+            # Blind, so this moment's decision is an old one: leave the time out.
+            self.shadow.last_ts = None
+            return
+        kw = data.plan.charge_kw if data.action == CHARGE else 0.0
+        self.shadow.decide(now, data.action, kw)
 
     def _close_night(self, now: float) -> None:
         lowest, self.lowest_soc = self.lowest_soc, None

@@ -2,6 +2,22 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.0
+
+A fair test run while HECS only watches, so you can see it beat your own set-up before you hand
+it the battery.
+
+- **Test run: HECS would have saved yesterday.** While something else runs the battery, HECS keeps
+  the decisions it makes every few seconds. Each hour it plays them against what really happened:
+  the real sun, use and prices, with a battery of its own that starts each midnight at your
+  battery's real level. Each morning the sensor shows what you paid yesterday, what HECS would
+  have paid, and the totals over the last 60 days. Unlike the replay it uses the forecast of the
+  time, so a day the forecast got wrong counts against HECS.
+- Both sides are priced from the same hours. At midnight the energy each side left in its battery
+  is counted at the cheapest price of the day, so a fuller battery is not counted as money lost.
+- A day with a restart, a gap in the meters, or **Control** on is left out of the test run.
+- The test run is on the **Money** card of the dashboard, shown once a day has been compared.
+
 ## 2.0.0
 
 HECS checks that it can steer your battery before it does, and plans with more of what a bill

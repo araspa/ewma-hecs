@@ -48,7 +48,7 @@ Add it as a second view the same way. You get a page called **Cars**:
 | **Plan** | What HECS is doing and why, any problem that needs you, one line on how yesterday went, and a picture of the day ahead |
 | **Now** | The mode, Control, what the battery is doing, the price now and when it changes, the house, spare sun, sun still to come, what is spare in the battery, when the battery runs low, sun lost to the selling limit today, and the highest half hour this month on a demand tariff |
 | **Where the power is going** | Sun to house, sun to battery, sun to grid, battery to house, battery to grid, grid to house and grid to battery, in kW. Only the flows carrying power right now are shown |
-| **Money** | Cost and savings today and this month, **Missed this month**: what perfect forecasts would still have saved, the demand charge this month, the value of a stored kWh, the top saving and what the plan would have saved |
+| **Money** | Cost and savings today and this month, **Missed this month**: what perfect forecasts would still have saved, the demand charge this month, the value of a stored kWh, the top saving, the test run (what HECS would have paid yesterday, next to what you paid) and what the plan would have saved |
 | **Choices** | Household, grid charging, export, reserves, the battery goal and its status, charge now and back to automatic |
 | **Safety** | Stepped aside, storm watch, selling stopped, the battery test and its buttons, the trial of control and its end, take control back, and send a test alert |
 | **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |

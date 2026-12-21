@@ -2123,6 +2123,35 @@
           }
         }
       },
+      "test_run_saving": {
+        "name": "Test run: HECS would have saved yesterday",
+        "state_attributes": {
+          "day": {
+            "name": "Day"
+          },
+          "paid": {
+            "name": "What you paid"
+          },
+          "hecs_would_have_paid": {
+            "name": "What HECS would have paid"
+          },
+          "days_compared": {
+            "name": "Days compared"
+          },
+          "paid_in_those_days": {
+            "name": "You paid in those days"
+          },
+          "hecs_in_those_days": {
+            "name": "HECS would have paid in those days"
+          },
+          "saved_in_those_days": {
+            "name": "HECS would have saved in those days"
+          },
+          "days_hecs_cheaper": {
+            "name": "Days HECS was cheaper"
+          }
+        }
+      },
       "replay_saving": {
         "name": "What the plan would have saved",
         "state_attributes": {

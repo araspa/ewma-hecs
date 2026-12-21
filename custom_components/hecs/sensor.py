@@ -31,6 +31,7 @@ from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
 from .core.hindsight import HECS_RAN, OTHERS_RAN, Hindsight, by_runner, totals
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .core.session import Session
+from .core.shadow import tally
 from .devices import Car
 from .energy import meter_sensors
 from .entity import HecsEntity, parts
@@ -306,6 +307,24 @@ def _always_on(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
 def _top_saving(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     """The few changes worth the most, with the money written in."""
     return {"insights": hub.insight.listed(), "days": hub.insight.days}
+
+
+def _test_run(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    """The test run: HECS's own decisions against the days as really run."""
+    days = hub.shadow.days
+    if not days:
+        return {}
+    last, total = days[-1], tally(days)
+    return {
+        "day": last.day,
+        "paid": round(last.paid, 2),
+        "hecs_would_have_paid": round(last.hecs, 2),
+        "days_compared": total.days,
+        "paid_in_those_days": total.paid,
+        "hecs_in_those_days": total.hecs,
+        "saved_in_those_days": round(total.saved, 2),
+        "days_hecs_cheaper": total.hecs_cheaper,
+    }
 
 
 def _replay(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
@@ -630,6 +649,15 @@ SENSORS: tuple[HecsSensor, ...] = (
         key="top_saving",
         value=lambda h, _d: (top := h.insight.top()) and top[:255],
         attrs=_top_saving,
+    ),
+    HecsSensor(
+        key="test_run_saving",
+        native_unit_of_measurement=MONEY,
+        value=lambda h, _d: (
+            round(h.shadow.days[-1].saved, 2) if h.shadow.days else None
+        ),
+        attrs=_test_run,
+        when=_battery,
     ),
     HecsSensor(
         key="replay_saving",

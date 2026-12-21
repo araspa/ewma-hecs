@@ -96,6 +96,9 @@ Picture the first week after you turn on Control. You open Home Assistant over b
 
 And on the very first day, before it controls anything, a house with a battery gets a replay:
 HECS runs your last weeks of meter history through its plan and shows what it could have saved.
+Then, while it only watches, it keeps a **test run**: every hour it plays the decisions it made at
+the time, with the forecast of the time, against what really happened, and shows each day what it
+would have paid next to what you paid. You switch over when the numbers say so, not before.
 
 ## Is it for me?
 
@@ -347,6 +350,9 @@ Every car gets one of five modes. You pick it on the car's tile, or for every ca
 - **What a stored kWh is worth right now**, worked out from the plan ahead.
 - **Replay last month on day one.** With a home battery, see what the plan could have saved on
   your own history.
+- **A fair test run before you hand over.** In **Watch only**, HECS plays its own live decisions
+  against each real day and shows what it would have paid next to what you paid. No hindsight:
+  a day the forecast got wrong counts against it.
 - **Cost today and this month**, what the solar and battery saved, and how far you were from a
   perfect month. "Would another plan be cheaper?" answered from your own history.
 - **A dashboard, a Cars page and a control card built for you**, using only the cards Home
@@ -373,7 +379,11 @@ I would rather you read this here than find it out later.
   the published plan data. It is for Australia only. Demand charges, controlled load,
   discounts and fees in a published plan are not carried over; the form tells you which.
 - **The replay is an upper bound.** It knows the weather and the use that really happened. Real
-  forecasts are never perfect, so real savings will be lower.
+  forecasts are never perfect, so real savings will be lower. The test run has no such head
+  start, so trust it over the replay.
+- **The test run follows a battery model, not your battery.** It uses the battery size, power
+  limits and losses HECS has for your battery. A day with a restart or a gap in the meters is
+  left out.
 - **Stopping exports on negative prices needs a writable export limit.** Your inverter must have
   an export limit setting that Home Assistant can change. Without one, HECS cannot stop the
   selling.
