@@ -9,3 +9,5 @@ gazetteer-matcher==1.1.0
 hassil==3.12.1
 home-assistant-intents==2026.10.6
 PyTurboJPEG==1.8.3
+# habluetooth 10 removed recover_adapter, which the test plugin patches.
+habluetooth==9.0.0
