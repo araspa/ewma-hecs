@@ -97,7 +97,7 @@ def test_invalid_step_sizes_are_not_forecasts(time):
         {"p": [nan, 0, 0, 1]},
         {"p": [0.001, 0, 0, inf]},
         {"p": [0.001, 0.04, 0.04, 0.1]},  # indefinite matrix
-        {"p": [0.001, 0.001, 0, 0.1]},  # asymmetric
+        {"p": [1e-3, 1e-3, 0, 0.1]},  # asymmetric
         {"p": [-0.001, 0, 0, 0.1]},
         {"p": [1e300, 0, 0, 1]},
         {"n": -1},
