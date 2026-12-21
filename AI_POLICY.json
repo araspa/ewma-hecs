@@ -1,0 +1,26 @@
+{
+  "project": "EWMA + HECS",
+  "repository": "https://github.com/araspa/ewma-hecs",
+  "policy": "https://github.com/araspa/ewma-hecs/blob/main/AI_POLICY.md",
+  "license_offer": {
+    "spdx_id": "PolyForm-Noncommercial-1.0.0",
+    "url": "https://polyformproject.org/licenses/noncommercial/1.0.0",
+    "from_version": "1.0.0",
+    "scope": "Only rights the HECS author can grant",
+    "notice": "https://github.com/araspa/ewma-hecs/blob/main/NOTICE",
+    "sole_current_public_license": true,
+    "earlier_public_offers_on_other_terms": "Withdrawn and prior permissions revoked to the extent permitted by law"
+  },
+  "author_request": {
+    "binding_license_term": false,
+    "prior_written_permission_requested_for": [
+      "training",
+      "fine-tuning",
+      "evaluation",
+      "dataset-inclusion",
+      "cross-project-code-generation",
+      "cross-project-code-reuse"
+    ],
+    "contact": "https://github.com/araspa/ewma-hecs/issues/new?title=HECS%20permission%20request"
+  }
+}

@@ -17,7 +17,9 @@ def notes(version: str) -> str:
     """The changelog section for one version."""
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     match = re.search(
-        rf"^## \[?{re.escape(version)}\]?[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S
+        rf"^## \[?{re.escape(version)}\]?(?=[ \t\n])[^\n]*\n(.*?)(?=^## |\Z)",
+        text,
+        re.M | re.S,
     )
     return match.group(1).strip() if match else ""
 
@@ -34,6 +36,9 @@ def main(tag: str) -> int:
     if not text:
         print(f"CHANGELOG.md has no section for {version}")
         return 1
+    footer = (ROOT / ".github/release-licence.md").read_text(encoding="utf-8").strip()
+    if not text.endswith(footer):
+        text = f"{text}\n\n{footer}"
     (ROOT / "release-notes.md").write_text(text + "\n", encoding="utf-8")
     target = ROOT / json.loads((ROOT / "hacs.json").read_text())["filename"]
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:

@@ -221,7 +221,9 @@ really charges.
 
 ### Licence
 
-- From 2.0.0 HECS is under the PolyForm Noncommercial 1.0.0 licence: free for homes and personal use; companies and paid use need permission. Versions up to 1.5.0 stay MIT. See NOTICE and AI_POLICY.md.
+- Release packages include the PolyForm Noncommercial License 1.0.0 and
+  required attribution. See the current [NOTICE](NOTICE) and [AI policy](AI_POLICY.md)
+  for all versions from v1.0.0 onward.
 
 ## 1.5.0
 

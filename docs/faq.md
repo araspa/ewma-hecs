@@ -44,7 +44,11 @@ Only for the forecast, and for **Find my plan** if you use it. Without it, HECS 
 forecast for a while. It sends nothing about you anywhere. See [privacy](privacy.md).
 
 **What does it cost?**
-Nothing for your own home. It is free for noncommercial use under the PolyForm Noncommercial licence. Companies and paid use need permission first. See [NOTICE](../NOTICE).
+Nothing for personal use at home. [PolyForm Noncommercial 1.0.0](../LICENSE)
+is the only public licence the author now offers for their work from v1.0.0
+onward. For a paid installation or other commercial use outside the licence,
+ask for written permission first. See [NOTICE](../NOTICE) and the
+[AI policy](../AI_POLICY.md).
 
 ## How it thinks
 

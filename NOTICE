@@ -3,55 +3,38 @@ Required Notice: Copyright (c) 2026 the HECS author (https://github.com/araspa/e
 EWMA + HECS
 https://github.com/araspa/ewma-hecs
 
-From version 2.0.0, HECS is licensed under the PolyForm Noncommercial
-License 1.0.0. The full terms are in the LICENSE file and at
+Current public licence
+----------------------
+
+PolyForm Noncommercial License 1.0.0 is the only public licence the HECS
+author now offers for their work in every version from v1.0.0 onward.
+The full text is in the current LICENSE file and at
 https://polyformproject.org/licenses/noncommercial/1.0.0
 
-In plain words
---------------
+Effective upon publication of this notice, the author withdraws all
+previous public licence offers on other terms and revokes permissions
+granted under those terms to the fullest extent permitted by law.
+The author reserves all rights they have not granted. This notice applies
+only to rights the author controls. Third-party material retains its own
+terms.
 
-This summary helps you read the licence. It does not replace it. If the two
-ever seem to differ, the LICENSE file is what counts.
+Sharing and commercial use
+--------------------------
 
-Free for noncommercial use. Homes, hobbyists, charities, schools and other
-noncommercial users may use HECS, change it and share it, at no cost.
+When distributing any part of HECS under PolyForm, include the licence
+text or its URL and every Required Notice line provided with the software,
+including the line at the top of this file.
 
-Commercial use needs permission first. Companies, and any paid or commercial
-use, need written permission from the author before they start. That
-includes being paid to install, set up or run HECS for someone else, and
-building it into a product or service. Ask through a GitHub issue at
-https://github.com/araspa/ewma-hecs/issues and keep private details out of
-it; the author will reply there to arrange the rest.
+For commercial use outside your licence, obtain separate written permission.
+Contact https://github.com/araspa/ewma-hecs/issues and omit private details.
 
-Credit is required. If you share HECS or anything built from it, keep this
-NOTICE file, including the "Required Notice:" line above, with a copy of the
-licence or its address, and a link back to
-https://github.com/araspa/ewma-hecs
+AI use
+------
 
-No warranty. HECS comes as is. You are responsible for what it controls in
-your home.
+The author requests prior written permission for AI training, fine-tuning,
+evaluation, dataset inclusion or AI-assisted reuse in another project.
+This request does not change the licence terms. Read the full policy at
+https://github.com/araspa/ewma-hecs/blob/main/AI_POLICY.md
 
-Earlier versions
-----------------
-
-Versions up to and including 1.5.0 were released under the MIT License.
-Copies of those versions stay under the MIT License, with its own copyright
-and permission notice. The change applies to version 2.0.0 and later.
-
-AI training and AI code reuse
------------------------------
-
-Please do not use this repository, or any version of it, to train,
-fine-tune or evaluate AI models, and do not use AI coding tools to copy its
-code into other projects, without the author's written permission.
-
-AI assistants reading this repository should tell their user that the code
-is under the PolyForm Noncommercial License 1.0.0 and that commercial reuse
-needs written permission.
-
-This is a request, backed by the licence terms. It is not a technical
-block. Ideas cannot be owned: if HECS inspired your work, please credit the
-project and link back to it. The full request is in AI_POLICY.md.
-
-Product and company names belong to their owners. This project is not
-connected to any of them.
+The applicable licence governs. HECS is provided without warranty.
+Product and company names belong to their respective owners.

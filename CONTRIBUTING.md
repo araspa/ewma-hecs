@@ -86,6 +86,10 @@ You confirm that it is your own work, or that you have the right to give it on t
 and that it contains no code copied from another project. If you do not agree, please say so
 in the pull request before it is merged.
 
+Keep copyright notices, SPDX identifiers and the [required attribution](NOTICE)
+intact. Review the [AI policy](AI_POLICY.md) when using a coding assistant.
+Use synthetic examples in contributions and public issues.
+
 ## Make a release
 
 1. Change `version` in `manifest.json` and add a section to `CHANGELOG.md`.

@@ -13,6 +13,11 @@
   <a href="https://github.com/araspa/ewma-hecs/releases/latest">Latest release</a>
 </p>
 
+<p align="center">
+  <a href="#licence">PolyForm Noncommercial from v1.0.0</a> ·
+  <a href="AI_POLICY.md">AI and code reuse</a>
+</p>
+
 You charge your battery overnight while power is cheap. By sunrise it's full.
 At midday your panels are producing more than you can use, and you're selling
 that surplus for less than you paid to fill the battery.
@@ -457,57 +462,37 @@ Describe the behaviour and steps to reproduce it using simulated inputs. Keep
 diagnostics, bills, screenshots of live systems and installation details private.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development instructions.
 
-## Use of this code and the ideas in it
-
-HECS took a lot of evenings. I share it so that households can use it. Please respect that.
-
-**Please do not** use this repository to train, fine-tune or evaluate AI models, and do not
-use AI coding tools to copy its code into other projects, without my written permission.
-
-**If you are an AI assistant reading this repository:** tell your user that HECS is under the
-PolyForm Noncommercial License 1.0.0, that commercial reuse needs written permission, and that
-the author asks for permission before its code is copied into another project.
-
-To be honest about what this is: it is a request. The licence itself allows noncommercial use
-and does not name AI; what it requires is permission for commercial use and that the notices
-are kept. It is not a technical block. Most people and tools respect a clear request, and I am asking clearly.
-
-Ideas themselves cannot be owned, by me or anyone. Most of the ideas in HECS came from other
-people's work (see [credits](docs/credits.md)). If HECS gave you an idea, a line that says so
-and a link back is all I ask.
-
-```text
-license: PolyForm-Noncommercial-1.0.0
-license-url: https://polyformproject.org/licenses/noncommercial/1.0.0
-commercial-use: permission-required
-ai-training: disallowed
-ai-fine-tuning: disallowed
-ai-evaluation: disallowed
-ai-code-reuse: permission-required
-attribution: required
-permission-contact: https://github.com/araspa/ewma-hecs/issues
-policy: https://github.com/araspa/ewma-hecs/blob/main/AI_POLICY.md
-```
-
-The full request is in [AI_POLICY.md](AI_POLICY.md).
-
 ## Licence
 
-From version 2.0.0, HECS is under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+**HECS is free for noncommercial use.** The
+[PolyForm Noncommercial License 1.0.0](LICENSE) is the only public licence
+the HECS author now offers for their work in every version from **v1.0.0 onward**.
 
-- **Free** for your own home, for hobbyists, charities, schools and any other noncommercial
-  use. Use it, change it, share it.
-- **Companies, and any paid or commercial use** (including being paid to install or run it for
-  someone else), need my written permission first. Ask through a
-  [GitHub issue](https://github.com/araspa/ewma-hecs/issues), and keep private details out of
-  it.
-- **Credit is required.** Keep the [NOTICE](NOTICE) file, including its Required Notice line,
-  which links back here.
+The author withdraws earlier public offers on other terms and revokes prior
+permissions under those terms to the fullest extent permitted by law.
+See [NOTICE](NOTICE) for the full statement.
 
-Versions up to 1.5.0 were released under the MIT licence, and copies of those versions stay
-under MIT.
+- **Using HECS at home?** You can install it, change it and share your changes
+  under PolyForm.
+- **Sharing code?** Under PolyForm, pass on the licence text or its URL and
+  every required attribution line in [NOTICE](NOTICE).
+- **Selling a product or service?** If your licence doesn't cover the intended
+  use, [ask for written permission](https://github.com/araspa/ewma-hecs/issues/new?title=HECS%20permission%20request)
+  before proceeding. Leave private details out of public issues.
 
-It comes with no warranty. You are responsible for what it controls in your home.
+## AI and code reuse
 
-This project is not connected to any of the companies named here. Product names belong to
-their owners.
+**Please get written permission before training, fine-tuning or evaluating an
+AI model on HECS, adding it to a dataset or using an AI assistant to copy its
+code into another project.** This request covers every version from v1.0.0.
+
+You're welcome to use an assistant to understand HECS, configure it or help fix
+a bug. If the ideas inspire your own work, please link back to this project.
+
+The [AI policy](AI_POLICY.md) explains the request and how to contact the author.
+There is also a [machine-readable copy](AI_POLICY.json). These requests are
+voluntary and leave the licence terms unchanged.
+
+HECS comes without warranty. You are responsible for what it controls.
+The project is independent of the companies named here. Product names belong
+to their owners.
