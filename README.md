@@ -2,104 +2,92 @@
   <img src="docs/images/logo.svg" alt="EWMA + HECS" width="420">
 </p>
 
-<h3 align="center">Your solar, battery and car, run at the cheapest times. Inside your own Home Assistant.</h3>
+<h1 align="center">Are you getting the most from your solar and battery?</h1>
 
 <p align="center">
-  <a href="#install-in-three-steps">Install</a> ·
-  <a href="docs/wizard.md">Set-up guide</a> ·
-  <a href="docs/inverters.md">Inverters</a> ·
-  <a href="docs/chargers.md">Cars and chargers</a> ·
-  <a href="docs/power-plans.md">Power plans</a> ·
-  <a href="docs/energy-model.md">Energy model and validation</a> &middot;
-  <a href="docs/safety.md">Safety</a> ·
-  <a href="docs/troubleshooting.md">Help</a>
+  <strong>EWMA + HECS V2 for Home Assistant</strong><br>
+  <a href="#install-in-three-steps">Install HECS</a> ·
+  <a href="#compare-before-handing-over-control">Try Watch only</a> ·
+  <a href="#what-works-with-it">Check compatibility</a> ·
+  <a href="#documentation">Guides</a> ·
+  <a href="https://github.com/araspa/ewma-hecs/releases/latest">Latest release</a>
 </p>
+
+You charge your battery overnight while power is cheap. By sunrise it's full.
+At midday your panels are producing more than you can use, and you're selling
+that surplus for less than you paid to fill the battery.
+
+Tomorrow could be cloudy. That same overnight charge could help you avoid
+buying power at the evening peak.
+
+**How much should you buy tonight?**
+
+HECS looks at your electricity prices, solar forecast and daily routines. Every
+five minutes it updates a plan for the next 36 hours, coordinating your battery,
+EV charging, hot water, pool pump and air conditioning. You choose what gets
+priority. The dashboard explains each decision in plain English.
 
 ## Compare before handing over control
 
-Version 2.1.3 adds a [five-minute comparison](docs/field-comparison.md) while
-HECS watches your existing setup. Check coverage, battery energy left over
-and meter discrepancies before drawing conclusions. The new [battery calibration](docs/battery-calibration.md)
-and [room forecasts](docs/room-forecasts.md) show how much evidence is available.
-Peak protection starts off. Generate a fresh copy of the dashboard to see the
-additional sections.
+**Already using an energy manager? Keep it running.**
 
-## What HECS does
+Choose **Watch only** during setup. HECS leaves control with your existing system
+and records the battery decisions it would make using the forecasts available at
+the time.
 
-Every five minutes HECS looks at your sun, your battery, your car, your power plan and the
-weather. Then it answers one question: **what is the cheapest way to run this house for the
-next day and a half?**
+Open **Metered vs modelled** on the HECS Energy dashboard. For each matched
+five-minute interval, HECS compares your measured energy cost with the estimated
+cost of its battery plan. It accounts for energy left in the battery and any
+wear cost you set.
 
-- It buys only the power the sun will not cover, in the cheapest hours.
-- It leaves room in the battery for the sun that is coming.
-- It sends spare sun to the car, the pool pump and the hot water before it sells any.
-- It tells you in one plain sentence what it is doing and why.
+**If your current setup comes out cheaper, you'll see that too.**
 
-It runs entirely inside your own Home Assistant. No HECS account, no subscription, no server.
-HECS does not send telemetry to the project.
+The comparison holds actual EV and appliance use fixed. It pauses on demand-charge
+plans. Check the matched hours and gaps before drawing conclusions. These are
+[simulated estimates](docs/field-comparison.md), and actual bill savings can vary.
 
-![The dashboard that HECS builds for you](docs/images/dashboard.png)
+**[Install HECS](#install-in-three-steps). Let it learn. Compare the results. Then decide.**
 
-## Why HECS, and what makes it different
+![HECS Energy dashboard with a battery plan, electricity prices and solar forecast](docs/images/dashboard.png)
 
-1. **One plan for the whole house.** The battery, every car, the pool pump, the hot water and
-   the air-con share one plan and one queue for the spare sun, in the order you choose. Most
-   set-ups run the battery in one place and the car in another, and the two fight over the
-   same sun.
-2. **It proves itself before it takes over.** It watches first. A self-test checks on your own
-   meters that the battery really holds and charges when asked. Then a 24-hour trial, then
-   control. If anything else starts steering the battery, it steps aside and tells you. If
-   you change the inverter or battery settings later, it asks for the test again.
-3. **Nothing to program.** Install from the Marketplace and answer the questions. It fills in
-   what it can from your Energy dashboard and builds its own dashboard, Cars page and control
-   card. No add-on, no separate server, no code.
-4. **It learns your house, and checks its own homework.** Seven days of use, not just workday
-   and weekend. How far to trust the sun forecast on your roof. How your battery slows near
-   full. Every night it replays the day with hindsight and tunes its own caution.
-5. **It protects the money you already have in the battery.** It never empties the home
-   battery into a car charging on cheap power. It stops selling when selling costs money. It
-   keeps a storm reserve when a warning goes up. It ignores a price feed that has gone stale.
-6. **Built for Australian power plans.** Find your plan from the published retailer data
-   without sending your postcode anywhere, demand charges, free midday power, Amber and
-   Bureau of Meteorology warnings. Custom tariffs are available in other regions.
-7. **It talks like a person.** One sentence on what it is doing and why, a short alert on
-   your phone when something needs you, and the three changes worth most to your house in
-   dollars.
-8. **Simulation tests.** Automated checks run Home Assistant with simulated equipment
-   and compare control strategies under the same conditions.
+## What makes HECS V2 different?
 
-### Tomorrow morning
+### One plan for the whole home
 
-Picture the first week after you turn on Control. You open Home Assistant over breakfast.
+If your battery and EV charger each try to use the same 3 kW of spare solar,
+you could end up buying power from the grid. HECS shares that power in the order
+you choose. Set a departure time for the car, keep a battery reserve for the
+evening and let flexible loads use the solar that's left.
 
-- One sentence tells you what the battery is doing and why.
-- The car is full enough for the day. Most of it came from the sun, and the **Last charge**
-  card shows how much came from the sun, the battery and the grid, and what a kWh in the car
-  really cost. The home battery was not drained into it overnight: it kept its charge for
-  the dear hours.
-- A card lists the **three changes that would save your house the most**, each with a yearly
-  dollar figure worked out from your own meters.
-- If a storm warning went up overnight, the battery has already been filled to your storm
-  reserve. You did not have to remember.
+### A plan that learns from yesterday
 
-And on the very first day, before it controls anything, a house with a battery gets a replay:
-HECS runs your last weeks of meter history through its plan and shows what it could have saved.
-Then, while it only watches, it keeps a **test run**: every hour it plays the decisions it made at
-the time, with the forecast of the time, against what really happened, and shows each day what it
-would have paid next to what you paid. You switch over when the numbers say so, not before.
+HECS learns how demand changes through the week and checks its solar forecasts
+against what your panels produced. It measures how charging slows near full and
+can [calibrate battery capacity and efficiency](docs/battery-calibration.md)
+once it has enough reliable observations. Optional peak protection helps plan
+ahead for expensive hours.
+
+### Cool the room before prices rise
+
+If a room holds its temperature well, it may cost less to cool it on midday
+solar before electricity prices rise. HECS learns how quickly indoor
+temperatures change. Its [room forecasts](docs/room-forecasts.md) show how well
+each prediction performs against a simple guess that the temperature will stay
+the same.
+
+### Your energy. Your data. Your control.
+
+HECS runs inside Home Assistant. There's no HECS account, subscription, separate
+server or mandatory AI service. HECS sends no telemetry to the project.
+[Privacy](docs/privacy.md) explains what optional services receive.
+
+It's **free for personal, non-commercial use** under the [project licence](#licence).
 
 ## Is it for me?
 
-It is a good fit if you have Home Assistant and at least one of these:
-
-- [ ] solar panels
-- [ ] a home battery
-- [ ] an electric car you charge at home
-- [ ] a power plan with cheap and dear hours, or prices that change during the day
-- [ ] a pool pump, electric hot water or air conditioning that could run at a better time
-
-You do not need all of them. HECS works out what your house has and builds itself around it.
-Nothing you do not own shows up anywhere. Add a car later and the car appears.
+You can start with a single flexible load, such as an EV or a hot water system.
+HECS uses the equipment you configure and builds an Energy dashboard, a control
+card and, if you add a car, a Cars page.
 
 | What you have | What you get |
 | --- | --- |
@@ -112,50 +100,53 @@ Nothing you do not own shows up anywhere. Add a car later and the car appears.
 It is probably **not** for you if you have one flat price, no solar and no battery. There is
 nothing to move to a better time.
 
-## Start with no risk: it only watches until you say so
+## From watching to control
 
-You do not have to trust HECS on day one. It does not ask you to.
+HECS starts in learning mode with control off. **Watch only** locks control off,
+including manual battery tests. You can keep using it that way indefinitely.
 
-1. **It starts by watching.** After set-up it learns your house and says what it *would* do.
-   It changes nothing. Read its sentences for a few days and see if you agree.
-2. **Test the battery control.** One button asks the battery to hold, to charge and (if you
-   allow selling) to sell, at about 1 kW for a minute or two each. It checks the meters to see
-   that the battery really did it, then puts it back to normal. The whole test takes under 8
-   minutes. It runs only when you press it.
-3. **Try control for 24 hours.** One button hands HECS the battery for a day. If the self-test
-   has not passed yet, it runs that first. After 24 hours HECS lets go by itself and tells you
-   how many orders it sent and how many the battery ignored.
-4. **Turn on Control** when you are happy. Turn it off and HECS lets go at once.
+If you decide to try control, read the [safety guide](docs/safety.md) first.
+Disable any other battery controller before leaving Watch only. The following
+steps issue real commands to supported equipment.
 
-If you already use another app to run the battery, keep it. Turn on **Watch only** and HECS
-plans and scores every day next to it, without touching anything, so you can compare. (If HECS
-was in control before, it first hands back, once, whatever it had started.)
-
+1. **Test the battery control.** HECS requests a short hold and charge, plus a sale
+   if you allow it. It checks the meter response and releases the battery.
+2. **Try control for 24 hours.** HECS runs the self-test first if needed, then
+   hands control back automatically at the end of the trial. Review how many
+   commands the inverter followed.
+3. **Enable ongoing control** when you're comfortable with the results. Selling
+   from the battery requires separate permission.
 
 ## Install in three steps
 
-You need Home Assistant 2026.10 or newer. From 2026.11 the **Marketplace** is built in; on
-2026.10, install through HACS: see [docs/install.md](docs/install.md).
+You need Home Assistant 2026.10 or newer. Use the built-in Marketplace from
+2026.11, or HACS on 2026.10. See the [installation guide](docs/install.md)
+for manual installation and updates.
 
-[![Open this repository in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration)
-
-1. **Add it.** Press the button above. Or open **Settings > Marketplace**, choose **Add from
-   link** and paste `https://github.com/araspa/ewma-hecs`. The first time, the Marketplace asks
-   you to connect GitHub. It reads public information only.
+1. **[Open HECS in the Marketplace or HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration).**
+   You can also open **Settings > Marketplace**, choose **Add from link** and
+   paste `https://github.com/araspa/ewma-hecs`.
 2. **Install it.** Press **Install**. Home Assistant takes you straight to the set-up. If it
    asks for a restart first, restart.
 3. **Answer the questions.** The set-up fills in what it can from your Energy dashboard. For
    your prices, have a bill near you. In Australia (not WA or NT) you can pick your
    retailer and plan instead (see [Find my plan](#save-money)).
 
-That is all. HECS is now watching. Prefer to copy the files by hand? See
-[docs/install.md](docs/install.md).
+Once setup is complete, HECS starts learning. If you already have a dashboard,
+keep a copy of your edits and [generate a new Energy page](docs/dashboard.md)
+to see the comparison.
 
 You also need sensors for grid power and, if you have them, solar power, battery power and
 battery level. If your Energy dashboard works, you very likely have them. If not, HECS can
 [connect to many inverters itself](docs/connect.md) and make them.
 
 ## How HECS is tested
+
+The [v2.1.4 release checks](https://github.com/araspa/ewma-hecs/actions/runs/50783789407)
+passed **2,202 automated tests** with **95% code coverage**. The separate
+[Home Assistant smoke suite](dev/smoke.py) exercises **19 scenarios** with
+simulated equipment, including a missing meter, a manual override and a restart
+while charging.
 
 **A simulated month.** `dev/race.py` runs three identical pretend houses through the same
 weather, with a forecast that is wrong by up to a fifth. The controllers are the real HECS
@@ -180,34 +171,24 @@ tunes its own caution from how the forecast really did, also kept 96.0%. No plan
 kept 0%. The whole gain of the three-day way was about four cents a day, so this picks a
 method. It says nothing about a bill. The details and limits are in [dev/README.md](dev/README.md).
 
-**A real Home Assistant, started and stopped.** `dev/smoke.py` starts Home Assistant with a
-simulated inverter, charger and switches, and checks what they were really told. Among other
-things: nothing is touched until somebody turns control on; the battery goes back to its
-normal mode when HECS is reloaded, turned off, restarted or loses power; dead meters let go of
-the battery after a few minutes.
-
-**Your own house.** The replay on day one runs your own last weeks through the plan. It knows
-the weather and the use that really happened, so it shows the most the plan could have saved,
-not what it will save. Then HECS keeps score every day: what the day cost, what a perfect plan
-would have cost, and what the solar and battery saved.
+**Checking your own setup.** Historical replay uses the weather and demand that
+actually occurred. That gives it the benefit of hindsight. For a comparison
+using decisions recorded before the outcome was known, use
+[Watch only](#compare-before-handing-over-control).
 
 **Hardware support.** Inverter connections are based on manufacturer specifications
 and integration documentation. Simulation cannot confirm the behaviour of a physical
 device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling control.
 
-## Compared with doing it yourself
+## Compared with a fixed timer
 
-| | By hand | A typical timer automation | HECS |
-| --- | --- | --- | --- |
-| How much to buy overnight | Your guess each evening | The same amount every night | Worked out each night from the sun forecast, your house's week and your prices |
-| A sunny day after a cheap night | You remember to buy less | Battery already full of bought power, sun sold cheap | Room left for the sun |
-| The car | When you plug it in, or you set a timer | At the timer, whatever the weather | Spare sun first, then the cheapest hours, ready by when you usually leave |
-| The car charges at night | The home battery quietly empties into it | The home battery quietly empties into it | The battery holds; the car runs on cheap power |
-| Selling costs money (negative prices) | You watch the app | Keeps selling | Sets your export limit to zero, checks it worked, puts it back |
-| A storm warning | You flip a switch, if you see it | Nothing | Reads the warning and fills the battery to your storm reserve |
-| A meter stops reporting | You notice, eventually | Keeps acting on an old number | Treats it as unknown, hands the battery back, tells you |
-| Another app also steers the battery | Two hands on one wheel | Two hands on one wheel | Notices, steps aside and tells you |
-| Did it pay off? | The quarterly bill | No idea | A daily score, the top three savings in dollars, and a replay |
+| Decision | Fixed timer | HECS V2 |
+| --- | --- | --- |
+| How much electricity to buy tonight | The same charging window every night | Adjusts the plan as solar, usage and price forecasts change |
+| Who gets the spare solar | Each device follows its own schedule | Shares available power according to your priorities |
+| When to charge the EV | Starts at a set time | Can schedule cheaper slots around a departure target |
+| What to do when export prices turn negative | Follows the schedule | Can limit exports on supported inverters and restore the previous limit afterwards |
+| How to check the result | Compare meter readings by hand | Compare measured costs with simulated battery decisions over matched intervals |
 
 ## What you get
 
@@ -374,7 +355,7 @@ Every car gets one of five modes. You pick it on the car's tile, or for every ca
   sums.
 - **It is not a certified device.** Your inverter, your breakers and your electrician stay in
   charge of safety. The breaker limit in HECS is a convenience, not protection.
-- **It does not promise savings.** It shows you what it measured.
+- **Savings are estimates.** The comparison shows metered and simulated costs separately.
 - It should not share the battery with another optimiser. It steps aside when it sees one, but
   turn the other one off if you want HECS in charge.
 - It does not talk to cars or chargers directly. It uses their Home Assistant integrations.
@@ -457,6 +438,10 @@ Please read [safety](docs/safety.md) before you turn control on.
 | [Pool, hot water, air conditioning](docs/loads.md) | Things HECS can run for you, or watch |
 | [Automations](docs/automations.md) | Every action, with examples |
 | [Dashboard](docs/dashboard.md) | The ready-made page, the Cars page, the control card and every entity |
+| [Five-minute comparison](docs/field-comparison.md) | Reading the results, coverage and limitations |
+| [Battery calibration](docs/battery-calibration.md) | Measurements, confidence and wear costs |
+| [Room forecasts](docs/room-forecasts.md) | Temperature predictions and accuracy |
+| [Energy model](docs/energy-model.md) | Equations, assumptions and validation |
 | [Safety](docs/safety.md) | What HECS writes, when it puts it back, what happens when things go wrong |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |
 | [Questions](docs/faq.md) | Short answers |
@@ -464,6 +449,9 @@ Please read [safety](docs/safety.md) before you turn control on.
 | [Credits](docs/credits.md) | Related projects |
 
 ## Helping
+
+If HECS helps you make better use of your energy, star the project on GitHub
+to help other Home Assistant users find it.
 
 Describe the behaviour and steps to reproduce it using simulated inputs. Keep
 diagnostics, bills, screenshots of live systems and installation details private.
