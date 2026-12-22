@@ -23,6 +23,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import aiohttp
+import yaml
 from demo import (
     DEMAND,
     EXPORT_LIMIT,
@@ -379,13 +380,20 @@ async def check_loads_follow_sun(s: Smoke) -> None:
 
 async def check_battery_free_power(s: Smoke) -> None:
     """Free power on a dark day fills the battery."""
-    await s.sim(cloud=1, soc=30)
-    await s.act("hecs.set_event", price=0, hours=2)
-    await s.mode_is("charge_from_grid", 8)
-    # A new event takes the place of the old one, so the free power ends here.
-    await s.act("hecs.set_event", price=DEAR, hours=2)
-    await s.sim(cloud=0, soc=85)
-    await s.mode_is("auto", 12)
+    # Darkness changes the simulated panels immediately. A sunny forecast
+    # from a previous check can still cover the next hour, even after reload.
+    await s.sim(cloud=1, dark=True, soc=30)
+    before = await s.reconfigure(has_solar=False)
+    try:
+        try:
+            await s.act("hecs.set_event", price=0, hours=2)
+            await s.mode_is("charge_from_grid", 8)
+        finally:
+            await s.sim(cloud=0, dark=False, soc=85)
+            await s.act("hecs.set_event", price=DEAR, hours=2)
+        await s.mode_is("auto", 12)
+    finally:
+        await s.reconfigure(has_solar=before.get("has_solar"))
 
 
 async def check_answers(s: Smoke) -> None:
@@ -395,8 +403,23 @@ async def check_answers(s: Smoke) -> None:
     gain = await s.ask("what_if", battery_kwh=20)
     assert gain["days"] >= 25, gain
     assert len((await s.ask("compare_plans"))["plans"]) == 2
-    assert "picture-entity" in (await s.ask("get_dashboard"))["yaml"]
-    assert "vertical-stack" in (await s.ask("get_control_card"))["yaml"]
+    for page in ("energy", "cars", "control"):
+        compact = page == "control"
+        action = "get_control_card" if compact else "get_dashboard"
+        data = {} if compact else {"view": page}
+        view = yaml.safe_load((await s.ask(action, **data))["yaml"])
+        card = view if compact else view["cards"][0]
+        assert card["type"] == "custom:hecs-overview", page
+        assert card["page"] == page and card["groups"], page
+        assert card["entities"]["why"] == s.ids["why"], page
+        classic = yaml.safe_load((await s.ask(action, classic=True, **data))["yaml"])
+        assert classic["type"] == ("vertical-stack" if compact else "sections"), page
+        if page == "energy":
+            assert any(
+                tile["type"] == "picture-entity"
+                for section in classic["sections"]
+                for tile in section["cards"]
+            )
     assert await s.state("stage") in ("learning", "ready", "control")
     for key in ("plan", "why", "price", "cost_today", "trust", "health"):
         assert await s.state(key) not in ("unknown", "unavailable"), key
