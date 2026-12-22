@@ -1,0 +1,287 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Exercise the bundled HECS app and both child cards in offline Chromium.
+
+    python dev/home_check.py
+
+Uses Playwright, fake Home Assistant state and a local, deferred WebSocket stub.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from playwright.async_api import Page, async_playwright, expect
+from power_flow_check import MODULE, fixture, require
+
+
+def sample() -> dict[str, Any]:
+    """An existing thermostat, a private extra room and one car."""
+    data = fixture("car", "hvac")
+    power, ha = data["config"], data["hass"]
+    car, climate = power["devices"]
+    climate["climate"] = "climate.example_main"
+    ha["config"]["unit_system"] = {"temperature": "°C"}
+    ha["user"] = {"id": "example"}
+    ids = {
+        **power["entities"],
+        "stage": "sensor.example_stage",
+        "why": "sensor.example_why",
+        "car_soc": car["soc"],
+        "car_power": car["power"],
+        "car_car_status": car["status"],
+    }
+    room = {
+        "key": "room",
+        "name": "Reading room",
+        "kind": "hvac",
+        "climate": "climate.example_room",
+    }
+    for entity, state, attrs in [
+        (climate["climate"], "cool", {"current_temperature": 23}),
+        (
+            room["climate"],
+            "heat",
+            {"current_temperature": 19, "hvac_action": "heating"},
+        ),
+        (ids["stage"], "watching", {}),
+        (ids["why"], "Checking the afternoon plan", {}),
+    ]:
+        ha["states"][entity] = {
+            "entity_id": entity,
+            "state": state,
+            "attributes": attrs,
+        }
+    group = {"title": "Example car", "icon": "mdi:car-electric", "items": []}
+    base = {
+        "type": "custom:hecs-overview",
+        "groups": [group],
+        "entities": ids,
+        "cars": ["car"],
+        "solar": True,
+        "battery": True,
+    }
+    return {
+        "ha": ha,
+        "layout": {
+            "power": power,
+            "energy": {**base, "page": "energy"},
+            "compact": {**base, "page": "control"},
+            "cars": {
+                **base,
+                "page": "cars",
+                "groups": [group, {"title": "Charging", "items": []}],
+            },
+        },
+        "extras": [
+            room,
+            {**room, "key": "same_room"},
+            {**room, "climate": climate["climate"], "key": "existing_room"},
+            {**room, "key": "same_meter", "power": car["power"], "climate": None},
+            {**room, "climate": "climate.example_other"},
+        ],
+    }
+
+
+async def prepare(page: Page) -> None:
+    """Start the app before the nested card modules have registered."""
+    await page.set_content(
+        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        "<style>body{margin:0}</style><body></body></html>"
+    )
+    await page.evaluate(
+        """({ha, layout, extras}) => {
+          window.loadCardHelpers = async () => ({});
+          window.calls = [];
+          window.operations = [];
+          window.responses = [];
+          window.layout = layout;
+          window.extras = extras;
+          window.config = {type:"custom:hecs-home"};
+          window.ha = {...ha, connected:false,
+            formatEntityState: s => s.state,
+            callService: (...args) => operations.push(args),
+            callWS: msg => {
+              calls.push(msg);
+              return new Promise((resolve,reject) => responses.push({resolve,reject}));
+            }};
+          window.update = (patch={}) => { app.hass = window.ha = {...ha, ...window.ha, ...patch}; };
+        }""",
+        sample(),
+    )
+    await script(page, "home.js")
+    await page.evaluate("""() => {
+        window.app = document.createElement("hecs-home");
+        app.setConfig(config);
+        document.body.append(app);
+        update();
+    }""")
+    require(
+        await page.evaluate("calls.length === 0"), "Requested a layout while offline"
+    )
+    await page.evaluate("""() => {
+        update({connected:true});
+        update();
+        responses.shift().resolve(layout);
+    }""")
+    await script(page, "power-flow.js")
+    await script(page, "overview.js")
+
+
+async def script(page: Page, name: str) -> None:
+    """Inject one shipped module directly, with no server or external requests."""
+    await page.add_script_tag(
+        content=MODULE.with_name(name).read_text(encoding="utf-8"), type="module"
+    )
+
+
+async def exercise(page: Page) -> None:
+    """Check responsive layout, keyboard navigation, state updates and private extras."""
+    app = page.locator("hecs-home")
+    flow = app.locator("hecs-power-flow")
+    overview = app.locator("hecs-overview")
+    tabs = app.get_by_role("tab")
+    await expect(tabs).to_have_text(["Overview", "Energy", "Cars"])
+    await expect(overview.locator("main.compact")).to_be_visible()
+    await expect(flow).to_be_visible()
+    await expect(flow.locator("button[data-key]")).to_have_count(6)
+    await page.evaluate("""() => {
+        app.setConfig({...config,extras});
+        app.setConfig({...config,extras});
+        window.original = app.shadowRoot.querySelector('hecs-power-flow');
+    }""")
+    await expect(flow.locator("button[data-key]")).to_have_count(7)
+    room = flow.locator('[data-key="room"]')
+    await expect(room).to_contain_text("Heating")
+    await expect(room).to_contain_text("19°C")
+    require(
+        await page.evaluate("layout.power.devices.length === 2"),
+        "App changed the server layout",
+    )
+    for width in (280, 320, 390, 760, 900, 1280):
+        await page.set_viewport_size({"width": width, "height": 1000})
+        a, b = await flow.bounding_box(), await overview.bounding_box()
+        if not a or not b:
+            raise RuntimeError(f"Missing card at {width}px")
+        wide = width > 860
+        require(
+            (a["x"] + a["width"] <= b["x"] and abs(a["y"] - b["y"]) < 1)
+            if wide
+            else (a["y"] + a["height"] <= b["y"] and abs(a["x"] - b["x"]) < 1),
+            f"Wrong reading order at {width}px",
+        )
+        require(
+            await page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+            f"Horizontal overflow at {width}px",
+        )
+        print(width, "px", "side by side" if wide else "stacked", "without overflow")
+    await page.set_viewport_size({"width": 320, "height": 900})
+    await overview.get_by_role("button", name="Devices", exact=True).click()
+    await page.evaluate("""() => {
+        const id = layout.power.devices[0].soc;
+        update({states:{...ha.states, [id]:{...ha.states[id],state:'72'}}});
+        update({themes:{darkMode:true}});
+    }""")
+    await expect(flow.locator('[data-key="car"]')).to_contain_text("72%")
+    await expect(app).to_have_attribute("dark", "")
+    await expect(overview.get_by_role("region", name="Devices")).to_be_visible()
+    require(
+        await page.evaluate("original.isConnected && calls.length === 1"),
+        "Routine update reloaded the dashboard",
+    )
+    await page.evaluate("""() => {
+        update({connected:false});
+        update({connected:true});
+        responses.shift().resolve(structuredClone(layout));
+    }""")
+    await expect(overview.get_by_role("region", name="Devices")).to_be_visible()
+    require(
+        await page.evaluate("original.isConnected"), "Reconnection rebuilt the cards"
+    )
+    await tabs.first.press("ArrowRight")
+    await expect(tabs.nth(1)).to_be_focused()
+    await expect(
+        overview.get_by_role("heading", name="Energy", exact=True)
+    ).to_be_visible()
+    await expect(flow).to_have_count(0)
+    await tabs.nth(1).press("End")
+    await expect(tabs.last).to_have_attribute("aria-selected", "true")
+    await expect(overview.get_by_role("heading", name="Car charging")).to_be_visible()
+    await expect(overview).to_have_count(1)
+    await tabs.last.press("Home")
+    await expect(flow).to_be_visible()
+    await tabs.first.press("ArrowLeft")
+    await expect(tabs.last).to_be_focused()
+    print("Keyboard, lazy pages, duplicate rooms, live readings and reconnect passed")
+
+
+async def recovery(page: Page) -> None:
+    """Reject stale responses, suppress private errors and handle missing Cars."""
+    await page.evaluate("""() => {
+        update({user:{id:"next"}});
+        update({user:{id:"current"}});
+        responses.pop().resolve({...layout, cars:null});
+        responses.shift().reject(new Error("private details"));
+    }""")
+    app = page.locator("hecs-home")
+    tabs = app.get_by_role("tab")
+    await expect(tabs).to_have_text(["Overview", "Energy"])
+    await tabs.first.press("ArrowLeft")
+    await expect(tabs.last).to_be_focused()
+    await page.evaluate("""() => {
+        update({connected:false});
+        update({connected:true});
+        responses.shift().reject(new Error("private details"));
+    }""")
+    retry = app.get_by_role("button", name="Try again")
+    await expect(retry).to_be_visible()
+    await expect(app).not_to_contain_text("private details")
+    await page.evaluate("update()")
+    require(await page.evaluate("responses.length === 0"), "Retried on state change")
+    await retry.press("Enter")
+    await page.evaluate("responses.shift().resolve({})")
+    await expect(retry).to_be_visible()
+    await retry.click()
+    await page.evaluate("responses.shift().resolve(layout)")
+    await expect(tabs).to_have_count(3)
+    await expect(retry).to_be_hidden()
+    await page.evaluate("""() => {
+        update({connected:false});
+        update({connected:true});
+        app.remove();
+        document.body.append(app);
+        responses.pop().resolve({...layout,cars:null});
+        responses.shift().resolve(layout);
+    }""")
+    await expect(tabs).to_have_count(2)
+    require(
+        await page.evaluate("""operations.length === 0 && responses.length === 0 &&
+            calls.every(msg => JSON.stringify(msg) === '{"type":"hecs/home"}')"""),
+        "Unexpected service call or request",
+    )
+    print("User changes, delayed responses, retries and no-car configuration passed")
+
+
+async def main() -> None:
+    """Run without HA or network access."""
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        try:
+            page = await browser.new_page(
+                offline=True, service_workers="block", reduced_motion="reduce"
+            )
+            page.set_default_timeout(5000)
+            errors = []
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.on("request", lambda _: errors.append("Unexpected network request"))
+            await prepare(page)
+            await exercise(page)
+            await recovery(page)
+            require(not errors, f"Browser errors: {errors}")
+        finally:
+            await browser.close()
+    print("HECS home passed in offline Chromium")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

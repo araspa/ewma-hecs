@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from string import Template
 from typing import TYPE_CHECKING, Any
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components import frontend
 from homeassistant.components.http.server import StaticPathConfig
 from homeassistant.core import HomeAssistant, valid_entity_id
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_integration
@@ -31,10 +33,59 @@ from .const import (
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
 
+_LOGGER = logging.getLogger(__name__)
+
 type Card = dict[str, Any]
 VISUAL: HassKey[bool] = HassKey("hecs_visual")
+APP_PATH: HassKey[str] = HassKey("hecs_app_path")
 CARD_PATH = "/hecs-assets/overview.js"
 POWER_FLOW_PATH = "/hecs-assets/power-flow.js"
+
+
+ASSETS = (
+    CARD_PATH,
+    POWER_FLOW_PATH,
+    "/hecs-assets/home.js",
+    "/hecs-assets/navigation.js",
+)
+
+
+async def async_resources(hass: HomeAssistant, version: str | None) -> None:
+    """Register versioned dashboard modules for clients that cached the HA shell."""
+    lovelace = hass.data.get("lovelace")
+    if getattr(lovelace, "resource_mode", None) != "storage":
+        return
+    resources = getattr(lovelace, "resources", None)
+    if resources is None:
+        return
+    # Load through HA, without editing YAML, other integrations or foreign URLs.
+    try:
+        await resources.async_get_info()
+        for path in ASSETS:
+            known = [
+                row
+                for row in resources.async_items()
+                if row.get("type") == "module"
+                and row.get("url", "").partition("?")[0] == path
+                and row.get("url", "").partition("?")[2].startswith("v=")
+                and "&" not in row["url"]
+            ]
+            if not version:
+                for row in known:
+                    await resources.async_delete_item(row["id"])
+                continue
+            url = f"{path}?v={version}"
+            if not known:
+                await resources.async_create_item({"res_type": "module", "url": url})
+            elif known[0]["url"] != url:
+                await resources.async_update_item(known[0]["id"], {"url": url})
+            for duplicate in known[1:]:
+                await resources.async_delete_item(duplicate["id"])
+    except (HomeAssistantError, OSError, ValueError):
+        _LOGGER.warning(
+            "Could not sync HECS dashboard resources. Refresh the Home Assistant frontend.",
+            exc_info=True,
+        )
 
 
 async def async_install(hass: HomeAssistant) -> None:
@@ -42,7 +93,7 @@ async def async_install(hass: HomeAssistant) -> None:
     if "frontend" not in hass.config.components or hass.data.get(VISUAL):
         return
     version = (await async_get_integration(hass, DOMAIN)).version
-    paths = (CARD_PATH, POWER_FLOW_PATH)
+    paths = ASSETS
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(url, str(Path(__file__).with_name(Path(url).name)), False)
@@ -52,6 +103,7 @@ async def async_install(hass: HomeAssistant) -> None:
     for url in paths:
         frontend.add_extra_js_url(hass, f"{url}?v={version}")
     hass.data[VISUAL] = True
+    await async_resources(hass, str(version))
 
 
 # The whole width of a section

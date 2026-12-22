@@ -148,6 +148,9 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
 
     found["visual"] = _visual(root)
     dash = _source(root, "dashboard.py")
+    if '"/hecs-assets/home.js"' in dash:
+        add("card", "card:home", "home.js")
+        add("dashboard", "dash:placement", "navigation.js")
     if '"type": "custom:hecs-power-flow"' in dash:
         add("card", "card:power_flow", "dashboard.py power_flow_card()")
     if '"path": "energy-cars"' in dash and "def build_cars(" in dash:

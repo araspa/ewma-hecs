@@ -165,7 +165,27 @@ It refreshes only `dashboard.png`, `cars.png`, `compact.png` and `plan.png`.
 It leaves the full check's results and `control.png` alone. Inspect the
 generated images before committing them.
 
-### Check the power flow card offline
+### Check the shared tab and mobile loading
+
+Run these checks before publishing. They also run in the CI and release
+workflows. The mobile tests use fictional sensors and real card modules.
+
+```bash
+python -m playwright install --with-deps chromium webkit
+node dev/navigation_check.mjs
+python dev/home_check.py
+python dev/mobile_check.py --browser chromium
+python dev/mobile_check.py --browser webkit
+python dev/power_flow_check.py --gallery docs/images
+```
+
+Include cold and reopened pages at phone widths. Check the card in its own
+view and inside the HECS tab. A visible configuration error, missing module
+or clipped reading is a failure. When checking an upgrade in the simulator,
+verify that the new tab opens, the original views still resolve, and a second
+load creates no duplicate. Check for an explicit location notification.
+
+## Check the power flow card offline
 
 With Playwright and Chromium installed, run this from the repository root.
 It loads the shipped `power-flow.js` with synthetic readings and needs no

@@ -221,6 +221,8 @@ async def test_power_flow_assets() -> None:
     assert [p.url_path for p in paths] == [
         "/hecs-assets/overview.js",
         "/hecs-assets/power-flow.js",
+        "/hecs-assets/home.js",
+        "/hecs-assets/navigation.js",
     ]
     assert all(
         not p.cache_headers

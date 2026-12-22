@@ -1,6 +1,42 @@
 # Dashboard
 
-HECS generates two views and two standalone cards. **Energy** starts with
+## Find HECS after installation or an update
+
+Refresh Home Assistant once as an administrator. Open **Overview** and
+select **HECS** along the top. On a narrow screen, scroll the tab bar.
+The **Where to find HECS** notification links to the new location.
+
+- **Overview** puts the power diagram beside the compact controls. On a
+  phone the diagram comes first. Open **Flow readings and sources** for
+  the underlying sensors.
+- **Energy** opens the wider plan, costs, devices and control settings.
+- **Cars** appears when a car is configured.
+
+The installer appends one tab to an editable Overview. It leaves generated,
+YAML and restricted dashboards alone. In those cases, or if the name or
+path is already taken, look for **HECS** in the sidebar. A conflicting
+dashboard at `hecs-home` is never replaced. You can add a panel view
+yourself with a single manual card using `type: custom:hecs-home`.
+
+After checking the new view, HECS can hide a previous HECS-only shortcut
+from the sidebar. **Settings → Dashboards** still lists the saved dashboard.
+Select **Show in sidebar** to restore a shortcut. If an older dashboard
+mixes HECS and personal cards, review it there and hide it yourself if you
+prefer. Setup runs once per installation. It leaves later changes alone.
+
+### If a phone shows Configuration error
+
+Open the notification link and refresh Home Assistant. Close and reopen
+the Companion app if it was open during the upgrade. For a persistent error,
+check **Settings → Dashboards → Resources** in advanced mode. With storage
+resources, the four `/hecs-assets/` modules should have the installed version
+in their URLs. With YAML resources the frontend loads the modules directly.
+Check the browser or Home Assistant logs for a failed script before
+replacing any cards. Your saved layouts and automation settings are separate.
+
+## Add individual views or cards
+
+HECS also generates two views and two standalone cards. **Energy** starts with
 current power and the plan ahead. **Cars** starts with the charge level and
 target. Add the [power flow card](#power-flow-card) for a live diagram or
 the [control card](#the-control-card) for settings and actions. Both use

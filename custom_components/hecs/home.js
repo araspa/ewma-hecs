@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 the HECS author (https://github.com/araspa/ewma-hecs)
+// HA supplies the current user's layout. Only the visible cards receive state.
+function installHecsHome() {
+  if (customElements.get("hecs-home")) return;
+  const style = new CSSStyleSheet();
+  style.replaceSync(`
+:host{display:block;min-width:0;container-type:inline-size;color:var(--primary-text-color,#172334);
+  font:400 1rem/1.45 var(--primary-font-family,Roboto,sans-serif);
+  --sea:#006b64;--focus:#265ea9}
+:host([dark]){--sea:#6cdecc;--focus:#8bc5ff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+nav,.overview,.notice{max-width:1250px;margin:auto;padding:16px 24px 0}
+nav{display:flex;gap:4px;border-bottom:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+button{min-height:46px;color:inherit;font:inherit;font-weight:550;cursor:pointer;padding:6px 18px;
+  background:none;border:none;border-bottom:3px solid transparent;overflow-wrap:anywhere;touch-action:manipulation}
+button[aria-selected=true]{border-color:currentColor;color:var(--sea);font-weight:700}
+button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+@media(hover:hover){button:hover{background:color-mix(in srgb,var(--sea) 8%,transparent)}}
+.overview{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:16px;padding-bottom:24px}
+.notice button{color:var(--sea);text-decoration:underline}
+@container(max-width:860px){
+  nav,.overview,.notice{max-width:680px;padding:10px 12px 0}
+  .overview{grid-template-columns:1fr;gap:12px;padding-bottom:16px}
+  nav button{flex:auto;padding:6px 4px}
+}
+@container(max-width:400px){nav,.overview,.notice{padding-inline:4px}}
+@media(forced-colors:active){button[aria-selected=true]{border-color:Highlight}}
+`);
+
+  function element(tag, text) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function withExtras(power, extras) {
+    const devices = [...(power.devices || [])];
+    const reserved = ["grid", "home", "battery", "solar"];
+    for (const device of extras) {
+      if (
+        !device?.key ||
+        !device.name ||
+        reserved.includes(device.key) ||
+        devices.some(
+          (d) =>
+            d.key === device.key ||
+            (device.climate && d.climate === device.climate) ||
+            (device.power && d.power === device.power),
+        )
+      )
+        continue;
+      devices.push(device);
+    }
+    return { ...power, devices };
+  }
+
+  class HecsHome extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).adoptedStyleSheets = [style];
+      this.active = "overview";
+      this.cards = [];
+      this.request = 0;
+      this.nav = element("nav");
+      this.nav.setAttribute("role", "tablist");
+      this.nav.setAttribute("aria-label", "HECS views");
+      this.nav.hidden = true;
+      this.panels = {};
+      for (const name of ["Overview", "Energy", "Cars"]) {
+        const key = name.toLowerCase();
+        const tab = element("button", name);
+        const panel = element("div");
+        tab.id = "tab-" + key;
+        tab.type = "button";
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-controls", key);
+        tab.addEventListener("click", () => this.select(key));
+        panel.id = panel.className = key;
+        panel.hidden = true;
+        panel.setAttribute("role", "tabpanel");
+        panel.setAttribute("aria-labelledby", tab.id);
+        this.nav.append(tab);
+        this.panels[key] = panel;
+      }
+      this.nav.addEventListener("keydown", (event) => {
+        const tabs = [...this.nav.children].filter((b) => !b.hidden);
+        const index = tabs.indexOf(event.target);
+        const next = {
+          Home: 0,
+          End: tabs.length - 1,
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          ArrowRight: (index + 1) % tabs.length,
+        }[event.key];
+        if (!Number.isInteger(next)) return;
+        event.preventDefault();
+        tabs[next].focus();
+        tabs[next].click();
+      });
+      this.notice = element("div");
+      this.notice.className = "notice";
+      this.message = element("span");
+      this.message.setAttribute("role", "status");
+      this.retry = element("button", "Try again");
+      this.retry.type = "button";
+      this.retry.addEventListener("click", () => this.load());
+      this.notice.append(this.message, this.retry);
+      this.status("Waiting for Home Assistant…");
+      this.shadowRoot.append(
+        this.notice,
+        this.nav,
+        ...Object.values(this.panels),
+      );
+    }
+    getCardSize() {
+      return 14;
+    }
+    getGridOptions() {
+      return { columns: 12, rows: "auto", min_columns: 8 };
+    }
+    status(message, retry = false) {
+      this.notice.hidden = !message;
+      this.message.textContent = message;
+      this.retry.hidden = !retry;
+    }
+    setConfig(config) {
+      const extras = config.extras ?? [];
+      if (!Array.isArray(extras)) throw Error("HECS extras must be a list.");
+      const key = JSON.stringify(extras);
+      if (key === this.key) return;
+      this.key = key;
+      this.extras = extras;
+      if (this.layout) this.select(this.active, true);
+      else this.load();
+    }
+    connectedCallback() {
+      this.load();
+    }
+    disconnectedCallback() {
+      this.cancel();
+    }
+    set hass(ha) {
+      const user = ha.user?.id;
+      const reconnect = !this.ha?.connected && ha.connected;
+      if (this.ha && this.ha.user?.id !== user) {
+        this.cancel();
+        this.clear();
+        this.active = "overview";
+      }
+      this.ha = ha;
+      this.toggleAttribute("dark", !!ha.themes?.darkMode);
+      for (const card of this.cards) card.hass = ha;
+      if (!ha.connected) {
+        this.cancel();
+        this.status(this.layout ? "" : "Waiting for Home Assistant…");
+      } else if (reconnect || (!this.layout && !this.failed)) this.load();
+    }
+    cancel() {
+      ++this.request;
+      clearTimeout(this.timer);
+      this.pending = false;
+    }
+    clear() {
+      this.panels[this.active].replaceChildren();
+      this.panels[this.active].hidden = true;
+      this.cards = [];
+      this.layout = null;
+      this.failed = false;
+      this.nav.hidden = true;
+    }
+    fail() {
+      this.cancel();
+      this.clear();
+      this.failed = true;
+      this.status(
+        "HECS could not load. Check the integration and try again.",
+        true,
+      );
+    }
+    async load() {
+      if (
+        !this.isConnected ||
+        !this.ha?.connected ||
+        !this.extras ||
+        this.pending
+      )
+        return;
+      const request = ++this.request;
+      this.pending = true;
+      this.failed = false;
+      this.status(this.layout ? "" : "Loading HECS…");
+      this.timer = setTimeout(() => this.fail(), 15000);
+      try {
+        const [layout] = await Promise.all([
+          this.ha.callWS({ type: "hecs/home" }),
+          customElements.whenDefined("hecs-power-flow"),
+          customElements.whenDefined("hecs-overview"),
+        ]);
+        if (request !== this.request) return;
+        if (!layout?.power || !layout.compact || !layout.energy)
+          throw Error("Incomplete HECS layout");
+        this.cancel();
+        this.status("");
+        if (JSON.stringify(layout) === JSON.stringify(this.layout)) return;
+        this.layout = layout;
+        this.nav.lastElementChild.hidden = !layout.cars;
+        this.select(
+          this.active === "cars" && !layout.cars ? "overview" : this.active,
+          true,
+        );
+      } catch {
+        if (request === this.request) this.fail();
+      }
+    }
+    select(key, refresh = false) {
+      if (!this.layout || (key === this.active && !refresh)) return;
+      try {
+        const { power, compact } = this.layout;
+        const configs =
+          key === "overview"
+            ? [withExtras(power, this.extras), compact]
+            : [this.layout[key]];
+        const cards = configs.map((config, i) => {
+          const flow = key === "overview" && !i;
+          const card = element(flow ? "hecs-power-flow" : "hecs-overview");
+          card.setConfig(config);
+          card.hass = this.ha;
+          return card;
+        });
+        this.panels[this.active].replaceChildren();
+        this.panels[this.active].hidden = true;
+        this.active = key;
+        this.cards = cards;
+        this.panels[key].replaceChildren(...cards);
+        this.panels[key].hidden = false;
+        this.nav.hidden = false;
+        for (const tab of this.nav.children) {
+          const selected = tab.getAttribute("aria-controls") === key;
+          tab.setAttribute("aria-selected", String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+        }
+      } catch {
+        this.fail();
+      }
+    }
+  }
+  customElements.define("hecs-home", HecsHome);
+}
+
+// The frontend can replace the native registry during startup.
+function startHecsHome(attempt = 0) {
+  if (
+    document.querySelector("home-assistant")?.hass ||
+    window.loadCardHelpers ||
+    attempt >= 80
+  )
+    installHecsHome();
+  else
+    setTimeout(
+      () => startHecsHome(attempt + 1),
+      Math.min(500, 25 * (attempt + 1)),
+    );
+}
+startHecsHome();

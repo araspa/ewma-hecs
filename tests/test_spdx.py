@@ -95,7 +95,7 @@ def test_release_includes_licence_attribution_and_policy(
     assert f"{REPOSITORY}/blob/main/NOTICE" in notes
     filename = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))["filename"]
     with ZipFile(tmp_path / filename) as archive:
-        for asset in ("overview.js", "power-flow.js"):
+        for asset in ("overview.js", "power-flow.js", "home.js", "navigation.js"):
             assert archive.read(asset) == (build_release.SOURCE / asset).read_bytes()
         for name in ("LICENSE", "NOTICE"):
             assert archive.read(name) == (ROOT / name).read_bytes()

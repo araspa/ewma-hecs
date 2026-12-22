@@ -2260,6 +2260,17 @@
    "notes": ""
   },
   {
+   "id": "dash:placement",
+   "kind": "dashboard",
+   "source": "navigation.js",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_home.py::test_only_one_browser_installs_and_pushes_use_that_location",
+    "dev/navigation_check.mjs"
+   ],
+   "notes": ""
+  },
+  {
    "id": "dash:now",
    "kind": "dashboard",
    "source": "dashboard.py build()",
@@ -2393,6 +2404,17 @@
     "tests/ha/test_views.py::test_no_battery_no_battery_safety"
    ],
    "notes": "Shown only when the house has the part; checked by the view tests."
+  },
+  {
+   "id": "card:home",
+   "kind": "card",
+   "source": "home.js",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_home.py::test_home_uses_the_installed_cards",
+    "dev/mobile_check.py"
+   ],
+   "notes": ""
   },
   {
    "id": "card:power_flow",
@@ -3535,7 +3557,7 @@
    "notes": "Native Cars view. Check single, group and monitor-only paths."
   }
  ],
- "scope_sha256": "2d2f93ef1cfd34b02e7022a8c151e0e313a0d6170712410c75341457e3fc18c4",
+ "scope_sha256": "6c2675c3d76fcf9e7344c56aa0823f7f59120223a90bd43ebff762a3a4813017",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

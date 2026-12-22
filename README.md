@@ -18,6 +18,16 @@
   <a href="AI_POLICY.md">AI and code reuse</a>
 </p>
 
+<p align="center">
+  <a href="docs/images/power-day.png"><img src="docs/images/power-day.png" width="368" alt="Midday. Solar supplies 4.8 kW to the home, charges the battery at 2.4 kW and exports 600 W. Car 1 is charging and Car 2 is away."></a>
+  <a href="docs/images/power-night.png"><img src="docs/images/power-night.png" width="368" alt="Evening in dark mode. The battery supplies 2.6 kW and the grid supplies 1.1 kW. Car 2 is charging."></a>
+</p>
+
+<p align="center">
+  <strong>Power now, by day and by night.</strong> Two simulated examples. Select either image for a closer look.<br>
+  <a href="#read-the-dashboard">Explore the dashboard gallery</a>
+</p>
+
 You charge your battery overnight while power is cheap. By sunrise it's full.
 At midday your panels are producing more than you can use, and you're selling
 that surplus for less than you paid to fill the battery.
@@ -55,63 +65,53 @@ plans. Check the matched hours and gaps before drawing conclusions. These are
 
 ## Read the dashboard
 
-**What’s drawing power right now?** The [power flow card](docs/dashboard.md#power-flow-card)
-puts home demand in the centre. Follow the arrows to see where solar goes,
-which way the battery is moving and which devices are using power.
-The card uses your configured equipment. Open **Flow readings and sources**
-to check a value against its sensor.
+Open **Overview → HECS**. See which car is charging and where the solar
+is going. Select a reading to check its source in Home Assistant.
+The [power flow card](docs/dashboard.md#power-flow-card) uses the equipment
+you configure. Add a circuit meter to see what an individual appliance draws.
+
+All screenshots use simulated data. Select a picture to see it at full size.
+
+### What changes over the next 36 hours?
+
+Follow the bands on the left from power sources to destinations. Wider bands
+carry more power. On the right, compare battery level with electricity prices,
+solar and demand. **Inspect forecast intervals** gives you the figures for a
+specific time.
+
+![Energy dashboard showing current power paths beside the 36-hour plan](docs/images/dashboard.png)
+
+### What did it cost? When will the car be ready?
+
+Open **Costs** to compare the same hours under two battery plans.
+The example below shows a modelled difference of A$8.32 over 336 hours.
+Open **Cars** to check the target against actual charging progress.
 
 <p align="center">
-  <img src="docs/images/power-flow.png" width="460" alt="Simulated power flow. Solar supplies 2.85 kW to the home, charges the battery at 1.23 kW and exports 820 W.">
+  <a href="docs/images/costs.png"><img src="docs/images/costs.png" width="368" alt="Simulated Costs view. A$92.48 metered and A$84.16 modelled over matched hours."></a>
+  <a href="docs/images/cars.png"><img src="docs/images/cars.png" width="368" alt="Simulated charging history, current level of 68% and target of 80%."></a>
 </p>
 
-[See the before and after review](docs/ux-review/progress.md)
+### Which loads can wait? Who has control?
 
-**Where is the solar going?** Follow the bands from the source on the left to
-the destinations on the right. Wider bands carry more power. Select a destination
-to see its Home Assistant history. If the battery is charging, the solar reaching
-the grid can be much smaller than the solar left after home use.
+**Devices** shows the room forecast, flexible loads and their priorities.
+**Control** shows the operating mode, battery reserve and safety checks.
 
-| I want to know | Open |
-| --- | --- |
-| How much solar am I exporting right now? | **Now** and read **Solar to grid**. Open **All flow readings** for small flows and exact units. |
-| What happens when the price changes? | **Inspect forecast intervals** under the chart. Step through the times with the buttons or arrow keys. |
-| Would the battery plan have cost less? | **Costs**, then **Metered vs modelled**. Check matched intervals and the meter checks. |
-| When will the car be ready? | **Cars** for current level, target, charging mode and deadline. |
-| Who has control? | Check the mode beside the title. Open **Control** for the settings and safety actions. |
-
-The dashboard and [compact card](docs/dashboard.md#the-control-card) come with
-HECS. No additional card download is needed. Each screenshot here uses a
-simulator. Existing views stay as you saved them. After updating, refresh Home
-Assistant and [generate a fresh copy](docs/dashboard.md#after-an-update).
-
-![HECS Energy in the simulator. Power flows and measured readings sit beside the 36-hour plan.](docs/images/dashboard.png)
-
-<details>
-<summary>See Costs, Devices, Control and the small-screen layout</summary>
-
-### Costs
-
-Compare only periods with matching observations. A gap in the data stays visible.
-
-![Metered and modelled costs alongside separate energy estimates](docs/images/costs.png)
-
-### Devices
-
-![Room forecast, EV target and the status of flexible loads](docs/images/devices.png)
-
-### Control
-
-![Operating permissions, reserve settings and battery safety checks](docs/images/control.png)
+<p align="center">
+  <a href="docs/images/devices.png"><img src="docs/images/devices.png" width="368" alt="Room temperatures, car, pool pump, water heater and appliances"></a>
+  <a href="docs/images/control.png"><img src="docs/images/control.png" width="368" alt="Control permissions, reserve settings, forecasts and safety checks"></a>
+</p>
 
 ### On a phone
 
-<p>
-  <img src="docs/images/compact.png" width="350" alt="Compact HECS control card showing current power flow">
-  <img src="docs/images/phone.png" width="250" alt="Energy dashboard in dark mode at 320 CSS pixels">
+<p align="center">
+  <a href="docs/images/compact.png"><img src="docs/images/compact.png" width="250" alt="Compact HECS card with live power paths and costs"></a>
+  <a href="docs/images/phone.png"><img src="docs/images/phone.png" width="172" alt="Energy in dark mode at a width of 320 CSS pixels"></a>
 </p>
 
-</details>
+[Add a standalone card](docs/dashboard.md#power-flow-card) ·
+[Use the compact controls](docs/dashboard.md#the-control-card) ·
+[Compare the layouts](docs/ux-review/progress.md)
 
 ## What makes HECS V2 different?
 
@@ -195,9 +195,14 @@ for manual installation and updates.
    your prices, have a bill near you. In Australia (not WA or NT) you can pick your
    retailer and plan instead (see [Find my plan](#save-money)).
 
-Once setup is complete, HECS starts learning. If you already have a dashboard,
-keep a copy of your edits and [generate a new Energy page](docs/dashboard.md)
-to see the comparison.
+Once setup is complete, open Home Assistant as an administrator and refresh.
+A notification gives the [location of the HECS tab](docs/dashboard.md).
+On an editable Overview, look for **HECS** along the top. When Overview
+is built in or managed in YAML, open **HECS** in the sidebar.
+
+<p align="center">
+  <a href="docs/images/wizard.png"><img src="docs/images/wizard.png" width="460" alt="Setup checks the direction of the meter readings before the plan starts."></a>
+</p>
 
 You also need sensors for grid power and, if you have them, solar power, battery power and
 battery level. If your Energy dashboard works, you very likely have them. If not, HECS can
@@ -308,7 +313,7 @@ device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling 
 
 ### Cars
 
-![Cars shows charge progress, target and mode beside the last 12 hours](docs/images/cars.png)
+[See the charging history and controls](docs/images/cars.png)
 
 Every car gets one of five modes. You pick it on the car's tile, or for every car at once:
 

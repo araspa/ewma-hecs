@@ -3,6 +3,7 @@
 
     python dev/power_flow_check.py
     python dev/power_flow_check.py --image docs/images/power-flow.png
+    python dev/power_flow_check.py --gallery docs/images
 
 Needs Playwright and its Chromium browser. Never connects to Home Assistant.
 """
@@ -366,10 +367,162 @@ async def exercise(page: Page) -> None:
         await check_layout(card, WIDTHS[-1], shown)
 
 
+def gallery_sample(*, night: bool) -> dict[str, Any]:
+    """Two independent car meters, a pool pump and a metered climate system."""
+    sample = fixture("car", "pool", "hvac")
+    config, hass = sample["config"], sample["hass"]
+    ids, states = config["entities"], hass["states"]
+    hass["themes"]["darkMode"] = night
+    first, pump, climate = config["devices"]
+    first["name"] = "Car 1"
+    second = {"key": "second", "name": "Car 2", "kind": "car"}
+    for field in ("power", "soc", "plugged", "status", "tracker"):
+        source = states[first[field]]
+        entity_id = second[field] = first[field] + "_2"
+        states[entity_id] = {**source, "entity_id": entity_id}
+    config["devices"].insert(1, second)
+    climate["name"] = "Climate"
+
+    def set_state(entity_id: str, value: str | float) -> None:
+        states[entity_id]["state"] = str(value)
+
+    charging, parked = (second, first) if night else (first, second)
+    set_state(charging["soc"], 46 if night else 58)
+    set_state(charging["power"], 2300 if night else 2760)
+    set_state(parked["soc"], 86 if night else 83)
+    set_state(parked["power"], 0)
+    set_state(parked["tracker"], "home" if night else "not_home")
+    set_state(parked["status"], "unplugged" if night else "away")
+    set_state(parked["plugged"], "off")
+    set_state(pump["power"], 0 if night else 660)
+    set_state(climate["power"], 920 if night else 1030)
+    set_state(climate["temperature"], 21.8 if night else 23.4)
+    set_state(ids["level"], 53 if night else 71)
+
+    # Device meters are part of Home. The remainder is ordinary unmetered demand.
+    other = 480 if night else 350
+    home = other + sum(int(states[d["power"]]["state"]) for d in config["devices"])
+    grid, drain = (1100, 2600) if night else (0, 0)
+    export, charge = (0, 0) if night else (600, 2400)
+    solar = 0 if night else 7800
+    require(solar + grid + drain == home + charge + export, "Unbalanced fixture")
+    set_state(ids["house_power"], home)
+    set_state(ids["flow_solar_house"], 0 if night else home / 1000)
+    set_state(ids["flow_grid_house"], grid / 1000)
+    set_state(ids["flow_battery_house"], drain / 1000)
+    set_state(ids["flow_solar_grid"], export)
+    set_state(ids["flow_solar_battery"], charge)
+    states[ids["house_power"]]["attributes"].update(
+        flow_sample_time="2026-06-15T20:15:00Z" if night else "2026-06-15T12:35:00Z",
+        flow_power_kw={
+            "solar": solar / 1000,
+            "grid_in": grid / 1000,
+            "grid_out": export / 1000,
+            "battery_in": charge / 1000,
+            "battery_out": drain / 1000,
+        },
+    )
+    return sample
+
+
+async def gallery(page: Page, directory: Path) -> None:
+    """Check the shipped card in both themes before saving its two 2x examples."""
+    await page.set_viewport_size({"width": 520, "height": 1200})
+    labels = {
+        "car": "Car 1",
+        "solar": "Solar",
+        "second": "Car 2",
+        "grid": "Grid",
+        "home": "Home",
+        "pool": "Pool pump",
+        "battery": "Battery",
+        "hvac": "Climate",
+    }
+    images = {}
+    for night in (False, True):
+        sample = gallery_sample(night=night)
+        meter = sample["config"]["entities"]["house_power"]
+        stamp = sample["hass"]["states"][meter]["attributes"]["flow_sample_time"]
+        await page.clock.set_fixed_time(datetime.fromisoformat(stamp))
+        await page.emulate_media(color_scheme="dark" if night else "light")
+        # Supply the text colour normally inherited from Home Assistant.
+        await page.evaluate(
+            """night => {
+            document.body.style.setProperty("--primary-text-color", night ? "#edf4fb" : "#172b39");
+            document.body.style.background = night ? "#101418" : "#fff";
+        }""",
+            night,
+        )
+        card = await mount(page, sample)
+        await check_layout(card, 520, labels)
+        await expect(card.locator(".alert")).to_be_hidden()
+        await expect(card.locator(".alert")).to_have_text("")
+        await expect(card.locator(".stamp")).to_contain_text(stamp[11:16])
+        require(
+            await card.evaluate("e=>e.hasAttribute('dark')") == night, "Wrong theme"
+        )
+        positions = await card.evaluate("""e=>[...e.shadowRoot.querySelectorAll('button[data-key]')]
+            .sort((a,b)=>a.style.gridRow-b.style.gridRow || a.style.gridColumn-b.style.gridColumn)
+            .map(n=>n.dataset.key)""")
+        require(positions == list(labels), f"Wrong node order {positions}")
+        values = (
+            {
+                "solar": 0,
+                "home": 3700,
+                "battery": 2600,
+                "grid": 1100,
+                "second": 2300,
+                "hvac": 920,
+                "pool": 0,
+            }
+            if night
+            else {
+                "solar": 7800,
+                "home": 4800,
+                "battery": 2400,
+                "grid": 600,
+                "car": 2760,
+                "hvac": 1030,
+                "pool": 660,
+            }
+        )
+        for key, expected in values.items():
+            await watts(card, key, expected)
+        await expect(node(card, "grid")).to_contain_text(
+            "Import" if night else "Export"
+        )
+        await expect(node(card, "battery")).to_have_accessible_name(
+            re.compile("Discharging 2.6 kW" if night else "Charging 2.4 kW")
+        )
+        await expect(node(card, "car")).to_contain_text("86%" if night else "58%")
+        await expect(node(card, "second")).to_contain_text("46%" if night else "83%")
+        await expect(node(card, "hvac")).to_contain_text(
+            "21.8°C" if night else "23.4°C"
+        )
+        await expect(node(card, "car" if night else "second")).to_contain_text(
+            "Unplugged" if night else "Away"
+        )
+        filename = "power-night.png" if night else "power-day.png"
+        images[filename] = await card.screenshot(animations="disabled", scale="device")
+        require(
+            int.from_bytes(images[filename][16:20], "big") == 1040, "Expected 2x PNG"
+        )
+    await asyncio.to_thread(directory.mkdir, exist_ok=True, parents=True)
+    for filename, image in images.items():
+        await asyncio.to_thread((directory / filename).write_bytes, image)
+        print("Saved", filename)
+
+
 async def main() -> None:
     """Inspect the local script, then optionally save a synthetic example."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", type=Path, help="Save a synthetic example PNG at 2x")
+    parser.add_argument(
+        "--gallery",
+        type=Path,
+        metavar="DIRECTORY",
+        help="Save day and night examples at 2x",
+    )
     args = parser.parse_args()
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
@@ -417,6 +570,8 @@ async def main() -> None:
                 await card.screenshot(
                     path=args.image, animations="disabled", scale="device"
                 )
+            if args.gallery:
+                await gallery(page, args.gallery)
             require(not errors, f"Browser errors: {errors}")
         finally:
             await browser.close()

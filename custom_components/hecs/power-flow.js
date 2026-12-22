@@ -507,7 +507,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       it.button.disabled = !this.state(target);
       it.button.classList.toggle("quiet", inactive);
       it.button.classList.toggle("missing", value === "Unavailable");
-      it.value.classList.toggle("minor", value.length > 9);
+      it.value.classList.toggle("minor", value.length >= 9);
       if (it.value.textContent !== value) it.value.textContent = value;
       if (it.context.textContent !== context) it.context.textContent = context;
     }

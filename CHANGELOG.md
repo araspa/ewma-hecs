@@ -2,7 +2,30 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.7
+
+### MAJOR GRAPHICS and Layout uplift
+
+- Open **Overview → HECS** for the power diagram, compact controls, the
+  36-hour plan and configured cars. The same layout serves new and existing
+  installations. Refresh once as an administrator to finish setup.
+- A notification links to the new location. Where Overview is generated,
+  managed in YAML or already has a conflicting tab, look for **HECS** in
+  the sidebar. Recognised HECS dashboards keep their direct links. Mixed
+  and customised dashboards stay in place.
+- The dashboard now loads versioned card resources for mobile clients.
+  If a phone still shows a configuration error, close and reopen Home
+  Assistant to refresh its frontend.
+- Mobile checks run in WebKit and Chromium on every release.
+  [Explore the simulated gallery](https://github.com/araspa/ewma-hecs#read-the-dashboard).
+
 ## 2.1.6
+
+### MAJOR GRAPHICS and Layout uplift
+
+See where power is going now, then check what changes over the next 36 hours.
+The new power flow card adapts to the cars, circuits and appliances you set up.
+[See the dashboard gallery](https://github.com/araspa/ewma-hecs#read-the-dashboard).
 
 - Add **Power consumption now** to a dashboard with `hecs.get_power_flow_card`.
   Follow the arrows between solar, home, grid and battery. The diagram includes

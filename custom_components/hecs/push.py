@@ -63,6 +63,7 @@ from .const import (
     TOPICS,
 )
 from .core.tariff import parse_time
+from .dashboard import APP_PATH
 from .text import money
 
 if TYPE_CHECKING:
@@ -510,6 +511,8 @@ class Push:
     @property
     def url(self) -> str:
         """Where a tap on the message goes: the HECS dashboard, else HECS itself."""
+        if path := self.hass.data.get(APP_PATH):
+            return path
         lovelace = self.hass.data.get("lovelace")
         boards = getattr(lovelace, "dashboards", None)
         if boards is None and isinstance(lovelace, dict):

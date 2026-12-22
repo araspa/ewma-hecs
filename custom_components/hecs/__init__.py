@@ -14,7 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
-from . import assist, dashboard
+from . import assist, dashboard, home
 from .alerts import Alerts
 from .bootstrap import async_backfill
 from .const import DOMAIN
@@ -42,6 +42,7 @@ PLATFORMS = [
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     """Register the actions once."""
     await dashboard.async_install(hass)
+    await home.async_install(hass)
     async_register(hass)
     return True
 
@@ -104,6 +105,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> Non
     """Stop what is still running, and delete everything that was learned."""
     if coordinator := hass.data.get(STOPPED, {}).pop(entry.entry_id, None):
         await coordinator.async_stop_devices()
+    await dashboard.async_resources(hass, None)
+    if nav := hass.data.get(home.NAV):
+        await nav.store.async_remove()
+        hass.data.pop(dashboard.APP_PATH, None)
     for suffix in ("", ".history"):
         store: Store[dict[str, object]] = Store(
             hass, 1, f"{DOMAIN}.{entry.entry_id}{suffix}"
