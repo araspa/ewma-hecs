@@ -4,6 +4,7 @@
   "after_dependencies": [
     "energy",
     "frontend",
+    "http",
     "recorder",
     "weather",
     "workday",
