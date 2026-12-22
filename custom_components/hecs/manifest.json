@@ -3,6 +3,7 @@
   "name": "EWMA + HECS",
   "after_dependencies": [
     "energy",
+    "frontend",
     "recorder",
     "weather",
     "workday",
@@ -21,5 +22,5 @@
   "issue_tracker": "https://github.com/araspa/ewma-hecs/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "2.1.4"
+  "version": "2.1.5"
 }

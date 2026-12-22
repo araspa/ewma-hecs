@@ -14,7 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
-from . import assist
+from . import assist, dashboard
 from .alerts import Alerts
 from .bootstrap import async_backfill
 from .const import DOMAIN
@@ -41,6 +41,7 @@ PLATFORMS = [
 
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     """Register the actions once."""
+    await dashboard.async_install(hass)
     async_register(hass)
     return True
 

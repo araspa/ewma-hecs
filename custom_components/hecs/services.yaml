@@ -178,5 +178,14 @@ get_dashboard:
           options:
             - energy
             - cars
+    classic:
+      default: false
+      selector:
+        boolean:
 get_control_card:
+  fields:
+    classic:
+      default: false
+      selector:
+        boolean:
 get_report:

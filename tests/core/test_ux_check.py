@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -42,6 +43,14 @@ def _all_verified(tmp: Path) -> dict[str, Any]:
     for entry in data["items"]:
         entry["status"] = "verified"
         entry["evidence"] = ["tests/test_a.py::test_it"]
+        if entry["kind"] == "visual":
+            entry["evidence"] = [ux.RENDERED]
+    code = (tmp / ux.OVERVIEW).read_bytes().replace(b"\r\n", b"\n")
+    fixture = {
+        "fingerprint": hashlib.sha256(code).hexdigest(),
+        "checks": dict.fromkeys(ux.REQUIRED, True),
+    }
+    (tmp / ux.RENDERED).write_text(json.dumps(fixture))
     index.write_text(json.dumps(data))
     return data
 
@@ -104,3 +113,98 @@ def test_an_empty_or_unreadable_index_is_a_gap(tmp_path: Path) -> None:
     assert "the index lists nothing" in _gaps(tmp)
     index.write_text("not json")
     assert _gaps(tmp)[0].startswith("cannot read")
+
+
+def test_shared_options_match_the_wizard() -> None:
+    """Compare the displayed titles, prompts, choices, units and help text."""
+    strings = ux._strings(ROOT)
+    settings, wizard = strings["options"]["step"], strings["config"]["step"]
+    shared = settings.keys() & wizard.keys()
+    assert shared
+    screens = ux.discover(ROOT)["screen"]
+    for key in shared:
+        assert settings[key] == wizard[key], key
+        assert f"options:{key}" in screens
+        assert f"wizard:{key}" in screens
+
+
+def test_required_browser_evidence_is_current_and_complete(tmp_path: Path) -> None:
+    """Removing a single check must fail even if the index says verified."""
+    tmp = _copy(tmp_path)
+    _all_verified(tmp)
+    results = tmp / ux.RENDERED
+    original = json.loads(results.read_text())
+    for failed in ({}, {"now": False}, {"now": "skipped"}, {"now": 1}):
+        checks = dict(original["checks"])
+        del checks["now"]
+        checks.update(failed)
+        results.write_text(json.dumps({**original, "checks": checks}))
+        by_kind: dict[str, dict[str, int]] = {}
+        gaps, counts = ux.check(
+            tmp, tmp / "docs/ux-review/coverage.json", by_kind=by_kind
+        )
+        assert any("visual:now: browser check missing" in g for g in gaps)
+        assert counts["unverified"] == 1
+        assert by_kind["visual"]["verified"] == len(ux.REQUIRED) - 1
+        assert sum(counts.values()) == sum(
+            sum(row.values()) for row in by_kind.values()
+        )
+    results.write_text(json.dumps({**original, "checks": {}}))
+    assert any("no browser checks" in g for g in _gaps(tmp))
+    results.write_text(json.dumps(original))
+    card = tmp / ux.OVERVIEW
+    card.write_bytes(card.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert not _gaps(tmp)
+    card.write_bytes(card.read_bytes() + b"\n// changed chart\n")
+    assert any("stale render evidence" in g for g in _gaps(tmp))
+    results.unlink()
+    assert any("cannot read render evidence" in g for g in _gaps(tmp))
+
+
+def test_removing_both_code_and_index_entries_needs_review(tmp_path: Path) -> None:
+    tmp = _copy(tmp_path)
+    data = _all_verified(tmp)
+    target = tmp / "docs/faq.md"
+    target.unlink()
+    data["items"] = [item for item in data["items"] if item["id"] != "doc:faq"]
+    _save(tmp, data)
+    assert any("scope changed" in g for g in _gaps(tmp))
+
+
+def test_unexpected_browser_results_and_missing_sources(tmp_path: Path) -> None:
+    tmp = _copy(tmp_path)
+    data = _all_verified(tmp)
+    unexpected = tmp / ux.RENDERED
+    results = json.loads(unexpected.read_text())
+    results["checks"]["extra"] = True
+    unexpected.write_text(json.dumps(results))
+    assert any("visual:extra" in g for g in _gaps(tmp))
+    item = next(row for row in data["items"] if row["id"] == "visual:cars")
+    item["evidence"] = ["tests/test_a.py::test_it"]
+    _save(tmp, data)
+    assert any("visual:cars: no matching browser evidence" in g for g in _gaps(tmp))
+    (tmp / ux.OVERVIEW).unlink()
+    assert "finder found no visual: the finder is broken" in _gaps(tmp)
+
+
+def test_record_requires_a_complete_matching_run(tmp_path: Path) -> None:
+    tmp = _copy(tmp_path)
+    data = _all_verified(tmp)
+    for entry in data["items"]:
+        if entry["kind"] == "visual":
+            entry["status"] = "unverified"
+    _save(tmp, data)
+    index = tmp / "docs/ux-review/coverage.json"
+    before = index.read_bytes()
+    evidence = tmp / ux.RENDERED
+    contents = evidence.read_bytes()
+    evidence.unlink()
+    gaps, _ = ux.check(tmp, index, record_rendered=True)
+    assert any("cannot read render evidence" in g for g in gaps)
+    assert index.read_bytes() == before
+    evidence.write_bytes(contents)
+    assert len(_gaps(tmp)) == len(ux.REQUIRED)
+    gaps, _ = ux.check(tmp, index, record_rendered=True)
+    assert not gaps
+    assert not _gaps(tmp)
+    assert index.read_bytes() != before

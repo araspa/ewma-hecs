@@ -1711,7 +1711,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ),
         )
         flexible = sum(c.state.home_kw for c in self.cars.values() if c.control.ours)
-        flexible += sum(x.kw for x in self.loads.values() if x.control.ours and x.is_on)
+        running = {
+            x.key: x.kw for x in self.loads.values() if x.control.ours and x.is_on
+        }
+        flexible += sum(running.values())
         if data.action != self._shared_action:
             # The battery does something else now, so what it took is old news.
             self.handover.forget()
@@ -1745,13 +1748,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 car = self.cars[key]
                 budget = replace(site, import_kw=site.import_kw + pending)
                 spare, feed = await self._run_car(
-                    now, car, budget, spare, data.cheap, feed
+                    now, car, budget, spare, data.cheap, feed, sum(running.values())
                 )
                 if car.command.on:
                     wanted = car.control.spec.kw(car.command.amps)
                     pending += max(wanted - car.state.kw, 0.0)
             else:
                 load = self.loads[key]
+                running.pop(key, None)
                 spare = await self._run_load(now, minute, load, spare, data)
                 if load.command.on and not load.is_on:
                     pending += load.control.spec.kw
@@ -2076,6 +2080,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         spare: float,
         cheap: bool,
         feed: float,
+        running_kw: float,
     ) -> tuple[float, float]:
         """Decide for one car. Returns the spare sun and battery feed left over."""
         booking = self.bookings.get(car.key)
@@ -2093,6 +2098,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             cheap=cheap,
             booked=bool(booking and 0 in booking.slots),
             feed_kw=feed if car.from_battery and mode == ev.SOLAR else 0.0,
+            running_kw=running_kw,
             sun_share=self._sun_share(car),
         )
         if car.command.reason == ev.FED:
@@ -2118,8 +2124,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if paused:  # v2 X2
             car.command = replace(car.command, reason=PAUSED)
         await car.apply(now, Context())
-        if car.command.on:
-            spare -= car.control.spec.kw(car.command.amps)
+        # Keep the car's place in line while a load completes its minimum run.
+        sent = car.command.amps if car.command.on else 0
+        spare -= car.control.spec.kw(max(sent, car.command.claim_amps))
         return spare, feed
 
     def _sun_share(self, car: Car) -> float:

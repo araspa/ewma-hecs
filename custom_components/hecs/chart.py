@@ -1,43 +1,54 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Draws the plan as an SVG. No libraries, no scripts inside."""
+"""The plan as an SVG. One shared time axis, no external fonts or scripts."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from html import escape
+from math import isfinite
 
 from .core.planner import CHARGE, EXPORT, HOLD, PlanSlot
 
 WIDTH = 800.0
 LEFT, RIGHT = 52.0, 16.0
-# Extra viewBox space for signed prices and larger labels. The data
-# coordinates remain independent of the font used by the viewer.
 GUTTER = 72.0
 PANEL = 96.0
-GAP = 52.0
+GAP = 116.0
 TOP = 40.0
+LANE = 50.0
+END = WIDTH - RIGHT
 
 _STYLE = """
-text{font:24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;fill:#555}
-.bg{fill:#fff}.title{font-weight:600;font-size:25px;fill:#191919}
-@media (min-width:520px){
-text{font-size:18px}.title{font-size:20px}}
-@media (min-width:700px){
-text{font-size:14px}.title{font-size:16px}}
-.grid{stroke:#e6e6e6;stroke-width:1}.day{stroke:#b5b5b5;stroke-width:1}
-.battery{stroke:#008a17}.batteryf{fill:#008a17}.solar{stroke:#f2a600}
-.solarf{fill:#f2a600}.house{stroke:#257de0}.housef{fill:#257de0}.price{fill:#6a4ce2}
-.charge{fill:#257de0}.hold{fill:#9a9a9a}.export{fill:#f47230}
-.line{fill:none;stroke-width:2;stroke-linejoin:round}.soft{fill-opacity:.16}
+text{font:36px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;fill:#30455c;
+font-variant-numeric:tabular-nums}
+.bg{fill:#fff}.title{font-weight:650;font-size:40px;fill:#122942}
+.grid{stroke:#d8e1e9;stroke-width:1.4}.day{stroke:#79899c;stroke-width:2;stroke-dasharray:6 4}
+.zero{stroke:#52677d;stroke-width:2}.track{stroke:#e8edf2;stroke-width:9}
+.battery{stroke:#6940bc}.batteryf{fill:#6940bc}.low{fill:#6940bc;stroke:#fff;stroke-width:3}
+.solar{stroke:#a85100}.solarf{fill:#ea9100}.house{stroke:#104c77;stroke-dasharray:12 6}
+.price{fill:#08746c}.charge{fill:#08746c}.hold{fill:#506780}.export{fill:#ac5100}
+.line{fill:none;stroke-width:5;stroke-linejoin:round}.soft{fill-opacity:.17}
+@media (max-width:339px){text.lane {font-size:31px}}
+@media (max-width:499px){text.amount {font-size:24px}}
+@media (min-width:340px){text{font-size:32px}.title{font-size:36px}}
+@media (min-width:415px){text{font-size:28px}.title{font-size:32px}}
+@media (min-width:500px){text{font-size:24px}.title{font-size:28px}}
+@media (min-width:600px){text{font-size:20px}.title{font-size:24px}.line{stroke-width:3}}
+@media (min-width:710px){text{font-size:17px}.title{font-size:20px}}
 @media (prefers-color-scheme:dark){
-text{fill:#9c9c9c}.bg{fill:#191919}.title{fill:#efefef}
-.grid{stroke:#333}.day{stroke:#5c5c5c}
-.battery{stroke:#0aac23}.batteryf{fill:#0aac23}.solar{stroke:#d28e05}
-.solarf{fill:#d28e05}.house{stroke:#338ced}.housef{fill:#338ced}.price{fill:#9887ef}
-.charge{fill:#338ced}.hold{fill:#7d7d7d}.export{fill:#e76624}}
+text{fill:#cddcec}.bg{fill:#111e2f}.title{fill:#f1f6fc}
+.grid{stroke:#354558}.day{stroke:#8ca0b4}.zero{stroke:#a1b4c6}.track{stroke:#29394c}
+.battery{stroke:#bba1ff}.batteryf{fill:#bba1ff}.low{fill:#bba1ff;stroke:#111e2f}
+.solar{stroke:#ffbe53}.solarf{fill:#ffbe53}.house{stroke:#84d4ff}
+.price{fill:#49cfc3}.charge{fill:#49cfc3}.hold{fill:#a8bed4}.export{fill:#ffbe53}}
 """
 
-_WORDS = {CHARGE: "Charging from the grid", HOLD: "Holding", EXPORT: "Selling"}
+_ACTIONS = {
+    CHARGE: ("Charge", "Charging from the grid"),
+    HOLD: ("Hold", "Holding"),
+    EXPORT: ("Sell", "Selling"),
+}
 
 type Scale = Callable[[float], float]
 
@@ -47,8 +58,22 @@ def _scale(low: float, high: float, top: float) -> Scale:
     return lambda value: top + PANEL - (value - low) / span * PANEL
 
 
-def _text(x: float, y: float, text: str, anchor: str = "start", kind: str = "") -> str:
+def _text(
+    x: float,
+    y: float,
+    text: str,
+    anchor: str = "start",
+    kind: str = "",
+    *,
+    label: str = "",
+    amount: bool = False,
+) -> str:
     style = f' class="{kind}"' if kind else ""
+    if label:
+        style += f' aria-label="{escape(label)}"'
+    # Keep unusual tariffs (e.g. a very large negative price) in the gutter.
+    if amount and len(text) > 5:
+        style += ' class="amount"'
     return (
         f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}"{style}>'
         f"{escape(text)}</text>"
@@ -57,10 +82,10 @@ def _text(x: float, y: float, text: str, anchor: str = "start", kind: str = "") 
 
 def _steps(values: Sequence[float], edges: Sequence[float], y: Scale) -> str:
     """A path that holds each value for its whole slot."""
-    path = f"M{edges[0]:.1f},{y(values[0]):.1f}"
-    for index, value in enumerate(values):
-        path += f"V{y(value):.1f}H{edges[index + 1]:.1f}"
-    return path
+    return f"M{edges[0]:.1f},{y(values[0]):.1f}" + "".join(
+        f"V{y(value):.1f}H{edge:.1f}"
+        for value, edge in zip(values, edges[1:], strict=True)
+    )
 
 
 def _nice(value: float) -> float:
@@ -71,17 +96,127 @@ def _nice(value: float) -> float:
     return value
 
 
-def _legend(entries: Sequence[tuple[str, str]], y: float) -> str:
-    """Let the renderer measure the swatches and labels in the actual font."""
-    if not entries:
-        return ""
-    labels = "&#8195;".join(
-        f'<tspan class="{kind}">&#9632;</tspan> {escape(words)}'
-        for kind, words in entries
-    )
+def _end(slot: PlanSlot) -> float:
+    """Elapsed time stays correct when the clock changes."""
+    return slot.start.timestamp() + slot.hours * 3600
+
+
+def _rate(price: float) -> str:
+    """Keep fractional cents visible without appending spurious digits."""
+    return f"{price:.2f}" if round(price, 2) == price else f"{price:.4g}"
+
+
+def _frame(top: float, title: str, low: str, high: str) -> str:
+    frame = [_text(-GUTTER + 20, top - 46, title, kind="title")]
+    for y, label in ((top, high), (top + PANEL, low)):
+        frame.append(
+            f'<line class="grid" x1="{LEFT:.0f}" x2="{END:.0f}" y1="{y:.1f}" y2="{y:.1f}"/>'
+        )
+        frame.append(_text(LEFT - 12, y + 10, label, "end", amount=True))
+    return "".join(frame)
+
+
+def _time_axis(
+    slots: Sequence[PlanSlot], x: Scale, panels: list[float], label_y: float
+) -> str:
+    """Share the clock across all rows and keep a grid line even if a label won't fit."""
+    out = [_text(LEFT, label_y, "Now", "middle")]
+    previous = LEFT
+    for slot in slots:
+        if slot.start.minute or slot.start.hour % 6:
+            continue
+        left = x(slot.start.timestamp())
+        midnight = slot.start.hour == 0
+        kind = "day" if midnight else "grid"
+        out.extend(
+            f'<line class="{kind}" x1="{left:.1f}" x2="{left:.1f}" '
+            f'y1="{top:.0f}" y2="{top + PANEL:.0f}"/>'
+            for top in panels
+        )
+        label = f"{slot.start:%a}" if midnight else f"{slot.start:%H:%M}"
+        if left - previous >= 90 and left < WIDTH - 44:
+            out.append(_text(left, label_y, label, "middle"))
+            previous = left
+    return "".join(out)
+
+
+def _battery(
+    slots: Sequence[PlanSlot], edges: list[float], now: float | None, lanes: list[str]
+) -> str:
+    """Only the first segment can start with a measured level."""
+    y = _scale(0, 100, TOP)
+    points = list(zip(edges[1:], (s.soc for s in slots), strict=True))
+    if now is not None:
+        points.insert(0, (edges[0], now))
+    line = "M" + " L".join(f"{edge:.1f},{y(soc):.1f}" for edge, soc in points)
+    base = TOP + PANEL
+    out = [
+        f'<path class="batteryf soft" d="{line} V{base:.1f} H{points[0][0]:.1f}Z"/>',
+        f'<path class="battery line" d="{line}"/>',
+    ]
+    for i, slot in enumerate(slots):
+        if slot.action in lanes:
+            mid = base + LANE * (lanes.index(slot.action) + 1)
+            out.append(
+                f'<rect class="{slot.action}" x="{edges[i]:.1f}" y="{mid - 8:.1f}" '
+                f'height="16" width="{edges[i + 1] - edges[i]:.1f}"/>'
+            )
+    return "".join(out)
+
+
+def _power(
+    slots: Sequence[PlanSlot], edges: list[float], top: float, high: float
+) -> str:
+    """Total demand includes flexible loads. Each series is an interval average."""
+    y = _scale(0, high, top)
+    sun = _steps([s.pv / s.hours for s in slots], edges, y)
+    house = _steps([(s.load + s.flex) / s.hours for s in slots], edges, y)
     return (
-        f'<text x="{WIDTH - RIGHT:.1f}" y="{y:.1f}" text-anchor="end">{labels}</text>'
+        f'<path class="solarf soft" d="{sun} V{top + PANEL:.1f} H{edges[0]:.1f}Z"/>'
+        f'<path class="solar line" d="{sun}"/>'
+        f'<path class="house line" d="{house}"/>'
     )
+
+
+def _price(slots: Sequence[PlanSlot], edges: list[float], y: Scale) -> str:
+    """Use the zero line for a zero tariff. A free interval has no bar."""
+    out = []
+    for i, slot in enumerate(slots):
+        if slot.buy == 0:
+            continue
+        y0, y1 = sorted((y(slot.buy), y(0)))
+        width = edges[i + 1] - edges[i]
+        gap = min(1, width / 6)
+        out.append(
+            f'<rect class="price" x="{edges[i] + gap / 2:.2f}" y="{y0:.3f}" '
+            f'width="{width - gap:.2f}" height="{y1 - y0:.4f}"/>'
+        )
+    return "".join(out)
+
+
+def _runs(slots: Sequence[PlanSlot]) -> list[Sequence[PlanSlot]]:
+    """Break at missing intervals. Reject unreliable timing or malformed data."""
+    result = []
+    first = 0
+    for i, slot in enumerate(slots):
+        if (
+            slot.hours <= 0
+            or slot.hours > 48
+            or not all(
+                isfinite(n)
+                for n in (slot.hours, slot.soc, slot.buy, slot.pv, slot.load, slot.flex)
+            )
+        ):
+            return []
+        if i:
+            gap = slot.start.timestamp() - _end(slots[i - 1])
+            if gap < -0.001:
+                return []
+            if gap > 0.001:
+                result.append(slots[first:i])
+                first = i
+    result.append(slots[first:])
+    return result
 
 
 def draw(
@@ -91,120 +226,97 @@ def draw(
     current_soc: float | None = None,
     currency: str = "",
 ) -> str:
-    """Battery, price, and sun against house use, one under the other."""
-    panels = 3 if has_battery else 2
-    height = TOP + panels * PANEL + (panels - 1) * GAP + 52
-    width = WIDTH + GUTTER
-    out = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-GUTTER:.0f} 0 {width:.0f} '
-        f'{height:.0f}" role="img" aria-label="Energy plan">',
-        f"<style>{_STYLE}</style>",
-        f'<rect class="bg" x="{-GUTTER:.0f}" width="{width:.0f}" height="{height:.0f}" rx="12"/>',
-    ]
-    if len(slots) < 2:
-        out.append(
-            _text(
-                (WIDTH - GUTTER) / 2, height / 2, "The plan is not ready yet", "middle"
-            )
+    """A plan with battery actions, grid import rates and forecast power."""
+    runs = _runs(slots) if len(slots) >= 2 else []
+    if not runs:
+        message = "The plan is not ready yet"
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 160" role="img" '
+            f'aria-label="{message}"><style>{_STYLE}</style>'
+            f'<rect class="bg" width="800" height="160"/>{_text(400, 90, message, "middle")}</svg>'
         )
-        return "".join([*out, "</svg>"])
-
+    lanes = [a for a in _ACTIONS if any(s.action == a for s in slots)]
+    price_top = TOP + PANEL + GAP + LANE * len(lanes) if has_battery else TOP
+    power_top = price_top + PANEL + GAP
+    bottom = power_top + PANEL
+    height = bottom + 148
     begin = slots[0].start.timestamp()
-    stop = slots[-1].start.timestamp() + slots[-1].hours * 3600
-    span = stop - begin
+    stop = _end(slots[-1])
 
     def x(ts: float) -> float:
-        return LEFT + (ts - begin) / span * (WIDTH - LEFT - RIGHT)
+        return LEFT + (ts - begin) / (stop - begin) * (END - LEFT)
 
-    edges = [x(s.start.timestamp()) for s in slots] + [x(stop)]
-    label_y = height - 14
-    previous = LEFT + 58
-
-    for slot, left in zip(slots, edges, strict=False):
-        if slot.start.minute or slot.start.hour % 6:
-            continue
-        midnight = slot.start.hour == 0
-        kind = "day" if midnight else "grid"
-        # One piece for each panel, so that no line runs through the words between them.
-        for panel in range(panels):
-            above = TOP + panel * (PANEL + GAP)
-            out.append(
-                f'<line class="{kind}" x1="{left:.1f}" x2="{left:.1f}" '
-                f'y1="{above:.0f}" y2="{above + PANEL:.0f}"/>'
-            )
-        # Keep all grid lines, even when the interval is too close to Now
-        # or the preceding label for a readable tick on the narrow card.
-        label = f"{slot.start:%a}" if midnight else f"{slot.start:%H:%M}"
-        if left - 38 >= previous and left < WIDTH - 45:
-            out.append(_text(left, label_y, label, "middle"))
-            previous = left + 44
-    out.append(_text(LEFT, label_y, "Now"))
-
-    def frame(top: float, title: str, low: str, high: str) -> None:
-        out.append(_text(LEFT, top - 10, title, kind="title"))
-        for y_at, label in ((top, high), (top + PANEL, low)):
-            out.append(
-                f'<line class="grid" x1="{LEFT:.0f}" x2="{WIDTH - RIGHT:.0f}" '
-                f'y1="{y_at:.0f}" y2="{y_at:.0f}"/>'
-            )
-            out.append(_text(LEFT - 8, y_at + 4, label, "end"))
-
-    top = TOP
+    panel_tops = [price_top, power_top]
     if has_battery:
-        frame(top, "Battery", "0%", "100%")
-        y = _scale(0, 100, top)
-        # Each planned SOC belongs at the end of its slot. If the meter is
-        # missing, leave the first interval blank instead of inventing "Now".
-        points = list(zip(edges[1:], (s.soc for s in slots), strict=True))
-        if current_soc is not None:
-            points.insert(0, (edges[0], current_soc))
-        line = "M" + " L".join(f"{edge:.1f},{y(soc):.1f}" for edge, soc in points)
-        base = top + PANEL
-        out.append(
-            f'<path class="batteryf soft" d="{line} V{base:.1f} H{points[0][0]:.1f}Z"/>'
-        )
-        out.append(f'<path class="battery line" d="{line}"/>')
-        seen = []
-        for index, slot in enumerate(slots):
-            if slot.action not in _WORDS:
-                continue
-            if slot.action not in seen:
-                seen.append(slot.action)
-            out.append(
-                f'<rect class="{slot.action}" x="{edges[index]:.1f}" '
-                f'y="{base + 4:.1f}" height="6" '
-                f'width="{max(edges[index + 1] - edges[index], 1):.1f}"/>'
-            )
-        out.append(_legend([(a, _WORDS[a]) for a in seen], top - 10))
-        top += PANEL + GAP
-
+        panel_tops.insert(0, TOP)
     prices = [s.buy for s in slots]
-    low, high = min(0.0, *prices), _nice(max(prices))
-    frame(top, "Price per kWh", f"{low:.2f}", f"{high:.2f}")
-    if currency:
-        out.append(_text(WIDTH - RIGHT, top - 10, f"{currency}/kWh", "end"))
-    y = _scale(low, high, top)
-    for index, price in enumerate(prices):
-        y0, y1 = sorted((y(price), y(0)))
-        out.append(
-            f'<rect class="price" x="{edges[index] + 0.5:.1f}" y="{y0:.1f}" '
-            f'width="{max(edges[index + 1] - edges[index] - 1, 0.5):.1f}" '
-            f'height="{max(y1 - y0, 1):.1f}"/>'
+    low = min(0.0, *prices)
+    high = max(0.0, *prices)
+    if low == high:
+        high = 0.1
+    y = _scale(low, high, price_top)
+    max_kw = _nice(max(max(s.pv, s.load + s.flex) / s.hours for s in slots))
+    low_slot = min(slots, key=lambda s: s.soc)
+    when = datetime.fromtimestamp(_end(low_slot), low_slot.start.tzinfo)
+    lowest = f"{low_slot.soc:.0f}% at {when:%a %H:%M}"
+    summary = [
+        f"Forecast from {slots[0].start:%a %H:%M} to {datetime.fromtimestamp(stop, slots[-1].start.tzinfo):%a %H:%M}."
+    ]
+    if has_battery:
+        summary.append(f"Lowest planned battery level {lowest}.")
+    summary.extend(
+        (
+            f"Grid import {_rate(min(prices))} to {_rate(max(prices))} {currency} per kWh.",
+            "Solid line for solar. Dashed line for house, cars and loads.",
         )
-    top += PANEL + GAP
-
-    sun = [s.pv / s.hours for s in slots]
-    house = [(s.load + s.flex) / s.hours for s in slots]
-    high = _nice(max(*sun, *house, 0.1))
-    frame(top, "Sun and house (kW)", "0", f"{high:g}")
-    y = _scale(0, high, top)
-    path = _steps(sun, edges, y)
-    out.append(
-        f'<path class="solarf soft" d="{path} V{top + PANEL:.1f} H{edges[0]:.1f}Z"/>'
     )
-    out.append(f'<path class="solar line" d="{path}"/>')
-    out.append(f'<path class="house line" d="{_steps(house, edges, y)}"/>')
+    if len(runs) > 1:
+        summary.append("Gaps are missing intervals.")
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-GUTTER:.0f} -58 {WIDTH + GUTTER:.0f} '
+        f'{height:.0f}" role="img" aria-label="Energy plan">',
+        f"<title>Energy plan</title><desc>{escape(' '.join(summary))}</desc>",
+        f"<style>{_STYLE}</style>",
+        f'<rect class="bg" x="{-GUTTER:.0f}" y="-58" width="{WIDTH + GUTTER:.0f}" height="{height:.0f}"/>',
+        _time_axis(slots, x, panel_tops, bottom + 62),
+    ]
+    if has_battery:
+        out.append(_frame(TOP, "Battery", "0%", "100%"))
+        out.append(_text(END, TOP - 46, f"Low {lowest}", "end"))
+        for i, lane in enumerate(lanes, start=1):
+            mid = TOP + PANEL + LANE * i
+            short, label = _ACTIONS[lane]
+            out.append(_text(LEFT - 12, mid + 10, short, "end", "lane", label=label))
+            out.append(
+                f'<line class="track" x1="{LEFT}" x2="{END}" y1="{mid}" y2="{mid}"/>'
+            )
+    out.append(_frame(price_top, "Price per kWh", _rate(low), _rate(high)))
+    if currency and len(currency) <= 8:
+        out.append(_text(END, price_top - 46, f"{currency}/kWh", "end"))
+    out.append(_frame(power_top, "Sun and house (kW)", "0", f"{max_kw:g}"))
+    for kind, left, words, full in (
+        ("solar", 470, "Sun", "Sun"),
+        ("house", 638, "Use", "House, cars and loads"),
+    ):
+        mid = power_top - 56
+        out.append(f'<path class="line {kind}" d="M{left},{mid}h50"/>')
+        out.append(_text(left + 62, power_top - 46, words, label=full))
+    for i, run in enumerate(runs):
+        edges = [x(s.start.timestamp()) for s in run] + [x(_end(run[-1]))]
+        if has_battery:
+            measured = (
+                current_soc
+                if i == 0 and current_soc is not None and 0 <= current_soc <= 100
+                else None
+            )
+            out.append(_battery(run, edges, measured, lanes))
+        out.append(_price(run, edges, y))
+        out.append(_power(run, edges, power_top, max_kw))
     out.append(
-        _legend([("solarf", "Sun"), ("housef", "House, cars and loads")], top - 10)
+        f'<line class="zero" x1="{LEFT}" x2="{END}" y1="{y(0):.3f}" y2="{y(0):.3f}"/>'
     )
+    if has_battery:
+        out.append(
+            f'<circle class="low" cx="{x(_end(low_slot)):.1f}" cy="{_scale(0, 100, TOP)(low_slot.soc):.1f}" r="8"/>'
+        )
     return "".join([*out, "</svg>"])

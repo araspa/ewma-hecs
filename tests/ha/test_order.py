@@ -179,3 +179,38 @@ async def test_a_saved_order_ranks_the_plan_too(
         one.mode = ev.SMART
     found = hub._jobs(now.timestamp(), now, hub.slots)
     assert [job.key for job in found] == jobs
+
+
+@pytest.mark.parametrize(
+    ("solar", "pump_kw", "amps", "after"),
+    [
+        (2.4, 1.0, 0, 8),  # under the 6 A minimum until the pump stops
+        (3.4, 1.0, 8, 12),
+        (5.8, 3.5, 7, 23),  # more than one step of the charger's ramp
+    ],
+)
+async def test_car_waits_for_power_the_running_pump_still_needs(
+    house: House, car: Charger, solar: float, pump_kw: float, amps: int, after: int
+) -> None:
+    """The car comes first but cannot use the pump's share until it stops."""
+    house.freezer.move_to(at("2026-06-10T11:00"))
+    house.soc, house.pv, house.load = 100, solar, 0.5
+    car.plugged = False
+    house.extra = lambda: (
+        car.kw() + (pump_kw if house.hass.states.is_state(PUMP, "on") else 0.0)
+    )
+    parts = [part("car", "car", "Test car", CAR), pump(kw=pump_kw, min_on=15)]
+    await house.start({"plan": FLAT}, parts)
+    await house.control()
+    await house.minutes(3)
+    assert house.hass.states.is_state(PUMP, "on")
+    car.plugged = True
+    for _ in range(10):
+        await house.tick()
+        assert house.hass.states.is_state(PUMP, "on")
+        assert car.kw() + pump_kw <= solar - house.load
+    assert car.kw() == pytest.approx(amps * 0.23)
+    await house.minutes(17)
+    assert house.hass.states.is_state(PUMP, "off")
+    assert car.on
+    assert car.amps == after

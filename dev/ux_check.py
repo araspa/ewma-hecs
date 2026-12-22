@@ -6,17 +6,22 @@ and docs page in the code, then compares them with docs/ux-review/coverage.json.
 
     python dev/ux_check.py              # check, and exit 1 on any gap
     python dev/ux_check.py --add-missing  # add newly found parts as "pending"
+    python dev/ux_check.py --record-rendered  # after inspecting the browser run
 
 A gap is any of these: a kind of part that finds nothing (the finder is broken), a
 part in the code that the index does not list, an index entry the code no longer
 has, an id listed twice, an unknown status, a "verified" entry without evidence or
 with evidence that does not exist, a "verified" entry whose only evidence is a guide
 (it needs a test or a screenshot), and any entry that is not yet "verified".
+Browser journeys require matching, successful results from the current card.
+The other items link to test definitions and inspections. Run pytest separately
+to verify those behaviours on the current revision.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -24,6 +29,81 @@ from pathlib import Path
 from typing import Any
 
 STATUSES = ("pending", "in progress", "unverified", "failed", "blocked", "verified")
+
+
+RENDERED = "docs/ux-review/rendered.json"
+OVERVIEW = "custom_components/hecs/overview.js"
+
+# Keep the set of required journeys independent of discovery and the result
+# file. Removing a feature and its row together still needs explicit review.
+REQUIRED = {
+    "now",
+    "costs",
+    "devices",
+    "control",
+    "cars",
+    "control_card",
+    "intervals",
+    "sources",
+    "degraded",
+}
+
+
+def _visual(root: Path) -> dict[str, str]:
+    """Read the tab definitions and the remaining entry points in the shipped card."""
+    if not (root / OVERVIEW).is_file():
+        return {}
+    code = _source(root, "overview.js")
+    found: dict[str, str] = {}
+    tabs = re.search(
+        r'const tabs\s*=\s*page\s*===\s*"cars"\s*\?\s*\[([^\]]*)\]\s*:\s*\[([^\]]*)\]',
+        code,
+    )
+    if tabs:
+        for tab in re.findall(r'"([^"]+)"', tabs[2]):
+            found[f"visual:{_slug(tab)}"] = f"overview.js Energy / {tab}"
+        if '"Charging"' in tabs[1] and "this.charging()" in code:
+            found["visual:cars"] = "overview.js Cars / Charging"
+    for key, marker in (
+        ("control_card", 'page === "control"'),
+        ("intervals", "this.intervals()"),
+        ("sources", '"hass-more-info"'),
+        ("degraded", "this.ha.connected === false"),
+    ):
+        if marker in code:
+            found[f"visual:{key}"] = f"overview.js {marker}"
+    return found
+
+
+def _render_errors(root: Path) -> dict[str, str]:
+    """A result only counts for the script that ran and the specific journey."""
+    try:
+        js = (root / OVERVIEW).read_bytes().replace(b"\r\n", b"\n")
+        result = json.loads((root / RENDERED).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        return dict.fromkeys(REQUIRED, f"cannot read render evidence ({err})")
+    if (
+        not isinstance(result, dict)
+        or not js.strip()
+        or result.get("fingerprint") != hashlib.sha256(js).hexdigest()
+    ):
+        return dict.fromkeys(REQUIRED, "stale render evidence for overview.js")
+    checks = result.get("checks")
+    if not isinstance(checks, dict) or not checks:
+        return dict.fromkeys(REQUIRED, "no browser checks recorded")
+    return {
+        key: "unexpected browser check"
+        if key not in REQUIRED
+        else "browser check missing, failed or skipped"
+        for key in REQUIRED | checks.keys()
+        if key not in REQUIRED or checks.get(key) is not True
+    }
+
+
+def _scope(found: dict[str, dict[str, str]]) -> str:
+    """A compact baseline of kind and stable id, independent of item order."""
+    pairs = sorted((kind, key) for kind, items in found.items() for key in items)
+    return hashlib.sha256(json.dumps(pairs).encode()).hexdigest()
 
 
 def _strings(root: Path) -> dict[str, Any]:
@@ -46,7 +126,7 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     en = "translations/en.json"
     for step in s["config"]["step"]:
         add("screen", f"wizard:{step}", f"{en} config.step.{step}")
-    for step in sorted(set(s["options"]["step"]) - set(s["config"]["step"])):
+    for step in s["options"]["step"]:
         add("screen", f"options:{step}", f"{en} options.step.{step}")
     for kind, sub in s["config_subentries"].items():
         for step in sub["step"]:
@@ -66,7 +146,10 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     for name in re.findall(r"^([a-z_]+):", services, re.MULTILINE):
         add("action", f"action:{name}", "services.yaml")
 
+    found["visual"] = _visual(root)
     dash = _source(root, "dashboard.py")
+    if '"path": "energy-cars"' in dash and "def build_cars(" in dash:
+        add("dashboard", "dash:cars", "dashboard.py build_cars()")
     for title in re.findall(r'tiles\(\s*"([^"]+)"', dash):
         add("dashboard", f"dash:{_slug(title)}", "dashboard.py build()")
     for title in re.findall(r'report\(\s*"([^"]+)"', dash):
@@ -144,7 +227,7 @@ def _evidence_exists(root: Path, ref: str) -> bool:
         return file.is_file() and f"def {test}(" in file.read_text(encoding="utf-8")
     path, _, part = ref.partition("#")
     file = root / path
-    if not file.is_file():
+    if not file.is_file() or not file.stat().st_size:
         return False
     if not part:
         return True
@@ -157,12 +240,21 @@ def _is_proof(ref: str) -> bool:
     return "::" in ref or ref.split("#", 1)[0].endswith(PICTURES)
 
 
-def check(root: Path, index_path: Path) -> tuple[list[str], dict[str, int]]:
-    """Every gap in words, and the count of entries by status."""
+def check(
+    root: Path,
+    index_path: Path,
+    *,
+    by_kind: dict[str, dict[str, int]] | None = None,
+    record_rendered: bool = False,
+) -> tuple[list[str], dict[str, int]]:
+    """Report gaps. Count discovered items once, using the actual evidence status."""
     gaps: list[str] = []
-    found = discover(root)
+    try:
+        found = discover(root)
+    except (OSError, ValueError, KeyError, IndexError) as err:
+        return [f"cannot discover surfaces: {err}"], {}
     kinds = ("screen", "message", "repair", "entity", "action", "dashboard")
-    kinds += ("card", "voice", "alert", "doc")
+    kinds += ("card", "voice", "alert", "doc", "visual")
     gaps += [
         f"finder found no {k}: the finder is broken" for k in kinds if not found.get(k)
     ]
@@ -171,46 +263,96 @@ def check(root: Path, index_path: Path) -> tuple[list[str], dict[str, int]]:
         index = json.loads(index_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         return [f"cannot read {index_path}: {err}"], {}
-    entries = index.get("items", [])
+    if not isinstance(index, dict) or not isinstance(index.get("items"), list):
+        return ["invalid coverage index"], {}
+    entries = index["items"]
     if not entries:
         gaps.append("the index lists nothing")
+    if index.get("scope_sha256") != _scope(found):
+        gaps.append("scope changed since review: check added, removed and renamed ids")
+    render_errors = _render_errors(root)
+    for key in sorted(REQUIRED | render_errors.keys()):
+        if f"visual:{key}" not in every:
+            gaps.append(
+                f"visual:{key}: missing entry point or unexpected browser check"
+            )
+    actual = dict.fromkeys(every, "unverified")
     seen: set[str] = set()
-    counts = dict.fromkeys(STATUSES, 0)
     for entry in entries:
-        item_id = entry.get("id", "")
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            gaps.append("invalid entry or missing id")
+            continue
+        item_id = entry["id"]
         if item_id in seen:
             gaps.append(f"{item_id}: listed twice")
+            if item_id in actual:
+                actual[item_id] = "unverified"
+            continue
         seen.add(item_id)
+        if item_id not in every:
+            gaps.append(f"{item_id}: in the index, but the code no longer has it")
+            continue
         status = entry.get("status")
         if status not in STATUSES:
             gaps.append(f"{item_id}: unknown status {status!r}")
             continue
-        counts[status] += 1
-        if item_id not in every:
-            gaps.append(f"{item_id}: in the index, but the code no longer has it")
-        evidence = entry.get("evidence") or []
-        if status == "verified":
-            if not evidence:
-                gaps.append(f"{item_id}: verified without evidence")
-            elif not any(_is_proof(ref) for ref in evidence):
-                gaps.append(f"{item_id}: verified with no test or screenshot")
-            gaps += [
-                f"{item_id}: evidence {ref} does not exist"
-                for ref in evidence
-                if not _evidence_exists(root, ref)
-            ]
-        else:
+        if entry.get("kind") != every[item_id]:
+            gaps.append(f"{item_id}: wrong kind")
+            continue
+        candidate = (
+            record_rendered and every[item_id] == "visual" and status == "unverified"
+        )
+        if status != "verified" and not candidate:
+            actual[item_id] = status
             gaps.append(f"{item_id}: {status}")
+            continue
+        start = len(gaps)
+        evidence = entry.get("evidence")
+        if (
+            not isinstance(evidence, list)
+            or not evidence
+            or not all(isinstance(ref, str) for ref in evidence)
+        ):
+            gaps.append(f"{item_id}: verified without evidence")
+            continue
+        if every[item_id] == "visual":
+            key = item_id.removeprefix("visual:")
+            if RENDERED not in evidence or key not in REQUIRED:
+                gaps.append(f"{item_id}: no matching browser evidence")
+            elif key in render_errors:
+                gaps.append(f"{item_id}: {render_errors[key]}")
+        elif not any(_is_proof(ref) for ref in evidence):
+            gaps.append(f"{item_id}: verified with no test or screenshot")
+        gaps.extend(
+            f"{item_id}: evidence {ref} does not exist"
+            for ref in evidence
+            if not _evidence_exists(root, ref)
+        )
+        if len(gaps) == start:
+            actual[item_id] = "verified"
+            if candidate:
+                entry["status"] = "verified"
     gaps += [
         f"{item_id}: in the code, but not in the index"
         for item_id in sorted(set(every) - seen)
     ]
+    counts = dict.fromkeys(STATUSES, 0)
+    for item_id, status in actual.items():
+        counts[status] += 1
+        if by_kind is not None:
+            by_kind.setdefault(every[item_id], dict.fromkeys(STATUSES, 0))[status] += 1
+    # Only persist reviewed visual rows when the entire inventory reconciles.
+    # Never certify missing, blocked, pending or failed work from a partial run.
+    if record_rendered and not gaps:
+        index_path.write_text(
+            json.dumps(index, indent=1) + "\n", encoding="utf-8", newline="\n"
+        )
     return gaps, counts
 
 
 def add_missing(root: Path, index_path: Path) -> int:
     """Add parts the index does not list yet, as pending. Returns how many."""
-    index: dict[str, Any] = {"items": []}
+    index: dict[str, Any] = {"items": [], "scope_sha256": _scope(discover(root))}
     if index_path.exists():
         index = json.loads(index_path.read_text(encoding="utf-8"))
     have = {e["id"] for e in index["items"]}
@@ -238,12 +380,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).parent.parent)
     parser.add_argument("--index", type=Path)
-    parser.add_argument("--add-missing", action="store_true")
+    commands = parser.add_mutually_exclusive_group()
+    commands.add_argument("--add-missing", action="store_true")
+    commands.add_argument(
+        "--record-rendered",
+        action="store_true",
+        help="After review, record successful visual checks for the current overview.js",
+    )
     args = parser.parse_args()
     index = args.index or args.root / "docs/ux-review/coverage.json"
     if args.add_missing:
         print(f"added {add_missing(args.root, index)}")
-    gaps, counts = check(args.root, index)
+    by_kind: dict[str, dict[str, int]] = {}
+    gaps, counts = check(
+        args.root, index, by_kind=by_kind, record_rendered=args.record_rendered
+    )
+    for kind, row in sorted(by_kind.items()):
+        print(f"{kind}  {row['verified']}/{sum(row.values())} verified")
     total = sum(counts.values())
     print(f"{total} parts: " + ", ".join(f"{n} {s}" for s, n in counts.items()))
     for gap in gaps:

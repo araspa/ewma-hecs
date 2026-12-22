@@ -31,7 +31,7 @@ from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
 from .core.savings import what_if
-from .dashboard import build, build_cars, control_card
+from .dashboard import VISUAL, build, build_cars, control_card, visual
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -53,8 +53,9 @@ _CAR_TARGET = vol.All(_NUMBER, vol.Range(min=20, max=100))
 _KW = vol.All(_NUMBER, vol.Range(min=0.05, max=50))
 _DAYS = vol.All(vol.Coerce(int), vol.Range(min=7, max=365))
 
+LAYOUT = {vol.Optional("classic", default=False): cv.boolean}
 DASHBOARD = vol.Schema(
-    {vol.Optional("view", default="energy"): vol.In(["energy", "cars"])}
+    {**LAYOUT, vol.Optional("view", default="energy"): vol.In(["energy", "cars"])}
 )
 SET_EVENT = vol.Schema(
     {
@@ -243,12 +244,21 @@ async def _compare(call: ServiceCall) -> ServiceResponse:
 
 async def _dashboard(call: ServiceCall) -> ServiceResponse:
     hub = _hub(call.hass)
-    view = build_cars(hub) if call.data.get("view") == "cars" else build(hub)
+    if call.hass.data.get(VISUAL) and not call.data["classic"]:
+        view = visual(hub, call.data["view"])
+    else:
+        view = build_cars(hub) if call.data.get("view") == "cars" else build(hub)
     return {"yaml": yaml_util.dump(view)}
 
 
 async def _control_card(call: ServiceCall) -> ServiceResponse:
-    return {"yaml": yaml_util.dump(control_card(_hub(call.hass)))}
+    hub = _hub(call.hass)
+    card = (
+        visual(hub, "control")
+        if call.hass.data.get(VISUAL) and not call.data["classic"]
+        else control_card(hub)
+    )
+    return {"yaml": yaml_util.dump(card)}
 
 
 async def _report(call: ServiceCall) -> ServiceResponse:
@@ -271,5 +281,11 @@ def async_register(hass: HomeAssistant) -> None:
     add(DOMAIN, "back_to_auto", _back_to_auto, EMPTY)
     add(DOMAIN, "compare_plans", _compare, COMPARE, supports_response=only)
     add(DOMAIN, "get_dashboard", _dashboard, DASHBOARD, supports_response=only)
-    add(DOMAIN, "get_control_card", _control_card, EMPTY, supports_response=only)
+    add(
+        DOMAIN,
+        "get_control_card",
+        _control_card,
+        vol.Schema(LAYOUT),
+        supports_response=only,
+    )
     add(DOMAIN, "get_report", _report, EMPTY, supports_response=only)

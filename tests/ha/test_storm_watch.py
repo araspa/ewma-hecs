@@ -68,12 +68,10 @@ def test_the_words_promise_only_what_the_watch_finds() -> None:
     assert storm_in(["Bushfire Emergency Warning"]) is None
     strings = json.loads((EN / "en.json").read_text(encoding="utf-8"))
     for flow in ("config", "options"):
-        steps = strings[flow]["step"].values()
+        group = strings[flow]["step"]["house"]["sections"]["warnings"]
         texts = [
-            step["data_description"][key]
-            for step in steps
+            group["data_description"][key]
             for key in ("warning_entities", "gust_weather")
-            if key in step.get("data_description", {})
         ]
         assert len(texts) == 2, flow
         for text in texts:

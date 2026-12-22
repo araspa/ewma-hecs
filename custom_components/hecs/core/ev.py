@@ -131,6 +131,7 @@ class CarCommand:
     on: bool | None
     amps: int
     reason: str
+    claim_amps: int = 0  # priority for spare sun, never sent to the charger
 
 
 def sun_into_battery(site: SiteState) -> float:
@@ -380,10 +381,13 @@ class CarController:
         cheap: bool = False,
         booked: bool = False,
         feed_kw: float = 0.0,
+        running_kw: float = 0.0,
         sun_share: float = 1.0,
     ) -> CarCommand:
         """One decision. spare_kw already includes what this car is using.
 
+        running_kw is the measured draw of lower priority loads that may
+        take several minutes to stop. They cannot give the car their sun yet.
         feed_kw is what the home battery may give this car on top of the sun.
         sun_share is how much of the car's lowest charge speed the spare sun has
         to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
@@ -433,6 +437,8 @@ class CarController:
             return self._run(bought, site, CHEAP_WORD, car)
         if mode == SMART and booked and grid_ok:
             return self._run(bought, site, BOOKED_WORD, car)
+        priority = min(spare_kw, room)
+        spare_kw -= running_kw
         fed = feed_kw - site.import_kw + site.export_kw if feed_kw > 0 else spare_kw
         share = clamp(sun_share, LEAST_SUN_SHARE, 1.0)
         if site.battery_soc is not None and site.battery_soc < site.battery_first_soc:
@@ -442,6 +448,16 @@ class CarController:
         command = self._solar(
             charging, min(max(spare_kw, fed), room), ceiling, site, car, share
         )
+        if running_kw > 0:
+            # Keep the priority claim separate from the charge current. A
+            # pump may need longer to stop than the car needs to start, and
+            # one step of the current ramp may be smaller than the pump.
+            least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
+            ready = not charging and site.ts - self.stopped_at >= RESTART_WAIT_S
+            need = self.spec.kw(least) * share
+            if (command.on or ready) and priority >= need + 0.1 and ceiling >= least:
+                claim = max(least, min(self.spec.amps(priority), ceiling))
+                command = replace(command, claim_amps=claim)
         if command.on and fed > spare_kw:
             return replace(command, reason=FED)
         if command.reason == LOW_SUN:

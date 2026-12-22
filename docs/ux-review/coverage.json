@@ -156,7 +156,8 @@
     "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size",
     "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
     "tests/ha/test_config_flow.py::test_no_solar_no_battery",
-    "docs/ux-review/wizard.jpg"
+    "docs/ux-review/wizard.jpg",
+    "tests/ha/test_config_flow.py::test_check_shows_zero_and_missing_separately"
    ],
    "notes": ""
   },
@@ -229,7 +230,8 @@
     "tests/ha/test_config_flow.py::test_live_prices",
     "tests/ha/test_config_flow.py::test_no_solar_no_battery",
     "tests/ha/test_config_flow.py::test_watch_only_is_kept_and_off_is_forgotten",
-    "docs/ux-review/wizard.jpg"
+    "docs/ux-review/wizard.jpg",
+    "tests/ha/test_config_flow.py::test_watch_only_survives_skipping_optional_details"
    ],
    "notes": ""
   },
@@ -294,7 +296,8 @@
     "tests/ha/test_config_flow.py::test_add_plan_to_compare",
     "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
     "tests/ha/test_config_flow.py::test_no_solar_no_battery",
-    "docs/ux-review/wizard.jpg"
+    "docs/ux-review/wizard.jpg",
+    "tests/ha/test_config_flow.py::test_each_price_keeps_its_unit"
    ],
    "notes": ""
   },
@@ -380,7 +383,8 @@
     "tests/ha/test_config_flow.py::test_add_car",
     "tests/ha/test_config_flow.py::test_car_with_one_action",
     "tests/ha/test_alerts.py::test_car_messages",
-    "docs/ux-review/settings-and-parts.jpg"
+    "docs/ux-review/settings-and-parts.jpg",
+    "tests/ha/test_config_flow.py::test_charger_groups_keep_input_when_showing_an_error"
    ],
    "notes": ""
   },
@@ -2318,7 +2322,9 @@
     "tests/ha/test_assist.py::test_the_plan_ahead_is_a_few_steps",
     "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
     "docs/ux-review/dashboard-before-after.jpg",
-    "docs/ux-review/phone-320.jpg"
+    "docs/ux-review/phone-320.jpg",
+    "tests/ha/test_views.py::test_the_picture_of_a_real_plan",
+    "tests/ha/test_plan_chart.py::test_forecast_low_uses_the_end_of_the_slot_and_the_first_minimum"
    ],
    "notes": "Looked at in light, dark, desktop, phone and 320 px."
   },
@@ -3068,6 +3074,518 @@
     "tests/ha/test_field_comparison.py::test_room_and_backup_sensor"
    ],
    "notes": "Checked room learning, comfort limits and fallback semantics."
+  },
+  {
+   "id": "options:connect",
+   "kind": "screen",
+   "source": "translations/en.json options.step.connect",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:connect. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:scan",
+   "kind": "screen",
+   "source": "translations/en.json options.step.scan",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:scan. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:nothing",
+   "kind": "screen",
+   "source": "translations/en.json options.step.nothing",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_nothing_found"
+   ],
+   "notes": "Shared prompts and validation with wizard:nothing. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:devices",
+   "kind": "screen",
+   "source": "translations/en.json options.step.devices",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:devices. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:login",
+   "kind": "screen",
+   "source": "translations/en.json options.step.login",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_login"
+   ],
+   "notes": "Shared prompts and validation with wizard:login. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:address",
+   "kind": "screen",
+   "source": "translations/en.json options.step.address",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_nothing_found"
+   ],
+   "notes": "Shared prompts and validation with wizard:address. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:disconnect",
+   "kind": "screen",
+   "source": "translations/en.json options.step.disconnect",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_disconnect"
+   ],
+   "notes": "Shared prompts and validation with wizard:disconnect. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:grid",
+   "kind": "screen",
+   "source": "translations/en.json options.step.grid",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_disconnect",
+    "tests/ha/test_config_flow.py::test_settings_meters_show_the_check"
+   ],
+   "notes": "Shared prompts and validation with wizard:grid. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:solar",
+   "kind": "screen",
+   "source": "translations/en.json options.step.solar",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_settings_add_solar"
+   ],
+   "notes": "Shared prompts and validation with wizard:solar. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:battery",
+   "kind": "screen",
+   "source": "translations/en.json options.step.battery",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:battery. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:check",
+   "kind": "screen",
+   "source": "translations/en.json options.step.check",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size",
+    "tests/ha/test_config_flow.py::test_settings_meters_show_the_check"
+   ],
+   "notes": "Shared prompts and validation with wizard:check. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:forecast",
+   "kind": "screen",
+   "source": "translations/en.json options.step.forecast",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size"
+   ],
+   "notes": "Shared prompts and validation with wizard:forecast. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:panels",
+   "kind": "screen",
+   "source": "translations/en.json options.step.panels",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_whole_wizard"
+   ],
+   "notes": "Shared prompts and validation with wizard:panels. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:inverter",
+   "kind": "screen",
+   "source": "translations/en.json options.step.inverter",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run"
+   ],
+   "notes": "Shared prompts and validation with wizard:inverter. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:inverter_entities",
+   "kind": "screen",
+   "source": "translations/en.json options.step.inverter_entities",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_every_brand_has_words"
+   ],
+   "notes": "Shared prompts and validation with wizard:inverter_entities. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:inverter_actions",
+   "kind": "screen",
+   "source": "translations/en.json options.step.inverter_actions",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run"
+   ],
+   "notes": "Shared prompts and validation with wizard:inverter_actions. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:house",
+   "kind": "screen",
+   "source": "translations/en.json options.step.house",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_settings_change_one_thing",
+    "tests/ha/test_config_flow.py::test_watch_only_is_visible_above_optional_fields"
+   ],
+   "notes": "Shared prompts and validation with wizard:house. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:alerts",
+   "kind": "screen",
+   "source": "translations/en.json options.step.alerts",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_live_prices"
+   ],
+   "notes": "Shared prompts and validation with wizard:alerts. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read",
+    "tests/ha/test_config_flow.py::test_settings_keep_the_plan"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_bill",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_bill",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_bill. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_live",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_live",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_live. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_rates",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_rates",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_rates. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_window",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_window",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_settings_keep_a_period_left_alone"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_window. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_find",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_find",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_find. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_pick",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_pick",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_pick. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "abort:options_changed",
+   "kind": "message",
+   "source": "translations/en.json abort.options_changed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_unfinished_changes_cannot_overwrite_another_save"
+   ],
+   "notes": "A concurrent save survives an older settings form."
+  },
+  {
+   "id": "visual:now",
+   "kind": "visual",
+   "source": "overview.js Energy / Now",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Now",
+   "outcome": "Read the operating state and locate current power and the plan."
+  },
+  {
+   "id": "visual:costs",
+   "kind": "visual",
+   "source": "overview.js Energy / Costs",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Costs",
+   "outcome": "Distinguish measured from modelled costs and check the comparison."
+  },
+  {
+   "id": "visual:devices",
+   "kind": "visual",
+   "source": "overview.js Energy / Devices",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Devices",
+   "outcome": "Find the configured devices and inspect their reported state."
+  },
+  {
+   "id": "visual:control",
+   "kind": "visual",
+   "source": "overview.js Energy / Control",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Control",
+   "outcome": "Identify the active operating mode before using a control."
+  },
+  {
+   "id": "visual:cars",
+   "kind": "visual",
+   "source": "overview.js Cars / Charging",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Cars / Charging",
+   "outcome": "Find a car and inspect its supported charging choices."
+  },
+  {
+   "id": "visual:control_card",
+   "kind": "visual",
+   "source": "overview.js page === \"control\"",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Control card",
+   "outcome": "Read key information on a dashboard with limited width."
+  },
+  {
+   "id": "visual:intervals",
+   "kind": "visual",
+   "source": "overview.js this.intervals()",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Now / Inspect forecast intervals",
+   "outcome": "Select an interval and read its figures with units."
+  },
+  {
+   "id": "visual:sources",
+   "kind": "visual",
+   "source": "overview.js \"hass-more-info\"",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Reading / Home Assistant details",
+   "outcome": "Inspect the corresponding entity and return to the card."
+  },
+  {
+   "id": "visual:degraded",
+   "kind": "visual",
+   "source": "overview.js this.ha.connected === false",
+   "status": "verified",
+   "evidence": [
+    "docs/ux-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Connection or data loss",
+   "outcome": "Recognise unavailable or last known readings and recover."
+  },
+  {
+   "id": "dash:cars",
+   "kind": "dashboard",
+   "source": "dashboard.py build_cars()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_the_cars_page_sets_one_car_or_every_car",
+    "tests/ha/test_views.py::test_one_car_gets_no_every_car_buttons",
+    "tests/ha/test_views.py::test_monitor_only_cars_have_no_spurious_charging_instructions"
+   ],
+   "notes": "Native Cars view. Check single, group and monitor-only paths."
   }
- ]
+ ],
+ "scope_sha256": "45b7c75083f04b0c6adaa3b3c28862004bdfbc1155691833c14a74038f6af118",
+ "review": {
+  "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
+  "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",
+  "limits": "The nine browser checks compare the saved run with the current overview.js fingerprint. Other evidence references point to the behaviours checked separately by pytest. Older screenshots are historical references. Shared settings use the same form text as setup, with sampled save and recovery paths. The index cannot establish user comprehension, real-device behaviour or accessibility certification.",
+  "recovery": "For a gap, inspect the listed id and its evidence, correct the implementation, rerun the linked check and reconcile the index. A changed scope requires a fresh review of the added or removed ids.",
+  "profiles": {
+   "screen": {
+    "journey": "Setup and settings",
+    "role": "Home Assistant administrator",
+    "outcome": "Open the indicated step, check inputs and continue or recover safely.",
+    "priority": "high"
+   },
+   "message": {
+    "journey": "Form validation and recovery",
+    "role": "Home Assistant administrator",
+    "outcome": "Identify the specific problem and avoid a bad save.",
+    "priority": "high"
+   },
+   "repair": {
+    "journey": "Troubleshooting",
+    "role": "Home Assistant administrator",
+    "outcome": "Recognise the condition and identify the next safe check.",
+    "priority": "high"
+   },
+   "entity": {
+    "journey": "Inspect readings and controls",
+    "role": "Authorised Home Assistant user",
+    "outcome": "Recognise state, unit, purpose and any unavailable value.",
+    "priority": "high"
+   },
+   "action": {
+    "journey": "Home Assistant actions",
+    "role": "Authorised caller",
+    "outcome": "Get an accurate response or a clear reason an action cannot run.",
+    "priority": "high"
+   },
+   "dashboard": {
+    "journey": "Native dashboard",
+    "role": "Authorised dashboard user",
+    "outcome": "Reach the named section and inspect only relevant entities.",
+    "priority": "high"
+   },
+   "card": {
+    "journey": "Native control card",
+    "role": "Authorised dashboard user",
+    "outcome": "Inspect a reading or reach a control supported by the installation.",
+    "priority": "high"
+   },
+   "voice": {
+    "journey": "Assist",
+    "role": "User with Assist access",
+    "outcome": "Get a response grounded in the available data.",
+    "priority": "normal"
+   },
+   "alert": {
+    "journey": "Notifications",
+    "role": "Configured recipient",
+    "outcome": "Recognise the event and an appropriate next step.",
+    "priority": "high"
+   },
+   "doc": {
+    "journey": "Documentation",
+    "role": "Public reader",
+    "outcome": "Find the applicable instructions and their limitations.",
+    "priority": "normal"
+   },
+   "visual": {
+    "journey": "Visual dashboard",
+    "role": "Authorised dashboard user",
+    "outcome": "Open a section, check its values and reach the supporting information.",
+    "priority": "high"
+   }
+  }
+ }
 }

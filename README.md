@@ -40,7 +40,7 @@ Choose **Watch only** during setup. HECS leaves control with your existing syste
 and records the battery decisions it would make using the forecasts available at
 the time.
 
-Open **Metered vs modelled** on the HECS Energy dashboard. For each matched
+Open **Costs** and find **Metered vs modelled** on the HECS Energy dashboard. For each matched
 five-minute interval, HECS compares your measured energy cost with the estimated
 cost of its battery plan. It accounts for energy left in the battery and any
 wear cost you set.
@@ -53,7 +53,55 @@ plans. Check the matched hours and gaps before drawing conclusions. These are
 
 **[Install HECS](#install-in-three-steps). Let it learn. Compare the results. Then decide.**
 
-![HECS Energy dashboard with a battery plan, electricity prices and solar forecast](docs/images/dashboard.png)
+## Read the dashboard
+
+[See the before and after review](docs/ux-review/progress.md)
+
+**Where is the solar going?** Follow the bands from the source on the left to
+the destinations on the right. Wider bands carry more power. Select a destination
+to see its Home Assistant history. If the battery is charging, the solar reaching
+the grid can be much smaller than the solar left after home use.
+
+| I want to know | Open |
+| --- | --- |
+| How much solar am I exporting right now? | **Now** and read **Solar to grid**. Open **All flow readings** for small flows and exact units. |
+| What happens when the price changes? | **Inspect forecast intervals** under the chart. Step through the times with the buttons or arrow keys. |
+| Would the battery plan have cost less? | **Costs**, then **Metered vs modelled**. Check matched intervals and the meter checks. |
+| When will the car be ready? | **Cars** for current level, target, charging mode and deadline. |
+| Who has control? | Check the mode beside the title. Open **Control** for the settings and safety actions. |
+
+The dashboard and [compact card](docs/dashboard.md#the-control-card) come with
+HECS. No additional card download is needed. Each screenshot here uses a
+simulator. Existing views stay as you saved them. After updating, refresh Home
+Assistant and [generate a fresh copy](docs/dashboard.md#after-an-update).
+
+![HECS Energy in the simulator. Power flows and measured readings sit beside the 36-hour plan.](docs/images/dashboard.png)
+
+<details>
+<summary>See Costs, Devices, Control and the small-screen layout</summary>
+
+### Costs
+
+Compare only periods with matching observations. A gap in the data stays visible.
+
+![Metered and modelled costs alongside separate energy estimates](docs/images/costs.png)
+
+### Devices
+
+![Room forecast, EV target and the status of flexible loads](docs/images/devices.png)
+
+### Control
+
+![Operating permissions, reserve settings and battery safety checks](docs/images/control.png)
+
+### On a phone
+
+<p>
+  <img src="docs/images/compact.png" width="350" alt="Compact HECS control card showing current power flow">
+  <img src="docs/images/phone.png" width="250" alt="Energy dashboard in dark mode at 320 CSS pixels">
+</p>
+
+</details>
 
 ## What makes HECS V2 different?
 
@@ -147,8 +195,9 @@ battery level. If your Energy dashboard works, you very likely have them. If not
 
 ## How HECS is tested
 
-The [v2.1.4 release checks](https://github.com/araspa/ewma-hecs/actions/runs/50783789407)
-passed **2,202 automated tests** with **95% code coverage**. The separate
+The [automated checks](https://github.com/araspa/ewma-hecs/actions/workflows/ci.yml)
+cover the planner, service responses, settings and safety rules. The
+[browser checks](dev/visual_check.py) exercise the generated views in Home Assistant. The separate
 [Home Assistant smoke suite](dev/smoke.py) exercises **19 scenarios** with
 simulated equipment, including a missing meter, a manual override and a restart
 while charging.
@@ -249,7 +298,7 @@ device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling 
 
 ### Cars
 
-![The Cars page: pick each car's mode on its tile](docs/images/cars.png)
+![Cars shows charge progress, target and mode beside the last 12 hours](docs/images/cars.png)
 
 Every car gets one of five modes. You pick it on the car's tile, or for every car at once:
 
@@ -324,8 +373,8 @@ Every car gets one of five modes. You pick it on the car's tile, or for every ca
   a day the forecast got wrong counts against it.
 - **Cost today and this month**, what the solar and battery saved, and how far you were from a
   perfect month. "Would another plan be cheaper?" answered from your own history.
-- **A dashboard, a Cars page and a control card built for you**, using only the cards Home
-  Assistant ships. See [docs/dashboard.md](docs/dashboard.md).
+- **Energy, Cars and a compact control card**, with a standard Home Assistant layout
+  available as a fallback. See [the dashboard guide](docs/dashboard.md).
 
 
 ### Privacy

@@ -2,7 +2,7 @@
 """What people read follows the Unslop copy rules that apply to HECS.
 
 The rules come from unslop by Damir Sokolovsky (https://github.com/heydamir/unslop),
-CC BY 4.0. Home Assistant draws the cards, so only the words and icons are ours.
+CC BY 4.0. Browser checks cover the visual cards in dev/visual_check.py.
 """
 
 from __future__ import annotations

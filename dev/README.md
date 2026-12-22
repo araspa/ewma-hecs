@@ -120,21 +120,62 @@ which real ones are not. The forecast is not renewed during the day, and the lea
 margin is left out. The whole gain is about four cents a day. It is enough to pick between two
 ways of planning, and it says nothing about a real bill.
 
-## Take the screenshots
+## Capture and check the screens
+
+Only use a disposable simulator. The browser checks create or replace the
+`hecs-review` dashboard there. The wizard changes the simulator's Energy
+preferences and creates a HECS entry. Use a separate demo folder for each.
+`--fresh` clears the selected folder.
+
+Install Playwright and Pillow in the development environment. The full check
+uses a local copy of `axe.min.js` from `axe-core@4.11.1`. Supply the path to
+that file in the command below.
 
 ```bash
-pip install playwright pillow && playwright install chromium
+pip install playwright pillow
+playwright install chromium
+python dev/demo.py --ready --fresh
+```
 
-python dev/demo.py --ready --fresh          # in one terminal, then in another
-python dev/screenshots.py                   # dashboard.png and plan.png
+Wait for the simulator to print its login instructions. In a second terminal,
+activate the same virtual environment and run the full check.
 
+```bash
+python dev/visual_check.py --port 8199 --axe /path/to/axe.min.js --images docs/images
+```
+
+This checks the dashboard, car and compact views in Chromium, including
+keyboard access, source details, unavailable readings, narrow screens and
+theme changes. It records the result in `docs/ux-review/rendered.json` and
+captures eight screenshots.
+
+| File | What to inspect |
+| --- | --- |
+| `dashboard.png` | Current power flows and the forecast |
+| `costs.png` | Metered and modelled costs, including gaps |
+| `devices.png` | Devices and temperature forecasts |
+| `control.png` | Control settings and safety checks |
+| `cars.png` | Charging targets, status and history |
+| `compact.png` | The compact card on its Now tab |
+| `plan.png` | The forecast image on its own |
+| `phone.png` | The narrow dashboard in dark mode |
+
+For a quick preview, run `python dev/screenshots.py --port 8199` instead.
+It refreshes only `dashboard.png`, `cars.png`, `compact.png` and `plan.png`.
+It leaves the full check's results and `control.png` alone. Inspect the
+generated images before committing them.
+
+### Check setup separately
+
+Start the wizard simulator in one terminal and run the capture command in
+another after the simulator is ready.
+
+```bash
 python dev/demo.py --fresh --port 8200 --config dev/.wizard
 python dev/screenshots.py --port 8200 wizard
 ```
 
-The last command walks through the whole set-up wizard. It saves `wizard.png` in
-`docs/images` and a picture of every page in `dev/.steps`. Give the demo a quarter of an
-hour before you take `dashboard.png`, so the charts have something to show.
-
-Look at every picture before you commit it, and only use the simulated house. A picture
-of your own dashboard shows more about you than you think.
+The capture follows setup through the final save. It writes `wizard.png` to
+`docs/images` and individual step captures to `dev/.steps`. A missing meter
+review or missing saved entry makes the command fail. Stop each simulator
+with Ctrl+C when finished.

@@ -22,7 +22,7 @@ from homeassistant.config_entries import (
     ConfigSubentry,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -47,6 +47,23 @@ EN = json.loads(
 Result = Any
 
 
+def _check_fields(schema: Any, words: dict[str, Any], path: str) -> None:
+    """Check the field label at its actual nesting level."""
+    labels = words.get("data", {})
+    assert not set(words.get("data_description", {})) - set(labels)
+    for key, value in schema.schema.items():
+        name = str(key)
+        if isinstance(value, section):
+            # The frontend stops looking for child defaults when a section
+            # itself has a default, even an empty dictionary.
+            assert not callable(key.default), f"{path}.{name} masks its fields"
+            group = words["sections"][name]
+            assert group["name"]
+            _check_fields(value.schema, group, f"{path}.{name}")
+        else:
+            assert labels.get(name), f"{path}: no words for {name}"
+
+
 def _words_fit(texts: dict[str, Any], result: Result) -> None:
     """Fail when the page has something without words, or words without a value."""
     if result["type"] not in (FlowResultType.FORM, FlowResultType.MENU):
@@ -58,11 +75,7 @@ def _words_fit(texts: dict[str, Any], result: Result) -> None:
         missing = set(result["menu_options"]) - set(step["menu_options"])
         assert not missing, f"{result['step_id']}: no words for {missing}"
     else:
-        fields = {str(k) for k in result["data_schema"].schema}
-        missing = fields - set(step.get("data", {}))
-        assert not missing, f"{result['step_id']}: no words for {missing}"
-        extra = set(step.get("data_description", {})) - set(step.get("data", {}))
-        assert not extra
+        _check_fields(result["data_schema"], step, result["step_id"])
         for error in (result["errors"] or {}).values():
             assert error in texts["error"], error
     for text in words:
@@ -91,7 +104,13 @@ class Walk:
     def offered(self) -> dict[str, Any]:
         """The answers that are already filled in."""
         shown = {}
-        for key in self.result["data_schema"].schema:
+        fields = []
+        for key, selector in self.result["data_schema"].schema.items():
+            if isinstance(selector, section):
+                fields.extend(selector.schema.schema)
+            else:
+                fields.append(key)
+        for key in fields:
             hint = (key.description or {}).get("suggested_value")
             if hint is not None:
                 shown[str(key)] = hint
@@ -105,6 +124,13 @@ class Walk:
         """Change some answers on this page and go on."""
         assert self.step == step, f"on {self.step}, not {step}: {self.errors}"
         data = {k: v for k, v in (self.offered() | answers).items() if v is not None}
+        for key, selector in self.result["data_schema"].schema.items():
+            if isinstance(selector, section):
+                data[str(key)] = {
+                    str(k): data.pop(str(k))
+                    for k in selector.schema.schema
+                    if str(k) in data
+                }
         return await self._go(data)
 
     async def choose(self, step: str, option: str) -> Walk:
@@ -443,6 +469,8 @@ async def test_a_bill_that_cannot_be_read(
     await walk.answer("plan", template="bill", price_unit="small")
     await walk.answer("plan_bill", ai_task="ai_task.test", bill=BILL)
     assert walk.step == "plan_bill"
+    assert "bill" not in walk.offered()
+    assert walk.offered()["ai_task"] == "ai_task.test"
     assert walk.errors == {"base": "bill_unread"}
     await walk.answer("plan_bill", ai_task="ai_task.test", bill="Hello there")
     assert walk.errors == {"base": "bill_unread"}
@@ -1318,3 +1346,105 @@ def test_every_template_has_words() -> None:
 
     known = {*TEMPLATES, "current", "bill", "find"}  # v2 Y2: find my plan
     assert known == set(EN["selector"]["template"]["options"])
+
+
+async def test_watch_only_survives_skipping_optional_details(
+    hass: HomeAssistant, place: str
+) -> None:
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="flat", price_unit="whole")
+    await walk.answer("plan_rates", base_rate=0.27)
+    await walk.answer("house", watch_only=True, skip=True)
+    await walk.answer("alerts", skip=True)
+    assert walk.done["watch_only"] is True
+    assert "weather" not in walk.done
+    assert "skip" not in walk.done
+
+
+async def test_watch_only_is_visible_above_optional_fields(
+    hass: HomeAssistant, place: str, entry: MockConfigEntry
+) -> None:
+    walk = await (await settings(hass, entry)).choose("init", "house")
+    schema = walk.result["data_schema"].schema
+    assert str(next(iter(schema))) == "watch_only"
+    assert schema["grid_limits"].options["collapsed"]
+    await walk.answer("house", watch_only=True, export_limit=0, presence="zone.home")
+    assert entry.options["watch_only"]
+    assert entry.options["export_limit"] == 0
+    assert entry.options["presence"] == "zone.home"
+    assert "grid_limits" not in entry.options
+    walk = await (await settings(hass, entry)).choose("init", "house")
+    assert walk.offered()["export_limit"] == 0
+    await walk.answer("house", watch_only=False)
+    assert entry.options["export_limit"] == 0
+    assert entry.options["presence"] == "zone.home"
+
+
+async def test_check_shows_zero_and_missing_separately(
+    hass: HomeAssistant, place: str
+) -> None:
+    hass.states.async_set("sun.sun", "above_horizon", {"elevation": 45})
+    meters(hass, grid=0, battery=0)
+    hass.states.async_set(SOLAR, "unavailable", {"unit_of_measurement": "W"})
+    walk = await to_check(await start(hass))
+    readings = walk.result["description_placeholders"]["readings"]
+    assert "buying 0.00" not in readings
+    assert "filling at 0.00" not in readings
+    assert readings.count("idle") == 2
+    assert "making no reading" not in readings
+    assert "no reading" in readings
+
+
+@pytest.mark.parametrize(
+    ("unit", "suffix", "price"), [("small", "c", 25), ("whole", "AUD", 0.25)]
+)
+async def test_each_price_keeps_its_unit(
+    hass: HomeAssistant, place: str, unit: str, suffix: str, price: float
+) -> None:
+    hass.config.currency = "AUD"
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="peak_offpeak", price_unit=unit)
+    schema = walk.result["data_schema"].schema
+    assert schema["base_rate"].config["unit_of_measurement"] == suffix
+    assert schema["supply"].config["unit_of_measurement"] == suffix
+    await walk.answer("plan_rates", base_rate=price)
+    assert (
+        walk.result["data_schema"].schema["rate"].config["unit_of_measurement"]
+        == suffix
+    )
+    await walk.answer("plan_window", rate=price)
+    periods = walk.result["description_placeholders"]["periods"]
+    assert "buying" in periods
+    assert suffix in periods
+
+
+async def test_unfinished_changes_cannot_overwrite_another_save(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+) -> None:
+    walk = await (await settings(hass, entry)).choose("init", "house")
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "watch_only": True}
+    )
+    await walk.answer("house", export_limit=4)
+    assert walk.result["type"] == FlowResultType.ABORT
+    assert walk.result["reason"] == "options_changed"
+    assert entry.options["watch_only"]
+    assert entry.options.get("export_limit") != 4
+
+
+async def test_charger_groups_keep_input_when_showing_an_error(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+) -> None:
+    walk = await part(hass, entry, "car")
+    await walk.answer("user", name="Runabout")
+    await walk.answer(
+        "charger", plugged="binary_sensor.cable", min_amps=16, max_amps=10, grid_soc=55
+    )
+    assert walk.errors == {"min_amps": "min_above_max"}
+    assert walk.result["data_schema"].schema["electrical"].options["collapsed"] is False
+    assert walk.offered()["grid_soc"] == 55
+    await walk.answer("charger", min_amps=6)
+    assert walk.result["data"]["grid_soc"] == 55
+    assert "charging" not in walk.result["data"]

@@ -2,6 +2,21 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.5
+
+- Energy, Cars and the control card now open with live readings and a shorter
+  route to the underlying Home Assistant entities. Inspect the forecast
+  interval by interval. The original Home Assistant layout remains available.
+- Review battery actions, price changes and forecast lows on a sharper plan
+  chart. Missing readings and export credits keep their meaning.
+- Setup keeps Watch only when you skip optional steps. Settings protect against
+  overwriting a newer save.
+- Solar charging now accounts for power already committed to running loads.
+  A higher-priority car can keep its place while a pump finishes its minimum run.
+- Existing dashboards are unchanged. After updating and restarting Home Assistant,
+  refresh the browser and generate fresh copies with `hecs.get_dashboard`
+  and `hecs.get_control_card`. See the [dashboard guide](https://github.com/araspa/ewma-hecs/blob/main/docs/dashboard.md).
+
 ## 2.1.4
 
 - Simplified setup guides and clarified the scope of simulator tests.

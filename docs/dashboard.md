@@ -1,8 +1,32 @@
 # Dashboard
 
-HECS writes two things for you, with only the devices you have: a full **Energy** page, and one
-**control card** that fits on any dashboard. Both use the cards that come with Home Assistant, so
-there is nothing else to install.
+HECS generates two dashboard views and a control card. **Energy** starts with
+power now and the plan ahead. **Cars** starts with the charge level and target.
+The control card fits into an existing dashboard. All three use one local
+component supplied with the integration. No separate frontend repository,
+account or external script is required.
+
+| Where to go | Decision | How to check it |
+| --- | --- | --- |
+| **Now** | Can I add a load? | Check **Solar to grid**. Select a destination for its source and history. **All flow readings** includes small flows omitted from the diagram. |
+| **Inspect forecast intervals** | When does a rate change or a battery low occur? | Use the previous and next buttons, the slider or its arrow keys. Home, flexible demand, grid energy rates and predicted battery level belong to one interval. |
+| **Costs** | Would HECS have cost less? | Compare the matched intervals under **Metered vs modelled**. Expand **Meter checks and calculation** to see assumptions and gaps. |
+| **Devices** | What is running? | Open a car, room or load reading for the source. Only configured devices appear. |
+| **Control** | Can HECS act? | Read the operating mode first. Review permissions, safety, reserves and forecast quality before enabling control. |
+| **Cars** | Will the car be ready? | Compare its current level with its target. Check the mode and deadline against the charging history. |
+
+In the power diagram, each band represents a route carrying more than 50 W.
+The left numbers total the displayed routes from each source. A missing meter
+leaves a gap. **Solar for flexible loads** can include power already in use.
+For example, when 5 kW goes into the battery and 0.6 kW goes to the grid,
+the exported solar is 0.6 kW. Adding a larger load can change battery or grid use.
+
+The chart shows forecast power in kW and battery percentage at the end of each
+interval. The interval table splits out home and flexible demand. Rounded
+components may differ slightly from the plotted total. The displayed times use
+the Home Assistant time zone. Selecting a reading opens the Home Assistant
+entity dialogue. Close it with Escape to return. The selected section is kept
+for the current browser tab, user and dashboard. No readings are saved there.
 
 ## Make it
 
@@ -23,6 +47,12 @@ you paste a new one over them.
 
 ### After an update
 
+Restart Home Assistant after installing the update and refresh your browser.
+If a card is missing, refresh the app or browser first. If necessary, enable
+**Use standard Home Assistant cards** when generating the dashboard or control
+card. In YAML, supply `classic: true` in the action data. Headless installations
+return the standard layout automatically.
+
 The saved views and control card are copies. Updating HECS leaves those copies alone.
 To try updated cards, make a separate dashboard. Run `hecs.get_dashboard` for **Energy** and
 again for **Cars**, then `hecs.get_control_card`. Paste each result in the new dashboard.
@@ -41,16 +71,19 @@ data:
 
 Add it as a second view the same way. You get a page called **Cars**:
 
-- A short line on what each mode does: Off, Spare sun only, Spare sun and cheap power, Ready by a
-  set time and Charge now.
+- A charge meter with current level and target where available. Choose **Set charge target** to edit the percentage in Home Assistant. Open **How the modes work** for the charging guide.
 - With two or more controllable chargers, group buttons that set their modes together. **Charge
   now** asks first, because it requests charging at any price. Cars with a timer alone are outside the group.
 - Who gets the spare sun, first to last. Change the order in HECS's settings.
-- For each car, its status and supported controls, including a mode picker, target slider, grid limit,
+- For each car, its status and supported controls, including a mode picker, **Set charge target**, grid limit,
   ready-by time, charge now, last charge, and a graph of its level and power over the last 12
   hours.
 
 ## What is on it
+
+The table lists the original sections and the equivalent data in the new layout.
+The plan and flow rows are on **Now**. Choose **Costs** for comparisons, **Devices**
+for rooms and appliances, and **Control** for choices, safety and learning.
 
 | Part | What you see |
 | --- | --- |
@@ -139,9 +172,9 @@ the band adds 2 °C·h above it. Gaps in a room's readings do not count.
 
 ## The control card
 
-![The control card](images/control.png)
+![The control card](images/compact.png)
 
-The control card combines status and actions in a single mobile view.
+The compact card uses the same sections as Energy. Select **Control** to review an action before using its Home Assistant dialogue.
 
 1. Open **Developer tools > Actions**.
 2. Choose `hecs.get_control_card` and press **Perform action**.
@@ -152,7 +185,7 @@ The control card combines status and actions in a single mobile view.
 
 | Part | What you see |
 | --- | --- |
-| **The top lines** | Stage, current decision, problems, latest review and the five-minute comparison with costs and coverage |
+| **The top lines** | Stage, current decision and active problems. Open **Costs** for the comparison or **Control** for reviews. |
 | **Control** | Control, grid charging, peak price protection, battery export, household, reserves, battery goal and time, charge now and back to automatic. There is no switch in the heading. Watch only shows planning settings. |
 | **Where the power is going** | The flows carrying power right now, in kW |
 | **Now** | The battery command, the price and when it changes, spare sun, forecast battery surplus, when the battery runs low, the battery goal status, forecast curtailment for the rest of today, and the highest half hour this month |
@@ -165,8 +198,7 @@ flows. A house with no solar has no sun rows. No cars, no car block. A pool pump
 energy meter shows its status and minutes, without a mode or a button, because HECS cannot switch
 it.
 
-A problem shows in Home Assistant's own yellow warning box, titled **Needs you**, and only while
-there is one. Rows with nothing to say stay hidden: a flow carrying no power, or a number HECS
+An active problem appears above the readings. The standard layout labels it **Needs you**. Rows with nothing to say stay hidden: a flow carrying no power, or a number HECS
 does not know yet. Three rows use a shorter name on the card so they fit on a small phone. **Reserve** is the
 battery reserve, **12 h battery surplus** is a forecast and **Advice** is the air conditioning advice.
 
@@ -174,7 +206,7 @@ Run the action again after you add a car or a load.
 
 ## The plan picture
 
-The picture is an image entity called **Plan**, so it works in any picture card and in
+The picture is a scalable image entity called **Plan**, so it works in any picture card and in
 notifications. It shows the battery level with what the battery will do, the price, and the sun beside what the
 house, cars and loads will use.
 

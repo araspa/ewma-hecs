@@ -368,12 +368,19 @@ async def test_the_cars_page_sets_one_car_or_every_car(house: House) -> None:
         assert sorted(button["tap_action"]["target"]["entity_id"]) == sorted(modes)
     now = next(b for b in buttons if b["tap_action"]["data"]["option"] == "now")
     assert now["tap_action"]["confirmation"]["text"]
+    active = {
+        "condition": "state",
+        "entity": house.entity("sensor", "stage"),
+        "state": ["learning", "ready", "control"],
+    }
+    assert all(active in group["visibility"] for group in buttons)
     assert now["visibility"] == [
+        active,
         {
             "condition": "state",
             "entity": house.entity("switch", "control"),
             "state": "on",
-        }
+        },
     ]
     # Each button says the same words as the car's own mode list.
     words = json.loads(EN.read_text(encoding="utf-8"))["entity"]["select"]

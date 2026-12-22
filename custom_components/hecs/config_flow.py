@@ -26,7 +26,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import FlowHandler
+from homeassistant.data_entry_flow import FlowHandler, section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector as sel
@@ -372,6 +372,75 @@ def _boost_without_thermostat(data: Mapping[str, Any]) -> bool:
     )
 
 
+_DEMAND_GROUP = {"demand": DEMAND_KEYS}
+_RUN_GROUP = {"schedule": (CONF_FROM, CONF_TO, CONF_MIN_ON, CONF_MIN_OFF)}
+_SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
+    "house": {
+        "grid_limits": (
+            CONF_IMPORT_LIMIT,
+            CONF_EXPORT_LIMIT,
+            CONF_EXPORT_LIMIT_ENTITY,
+            CONF_EXPORT_CONTROL,
+            CONF_CURTAIL,
+        ),
+        "comfort": (
+            CONF_WEATHER,
+            CONF_OUTDOOR,
+            CONF_INDOOR,
+            CONF_WORKDAY,
+            CONF_PRESENCE,
+        ),
+        "warnings": (CONF_STORM, CONF_WARNING_ENTITIES, CONF_GUST_WEATHER, CONF_ALARMS),
+    },
+    "alerts": {
+        "timing": (CONF_QUIET_START, CONF_QUIET_END, CONF_REPORT_AT, CONF_PLUG_AT),
+        "prediction": (CONF_AI_TASK, CONF_AI_VOTE, CONF_AI_CALENDAR),
+    },
+    "plan_rates": _DEMAND_GROUP,
+    "plan_live": _DEMAND_GROUP,
+    "charger": {
+        "electrical": (CONF_MIN_AMPS, CONF_MAX_AMPS, CONF_PHASES, CONF_VOLTS),
+        "charging": (
+            CONF_FROM_BATTERY,
+            CONF_GRID_SOC,
+            CONF_SUN_SHARE,
+            CONF_LEARN_READY,
+            CONF_LIMIT_ENTITY,
+        ),
+        "driver": (CONF_WAKE, CONF_START, CONF_STOP, CONF_TIMER_START, CONF_TIMER_END),
+    },
+    "details": _RUN_GROUP,
+    "aircon": _RUN_GROUP,
+}
+
+
+def _grouped(step: str, schema: vol.Schema, errors: Mapping[str, str]) -> vol.Schema:
+    """Fold related optional fields without changing the stored keys or defaults."""
+    fields = dict(schema.schema)
+    for name, keys in _SECTIONS.get(step, {}).items():
+        group = {k: v for k, v in fields.items() if k in keys}
+        if not group:
+            continue
+        for key in group:
+            del fields[key]
+        # Keep corrections and the hardware limits for charging in view.
+        collapsed = name != "electrical" and not set(errors).intersection(group)
+        # Home Assistant uses a parent default instead of the nested values.
+        # Leave it unset so unopened sections keep existing values and defaults.
+        fields[vol.Required(name)] = section(
+            vol.Schema(group), {"collapsed": collapsed}
+        )
+    return vol.Schema(fields)
+
+
+def _answers(step: str, submitted: dict[str, Any]) -> dict[str, Any]:
+    """Return flat answers for persistence, including cleared form sections."""
+    answers = submitted.copy()
+    for name in _SECTIONS[step]:
+        answers.update(answers.pop(name, {}))
+    return answers
+
+
 def _hhmm(value: Any) -> str:
     return str(value)[:5]
 
@@ -398,12 +467,18 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     # v2 X2: a demand charge. Only the house's own plan asks for one.
     _demand = False
 
+    def _price_unit(self) -> str:
+        """The price scale chosen on the preceding screen, including on retries."""
+        if self._unit == UNIT_WHOLE:
+            return self.hass.config.currency
+        return "p" if self.hass.config.currency == "GBP" else "c"
+
     def _demand_fields(self) -> dict[Any, Any]:
         """The demand charge questions, or none."""
         if not self._demand:
             return {}
         return {
-            vol.Optional(CONF_DEMAND_RATE): _number(0, 100000),
+            vol.Optional(CONF_DEMAND_RATE): _number(0, 100000, unit=self._price_unit()),
             vol.Optional(CONF_DEMAND_START): TIME,
             vol.Optional(CONF_DEMAND_END): TIME,
             vol.Optional(CONF_DEMAND_DAYS): _choice(
@@ -555,7 +630,10 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             }
         )
         chosen = getattr(self, "options", {}).get(CONF_AI_TASK)
-        shown = user_input or ({CONF_AI_TASK: chosen} if chosen else {})
+        # The provider may have rejected sensitive input. Never echo a full
+        # bill back in the form response, even as a suggested value.
+        chosen = (user_input or {}).get(CONF_AI_TASK, chosen)
+        shown = {CONF_AI_TASK: chosen} if chosen else {}
         return self.async_show_form(
             step_id="plan_bill",
             data_schema=self.add_suggested_values_to_schema(schema, shown),
@@ -579,7 +657,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 structure=BILL_STRUCTURE,
             )
         except HomeAssistantError as err:
-            _LOGGER.warning("The AI could not read the bill: %s", err)
+            _LOGGER.warning("The AI could not read the bill (%s)", type(err).__name__)
             return None
         if not isinstance(result.data, Mapping):
             return None
@@ -589,6 +667,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """Prices that come from another integration."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = _answers("plan_live", user_input)
             data = _clean(user_input)
             if data.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
@@ -614,7 +693,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 }
                 return await self._plan_done()
         prices = _entity("sensor", "event", "input_number")
-        money = _number(-1000, 100000)
+        money = _number(-1000, 100000, unit=self._price_unit())
         schema = vol.Schema(
             {
                 vol.Required(CONF_PLAN_NAME): TEXT,
@@ -629,8 +708,12 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         )
         return self.async_show_form(
             step_id="plan_live",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or self._plan_shown()
+            data_schema=_grouped(
+                "plan_live",
+                self.add_suggested_values_to_schema(
+                    schema, user_input or self._plan_shown()
+                ),
+                errors,
             ),
             errors=errors,
         )
@@ -645,6 +728,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """Prices that apply outside any special period."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = _answers("plan_rates", user_input)
             self._no_export_credit = user_input.get(NO_EXPORT_CREDIT, False)
             rates = (
                 {**user_input, CONF_EXPORT_RATE: 0.0}
@@ -674,7 +758,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 if self._drafts or needs_period:
                     return await self.async_step_plan_window()
                 return await self._finish_windows()
-        money = _number(-1000, 100000)
+        money = _number(-1000, 100000, unit=self._price_unit())
         schema = vol.Schema(
             {
                 vol.Required(CONF_PLAN_NAME): TEXT,
@@ -687,8 +771,12 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         )
         return self.async_show_form(
             step_id="plan_rates",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or self._plan_shown()
+            data_schema=_grouped(
+                "plan_rates",
+                self.add_suggested_values_to_schema(
+                    schema, user_input or self._plan_shown()
+                ),
+                errors,
             ),
             errors=errors,
             description_placeholders={"notes": self._notes_text()},  # v2 Y2
@@ -737,7 +825,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         # period into an import one.
         fields: dict[Any, Any] = {
             vol.Required("name"): TEXT,
-            vol.Optional("rate"): _number(-1000, 100000),
+            vol.Optional("rate"): _number(-1000, 100000, unit=self._price_unit()),
             vol.Required("start"): TIME,
             vol.Required("end"): TIME,
             vol.Required("days", default=draft.get("days") or "all"): _choice(
@@ -769,20 +857,23 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 user_input or {k: v for k, v in shown.items() if v is not None},
             ),
             errors=errors,
-            description_placeholders={"periods": self._periods()},
+            description_placeholders={
+                "periods": self._periods(),
+                "remaining": str(max(0, len(self._drafts) - 1)),
+            },
         )
 
     def _periods(self) -> str:
         """What has been entered so far, as a Markdown list."""
         # 52c per kWh, or 0.52 per kWh: the way the price was typed, with its unit.
-        unit = " per kWh"
-        if self._unit != UNIT_WHOLE:
-            unit = ("p" if self.hass.config.currency == "GBP" else "c") + unit
+        spacing = " " if self._unit == UNIT_WHOLE else ""
+        unit = f"{spacing}{self._price_unit()} per kWh"
         if not self._kept:
             return ""
         rows = (
-            f"- {w['name']}: {w['start']} to {w['end']}, "
-            f"{self._shown(w['rate']):g}{unit}"
+            f"- {w['name']}: {'selling' if w.get('direction') == 'export' else 'buying'}, "
+            f"{w['start']} to {w['end']}, "
+            f"{self._shown(w['rate']):.10g}{unit}"
             for w in self._kept
         )
         return "\n".join(["So far:", *rows]) + "\n\n"
@@ -946,7 +1037,9 @@ class HouseSteps(PlanSteps):
         shown = {**self.found, **self.options} if user_input is None else user_input
         return self.async_show_form(
             step_id=step,
-            data_schema=self.add_suggested_values_to_schema(schema, shown),
+            data_schema=_grouped(
+                step, self.add_suggested_values_to_schema(schema, shown), errors
+            ),
             errors=errors,
             description_placeholders=placeholders,
         )
@@ -1389,25 +1482,50 @@ class HouseSteps(PlanSteps):
         lines = []
         if m.grid_in is None or m.grid_out is None:
             lines.append("- **Grid**: no reading right now")
+        elif m.grid_in == m.grid_out == 0:
+            lines.append("- **Grid**: idle (0 kW)")
+        elif m.grid_in and m.grid_out:
+            lines.append(
+                f"- **Grid**: buying {_kw(m.grid_in)}, selling {_kw(m.grid_out)}"
+            )
         elif m.grid_out > m.grid_in:
             lines.append(f"- **Grid**: selling {_kw(m.grid_out)}")
         else:
             lines.append(f"- **Grid**: buying {_kw(m.grid_in)}")
         if self.options.get(CONF_HAS_SOLAR):
-            lines.append(f"- **Solar**: making {_kw(m.pv)}")
+            lines.append(
+                "- **Solar**: no reading"
+                if m.pv is None
+                else f"- **Solar**: making {_kw(m.pv)}"
+            )
         if self.options.get(CONF_HAS_BATTERY):
             level = "unknown" if m.soc is None else f"{m.soc:.0f}%"
             if m.batt_in is None or m.batt_out is None:
                 lines.append(f"- **Battery**: {level}, no power reading right now")
+            elif m.batt_in == m.batt_out == 0:
+                lines.append(f"- **Battery**: {level}, idle (0 kW)")
+            elif m.batt_in and m.batt_out:
+                lines.append(
+                    f"- **Battery**: {level}, charging at {_kw(m.batt_in)}, discharging at {_kw(m.batt_out)}"
+                )
             elif m.batt_out > m.batt_in:
                 lines.append(f"- **Battery**: {level}, giving out {_kw(m.batt_out)}")
             else:
                 lines.append(f"- **Battery**: {level}, filling at {_kw(m.batt_in)}")
-        lines.append(f"- **House**: using {_kw(m.load)}")
+        if m.load is None:
+            lines.append("- **House**: no reading")
+        else:
+            estimated = not m.independent_load and (not link or link.load is None)
+            source = "calculated" if estimated else "metered"
+            lines.append(f"- **House**: using {_kw(m.load)} ({source})")
+        if m.missing:
+            lines.append(
+                "\n**Check your meters.** Missing or stale readings can prevent control."
+            )
         if self._sums_wrong(m):
             lines.append(
                 "\n**Check:** these numbers do not add up to a house that uses power. "
-                "One of the boxes below probably needs to change."
+                "Check the meter selection and the direction of each power flow."
             )
         return "\n".join(lines)
 
@@ -1669,7 +1787,11 @@ class HouseSteps(PlanSteps):
         if first:  # v2 N: nothing here is needed to start
             schema = schema.extend({vol.Optional(CONF_SKIP, default=False): YES})
         if user_input is not None:
-            if user_input.get(CONF_SKIP):
+            user_input = _answers("house", user_input)
+            if user_input.pop(CONF_SKIP, False):
+                # Skipping optional details must never discard Watch only.
+                if user_input.get(CONF_WATCH_ONLY):
+                    self.options[CONF_WATCH_ONLY] = True
                 return await self._next()
             self._keep(schema.schema, user_input)
             for key in (CONF_WATCH_ONLY, CONF_CURTAIL):
@@ -1688,6 +1810,7 @@ class HouseSteps(PlanSteps):
         first = not isinstance(self, OptionsFlow)
         schema = self._alerts_schema(first)
         if user_input is not None:
+            user_input = _answers("alerts", user_input)
             if user_input.get(CONF_SKIP):
                 # As a house set up before phone alerts: notes in Home Assistant.
                 self.options[CONF_ALERTS] = list(DEFAULT_ALERTS)
@@ -1921,7 +2044,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
 
     async def async_step_init(self, user_input: Input = None) -> ConfigFlowResult:
         """The menu."""
-        self.options = {**self.config_entry.options}
+        self._original_options = self.config_entry.options
+        self.options = {**self._original_options}
         menu = [s for s in _steps_for(self.options) if s != "check"]
         if len(self._takers()) > 1:
             menu.insert(menu.index("plan"), "order")
@@ -2073,6 +2197,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
 
     @override
     async def _finish(self) -> ConfigFlowResult:
+        if self.config_entry.options != self._original_options:
+            return cast("ConfigFlowResult", self.async_abort(reason="options_changed"))
         return cast("ConfigFlowResult", self.async_create_entry(data=self.options))
 
 
@@ -2166,6 +2292,7 @@ class CarFlow(_Part):
             }
         )
         if user_input is not None:
+            user_input = _answers("charger", user_input)
             data = _clean(user_input)
             errors = _bad_actions(
                 {k: data[k] for k in (CONF_START, CONF_STOP) if k in data}
@@ -2186,8 +2313,10 @@ class CarFlow(_Part):
             shown[CONF_PHASES] = str(shown[CONF_PHASES])
         return self.async_show_form(
             step_id="charger",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or shown
+            data_schema=_grouped(
+                "charger",
+                self.add_suggested_values_to_schema(schema, user_input or shown),
+                errors,
             ),
             errors=errors,
         )
@@ -2263,6 +2392,7 @@ class LoadFlow(_Part):
         )
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = _answers("details", user_input)
             if not (user_input.get(CONF_ENTITY) or user_input.get(CONF_POWER)):
                 errors["base"] = "switch_or_meter"
             elif _boost_without_thermostat(user_input):
@@ -2271,8 +2401,10 @@ class LoadFlow(_Part):
                 return self._save_load(user_input)
         return self.async_show_form(
             step_id="details",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or self.data
+            data_schema=_grouped(
+                "details",
+                self.add_suggested_values_to_schema(schema, user_input or self.data),
+                errors,
             ),
             errors=errors,
         )
@@ -2305,6 +2437,7 @@ class LoadFlow(_Part):
             }
         )
         if user_input is not None:
+            user_input = _answers("aircon", user_input)
             low = user_input[CONF_TOO_COLD] < user_input[CONF_HEAT_TO]
             high = user_input[CONF_COOL_TO] < user_input[CONF_TOO_HOT]
             if not low or not high:
@@ -2325,8 +2458,10 @@ class LoadFlow(_Part):
             shown[key] = self._degrees(float(shown.get(key, value)))
         return self.async_show_form(
             step_id="aircon",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or shown
+            data_schema=_grouped(
+                "aircon",
+                self.add_suggested_values_to_schema(schema, user_input or shown),
+                errors,
             ),
             errors=errors,
         )

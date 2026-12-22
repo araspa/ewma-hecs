@@ -1,20 +1,44 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Builds a ready-made dashboard from cards every Home Assistant has."""
+"""Build the interactive and standard dashboards from the same entity registry."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from string import Template
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.components import frontend
+from homeassistant.components.http.server import StaticPathConfig
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_integration
+from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_POWER, CONF_SOC, DOMAIN
+from .const import CONF_BATTERY_SOC, CONF_POWER, CONF_SOC, DOMAIN
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
 
 type Card = dict[str, Any]
+VISUAL: HassKey[bool] = HassKey("hecs_visual")
+CARD_PATH = "/hecs-assets/overview.js"
+
+
+async def async_install(hass: HomeAssistant) -> None:
+    """Register one local module if the HA frontend is installed. No remote resources."""
+    if "frontend" not in hass.config.components or hass.data.get(VISUAL):
+        return
+    version = (await async_get_integration(hass, DOMAIN)).version
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                CARD_PATH, str(Path(__file__).with_name("overview.js")), False
+            )
+        ]
+    )
+    frontend.add_extra_js_url(hass, f"{CARD_PATH}?v={version}")
+    hass.data[VISUAL] = True
 
 
 # The whole width of a section
@@ -88,6 +112,20 @@ KNOWN_WHILE = {"end_trial": "trial_ends"}
 # Sentences and labels that clip in the half-width tiles on phones.
 WIDE = (
     "protect_peak",
+    "demand_peak",
+    "demand_cost",
+    "next_price_change",
+    "battery_action",
+    "storm_reserve",
+    "battery_goal_by",
+    "test_control",
+    "try_control",
+    "charge_battery",
+    "charge_now",
+    "grid_limit",
+    "car_mode",
+    "load_mode",
+    "back_to_auto",
     "trust",
     "cheap_power",
     "solar_tomorrow",
@@ -752,7 +790,7 @@ def build_cars(hub: HecsCoordinator) -> Card:
         {"type": "heading", "heading": "Cars", "icon": "mdi:car-electric"},
         {"type": "markdown", "content": _watch_notice(ids) + guide, **FULL},
     ]
-    if len(modes) > 1:
+    if len(modes) > 1 and "stage" in ids:
         head.append(
             {
                 "type": "heading",
@@ -775,12 +813,19 @@ def build_cars(hub: HecsCoordinator) -> Card:
                 },
                 "grid_options": {"columns": 4, "rows": 2},
             }
+            button["visibility"] = [
+                {
+                    "condition": "state",
+                    "entity": ids["stage"],
+                    "state": ["learning", "ready", "control"],
+                }
+            ]
             if option == "now":
                 if "control" not in ids:
                     continue
-                button["visibility"] = [
+                button["visibility"].append(
                     {"condition": "state", "entity": ids["control"], "state": "on"}
-                ]
+                )
                 button["tap_action"]["confirmation"] = {
                     "text": f"Request charging for {len(modes)} cars now, at any price?"
                 }
@@ -798,7 +843,7 @@ def build_cars(hub: HecsCoordinator) -> Card:
                 **FULL,
             }
         )
-    sections.append({"type": "grid", "column_span": 2, "cards": head})
+    # Put the car and its controls before the guide in a single-column view.
     for key, car in hub.cars.items():
         cards: list[Card] = [
             {"type": "heading", "heading": car.name, "icon": "mdi:car-electric"},
@@ -829,10 +874,11 @@ def build_cars(hub: HecsCoordinator) -> Card:
                 }
             )
         sections.append({"type": "grid", "cards": cards})
+    sections.append({"type": "grid", "cards": head})
     return {
         "title": "Cars",
         "type": "sections",
-        "max_columns": 3,
+        "max_columns": min(3, len(sections)),
         "path": "energy-cars",
         "icon": "mdi:car-electric",
         "sections": sections,
@@ -998,4 +1044,49 @@ def build(hub: HecsCoordinator) -> Card:
         "path": "energy-plan",
         "icon": "mdi:solar-power-variant",
         "sections": [s for s in sections if s],
+    }
+
+
+def visual(hub: HecsCoordinator, page: str) -> Card:
+    """Reuse the native rules, charts and reports. Never store sensor readings in YAML."""
+    ids = _ids(hub)
+    view = build_cars(hub) if page == "cars" else build(hub)
+    keys = {value: key for key, value in ids.items()}
+    groups = []
+    for section in view["sections"]:
+        head, *cards = section["cards"]
+        group: Card = {"title": head["heading"], "icon": head["icon"], "items": []}
+        for card in cards:
+            if card["type"] == "tile" and not card.get("features"):
+                item = {"key": keys[card["entity"]]}
+                if "visibility" in card:
+                    item["when"] = card["visibility"]
+                group["items"].append(item)
+            elif card["type"] != "picture-entity":
+                group["items"].append(card)
+        groups.append(group)
+    if hub.has_battery and (soc := hub.config_entry.options.get(CONF_BATTERY_SOC)):
+        ids["level"] = soc
+    cars = []
+    for key, car in hub.cars.items():
+        for name in (CONF_SOC, CONF_POWER):
+            if entity := car.data.get(name):
+                ids[f"{key}_{name}"] = entity
+        cars.append(key)
+    card_config = {
+        "type": "custom:hecs-overview",
+        "page": page,
+        "entities": ids,
+        "groups": groups,
+        "cars": cars,
+        "battery": hub.has_battery,
+        "solar": hub.has_solar,
+    }
+    if page == "control":
+        return card_config
+    return {
+        "title": view["title"],
+        "path": view["path"],
+        "type": "panel",
+        "cards": [card_config],
     }

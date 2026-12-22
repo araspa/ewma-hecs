@@ -121,8 +121,11 @@ def test_the_words() -> None:
     car = EN["config_subentries"]["car"]["step"]["charger"]
     load = EN["config_subentries"]["load"]["step"]["details"]
     names = [
-        *(car["data"][k] for k in ("grid_soc", "sun_share", "learn_ready")),
-        *(car["data"][k] for k in ("limit_entity", "timer_start", "timer_end")),
+        *(
+            car["sections"]["charging"]["data"][k]
+            for k in ("grid_soc", "sun_share", "learn_ready", "limit_entity")
+        ),
+        *(car["sections"]["driver"]["data"][k] for k in ("timer_start", "timer_end")),
         load["data"]["boost"],
         load["data"]["water_temp"],
         EN["entity"]["number"]["grid_limit"]["name"],
@@ -133,6 +136,11 @@ def test_the_words() -> None:
     texts = [
         *names,
         *car["data_description"].values(),
+        *(
+            text
+            for group in car["sections"].values()
+            for text in group.get("data_description", {}).values()
+        ),
         *load["data_description"].values(),
     ]
     for text in texts:
