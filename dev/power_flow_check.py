@@ -215,6 +215,10 @@ async def check_main(card: Locator, sample: dict[str, Any]) -> None:
     for changes in (
         {"flow_power_valid": False, "flow_power_kw": {}},
         {"flow_sample_time": "2020-01-01T00:00:00Z"},
+        {"flow_sample_time": "2100-01-01T00:00:00Z"},
+        {"flow_sample_time": None},
+        {"flow_sample_time": "invalid"},
+        {"flow_power_kw": {"grid_in": -1}},
         {"unit_of_measurement": "kWh"},
         {},
     ):
@@ -228,11 +232,21 @@ async def check_main(card: Locator, sample: dict[str, Any]) -> None:
                 not POWER.search(await target.inner_text()),
                 f"Stale {key} power still visible",
             )
+        if not changes:
+            await expect(node(card, "car")).to_contain_text("Unavailable")
         hass["connected"] = True
         home["attributes"] = attrs
         await refresh()
         await totals()
 
+    home["attributes"] = {
+        **attrs,
+        "flow_power_kw": {**attrs["flow_power_kw"], "grid_in": 2, "grid_out": 2.82},
+    }
+    await refresh()
+    await expect(card.locator(".alert")).to_contain_text("differ from meter totals")
+    await expect(node(card, "grid")).to_contain_text("2.82 kW")
+    home["attributes"] = attrs
     # A missing route does not invalidate a measured total.
     solar = hass["states"][ids["flow_solar_house"]]
     solar["state"] = "unavailable"
@@ -328,6 +342,12 @@ async def exercise(page: Page) -> None:
         )
         await update(car[field], present)
         await watts(card, "car", 1420)
+    await update(car["plugged"], " Not-Connected ")
+    await expect(node(card, "car")).to_contain_text("Check plug")
+    await update(car["power"], "0")
+    await expect(node(card, "car")).to_contain_text("Unplugged")
+    await update(car["plugged"], "on")
+    await update(car["power"], "1420")
     await expect(node(card, "car")).to_contain_text("53%")
     await update(car["soc"], "unknown")
     await expect(node(card, "car")).not_to_contain_text("%")

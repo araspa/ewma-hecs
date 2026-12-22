@@ -192,12 +192,17 @@ them twice. Read the arrows for direction and the numbers for power. Open
 reading to inspect its Home Assistant entity. The first five devices appear
 around Home. Any others appear below the diagram.
 
-HECS uses the site meter totals where available. The paths between meters
-are estimates. Older sensors without totals use the sum of the relevant
+The time beside **HECS** shows when the integration sampled the site.
+Individual meters can report at different times. HECS uses the site totals
+where available. The paths between meters are estimates. Older sensors without
+totals use the sum of the relevant
 paths. A missing path can leave that sum unavailable. If Home Assistant
 disconnects, the site sample is invalid or a timestamped sample reaches
-five minutes old, the main power readings show **Unavailable**. A device
-may still show its last reading. Check the connection before relying on it.
+five minutes old, the main power readings show **Unavailable**. A lost
+connection also hides device readings. If the estimated paths differ from
+the totals by more than 5 W and 1%, the card flags the difference. Check
+for readings taken at different times or simultaneous import and export
+on separate phases.
 
 ### Add a clamp or a temperature reading
 
@@ -225,6 +230,8 @@ the display only. HECS never uses the rated wattage as a live reading.
   The car is home at `home` or, for a binary sensor, `on`. An away status,
   an unplugged car or an unknown configured tracker or plug state hides
   charging power on the diagram. The charge percentage can still appear.
+  **Check plug** means the plug reports disconnected while the meter reads
+  at least 300 W. Check the raw charger reading under **Flow readings and sources**.
 
 Readings update automatically. After adding, removing or renaming devices
 or changing their sensors, run the action again. Compare the new YAML with

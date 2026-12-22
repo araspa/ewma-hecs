@@ -512,6 +512,10 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       if (it.context.textContent !== context) it.context.textContent = context;
     }
     device(d) {
+      if (this.ha.connected === false) {
+        this.display(d.key, "Unavailable", "", undefined);
+        return null;
+      }
       const state = (key) => this.state(d[key]);
       const raw = (key) => state(key)?.state;
       const climate = state("climate"),
@@ -524,14 +528,20 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         if (d.tracker && !valid(location)) reason = "Location unknown";
         else if (
           (d.tracker &&
-            location !==
+            String(location).trim().toLowerCase() !==
               (d.tracker.startsWith("binary_sensor.") ? "on" : "home")) ||
-          String(raw("status")).toLowerCase() === "away"
+          String(raw("status")).trim().toLowerCase() === "away"
         )
           reason = "Away";
         else if (d.plugged && !valid(plug)) reason = "Plug unknown";
-        else if (disconnected.has(String(plug).toLowerCase()))
-          reason = "Unplugged";
+        else if (
+          disconnected.has(
+            String(plug).trim().toLowerCase().replaceAll("-", "_"),
+          )
+        )
+          // At the integration's 300 W charging threshold the plug and meter
+          // disagree. Keep the raw reading in details without claiming a flow.
+          reason = power >= 300 ? "Check plug" : "Unplugged";
       }
       if (reason) power = null;
       if (climate && valid(climate.state)) {
@@ -584,6 +594,22 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const time = attrs.flow_sample_time;
       const age = Date.now() - Date.parse(time);
       const stale = Number.isFinite(age) && age >= 300000;
+      const modern = [
+        "flow_power_kw",
+        "flow_power_valid",
+        "flow_sample_time",
+      ].some((key) => Object.hasOwn(attrs, key));
+      const required = ["grid_in", "grid_out"];
+      if (this.cfg.solar) required.push("solar");
+      if (this.cfg.battery) required.push("battery_in", "battery_out");
+      const invalid =
+        modern &&
+        (attrs.flow_power_valid !== true ||
+          !Number.isFinite(age) ||
+          age < -60000 ||
+          required.some(
+            (key) => !Number.isFinite(snapshot?.[key]) || snapshot[key] < 0,
+          ));
       clearTimeout(this.expiry);
       if (this.isConnected && !stale && Number.isFinite(age))
         this.expiry = setTimeout(
@@ -591,11 +617,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           Math.min(300000, 300010 - age),
         );
       const offline = this.ha.connected === false;
-      const block =
-        offline ||
-        stale ||
-        attrs.flow_power_valid === false ||
-        watts(house) === null;
+      const block = offline || stale || invalid || watts(house) === null;
       const flow = (a, b) =>
         block ? null : watts(this.state(this.ids[routeKey(a, b)]));
       const amount = (key, parts) => {
@@ -617,7 +639,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const charge = amount("battery_in", into("battery")),
         drain = amount("battery_out", out("battery"));
       const sun = amount("solar", out("solar"));
-      const level = percent(this.state(this.ids.level));
+      const level = offline ? "" : percent(this.state(this.ids.level));
       this.display(
         "home",
         formatPower(block ? null : watts(house)),
@@ -709,6 +731,29 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const deviceWatts = new Map(
         this.devices.map((d) => [d.key, this.device(d)]),
       );
+      // Readings on separate phases or different reporting cycles need not
+      // match the allocation. Keep both totals, flag differences beyond rounding.
+      const differs = (meter, parts) => {
+        const estimate = sum(
+          parts
+            .filter(([a, b]) => this.nodes.has(a) && this.nodes.has(b))
+            .map(([a, b]) => flow(a, b)),
+        );
+        return (
+          estimate !== null &&
+          Math.abs(meter - estimate) > Math.max(5, meter * 0.01)
+        );
+      };
+      const unmatched =
+        !block &&
+        modern &&
+        (differs(gridIn, out("grid")) ||
+          differs(gridOut, into("grid")) ||
+          differs(watts(house), into("home")) ||
+          (this.cfg.solar && differs(sun, out("solar"))) ||
+          (this.cfg.battery &&
+            (differs(charge, into("battery")) ||
+              differs(drain, out("battery")))));
       let partial = false;
       for (const r of this.routes) {
         const sub = r.a === "home";
@@ -734,25 +779,28 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         row.b.disabled = !st;
         const u = st?.attributes?.unit_of_measurement;
         row.v.textContent =
-          (row.site && block) || !valid(st?.state)
+          offline || (row.site && block) || !valid(st?.state)
             ? "Unavailable"
             : this.ha.formatEntityState
               ? this.ha.formatEntityState(st)
               : st.state + (u ? " " + u : "");
       }
       this.alert.textContent = offline
-        ? "Disconnected. Device readings may be out of date."
+        ? "Disconnected. Waiting for Home Assistant."
         : stale
-          ? "Meter data is over five minutes old."
+          ? "The last HECS update was at least five minutes ago."
           : block
             ? "Waiting for valid site readings."
             : partial
               ? "Some flow readings are unavailable."
-              : "";
+              : unmatched
+                ? "Estimated paths differ from meter totals."
+                : "";
       this.alert.hidden = !this.alert.textContent;
       this.stamp.textContent =
-        time && Number.isFinite(age)
-          ? new Intl.DateTimeFormat(this.ha.locale?.language, {
+        time && Number.isFinite(age) && !invalid
+          ? "HECS " +
+            new Intl.DateTimeFormat(this.ha.locale?.language, {
               hour: "2-digit",
               minute: "2-digit",
               hourCycle: "h23",
