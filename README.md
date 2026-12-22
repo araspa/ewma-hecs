@@ -19,13 +19,12 @@
 </p>
 
 <p align="center">
-  <a href="docs/images/power-day.png"><img src="docs/images/power-day.png" width="368" alt="Midday. Solar supplies 4.8 kW to the home, charges the battery at 2.4 kW and exports 600 W. Car 1 is charging and Car 2 is away."></a>
-  <a href="docs/images/power-night.png"><img src="docs/images/power-night.png" width="368" alt="Evening in dark mode. The battery supplies 2.6 kW and the grid supplies 1.1 kW. Car 2 is charging."></a>
+  <a href="docs/images/hecs-home.png"><img src="docs/images/hecs-home.png" width="820" alt="HECS Overview in Watch only. A two-car solar home drawing 4.8 kW beside a comparison of metered and modelled battery costs."></a>
 </p>
 
 <p align="center">
-  <strong>Power now, by day and by night.</strong> Two simulated examples. Select either image for a closer look.<br>
-  <a href="#read-the-dashboard">Explore the dashboard gallery</a>
+  <strong>Where is the power going? Would another battery plan cost less?</strong><br>
+  Simulated example · <a href="#read-the-dashboard">See the dashboard gallery</a>
 </p>
 
 You charge your battery overnight while power is cheap. By sunrise it's full.
@@ -71,6 +70,15 @@ The [power flow card](docs/dashboard.md#power-flow-card) uses the equipment
 you configure. Add a circuit meter to see what an individual appliance draws.
 
 All screenshots use simulated data. Select a picture to see it at full size.
+
+<p align="center">
+  <a href="docs/images/power-day.png"><img src="docs/images/power-day.png" width="368" alt="Midday. Solar supplies 4.8 kW to the home, charges the battery at 2.4 kW and exports 600 W. Car 1 is charging and Car 2 is away."></a>
+  <a href="docs/images/power-night.png"><img src="docs/images/power-night.png" width="368" alt="Evening in dark mode. The battery supplies 2.6 kW and the grid supplies 1.1 kW. Car 2 is charging."></a>
+</p>
+
+<p align="center">
+  <strong>Power now, by day and by night.</strong> Follow the change from solar export to battery and grid supply.
+</p>
 
 ### What changes over the next 36 hours?
 
