@@ -2569,6 +2569,10 @@
         }
       }
     },
+    "get_power_flow_card": {
+      "name": "Get a power flow card",
+      "description": "Creates YAML for a read-only card showing live power flows and devices. Paste it into a Manual card. Keep the YAML private because it includes names and entity IDs."
+    },
     "get_report": {
       "name": "Get a local report",
       "description": "Summarises equipment, forecast errors and planning results. Keep the report private. The information can identify an installation."

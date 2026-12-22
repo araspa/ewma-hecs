@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -65,6 +66,33 @@ class PartSensor(SensorEntityDescription):
 # these over the 30 days. A smaller gap is within what a month can change.
 SWITCH_SHARE = 0.02  # of the cost on the house's own plan
 SWITCH_LEAST = 1.0  # in the house's currency
+
+
+def _power_snapshot(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    """Expose the guarded meter totals, before the seven paths are allocated."""
+    meters = data.meters
+    sample = hub.ledger.last
+    power = {"grid_in": meters.grid_in, "grid_out": meters.grid_out}
+    if hub.has_solar:
+        power["solar"] = meters.pv
+    if hub.has_battery:
+        power["battery_in"] = meters.batt_in
+        power["battery_out"] = meters.batt_out
+    valid = (
+        data.ok
+        and meters.ok
+        and sample is not None
+        and sample.ts <= dt_util.utcnow().timestamp()
+        and all(
+            kw is not None and isfinite(kw) and kw >= 0
+            for kw in (data.load_kw, *power.values())
+        )
+    )
+    return {
+        "flow_power_valid": valid,
+        "flow_power_kw": power if valid else {},
+        "flow_sample_time": local(sample.ts).isoformat() if valid and sample else None,
+    }
 
 
 def _spare(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
@@ -528,6 +556,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
         value=lambda _h, d: d.load_kw,
+        attrs=_power_snapshot,
     ),
     HecsSensor(
         key="spare_power",
@@ -1092,7 +1121,17 @@ class _Base(HecsEntity, SensorEntity):
     """Fills in the currency."""
 
     _unrecorded_attributes = frozenset(
-        {"plan", "providers", "last_30_days", "problems", "recent", "usual_leave"}
+        {
+            "plan",
+            "providers",
+            "last_30_days",
+            "problems",
+            "recent",
+            "usual_leave",
+            "flow_power_kw",
+            "flow_power_valid",
+            "flow_sample_time",
+        }
     )
 
     def __init__(

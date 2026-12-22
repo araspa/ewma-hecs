@@ -18,6 +18,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from math import isfinite
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -396,6 +397,62 @@ async def check_battery_free_power(s: Smoke) -> None:
         await s.reconfigure(has_solar=before.get("has_solar"))
 
 
+async def _power_flow_answer(s: Smoke) -> None:
+    """Check the standalone card against the simulated installation."""
+    answer = await s.ask("get_power_flow_card")
+    assert isinstance(answer.get("yaml"), str), answer
+    try:
+        card = yaml.safe_load(answer["yaml"])
+    except yaml.YAMLError as err:
+        raise AssertionError("Invalid power flow card YAML") from err
+    assert isinstance(card, dict) and card.get("type") == "custom:hecs-power-flow", card
+    assert card.get("solar") is True and card.get("battery") is True, card
+    flows = {k: v for k, v in s.ids.items() if k.startswith("flow_")}
+    assert len(flows) == 7, flows
+    assert card.get("entities") == {
+        **flows,
+        "house_power": s.ids["house_power"],
+        "level": "sensor.sim_battery_level",
+    }, card
+
+    devices = {item["key"]: item for item in card["devices"]}
+    assert len(devices) == len(card["devices"]) == 5, devices
+    for key, kind, meter, status in (
+        (PARTS["car"], "car", "car", "car_status"),
+        (PARTS["pool"], "pool", "pool", "load_status"),
+        (PARTS["water"], "water", "hot_water", "load_status"),
+        (PARTS["ac"], "hvac", "ac", "load_status"),
+        ("demo04", "appliance", "dishwasher", "running"),
+    ):
+        item = devices.get(key, {})
+        assert item.get("kind") == kind and item.get("name"), key
+        assert item.get("power") == f"sensor.sim_{meter}_power", key
+        assert item.get("status") == s.ids[f"{key}_{status}"], key
+    car, air = devices[PARTS["car"]], devices[PARTS["ac"]]
+    assert car.get("soc") == "sensor.sim_car_level", car
+    assert car.get("plugged") == "binary_sensor.sim_car_plugged", car
+    assert air.get("climate") == "climate.sim_air_conditioner", air
+    assert air.get("temperature") == "sensor.sim_indoor", air
+
+    # One state response keeps the balance check on the same meter sample.
+    house = await s.api.call("GET", f"/api/states/{s.ids['house_power']}")
+    attrs = house["attributes"]
+    assert attrs.get("flow_power_valid") is True, attrs
+    assert attrs.get("flow_sample_time"), attrs
+    power = attrs.get("flow_power_kw", {})
+    assert set(power) == {
+        "solar",
+        "grid_in",
+        "grid_out",
+        "battery_in",
+        "battery_out",
+    }, power
+    assert all(isfinite(kw) and kw >= 0 for kw in power.values()), power
+    supply = power["solar"] + power["grid_in"] + power["battery_out"]
+    demand = float(house["state"]) + power["grid_out"] + power["battery_in"]
+    assert abs(supply - demand) < 0.01, (supply, demand)
+
+
 async def check_answers(s: Smoke) -> None:
     """Everything that answers a question."""
     best = await s.ask("best_time", minutes=90, power=1.5)
@@ -420,6 +477,7 @@ async def check_answers(s: Smoke) -> None:
                 for section in classic["sections"]
                 for tile in section["cards"]
             )
+    await _power_flow_answer(s)
     assert await s.state("stage") in ("learning", "ready", "control")
     for key in ("plan", "why", "price", "cost_today", "trust", "health"):
         assert await s.state(key) not in ("unknown", "unavailable"), key

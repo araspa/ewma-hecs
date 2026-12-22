@@ -2238,6 +2238,17 @@
    "notes": ""
   },
   {
+   "id": "action:get_power_flow_card",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_power_flow_card.py::test_power_flow_card",
+    "docs/images/power-flow.png"
+   ],
+   "notes": ""
+  },
+  {
    "id": "action:get_report",
    "kind": "action",
    "source": "services.yaml",
@@ -2382,6 +2393,17 @@
     "tests/ha/test_views.py::test_no_battery_no_battery_safety"
    ],
    "notes": "Shown only when the house has the part; checked by the view tests."
+  },
+  {
+   "id": "card:power_flow",
+   "kind": "card",
+   "source": "dashboard.py power_flow_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_power_flow_card.py::test_power_flow_card",
+    "docs/images/power-flow.png"
+   ],
+   "notes": ""
   },
   {
    "id": "card:control",
@@ -3513,7 +3535,7 @@
    "notes": "Native Cars view. Check single, group and monitor-only paths."
   }
  ],
- "scope_sha256": "45b7c75083f04b0c6adaa3b3c28862004bdfbc1155691833c14a74038f6af118",
+ "scope_sha256": "2d2f93ef1cfd34b02e7022a8c151e0e313a0d6170712410c75341457e3fc18c4",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

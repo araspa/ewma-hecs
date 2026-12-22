@@ -31,7 +31,7 @@ from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
 from .core.savings import what_if
-from .dashboard import VISUAL, build, build_cars, control_card, visual
+from .dashboard import VISUAL, build, build_cars, control_card, power_flow_card, visual
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -261,6 +261,10 @@ async def _control_card(call: ServiceCall) -> ServiceResponse:
     return {"yaml": yaml_util.dump(card)}
 
 
+async def _power_flow_card(call: ServiceCall) -> ServiceResponse:
+    return {"yaml": yaml_util.dump(power_flow_card(_hub(call.hass)))}
+
+
 async def _report(call: ServiceCall) -> ServiceResponse:
     version = (await async_get_integration(call.hass, DOMAIN)).version
     return report.build(_hub(call.hass), str(version or "unknown"))
@@ -288,4 +292,5 @@ def async_register(hass: HomeAssistant) -> None:
         vol.Schema(LAYOUT),
         supports_response=only,
     )
+    add(DOMAIN, "get_power_flow_card", _power_flow_card, EMPTY, supports_response=only)
     add(DOMAIN, "get_report", _report, EMPTY, supports_response=only)

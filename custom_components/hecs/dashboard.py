@@ -9,13 +9,24 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import frontend
 from homeassistant.components.http.server import StaticPathConfig
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_integration
 from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_BATTERY_SOC, CONF_POWER, CONF_SOC, DOMAIN
+from .const import (
+    CONF_BATTERY_SOC,
+    CONF_ENTITY,
+    CONF_INDOOR,
+    CONF_PLUGGED,
+    CONF_POWER,
+    CONF_SOC,
+    DOMAIN,
+    KIND_AC,
+    KIND_HOT_WATER,
+    KIND_POOL,
+)
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -23,21 +34,23 @@ if TYPE_CHECKING:
 type Card = dict[str, Any]
 VISUAL: HassKey[bool] = HassKey("hecs_visual")
 CARD_PATH = "/hecs-assets/overview.js"
+POWER_FLOW_PATH = "/hecs-assets/power-flow.js"
 
 
 async def async_install(hass: HomeAssistant) -> None:
-    """Register one local module if the HA frontend is installed. No remote resources."""
+    """Register the local modules if the HA frontend is installed. No remote resources."""
     if "frontend" not in hass.config.components or hass.data.get(VISUAL):
         return
     version = (await async_get_integration(hass, DOMAIN)).version
+    paths = (CARD_PATH, POWER_FLOW_PATH)
     await hass.http.async_register_static_paths(
         [
-            StaticPathConfig(
-                CARD_PATH, str(Path(__file__).with_name("overview.js")), False
-            )
+            StaticPathConfig(url, str(Path(__file__).with_name(Path(url).name)), False)
+            for url in paths
         ]
     )
-    frontend.add_extra_js_url(hass, f"{CARD_PATH}?v={version}")
+    for url in paths:
+        frontend.add_extra_js_url(hass, f"{url}?v={version}")
     hass.data[VISUAL] = True
 
 
@@ -1044,6 +1057,86 @@ def build(hub: HecsCoordinator) -> Card:
         "path": "energy-plan",
         "icon": "mdi:solar-power-variant",
         "sections": [s for s in sections if s],
+    }
+
+
+def _flow_device(
+    key: str, name: str, kind: str, **sources: str | None
+) -> dict[str, str]:
+    """Pass through IDs for display, never control settings or state."""
+    device = {"key": key, "name": name, "kind": kind}
+    for field, source in sources.items():
+        if not source or not valid_entity_id(source):
+            continue
+        domains: tuple[str, ...] = ("sensor.",)
+        if field == "tracker":
+            domains = ("binary_sensor.", "device_tracker.", "person.")
+        elif field == "climate":
+            domains = ("climate.",)
+        elif field in ("plugged", "status"):
+            domains = ("binary_sensor.", "sensor.")
+        if source.startswith(domains):
+            device[field] = source
+    return device
+
+
+def power_flow_card(hub: HecsCoordinator) -> Card:
+    """Wire a standalone power diagram. A rated load is never a measurement."""
+    ids = _ids(hub)
+    entities = {k: ids[k] for k in ("house_power", *FLOW_KEYS) if k in ids}
+    options = hub.config_entry.options
+    level = options.get(CONF_BATTERY_SOC)
+    if (
+        hub.has_battery
+        and level
+        and level.startswith("sensor.")
+        and valid_entity_id(level)
+    ):
+        entities["level"] = level
+
+    devices = [
+        _flow_device(
+            key,
+            car.name,
+            "car",
+            power=car.data.get(CONF_POWER),
+            soc=car.data.get(CONF_SOC),
+            plugged=car.data.get(CONF_PLUGGED),
+            tracker=car.tracker,
+            status=ids.get(f"{key}_car_status"),
+        )
+        for key, car in hub.cars.items()
+    ]
+    # A single indoor thermometer is a house reading. Never pick an arbitrary
+    # room from a group. The AC climate entity supplies read-only mode and
+    # current temperature, never a control or a substitute power reading.
+    rooms = options.get(CONF_INDOOR) or []
+    indoor = rooms[0] if len(rooms) == 1 else None
+    kinds = {KIND_AC: "hvac", KIND_POOL: "pool", KIND_HOT_WATER: "water"}
+    for key, load in hub.loads.items():
+        devices.append(
+            _flow_device(
+                key,
+                load.name,
+                kinds.get(load.kind, "load"),
+                power=load.data.get(CONF_POWER),
+                temperature=indoor if load.kind == KIND_AC else load.water_probe,
+                climate=load.data.get(CONF_ENTITY) if load.kind == KIND_AC else None,
+                status=ids.get(f"{key}_load_status"),
+            )
+        )
+    devices.extend(
+        _flow_device(
+            key, name, "appliance", power=meter, status=ids.get(f"{key}_running")
+        )
+        for key, (name, meter, _) in hub.appliances.items()
+    )
+    return {
+        "type": "custom:hecs-power-flow",
+        "entities": entities,
+        "solar": hub.has_solar,
+        "battery": hub.has_battery,
+        "devices": devices,
     }
 
 

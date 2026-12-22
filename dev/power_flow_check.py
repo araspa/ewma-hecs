@@ -1,0 +1,407 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Smoke test the shipped power-flow card in offline Chromium with made-up readings.
+
+    python dev/power_flow_check.py
+    python dev/power_flow_check.py --image docs/images/power-flow.png
+
+Needs Playwright and its Chromium browser. Never connects to Home Assistant.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from playwright.async_api import Locator, Page, async_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / "custom_components/hecs/power-flow.js"
+TAG = "hecs-power-flow"
+WIDTHS = (320, 390, 520, 800)
+POWER = re.compile(r"(\d+(?:\.\d+)?)\s*(k?W)\b", re.I)
+DEVICES = {
+    "car": ("Electric car", 1420),
+    "pool": ("Pool pump", 520),
+    "hvac": ("Cooling", 610),
+    "water": ("Hot water", 120),
+    "load": ("Ventilation", 30),
+    "appliance": ("Dishwasher", 100),
+}
+
+
+def require(ok: object, message: str) -> None:
+    """Fail even if Python optimisation is enabled."""
+    if not ok:
+        raise RuntimeError(message)
+
+
+def fixture(*devices: str, solar: bool = True, battery: bool = True) -> dict[str, Any]:
+    """4.90 kW solar supplies a 2.85 kW home, 1.23 kW battery and 820 W export."""
+    states = {}
+
+    def entity(
+        name: str, value: str | int | float, unit: str = "", domain: str = "sensor"
+    ) -> str:
+        entity_id = f"{domain}.example_{name}"
+        states[entity_id] = {
+            "entity_id": entity_id,
+            "state": str(value),
+            "attributes": {"unit_of_measurement": unit} if unit else {},
+        }
+        return entity_id
+
+    ids = {
+        "house_power": entity("house_power", 2850, "W"),
+        "flow_grid_house": entity("flow_grid_house", 0 if solar else 2.85, "kW"),
+    }
+    if solar:
+        ids["flow_solar_house"] = entity("flow_solar_house", 2.85, "kW")
+        ids["flow_solar_grid"] = entity("flow_solar_grid", 820, "W")
+    if battery:
+        ids["level"] = entity("level", 67, "%")
+        for key in ("flow_grid_battery", "flow_battery_house", "flow_battery_grid"):
+            ids[key] = entity(key, 0, "kW")
+        if solar:
+            ids["flow_solar_battery"] = entity("flow_solar_battery", 1230, "W")
+    totals = {"grid_in": 0.0 if solar else 2.85, "grid_out": 0.82 if solar else 0.0}
+    if solar:
+        totals["solar"] = 4.90 if battery else 3.67
+    if battery:
+        totals.update(battery_in=1.23 if solar else 0.0, battery_out=0.0)
+    states[ids["house_power"]]["attributes"].update(
+        flow_power_kw=totals,
+        flow_power_valid=True,
+        flow_sample_time=datetime.now(UTC).isoformat(),
+    )
+    parts = []
+    for kind in devices:
+        label, watts = DEVICES[kind]
+        part = {
+            "key": kind,
+            "name": label,
+            "kind": kind,
+            "power": entity(kind, watts, "W"),
+        }
+        if kind == "car":
+            part.update(
+                soc=entity("soc", 53, "%"),
+                plugged=entity("plugged", "on", domain="binary_sensor"),
+                status=entity("status", "charging"),
+                tracker=entity("tracker", "home", domain="device_tracker"),
+            )
+        if kind == "hvac":
+            part["temperature"] = entity("temperature", 23, "°C")
+        parts.append(part)
+    return {
+        "config": {
+            "type": f"custom:{TAG}",
+            "entities": ids,
+            "solar": solar,
+            "battery": battery,
+            "devices": parts,
+        },
+        "hass": {
+            "connected": True,
+            "config": {"time_zone": "UTC"},
+            "themes": {"darkMode": False},
+            "locale": {"language": "en"},
+            "states": states,
+        },
+    }
+
+
+async def mount(page: Page, sample: dict[str, Any]) -> Locator:
+    """Render the installed class without the Home Assistant shell."""
+    await page.evaluate(
+        """({config, hass}) => {
+        const card = document.createElement("hecs-power-flow");
+        card.setConfig(config);
+        document.body.replaceChildren(card);
+        card.hass = hass;
+    }""",
+        sample,
+    )
+    card = page.locator(TAG)
+    await expect(card).to_be_visible()
+    return card
+
+
+def node(card: Locator, key: str) -> Locator:
+    """Find a meter by its stable logical key."""
+    return card.locator(f'button[data-key="{key}"]')
+
+
+async def watts(card: Locator, key: str, expected: int) -> None:
+    """Check rendered units and amount, separately from the card's formatter."""
+    text = (await node(card, key).inner_text()).replace(",", "")
+    values = [
+        float(n) * (1000 if unit.lower() == "kw" else 1)
+        for n, unit in POWER.findall(text)
+    ]
+    require(
+        any(abs(n - expected) <= 5 for n in values),
+        f"{key} expected {expected} W, got {text!r}",
+    )
+
+
+async def check_layout(card: Locator, width: int, labels: dict[str, str]) -> None:
+    """Check readable labels, touch target sizes and layout after resizing."""
+    for key, name in labels.items():
+        button = node(card, key)
+        await expect(button).to_be_visible()
+        await expect(button).to_have_accessible_name(re.compile(re.escape(name), re.I))
+    layout = await card.evaluate("""async e => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const r = e.shadowRoot;
+        const bounds = e.getBoundingClientRect();
+        const nodes = [...r.querySelectorAll("button[data-key]")].filter(n=>n.getClientRects().length);
+        const bad = [];
+        const areas = [];
+        for (const n of nodes) {
+            const b = n.getBoundingClientRect();
+            for (const other of areas) {
+                if (Math.min(b.right, other.right)-Math.max(b.left,other.left)>1 &&
+                    Math.min(b.bottom,other.bottom)-Math.max(b.top,other.top)>1)
+                    bad.push(n.dataset.key + " overlaps another node");
+            }
+            areas.push(b);
+            if (b.width < 24 || b.height < 24 || b.left < bounds.left-1 || b.top < bounds.top-1 ||
+                b.right > bounds.right+1 || b.bottom > bounds.bottom+1 ||
+                n.scrollWidth > n.clientWidth+1 || n.scrollHeight > n.clientHeight+1)
+                bad.push(n.dataset.key);
+        }
+        return {width:Math.round(bounds.width),height:Math.round(bounds.height),
+            overflow: Math.max(0,document.documentElement.scrollWidth-innerWidth,e.scrollWidth-e.clientWidth),
+            labels:Object.fromEntries(nodes.map(n=>[n.dataset.key,n.innerText.toLowerCase()])),bad};
+    }""")
+    require(
+        0 < layout["width"] <= width
+        and layout["height"] > 0
+        and not layout["overflow"]
+        and not layout["bad"]
+        and set(layout["labels"]) == set(labels),
+        f"Layout error at {width}px: {layout}",
+    )
+    for key, name in labels.items():
+        require(
+            name.lower() in layout["labels"][key], f"Missing visible label {name!r}"
+        )
+    print(
+        f"{layout['width']} x {layout['height']} px, {len(labels)} nodes, no overflow"
+    )
+
+
+async def check_main(card: Locator, sample: dict[str, Any]) -> None:
+    """Check measured totals, legacy route sums and recovery without reloading."""
+    hass = sample["hass"]
+    ids = sample["config"]["entities"]
+    home = hass["states"][ids["house_power"]]
+    main = {"home": 2850, "solar": 4900, "grid": 820, "battery": 1230}
+
+    async def refresh() -> None:
+        await card.evaluate("(e,h) => {e.hass=h;}", hass)
+
+    async def totals() -> None:
+        for key, value in main.items():
+            await watts(card, key, value)
+        await expect(node(card, "grid")).to_contain_text("Export")
+
+    await totals()
+    attrs = home["attributes"]
+    for changes in (
+        {"flow_power_valid": False, "flow_power_kw": {}},
+        {"flow_sample_time": "2020-01-01T00:00:00Z"},
+        {"unit_of_measurement": "kWh"},
+        {},
+    ):
+        hass["connected"] = bool(changes)
+        home["attributes"] = {**attrs, **changes}
+        await refresh()
+        for key in main:
+            target = node(card, key)
+            await expect(target).to_contain_text("Unavailable")
+            require(
+                not POWER.search(await target.inner_text()),
+                f"Stale {key} power still visible",
+            )
+        hass["connected"] = True
+        home["attributes"] = attrs
+        await refresh()
+        await totals()
+
+    # A missing route does not invalidate a measured total.
+    solar = hass["states"][ids["flow_solar_house"]]
+    solar["state"] = "unavailable"
+    await refresh()
+    await totals()
+    # Older HECS configurations have only the seven directed flow sensors.
+    home["attributes"] = {"unit_of_measurement": "W"}
+    await refresh()
+    await expect(node(card, "solar")).to_contain_text("Unavailable")
+    solar["state"] = "2.85"
+    await refresh()
+    await totals()
+    home["attributes"] = attrs
+    await refresh()
+    print(
+        "Measured totals and seven-path fallback passed, including missing, stale and disconnected readings"
+    )
+
+
+async def exercise(page: Page) -> None:
+    """Use the same mounted card for live changes, loss of signal and recovery."""
+    sample = fixture(*DEVICES)
+    card = await mount(page, sample)
+    labels = {"home": "Home", "grid": "Grid", "battery": "Battery", "solar": "Solar"}
+    labels.update({k: name for k, (name, _) in DEVICES.items()})
+    for width in WIDTHS:
+        await page.set_viewport_size({"width": width, "height": 1400})
+        await check_layout(card, width, labels)
+    await check_main(card, sample)
+    # Two independent cars, a thermostat without a compressor meter, and a clamp.
+    second = fixture("car", "car", "hvac", "pool")
+    car1, car2, climate, pump = second["config"]["devices"]
+    states = second["hass"]["states"]
+    car2.update(key="second", name="Second car", tracker="device_tracker.second")
+    states[car2["tracker"]] = {"state": "not_home", "attributes": {}}
+    climate.pop("power")
+    climate.pop("temperature")
+    climate["climate"] = "climate.example"
+    second["hass"]["config"]["unit_system"] = {"temperature": "°C"}
+    states[climate["climate"]] = {
+        "state": "cool",
+        "attributes": {"current_temperature": 23.5, "hvac_action": "idle"},
+    }
+    states[pump["power"]]["attributes"]["unit_of_measurement"] = "A"
+    two = await mount(page, second)
+    await watts(two, car1["key"], 1420)
+    await expect(node(two, "second")).to_contain_text("Away")
+    await expect(node(two, "hvac")).to_contain_text("Idle")
+    await expect(node(two, "hvac")).to_contain_text("23.5°C")
+    await expect(node(two, "hvac")).to_be_disabled()
+    await expect(node(two, "pool")).to_contain_text("Unavailable")
+    print("Two cars, unmetered thermostat and amp-only clamp passed")
+    card = await mount(page, sample)
+    await watts(card, "car", 1420)
+    home = node(card, "home")
+    await home.focus()
+    await page.keyboard.press("Enter")
+    ids = sample["config"]["entities"]
+    require(
+        await page.evaluate("window.opened") == [ids["house_power"]],
+        "Wrong source or duplicate activation",
+    )
+    state = sample["hass"]["states"]
+
+    async def update(entity_id: str, value: str, unit: str | None = None) -> None:
+        state[entity_id]["state"] = value
+        if unit:
+            state[entity_id]["attributes"]["unit_of_measurement"] = unit
+        await card.evaluate("(e,h) => {e.hass=h;}", sample["hass"])
+
+    await update(ids["house_power"], "2.85", "kW")
+    await watts(card, "home", 2850)
+    for value in ("unknown", "unavailable"):
+        await update(ids["house_power"], value)
+        await expect(home).to_contain_text("Unavailable")
+        require(
+            not POWER.search(await home.inner_text()),
+            "Missing demand displayed as a number",
+        )
+    await update(ids["house_power"], "0")
+    await watts(card, "home", 0)
+    await update(ids["house_power"], "2.85")
+    car = sample["config"]["devices"][0]
+    for field, absent, present in (
+        ("status", "away", "charging"),
+        ("plugged", "off", "on"),
+        ("tracker", "not_home", "home"),
+    ):
+        await update(car[field], absent)
+        text = await node(card, "car").inner_text()
+        require(
+            not POWER.search(text), f"Away power shown with {field}={absent}: {text}"
+        )
+        await update(car[field], present)
+        await watts(card, "car", 1420)
+    await expect(node(card, "car")).to_contain_text("53%")
+    await update(car["soc"], "unknown")
+    await expect(node(card, "car")).not_to_contain_text("%")
+    await watts(card, "car", 1420)
+    running = await card.evaluate("""e=>e.shadowRoot.getAnimations({subtree:true})
+        .filter(a=>a.playState==="running" && a.effect.getTiming().iterations===Infinity).length""")
+    require(not running, "Continuous animations under reduced motion")
+    print("Keyboard, W and kW conversion, car location, plug and reduced motion passed")
+    for solar, battery in ((False, False), (False, True), (True, False)):
+        card = await mount(page, fixture(solar=solar, battery=battery))
+        shown = {"home": "Home", "grid": "Grid"}
+        if solar:
+            shown["solar"] = "Solar"
+        if battery:
+            shown["battery"] = "Battery"
+        await check_layout(card, WIDTHS[-1], shown)
+
+
+async def main() -> None:
+    """Inspect the local script, then optionally save a synthetic example."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", type=Path, help="Save a synthetic example PNG at 2x")
+    args = parser.parse_args()
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        try:
+            page = await browser.new_page(
+                offline=True,
+                service_workers="block",
+                device_scale_factor=2,
+                reduced_motion="reduce",
+                color_scheme="light",
+            )
+            page.set_default_timeout(5000)
+            errors = []
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.on("request", lambda _: errors.append("Unexpected network request"))
+            await page.set_content(
+                '<!doctype html><html lang="en"><meta charset="utf-8">'
+                "<style>body{margin:0;font:16px system-ui;color:#182f43;background:white}</style><body></body></html>"
+            )
+            await page.evaluate("""() => {
+                window.opened=[];
+                document.addEventListener('hass-more-info',e=>window.opened.push(e.detail.entityId));
+            }""")
+            await page.add_script_tag(
+                content=MODULE.read_text(encoding="utf-8"), type="module"
+            )
+            await page.wait_for_function(
+                "customElements.get('hecs-power-flow') !== undefined"
+            )
+            await exercise(page)
+            require(not errors, f"Browser errors: {errors}")
+            if args.image:
+                await page.set_viewport_size({"width": 520, "height": 1200})
+                # Keep the synthetic solar example at a reproducible daytime hour.
+                sample = fixture("car", "pool", "hvac", "water")
+                instant = "2026-06-15T13:24:00Z"
+                await page.clock.set_fixed_time(datetime.fromisoformat(instant))
+                home_id = sample["config"]["entities"]["house_power"]
+                sample["hass"]["states"][home_id]["attributes"]["flow_sample_time"] = (
+                    instant
+                )
+                card = await mount(page, sample)
+                await expect(node(card, "car")).to_be_visible()
+                args.image.parent.mkdir(parents=True, exist_ok=True)
+                await card.screenshot(
+                    path=args.image, animations="disabled", scale="device"
+                )
+            require(not errors, f"Browser errors: {errors}")
+        finally:
+            await browser.close()
+    print("Power flow passed in offline Chromium")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -148,6 +148,8 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
 
     found["visual"] = _visual(root)
     dash = _source(root, "dashboard.py")
+    if '"type": "custom:hecs-power-flow"' in dash:
+        add("card", "card:power_flow", "dashboard.py power_flow_card()")
     if '"path": "energy-cars"' in dash and "def build_cars(" in dash:
         add("dashboard", "dash:cars", "dashboard.py build_cars()")
     for title in re.findall(r'tiles\(\s*"([^"]+)"', dash):

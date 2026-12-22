@@ -2,6 +2,17 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.6
+
+- Add **Power consumption now** to a dashboard with `hecs.get_power_flow_card`.
+  Follow the arrows between solar, home, grid and battery. The diagram includes
+  configured cars, air conditioning, pool pumps, hot water and other loads.
+- Check meter totals from the same HECS sample. The paths between meters are
+  estimates. Missing power stays separate from zero, and a car away from home
+  does not show a charging flow at home.
+- Open **Flow readings and sources** to inspect individual sensors. The card
+  ships with HECS and works in Watch only.
+
 ## 2.1.5
 
 - Energy, Cars and the control card now open with live readings and a shorter

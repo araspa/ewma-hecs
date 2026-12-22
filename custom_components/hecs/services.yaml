@@ -188,4 +188,5 @@ get_control_card:
       default: false
       selector:
         boolean:
+get_power_flow_card:
 get_report:

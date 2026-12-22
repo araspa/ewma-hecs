@@ -55,6 +55,16 @@ plans. Check the matched hours and gaps before drawing conclusions. These are
 
 ## Read the dashboard
 
+**What’s drawing power right now?** The [power flow card](docs/dashboard.md#power-flow-card)
+puts home demand in the centre. Follow the arrows to see where solar goes,
+which way the battery is moving and which devices are using power.
+The card uses your configured equipment. Open **Flow readings and sources**
+to check a value against its sensor.
+
+<p align="center">
+  <img src="docs/images/power-flow.png" width="460" alt="Simulated power flow. Solar supplies 2.85 kW to the home, charges the battery at 1.23 kW and exports 820 W.">
+</p>
+
 [See the before and after review](docs/ux-review/progress.md)
 
 **Where is the solar going?** Follow the bands from the source on the left to

@@ -165,6 +165,25 @@ It refreshes only `dashboard.png`, `cars.png`, `compact.png` and `plan.png`.
 It leaves the full check's results and `control.png` alone. Inspect the
 generated images before committing them.
 
+### Check the power flow card offline
+
+With Playwright and Chromium installed, run this from the repository root.
+It loads the shipped `power-flow.js` with synthetic readings and needs no
+Home Assistant instance.
+
+```bash
+python dev/power_flow_check.py
+```
+
+The check covers 320, 390, 520 and 800 px widths, optional equipment,
+keyboard access, reduced motion, W and kW, missing and stale readings,
+car location and plug state. It checks both the measured totals and the
+fallback using the seven flow sensors.
+
+To refresh the synthetic example at twice the display resolution, run
+`python dev/power_flow_check.py --image docs/images/power-flow.png`.
+Inspect the image before committing it.
+
 ### Check setup separately
 
 Start the wizard simulator in one terminal and run the capture command in

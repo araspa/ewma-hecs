@@ -413,6 +413,9 @@
     "get_dashboard": {
       "service": "mdi:view-dashboard-outline"
     },
+    "get_power_flow_card": {
+      "service": "mdi:transit-connection"
+    },
     "get_report": {
       "service": "mdi:clipboard-text-outline"
     },

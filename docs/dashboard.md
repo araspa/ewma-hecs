@@ -1,10 +1,10 @@
 # Dashboard
 
-HECS generates two dashboard views and a control card. **Energy** starts with
-power now and the plan ahead. **Cars** starts with the charge level and target.
-The control card fits into an existing dashboard. All three use one local
-component supplied with the integration. No separate frontend repository,
-account or external script is required.
+HECS generates two views and two standalone cards. **Energy** starts with
+current power and the plan ahead. **Cars** starts with the charge level and
+target. Add the [power flow card](#power-flow-card) for a live diagram or
+the [control card](#the-control-card) for settings and actions. Both use
+components supplied with HECS.
 
 | Where to go | Decision | How to check it |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ account or external script is required.
 | **Control** | Can HECS act? | Read the operating mode first. Review permissions, safety, reserves and forecast quality before enabling control. |
 | **Cars** | Will the car be ready? | Compare its current level with its target. Check the mode and deadline against the charging history. |
 
-In the power diagram, each band represents a route carrying more than 50 W.
+On **Energy > Now**, each band represents a route carrying more than 50 W.
 The left numbers total the displayed routes from each source. A missing meter
 leaves a gap. **Solar for flexible loads** can include power already in use.
 For example, when 5 kW goes into the battery and 0.6 kW goes to the grid,
@@ -50,12 +50,17 @@ you paste a new one over them.
 Restart Home Assistant after installing the update and refresh your browser.
 If a card is missing, refresh the app or browser first. If necessary, enable
 **Use standard Home Assistant cards** when generating the dashboard or control
-card. In YAML, supply `classic: true` in the action data. Headless installations
-return the standard layout automatically.
+card. In YAML, supply `classic: true` in the action data. This fallback
+applies to Energy, Cars and the control card. The standalone power flow
+card needs the HECS graphics to load.
 
-The saved views and control card are copies. Updating HECS leaves those copies alone.
+Saved views and cards keep their YAML after an update. The graphics use the
+installed version of HECS once you refresh. To include new sensors and
+settings, regenerate the YAML.
+
 To try updated cards, make a separate dashboard. Run `hecs.get_dashboard` for **Energy** and
-again for **Cars**, then `hecs.get_control_card`. Paste each result in the new dashboard.
+again for **Cars**, then `hecs.get_control_card` and `hecs.get_power_flow_card`.
+Paste each result in the new dashboard.
 Check the names and controls there, then copy across any personal changes you want to keep.
 HECS looks up the current entity IDs, including ones you renamed.
 
@@ -170,6 +175,61 @@ the band adds 2 °C·h above it. Gaps in a room's readings do not count.
 - **Replay saving with hindsight** assumes perfect forecasts over the dates compared. Neither
   simulation establishes a saving on your bill.
 
+## Power flow card
+
+Use this read-only card to see what is drawing power now. It works in
+**Watch only**. [See the card with simulated readings](images/power-flow.png).
+
+1. In **Developer tools > Actions**, run **Get a power flow card**
+   (`hecs.get_power_flow_card`).
+2. Copy the YAML below `yaml: |`. Keep it private. It includes device names
+   and entity IDs.
+3. Edit a dashboard, choose **Add card > Manual**, paste the YAML and save.
+
+**Home** already includes the devices shown. Adding them to Home would count
+them twice. Read the arrows for direction and the numbers for power. Open
+**Flow readings and sources** to check the individual readings. Select a
+reading to inspect its Home Assistant entity. The first five devices appear
+around Home. Any others appear below the diagram.
+
+HECS uses the site meter totals where available. The paths between meters
+are estimates. Older sensors without totals use the sum of the relevant
+paths. A missing path can leave that sum unavailable. If Home Assistant
+disconnects, the site sample is invalid or a timestamped sample reaches
+five minutes old, the main power readings show **Unavailable**. A device
+may still show its last reading. Check the connection before relying on it.
+
+### Add a clamp or a temperature reading
+
+For a device with a clamp meter, choose its **power** sensor in W or kW.
+A reading in amps or accumulated kWh cannot give the card a power value.
+To show a separate circuit on this card only, append an item under the
+generated `devices:` list. If it reads `devices: []`, remove the brackets
+first. Use a unique key and replace the example entity ID.
+
+```yaml
+- key: circuit_meter
+  name: Circuit
+  kind: load
+  power: sensor.circuit_power
+```
+
+If the device is already listed, edit its `power` field instead. This changes
+the display only. HECS never uses the rated wattage as a live reading.
+
+- **Heating and cooling.** With one indoor sensor HECS uses that temperature.
+  With several rooms, set the device's `temperature` to the room sensor you
+  want. Otherwise the card can use the `climate` entity's current temperature.
+  Without a power sensor, the card can show the current activity or mode.
+- **Car.** The `tracker` can be a device tracker, person or binary sensor.
+  The car is home at `home` or, for a binary sensor, `on`. An away status,
+  an unplugged car or an unknown configured tracker or plug state hides
+  charging power on the diagram. The charge percentage can still appear.
+
+Readings update automatically. After adding, removing or renaming devices
+or changing their sensors, run the action again. Compare the new YAML with
+your saved card and carry over any manual edits before replacing it.
+
 ## The control card
 
 ![The control card](images/compact.png)
@@ -240,9 +300,8 @@ content: >
   {% endfor %}
 ```
 
-For moving energy lines between sun, battery, house and grid, use Home Assistant's own energy
-cards or the popular *Power Flow Card Plus* from HACS beside these. The flow sensors above give
-them the numbers.
+The [power flow card](#power-flow-card) draws the routes between solar, battery,
+Home and the grid. You can also use the individual flow sensors in other cards.
 
 > **Your entity ids may be different.** Pick them from the list in the card editor. If you already
 > had something called HECS, Home Assistant adds a number.
