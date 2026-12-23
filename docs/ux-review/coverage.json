@@ -1802,6 +1802,20 @@
    "notes": "Read live from the demo house; see entities.md."
   },
   {
+   "id": "entity:switch.morning_solar",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_morning_solar.py::test_morning_solar_per_car",
+    "tests/ha/test_morning_solar.py::test_morning_solar_requires_equipment",
+    "tests/ha/test_morning_solar.py::test_monitor_only_preview",
+    "tests/ha/test_morning_solar.py::test_preview_does_not_authorise_charging",
+    "docs/ux-review/entities.md"
+   ],
+   "notes": "Home Assistant tests cover eligibility, safe tile actions, per-car opt-in, reload and Watch only."
+  },
+  {
    "id": "entity:switch.protect_peak",
    "kind": "entity",
    "source": "translations/en.json entity.switch",
@@ -3555,9 +3569,63 @@
     "tests/ha/test_views.py::test_monitor_only_cars_have_no_spurious_charging_instructions"
    ],
    "notes": "Native Cars view. Check single, group and monitor-only paths."
+  },
+  {
+   "id": "entity:sensor.home_charge_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_public_car_power_is_not_home_history"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:vehicle_location",
+   "kind": "message",
+   "source": "translations/en.json error.vehicle_location",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:vehicle_plug",
+   "kind": "message",
+   "source": "translations/en.json error.vehicle_plug",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_power_alone_cannot_authorise_charging"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:vehicle_mapping",
+   "kind": "message",
+   "source": "translations/en.json error.vehicle_mapping",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_care_forms.py::test_vehicle_entities_are_distinct_across_cars_and_reconfiguration",
+    "tests/ha/test_care_forms.py::test_explicit_action_targets_cannot_bypass_mapping_validation"
+   ],
+   "notes": "Reject ambiguous sensors, controls and action targets before saving."
+  },
+  {
+   "id": "entity:switch.evening_solar",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_vehicle_interlocks.py::test_evening_is_a_separate_opt_in_and_stops_at_deadline",
+    "tests/ha/test_vehicle_interlocks.py::test_evening_preview_cannot_authorise_control",
+    "tests/ha/test_vehicle_interlocks.py::test_evening_conserves_storage_when_refill_is_uncertain",
+    "docs/ux-review/entities.md"
+   ],
+   "notes": "Per-car permission, preview isolation and solar refill checks in simulated Home Assistant."
   }
  ],
- "scope_sha256": "6c2675c3d76fcf9e7344c56aa0823f7f59120223a90bd43ebff762a3a4813017",
+ "scope_sha256": "9385603d658ae120fb803ab7e7eab93a9f6865bfd97f301dd910a7e232059b2a",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

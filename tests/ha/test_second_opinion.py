@@ -12,6 +12,8 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from custom_components.hecs.second_opinion import SecondOpinion
+
 from .common import FRONIUS, House, at
 from .test_learning import saved_day, start_with
 
@@ -123,6 +125,10 @@ async def test_both_are_scored_the_next_day(house: House, oracle: Oracle) -> Non
     [
         HomeAssistantError("Out of credit"),
         {"solar_kwh": "lots", "load_kwh": 3, "note": "x"},
+        {"solar_kwh": True, "load_kwh": 3, "note": "x"},
+        {"solar_kwh": -1, "load_kwh": 3, "note": "x"},
+        {"solar_kwh": 42, "load_kwh": float("nan"), "note": "x"},
+        {"solar_kwh": 42, "load_kwh": 501, "note": "x"},
         {},
         None,
         "I think it will be sunny",
@@ -174,6 +180,82 @@ def proven(house: House, days: int = 12) -> None:
     hub = house.hub
     hub.ai_error.value, hub.ai_error.n = 0.05, days
     hub.own_error.value, hub.own_error.n = 0.30, days
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_consecutive_evenings_and_reload(
+    house: House, oracle: Oracle, failed: bool
+) -> None:
+    """Tomorrow's answer must not displace today's unscored pair."""
+    await asked_once(house)
+    await house.jump(at("2026-06-11T01:00"))
+    oracle.answer = (
+        HomeAssistantError("Offline")
+        if failed
+        else {"solar_kwh": 24, "load_kwh": 18, "note": "Clear"}
+    )
+    await house.jump(at("2026-06-11T20:31"))
+    assert len(oracle.asked) == 2
+    assert house.entry is not None
+    await house.hass.config_entries.async_reload(house.entry.entry_id)
+    await house.tick()
+    assert len(oracle.asked) == 2
+    assert house.hub.ai["day"] == "2026-06-12"
+    assert house.hub.ai["note"] == ("No answer tonight" if failed else "Clear")
+    for row in saved_day(date(2026, 6, 11), load=0.75, pv=1.0):
+        house.hub.ledger.rows[row.ts] = row
+    await house.jump(at("2026-06-12T00:01"))
+    # An extra callback or a reload must never grade the same pair twice.
+    SecondOpinion(house.hub, AI["ai_task"]).score()
+    await house.hass.config_entries.async_reload(house.entry.entry_id)
+    await house.tick()
+    assert house.hub.ai_error.n == house.hub.own_error.n == 1
+    assert house.hub.ai_error.value is not None
+    assert house.hub.ai_error.value > 1
+    assert "2026-06-11" not in house.hub.ai_pending
+    for row in saved_day(date(2026, 6, 12), load=0.75, pv=1.0):
+        house.hub.ledger.rows[row.ts] = row
+    await house.jump(at("2026-06-13T00:01"))
+    assert house.hub.ai_error.n == (1 if failed else 2)
+    assert not house.sent()
+
+
+@pytest.mark.parametrize(
+    "changed", [{"ai_task": "ai_task.other"}, {"ai_calendar": "calendar.other"}]
+)
+async def test_another_source_must_earn_its_own_vote(
+    house: House, oracle: Oracle, changed: dict[str, str]
+) -> None:
+    await asked_once(house, ai_vote=True)
+    proven(house)
+    assert house.entry is not None
+    house.hass.config_entries.async_update_entry(
+        house.entry, options={**house.entry.options, **changed}
+    )
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    await house.tick()
+    assert house.hub.ai_error.n == house.hub.own_error.n == 0
+    assert not house.hub.ai_pending
+    assert house.hub.ai_vote() == (0.0, 1.0, 1.0)
+    assert len(oracle.asked) == 1
+
+
+async def test_baseline_is_frozen_when_asked(
+    house: House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = {}
+
+    async def answer(_hass: HomeAssistant, **_question: Any) -> Any:
+        data = house.hub.data
+        before.update(own_load=data.load_tomorrow, own_solar=data.solar_tomorrow)
+        data.load_tomorrow = 250
+        data.solar_tomorrow = 101
+        return SimpleNamespace(data={"solar_kwh": 8, "load_kwh": 90, "note": "Rain"})
+
+    monkeypatch.setattr("homeassistant.components.ai_task.async_generate_data", answer)
+    await asked_once(house)
+    assert before
+    assert all(house.hub.ai[k] == v for k, v in before.items())
 
 
 async def test_the_vote_is_off_unless_asked_for(house: House, oracle: Oracle) -> None:

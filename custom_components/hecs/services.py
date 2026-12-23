@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from collections.abc import Mapping
 from dataclasses import replace
@@ -138,7 +139,31 @@ async def _set_event(call: ServiceCall) -> None:
 
 async def _best_time(call: ServiceCall) -> ServiceResponse:
     before = _when(call.data["before"]) if "before" in call.data else None
-    return _hub(call.hass).best_time(call.data["minutes"], call.data["power"], before)
+    hub = _hub(call.hass)
+    if not hub.slots:
+        # A price or setting change can invalidate a calculation in flight.
+        # Wait for the normal coordinator, without triggering device control
+        # from a read-only question or resurrecting the withdrawn plan.
+        ready = asyncio.Event()
+
+        @callback
+        def updated() -> None:
+            if hub.slots:
+                ready.set()
+
+        remove = hub.async_add_listener(updated)
+        try:
+            async with asyncio.timeout(45):
+                while not hub.slots:
+                    ready.clear()
+                    await ready.wait()
+        except TimeoutError as err:
+            raise ServiceValidationError(
+                "Waiting for a new energy plan. Check the meters and try again."
+            ) from err
+        finally:
+            remove()
+    return hub.best_time(call.data["minutes"], call.data["power"], before)
 
 
 async def _what_if(call: ServiceCall) -> ServiceResponse:

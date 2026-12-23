@@ -91,16 +91,18 @@ class CarState:
     home: bool | None = None
     grid_soc: float = 100.0  # bought power fills it no higher than this; sun goes on
     tracked: bool = False
+    ready: bool = True  # configured level and power readings are trustworthy
+    continuing: bool = True  # no evidence of a plug or charger change
 
     @property
     def location_ok(self) -> bool:
-        """A configured tracker must positively place the car at home."""
-        return self.home is True or (not self.tracked and self.home is None)
+        """Only a positive vehicle location permits home charging."""
+        return self.home is True
 
     @property
     def home_kw(self) -> float:
         """Only a charge at this house contributes to its power balance."""
-        return self.kw if self.location_ok else 0.0
+        return self.kw if self.location_ok and self.plugged is True else 0.0
 
 
 @dataclass(frozen=True)
@@ -347,6 +349,22 @@ class CarController:
     outside_stops: int = 0
     full_at: float | None = None  # the target it last reached
     grid_full_at: float | None = None  # the limit for bought power it last reached
+    last_home_ts: float | None = None
+    interrupted: bool = False
+    power_fault: bool = False
+
+    def _continuous(self, car: CarState, ts: float) -> bool:
+        """Only a short location dropout can be bridged, never a departure."""
+        return (
+            self.ours
+            and self.amps > 0
+            and self.last_home_ts is not None
+            and 0 <= ts - self.last_home_ts <= OUTSIDE_STOP_S
+            and car.plugged is True
+            and car.charging is True
+            and car.continuing
+            and car.ready
+        )
 
     @staticmethod
     def _reached(soc: float, level: float, at: float | None) -> float | None:
@@ -381,6 +399,7 @@ class CarController:
         cheap: bool = False,
         booked: bool = False,
         feed_kw: float = 0.0,
+        battery_budget_kw: float | None = None,
         running_kw: float = 0.0,
         sun_share: float = 1.0,
     ) -> CarCommand:
@@ -395,16 +414,52 @@ class CarController:
         """
         # Even releasing control can issue a stop. Never stop a charge elsewhere.
         if not car.location_ok:
-            self._reset()
+            if car.home is None and self._continuous(car, site.ts):
+                # No writes here. Keep a pending deadline only while the same
+                # confirmed home session keeps drawing its expected current.
+                self.interrupted = True
+            else:
+                self._reset()
             reason = "Car is away" if car.home is False else "Car location is unknown"
             return CarCommand(None, 0, reason)
-        self._watch(mode, car, site.ts)
-        charging = bool(car.charging)
-        if mode == OFF:
-            return self._release(charging, site, "Charging control is off")
-        if car.plugged is False:
+        if self.interrupted and not self._continuous(car, site.ts):
             self._reset()
-            return CarCommand(None, 0, "Not plugged in")
+        self.interrupted = False
+        self.last_home_ts = site.ts
+        if car.plugged is not True:
+            if car.plugged is False:
+                self.power_fault = False
+            self._reset()
+            return CarCommand(
+                None,
+                0,
+                "Not plugged in" if car.plugged is False else "Plug status is unknown",
+            )
+        charging = bool(car.charging)
+        if self.power_fault:
+            return CarCommand(None, 0, "Check charger power and reconnect the car")
+        if car.charging is None and not car.ready and self.ours:
+            # Missing or implausible meter power cannot confirm a stop.
+            # The home, plug and current must still identify our own session.
+            self.power_fault = True
+            if car.continuing:
+                return self._stop(site, "Cannot verify charger power")
+            self._reset()
+            return CarCommand(None, 0, "Cannot verify the same charge")
+        if mode == OFF:
+            if charging and car.ready:
+                # Watch-only completion alerts still need a measured charge.
+                # Observing a manual session never makes it ours.
+                self.seen_charging = True
+            if car.charging is False:
+                self.ours = self.seen_charging = False
+                self.amps = 0
+            return self._release(charging, site, "Charging control is off")
+        if not car.ready:
+            return self._release(charging, site, "Waiting for fresh car readings")
+        self._watch(mode, car, site.ts)
+        if charging and not self.ours and mode != NOW:
+            return CarCommand(None, 0, "Somebody else started this charge")
         grid_ok = True
         if car.soc is not None:
             self.full_at = self._reached(car.soc, car.target_soc, self.full_at)
@@ -437,6 +492,11 @@ class CarController:
             return self._run(bought, site, CHEAP_WORD, car)
         if mode == SMART and booked and grid_ok:
             return self._run(bought, site, BOOKED_WORD, car)
+        # A top-up may use only the proven battery budget. The hard ceiling
+        # drops immediately even if the ordinary solar ramp would wait.
+        bounded = mode == SOLAR and battery_budget_kw is not None
+        if bounded and battery_budget_kw is not None:
+            ceiling = min(ceiling, self.spec.amps(min(battery_budget_kw, feed_kw)))
         priority = min(spare_kw, room)
         spare_kw -= running_kw
         fed = feed_kw - site.import_kw + site.export_kw if feed_kw > 0 else spare_kw
@@ -446,7 +506,13 @@ class CarController:
         if not grid_ok:
             share = 1.0  # past the grid limit nothing may be bought for the car
         command = self._solar(
-            charging, min(max(spare_kw, fed), room), ceiling, site, car, share
+            charging,
+            min(max(spare_kw, fed), room),
+            ceiling,
+            site,
+            car,
+            share,
+            bounded=bounded,
         )
         if running_kw > 0:
             # Keep the priority claim separate from the charge current. A
@@ -479,6 +545,8 @@ class CarController:
         self.outside_stops = 0
         self.amps = 0
         self.full_at = self.grid_full_at = None
+        self.last_home_ts = None
+        self.interrupted = False
 
     def _stop(self, site: SiteState, reason: str) -> CarCommand:
         self.stopped_at = site.ts
@@ -517,14 +585,16 @@ class CarController:
         site: SiteState,
         car: CarState,
         share: float = 1.0,
+        *,
+        bounded: bool = False,
     ) -> CarCommand:
         least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
         full_kw = self.spec.kw(least)
         need_kw = full_kw * share
         if not charging:
-            return self._solar_start(spare_kw, need_kw, least, ceiling, site)
-        if not self.ours:
-            return CarCommand(None, 0, "Somebody else started this charge")
+            return self._solar_start(
+                spare_kw, need_kw, least, ceiling, site, bounded=bounded
+            )
         if ceiling < least:
             return self._stop(site, "Paused: the house is near its power limit")
         if spare_kw >= need_kw - 0.15:
@@ -561,9 +631,11 @@ class CarController:
         least: int,
         ceiling: int,
         site: SiteState,
+        *,
+        bounded: bool = False,
     ) -> CarCommand:
         self.short_since = None
-        if spare_kw < need_kw + 0.1 or ceiling < least:
+        if spare_kw < need_kw + (0 if bounded else 0.1) or ceiling < least:
             # Short dips are ignored once a start has been sent.
             if not self.ours:
                 self.above_since = None

@@ -59,6 +59,8 @@ class LoadController:
     short_since: float | None = None
     last_ts: float | None = None
     last_on: bool = False
+    last_delivered: bool = False
+    awaiting_on: float | None = None
     _asked_off: bool = field(default=False, repr=False)
 
     def new_day(self) -> None:
@@ -66,18 +68,32 @@ class LoadController:
         self.minutes_today = 0.0
         self.hands_off = False
 
-    def observe(self, ts: float, is_on: bool | None) -> None:
+    def observe(self, ts: float, is_on: bool | None, *, delivered: bool = True) -> None:
         """Track run time and notice a person taking over."""
+        if self.awaiting_on is not None:
+            if is_on is True:
+                self.awaiting_on = None
+            elif ts - self.awaiting_on >= 120:
+                # Do not claim a later manual start after a failed request.
+                self.ours = False
+                self.awaiting_on = None
         if is_on is None:
             self.last_ts = None
             return
-        if self.last_ts is not None and self.last_on and 0 < ts - self.last_ts <= 180:
+        if (
+            self.last_ts is not None
+            and self.last_on
+            and self.last_delivered
+            and delivered
+            and 0 < ts - self.last_ts <= 180
+        ):
             self.minutes_today += (ts - self.last_ts) / 60
         if self.last_on and not is_on:
             if self.ours and not self._asked_off:
                 self.hands_off, self.run_until = True, None
             self.ours = self._asked_off = False
         self.last_ts, self.last_on = ts, is_on
+        self.last_delivered = delivered
 
     def run_for(self, ts: float, minutes: float) -> None:
         """A person pressed 'run now'."""
@@ -101,12 +117,18 @@ class LoadController:
         booked: bool = False,
         allowed: bool = True,
         satisfied: bool = False,
+        room_kw: float = float("inf"),
     ) -> LoadCommand:
         """One decision. spare_kw already includes what this load is using."""
         if is_on is None:
             return LoadCommand(None, "Not available")
+        fits = room_kw + 1e-6 >= self.spec.kw
         if self.run_until is not None:
             if ts < self.run_until:
+                if not is_on and not fits:
+                    return LoadCommand(
+                        None, "Waiting for enough power for the full load"
+                    )
                 return self._switch(True, is_on, ts, "Running because you asked")
             self.run_until = None
             return self._switch(False, is_on, ts, "The run you asked for has finished")
@@ -123,6 +145,11 @@ class LoadController:
         target = self.spec.daily_minutes
         if target and self.minutes_today >= target:
             return self._switch(False, is_on, ts, "Today's run is complete")
+        # A partial energy booking cannot throttle a fixed-power switch.
+        # Wait before claiming ownership or touching minimum-run timers.
+        if not is_on and not fits:
+            self.enough_since = None
+            return LoadCommand(None, "Waiting for enough power for the full load")
         if (mode == CHEAP and cheap) or (mode == SMART and booked):
             return self._hold(True, is_on, ts, "Running on cheap power")
         return self._solar(is_on, ts, spare_kw)
@@ -156,6 +183,7 @@ class LoadController:
         self._asked_off = not on
         if on:
             self.ours = True
+            self.awaiting_on = ts
         return LoadCommand(on, reason)
 
     def dump(self) -> dict[str, Any]:

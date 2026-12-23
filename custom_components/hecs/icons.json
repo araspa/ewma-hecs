@@ -144,6 +144,9 @@
       "capacity": {
         "default": "mdi:battery-heart-variant"
       },
+      "home_charge_power": {
+        "default": "mdi:ev-station"
+      },
       "car_status": {
         "default": "mdi:car-electric"
       },
@@ -374,6 +377,12 @@
       },
       "grid_charging": {
         "default": "mdi:transmission-tower-export"
+      },
+      "evening_solar": {
+        "default": "mdi:weather-sunset-down"
+      },
+      "morning_solar": {
+        "default": "mdi:weather-sunset-up"
       },
       "protect_peak": {
         "default": "mdi:battery-clock-outline"

@@ -81,6 +81,7 @@
       "data": {
         "name": "My car",
         "plugged": "binary_sensor.sim_car_plugged",
+        "tracker": "binary_sensor.sim_car_home",
         "switch": "switch.sim_car_charge",
         "current": "number.sim_car_current",
         "power": "sensor.sim_car_power",

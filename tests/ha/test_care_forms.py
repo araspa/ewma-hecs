@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 import pytest
+from homeassistant.config_entries import SOURCE_RECONFIGURE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hecs.care import car_mapping_conflicts
 from custom_components.hecs.const import DOMAIN
 
 from .common import BASE
-from .test_config_flow import EN, part
+from .test_config_flow import EN, Walk, part
 
 SETUP = "custom_components.hecs.async_setup_entry"
 UNLOAD = "custom_components.hecs.async_unload_entry"
@@ -39,6 +41,8 @@ async def test_a_new_car_keeps_one_limit_by_default(
     walk = await part(hass, house_entry, "car")
     await walk.answer("user", name="Runabout")
     await walk.answer("charger", switch="switch.charger", plugged="binary_sensor.cable")
+    assert walk.errors == {"tracker": "vehicle_location"}
+    await walk.answer("charger", tracker="device_tracker.runabout")
     assert walk.result["type"] is FlowResultType.CREATE_ENTRY
     data = walk.result["data"]
     assert data["grid_soc"] == 100
@@ -63,7 +67,10 @@ async def test_a_car_with_every_choice(
         timer_start="time.car_start",
         timer_end="time.car_end",
     )
+    assert walk.errors == {"tracker": "vehicle_location"}
+    await walk.answer("charger", tracker="binary_sensor.runabout_at_home")
     assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert walk.result["data"]["tracker"] == "binary_sensor.runabout_at_home"
     data = walk.result["data"]
     assert (data["grid_soc"], data["sun_share"], data["learn_ready"]) == (60, 50, True)
     assert data["limit_entity"] == "number.car_limit"
@@ -148,3 +155,99 @@ def test_the_words() -> None:
             assert banned not in text.lower(), (banned, text)
     assert EN["entity"]["number"]["grid_limit"]["name"] == "Grid limit"
     assert EN["entity"]["sensor"]["last_charge"]["name"] == "Last charge"
+
+
+async def test_vehicle_entities_are_distinct_across_cars_and_reconfiguration(
+    hass: HomeAssistant, house_entry: MockConfigEntry
+) -> None:
+    first = await part(hass, house_entry, "car")
+    await first.answer("user", name="First")
+    await first.answer(
+        "charger",
+        switch="switch.first",
+        plugged="binary_sensor.first",
+        tracker="device_tracker.first",
+        limit_entity="number.first",
+    )
+    assert first.result["type"] is FlowResultType.CREATE_ENTRY
+
+    (old,) = house_entry.subentries.values()
+    manager = hass.config_entries.subentries
+    result = await manager.async_init(
+        (house_entry.entry_id, "car"),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": old.subentry_id},
+    )
+    edit = Walk(manager, EN["config_subentries"]["car"], result)
+    await edit.answer("charger", name="Renamed")
+    assert edit.result["type"] is FlowResultType.ABORT
+    assert edit.result["reason"] == "reconfigure_successful"
+
+    second = await part(hass, house_entry, "car")
+    await second.answer("user", name="Second")
+    await second.answer(
+        "charger",
+        switch="switch.first",
+        plugged="binary_sensor.second",
+        tracker="device_tracker.first",
+        current="number.first",
+    )
+    assert second.errors == dict.fromkeys(
+        ("switch", "tracker", "current"), "vehicle_mapping"
+    )
+    await second.answer(
+        "charger",
+        tracker="device_tracker.second",
+        switch="switch.second",
+        current="number.second",
+        timer_start="time.second",
+        timer_end="time.second",
+    )
+    assert second.errors == dict.fromkeys(
+        ("timer_start", "timer_end"), "vehicle_mapping"
+    )
+    await second.answer("charger", timer_end="time.end")
+    assert second.result["type"] is FlowResultType.CREATE_ENTRY
+
+
+def test_explicit_action_targets_cannot_bypass_mapping_validation() -> None:
+    action = {"target": {"entity_id": ["switch.charger"]}}
+    cars = {
+        "a": {"start_actions": [action], "stop_actions": [action]},
+        "b": {"switch": "switch.charger"},
+    }
+    assert car_mapping_conflicts({"a": cars["a"]}) == {}
+    assert "b" in car_mapping_conflicts(cars)
+    assert "a" in car_mapping_conflicts(cars)
+
+
+def test_device_action_targets_are_exclusive_across_cars() -> None:
+    start = {
+        "action": "easee.set_charger_dynamic_limit",
+        "data": {"device_id": " Demo_Charger ", "current": "{{ amps }}"},
+    }
+    stop = {
+        "action": "easee.action_command",
+        "data": {"device_id": "demo_charger", "action_command": "pause"},
+    }
+    car = {"start_actions": [start], "stop_actions": [stop]}
+    other = {"target": {"device_id": ["another", "demo_charger"]}}
+    assert car_mapping_conflicts({"a": car}) == {}
+    assert car_mapping_conflicts({"a": car, "b": {"stop_actions": [other]}}) == {
+        "a": {"start_actions"},
+        "b": {"stop_actions"},
+    }
+
+
+@pytest.mark.parametrize(
+    "device", ["", "  ", "{{ device }}", "{% if plugged %}a{% endif %}"]
+)
+def test_unresolved_targets_are_not_literal_device_ids(device: str) -> None:
+    action = {"data": {"device_id": device}}
+    car = {"start_actions": [action]}
+    assert car_mapping_conflicts({"a": car, "b": car}) == {}
+
+
+def test_device_ids_have_their_own_namespace() -> None:
+    action = {"data": {"device_id": "switch.charger"}}
+    cars = {"a": {"start_actions": [action]}, "b": {"switch": "switch.charger"}}
+    assert car_mapping_conflicts(cars) == {}

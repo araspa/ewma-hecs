@@ -262,9 +262,9 @@ the display only. HECS never uses the rated wattage as a live reading.
   With several rooms, set the device's `temperature` to the room sensor you
   want. Otherwise the card can use the `climate` entity's current temperature.
   Without a power sensor, the card can show the current activity or mode.
-- **Car.** The `tracker` can be a device tracker, person or binary sensor.
+- **Car.** Set `tracker` to a vehicle tracker or dedicated at-home binary sensor.
   The car is home at `home` or, for a binary sensor, `on`. An away status,
-  an unplugged car or an unknown configured tracker or plug state hides
+  an unplugged car or missing home confirmation hides
   charging power on the diagram. The charge percentage can still appear.
   **Check plug** means the plug reports disconnected while the meter reads
   at least 300 W. Check the raw charger reading under **Flow readings and sources**.
@@ -366,3 +366,21 @@ the expected percentage then. `history_kwh` and `forecast_kwh` are stored energy
 above reserve. `sample_days` and `percentile` describe the historical estimate.
 The ordinary `target_soc` outside this group refers to the present action. Neither
 value is a measured charge level. See [how the target is chosen](energy-model.md#optional-peak-protection).
+
+The **Peak protection** details under Energy show the desired and projected
+charge level. `extra_overnight_kwh` is additional stored energy supported by
+both the forecast and the historical test. `overnight_test_days` counts
+earlier tests. `overnight_test_value` is the total model advantage in the
+configured currency on those tests. It cannot be read as actual savings.
+Each eligible car has separate evening and morning switches. The status
+line identifies the vehicle location, plug state and session owner. If a
+power reading cannot belong to that home charger, HECS withholds it from
+the card and the home energy balance.
+
+A pool with a configured power meter counts confirmed motor time. Its status
+attributes include the runtime source, power confirmation, minutes still
+needed and energy that could not be scheduled. A switch alone gives an
+estimate. Motor power alone cannot establish water flow.
+
+See [overnight EV charging](chargers.md#top-up-before-morning-solar) for
+the separate switch under Cars.

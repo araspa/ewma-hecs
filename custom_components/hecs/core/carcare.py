@@ -267,6 +267,26 @@ class TimerWriter:
 
     sent_at: float = float("-inf")
 
+    baseline: tuple[time, time] | None = None
+    hands_off: bool = False
+
+    def observe(self, current: tuple[time, time]) -> bool:
+        """A changed pair belongs to the owner until unplug or leaving Smart."""
+        if self.baseline is None:
+            self.baseline = current
+        elif current != self.baseline:
+            self.hands_off = True
+        return not self.hands_off
+
+    def release(self) -> None:
+        """Allow a fresh timer decision for the next session."""
+        self.baseline = None
+        self.hands_off = False
+
+    def retry(self, ts: float, wait: float) -> None:
+        """A refused write is not a confirmed half-hour timer update."""
+        self.sent_at = ts + wait - EVERY_S
+
     def decide(
         self,
         ts: float,
@@ -274,6 +294,7 @@ class TimerWriter:
         window: tuple[datetime, datetime] | None,
         now: datetime,
         current: tuple[time | None, time | None],
+        booked: bool = False,
     ) -> tuple[time, time] | None:
         """The (start, end) times to write now, or None."""
         if window is None or any(
@@ -283,7 +304,15 @@ class TimerWriter:
         start, end = (_local(moment, now) for moment in window)
         if not SHORTEST <= end - start < LONGEST:
             return None
-        start, end = _floor(start), _ceil(end)
+        # Never round a purchased booking out into an unbooked interval.
+        if booked:
+            if start.utcoffset() != end.utcoffset():
+                return None
+            start, end = _ceil(start), _floor(end)
+            if end - start < SHORTEST:
+                return None
+        else:
+            start, end = _floor(start), _ceil(end)
         if now >= start - HANDS_OFF:
             return None
         times = (start.time().replace(tzinfo=None), end.time().replace(tzinfo=None))
@@ -296,9 +325,26 @@ class TimerWriter:
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping across a restart."""
-        return {"sent_at": self.sent_at if isfinite(self.sent_at) else None}
+        result: dict[str, Any] = {
+            "sent_at": self.sent_at if isfinite(self.sent_at) else None
+        }
+        if self.baseline:
+            result["baseline"] = [value.isoformat() for value in self.baseline]
+        if self.hands_off:
+            result["hands_off"] = True
+        return result
 
     def load(self, data: Any) -> None:
         """Restore saved state, ignoring anything malformed."""
         if isinstance(data, dict):
             self.sent_at = saved_number(data.get("sent_at"), float("-inf"))
+            self.hands_off = data.get("hands_off") is True
+            pair = data.get("baseline")
+            if isinstance(pair, list | tuple) and len(pair) == 2:
+                try:
+                    self.baseline = (
+                        time.fromisoformat(pair[0]),
+                        time.fromisoformat(pair[1]),
+                    )
+                except (TypeError, ValueError):
+                    self.baseline = None

@@ -3,14 +3,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.const import DOMAIN
-from custom_components.hecs.core.planner import CHARGE
+from custom_components.hecs.core.planner import CHARGE, Slot
+from custom_components.hecs.foresight import Foresight
 
 from .common import CHARGING, FRONIUS, MODE, SOC, House, at
 
@@ -38,6 +41,36 @@ async def test_no_goal_at_first(house: House) -> None:
     assert attrs["level"] is None
     assert attrs["by"] is None
     assert attrs["planned_level"] is None
+
+
+async def test_future_goal_outside_plan_does_not_authorise_early_buy(
+    house: House,
+) -> None:
+    await house.start()
+    await grid_charging(house, False)
+    hub = house.hub
+    at_time = dt_util.now() + timedelta(hours=60)
+    hub.foresight.set_once(85, at_time)
+    await house.tick()
+    assert hub.slots
+    assert not any(s.may_charge or s.goal_soc for s in hub.slots)
+    assert not any(s.action == CHARGE for s in hub.data.plan.slots)
+    assert house.state("sensor", "battery_goal_status").startswith("Not planned yet")
+    assert hub.foresight.once == (85, at_time)
+
+
+def test_deadline_uses_elapsed_time_across_repeated_hour():
+    zone = ZoneInfo("America/New_York")
+    begin = datetime(2026, 11, 1, 4, 30, tzinfo=UTC)
+    slots = [
+        Slot((begin + timedelta(minutes=i * 30)).astimezone(zone), 0.5, 0, 0, 0.55, 0)
+        for i in range(5)
+    ]
+    first = datetime(2026, 11, 1, 1, 30, tzinfo=zone)
+    assert Foresight.goal_slot(slots, first) == 1
+    assert Foresight.goal_slot(slots, first.replace(fold=1)) == 3
+    assert Foresight.goal_slot(slots, begin + timedelta(minutes=150)) == 4
+    assert Foresight.goal_slot(slots, begin + timedelta(minutes=151)) is None
 
 
 async def test_a_daily_goal_is_planned(house: House) -> None:

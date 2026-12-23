@@ -341,6 +341,7 @@ async def test_no_battery_no_battery_safety(house: House) -> None:
 VAN = {
     **CAR,
     "name": "Test van",
+    "tracker": "device_tracker.parked_van",
     "switch": "input_boolean.test_van_charger",
     "current": "input_number.test_van_amps",
     "power": "sensor.test_van_power",
@@ -390,7 +391,14 @@ async def test_the_cars_page_sets_one_car_or_every_car(house: House) -> None:
     # The car's own level and power, over the last 12 hours.
     graphs = [c for c in _cards(view) if c.get("type") == "history-graph"]
     graphed = {e["entity"] for g in graphs for e in g["entities"]}
-    assert graphed == {CAR["soc"], CAR["power"], VAN["soc"], VAN["power"]}
+    assert graphed == {
+        CAR["soc"],
+        house.entity("sensor", "car_home_charge_power"),
+        VAN["soc"],
+        house.entity("sensor", "van_home_charge_power"),
+    }
+    assert CAR["power"] not in graphed
+    assert VAN["power"] not in graphed
     # What a button does works: both cars take the mode.
     tap = buttons[0]["tap_action"]
     await house.call(tap["perform_action"], **tap["target"], **tap["data"])

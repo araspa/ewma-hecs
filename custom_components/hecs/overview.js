@@ -967,6 +967,55 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       });
       return region;
     }
+    peakProtection() {
+      const charge = el("p");
+      const history = el("small", "hint");
+      const overnight = el("small", "hint");
+      const region = fold("Peak protection", charge, history, overnight);
+      const summary = region.querySelector("summary");
+      this.onData(() => {
+        const advice = this.attr("why").peak_protection;
+        const target = advice?.target_soc;
+        const projected = advice?.projected_soc;
+        region.hidden =
+          this.ha.connected === false ||
+          !this.known("why") ||
+          ![target, projected].every(
+            (v) => Number.isFinite(v) && v >= 0 && v <= 100,
+          ) ||
+          !Number.isFinite(Date.parse(advice.by));
+        if (region.hidden) return;
+        const gap = Math.round((target - projected) * 10) / 10;
+        summary.textContent =
+          gap > 0 ? "Peak protection · below target" : "Peak protection";
+        charge.textContent =
+          `Target ${this.fmt(target, 1)}% by ${this.time(advice.by, true)}. ` +
+          `Expected charge ${this.fmt(projected, 1)}%.` +
+          (gap > 0
+            ? ` Shortfall of ${this.fmt(gap, 1)} percentage ${gap === 1 ? "point" : "points"}.`
+            : "");
+        const days = advice.sample_days;
+        history.textContent =
+          Number.isInteger(days) && days > 0
+            ? `Based on ${days} previous ${days === 1 ? "day" : "days"}.`
+            : "";
+        const extra = advice.extra_overnight_kwh;
+        const tests = advice.overnight_test_days;
+        overnight.hidden = !Number.isInteger(tests) || tests < 1;
+        const until = advice.overnight_until;
+        overnight.textContent =
+          !overnight.hidden && Number.isFinite(extra) && extra >= 0
+            ? (extra > 0
+                ? `The target includes ${this.fmt(extra)} kWh extra for overnight use` +
+                  (Number.isFinite(Date.parse(until))
+                    ? ` until ${this.time(until, true)}.`
+                    : ".")
+                : "No extra overnight charge planned.") +
+              ` Tested against ${tests} previous ${tests === 1 ? "night" : "nights"}.`
+            : "";
+      });
+      return region;
+    }
     plan() {
       const pic = this.source("plan", "picture");
       const img = el("img");
@@ -986,6 +1035,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         "",
         pic,
         this.intervals(),
+        this.peakProtection(),
         this.row("battery_goal_status", "Battery goal"),
         this.row("plan_cost", "Estimated plan cost"),
         fold(
@@ -1193,6 +1243,38 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         );
       return div("columns twins", ...contents);
     }
+    sessionNote(key) {
+      const note = el("small", "hint");
+      this.onData(() => {
+        const a = this.attr(key);
+        note.hidden = !a.vehicle_location || !this.known(key);
+        if (note.hidden) return;
+        const where =
+          a.vehicle_location === "home"
+            ? "At home"
+            : a.vehicle_location === "away"
+              ? "Away"
+              : "Location unknown";
+        const plug =
+          a.plugged === true
+            ? "plugged in"
+            : a.plugged === false
+              ? "unplugged"
+              : "plug unknown";
+        const detail =
+          a.vehicle_location !== "home"
+            ? "Home charging blocked"
+            : a.readings_valid === false
+              ? "Waiting for fresh readings"
+              : a.session === "external"
+                ? "Started outside HECS"
+                : a.session === "managed"
+                  ? "Managed by HECS"
+                  : "";
+        note.textContent = [where, plug, detail].filter(Boolean).join(" · ");
+      });
+      return note;
+    }
     chargingNote() {
       const copy = el("small", "hint");
       this.onData(() => {
@@ -1221,6 +1303,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const primary = panel(
           g.title,
           shortcut,
+          this.sessionNote(status),
           this.row(status, "Status"),
           this.row(k + "_power", "Charging power"),
           this.chargingNote(),

@@ -15,7 +15,7 @@ def site(ts, **kw):
 
 
 def plugged(soc, **kw):
-    return CarState(plugged=True, charging=False, soc=soc, **kw)
+    return CarState(plugged=True, charging=False, soc=soc, home=True, **kw)
 
 
 def follow(controller, mode, spare, seconds, start=0, car=None, house=None, **kw):
@@ -35,6 +35,7 @@ def follow(controller, mode, spare, seconds, start=0, car=None, house=None, **kw
                 soc=car.soc,
                 target_soc=car.target_soc,
                 grid_soc=car.grid_soc,
+                home=True,
             )
         log.append((ts, command))
     return log, car
@@ -121,7 +122,7 @@ def test_a_higher_target_restarts_at_once():
 def test_plugging_in_again_forgets_the_gap():
     controller = CarController(CAR)
     controller.decide(ev.CHEAP, plugged(80), site(0), 0.0, cheap=True)
-    away = CarState(plugged=False, charging=False, soc=79)
+    away = CarState(plugged=False, charging=False, soc=79, home=True)
     controller.decide(ev.CHEAP, away, site(30), 0.0, cheap=True)
     assert controller.decide(ev.CHEAP, plugged(79), site(60), 0.0, cheap=True).on
 
@@ -312,7 +313,7 @@ def test_a_car_does_not_take_the_battery_for_grid_room_in_a_demand_window():
         ev.CHEAP, plugged(50), site(0, import_limit_kw=7.0), 0.0, cheap=True
     )
     assert start.on is True
-    drawing = CarState(plugged=True, charging=True, soc=50, kw=3.2)
+    drawing = CarState(plugged=True, charging=True, soc=50, kw=3.2, home=True)
     # The battery at 5 kW runs the rest of the house (2.1 kW) and 2.9 kW of the car.
     window = SiteState(
         ts=30,
@@ -381,7 +382,7 @@ def test_a_car_inside_the_grid_room_keeps_charging_when_the_battery_is_at_its_li
         import_limit_kw=2.0,
         battery_to_cars_kw=ev.battery_to_cars(2.0, load, 0.0, car_kw),
     )
-    drawing = CarState(plugged=True, charging=True, soc=50, kw=car_kw)
+    drawing = CarState(plugged=True, charging=True, soc=50, kw=car_kw, home=True)
     again = controller.decide(ev.CHEAP, drawing, charging, 0.0, cheap=True)
     assert again.on is True
 

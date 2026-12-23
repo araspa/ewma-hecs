@@ -150,8 +150,10 @@ async def test_two_simultaneous_cars_share_the_same_grid_limit(
 
     def charger(key: str) -> Any:
         hass.states.async_set(f"sensor.{key}_plug", "connected")
+        hass.states.async_set(f"device_tracker.{key}", "home")
         data = {
             "name": key,
+            "tracker": f"device_tracker.{key}",
             "plugged": f"sensor.{key}_plug",
             "start_actions": [
                 {"action": "test_charger.go", "data": {"amps": "{{ amps }}"}}

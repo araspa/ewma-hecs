@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from math import expm1, isclose, isfinite, log1p, nan, sqrt
+from math import exp, expm1, isclose, isfinite, log1p, nan, sqrt
 from typing import Any
 
 from .ewma import Ewma, clamp, saved_number
@@ -54,6 +54,9 @@ class Thermal:
     p: list[float] = field(default_factory=lambda: [0.001, 0.0, 0.0, 0.1])
     n: int = 0
     error: Ewma = field(default_factory=lambda: Ewma(alpha=0.02, low=0.0, high=5.0))
+    # Score each prediction before updating the physics. Positive means the
+    # forecast beats carrying the last thermometer reading forward.
+    skill: Ewma = field(default_factory=lambda: Ewma(alpha=0.04, low=-10, high=10))
     cool_rate: Ewma = field(
         default_factory=lambda: Ewma(alpha=0.15, low=0.2, high=10.0)
     )
@@ -93,6 +96,8 @@ class Thermal:
         residual = y - (self.k * x0 + self.g * x1)
         if not isfinite(residual):
             return False
+        predicted = t_start + self.drift(t_start, t_out, sun) * _factor(self.k, hours)
+        self.skill.update(abs(t_end - t_start) - abs(t_end - predicted))
         self.error.update(abs(residual))
         self.k = clamp(self.k + gain0 * residual, 0.002, 0.5)
         self.g = clamp(self.g + gain1 * residual, 0.0, 3.0)
@@ -198,7 +203,7 @@ class Thermal:
     @property
     def ready(self) -> bool:
         """Enough evidence to act on."""
-        return self.n >= 48
+        return self.n >= 48 and (self.skill.n < 24 or self.skill.get(0.0) > 0)
 
     @property
     def time_constant(self) -> float:
@@ -213,6 +218,7 @@ class Thermal:
             "p": self.p.copy(),
             "n": self.n,
             "error": self.error.dump(),
+            "skill": self.skill.dump(),
             "cool": self.cool_rate.dump(),
             "heat": self.heat_rate.dump(),
         }
@@ -241,6 +247,7 @@ class Thermal:
         ):
             self.k, self.g, self.n, self.p = k, g, int(n), [a, b, b, d]
         self.error.load(data.get("error"))
+        self.skill.load(data.get("skill"))
         self.cool_rate.load(data.get("cool"))
         self.heat_rate.load(data.get("heat"))
 
@@ -345,6 +352,15 @@ def advise(
             return ClimateAdvice(
                 "idle",
                 f"The battery covers the dear period, so no need to {word} early",
+            )
+        # After h hours only exp(-k*h) of a temperature difference remains.
+        # With the same efficiency now and later, even perfect load shifting
+        # cannot repay the purchase if this upper bound misses today's price.
+        delay = first + (dear - 1) * step_h
+        avoided = max(prices[dear:]) * exp(-model.k * delay)
+        if not hot_or_cold and not running and now_price > 0 and avoided <= now_price:
+            return ClimateAdvice(
+                "idle", f"Too little {word}ing would last until the higher price"
             )
         # Cheap power ends at the start of the costly interval, even when
         # the room would first cross its limit several slots into it.

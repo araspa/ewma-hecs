@@ -115,6 +115,59 @@ async def inspect(page: Page, width: int, *, home: bool) -> None:
     await expect(page.get_by_text(ERROR)).to_have_count(0)
 
 
+async def peak_advice(page: Page) -> None:
+    """Check optional forecast evidence with synthetic data, including updates."""
+    await page.get_by_role("tab", name="Energy").click()
+    card = page.locator("hecs-overview")
+    summary = card.locator("summary").filter(has_text="Peak protection")
+    await expect(summary).to_be_hidden()
+    await page.evaluate("""() => {
+        const shell = document.querySelector("home-assistant");
+        const app = shell.querySelector("hecs-home");
+        const id = "sensor.example_why";
+        window.advice = peak_protection => {
+            const {states} = shell.hass;
+            const why = {...states[id], attributes:{peak_protection}};
+            app.hass = shell.hass = {...shell.hass, states:{...states, [id]:why}};
+        };
+        window.examplePeak = {
+            target_soc:85, projected_soc:77.5, sample_days:12,
+            by:"2031-06-04T15:00:00Z", overnight_until:"2031-06-05T09:00:00Z",
+            extra_overnight_kwh:2.75, overnight_test_days:9, overnight_test_value:1234
+        };
+        advice(examplePeak);
+    }""")
+    await expect(summary).to_contain_text("below target")
+    await summary.click()
+    detail = card.locator("details").filter(
+        has=page.locator("summary", has_text="Peak protection")
+    )
+    for text in (
+        "Target 85% by",
+        "Expected charge 77.5%",
+        "7.5 percentage points",
+        "12 previous days",
+        "2.75 kWh extra",
+        "9 previous nights",
+    ):
+        await expect(detail).to_contain_text(text)
+    await expect(detail).not_to_contain_text("1234")
+    require(
+        await detail.evaluate("e => e.scrollWidth <= e.clientWidth + 1"),
+        "Peak protection advice overflows",
+    )
+    await page.evaluate("""advice({...examplePeak, projected_soc:87,
+                          extra_overnight_kwh:0, overnight_test_days:1})""")
+    await expect(summary).to_have_text("Peak protection")
+    await expect(detail).to_contain_text("No extra overnight charge planned.")
+    await expect(detail).to_contain_text("1 previous night.")
+    await expect(detail).not_to_contain_text("Shortfall")
+    await page.evaluate("advice({...examplePeak, projected_soc:null})")
+    await expect(summary).to_be_hidden()
+    await page.evaluate("advice(null)")
+    await expect(summary).to_be_hidden()
+
+
 async def exercise(browser: Browser, *, late: bool) -> None:
     """Isolate a cold start from an open client with only Lovelace resources."""
     width = 390 if late else 320
@@ -193,6 +246,7 @@ async def exercise(browser: Browser, *, late: bool) -> None:
         await inspect(page, width, home=False)
         await page.evaluate("mount(true)")
         await inspect(page, width, home=True)
+        await peak_advice(page)
         require(
             await page.evaluate("requests.join() === 'hecs/home,hecs/home'"),
             "Unexpected layout requests",

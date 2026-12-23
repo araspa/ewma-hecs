@@ -204,7 +204,9 @@ class Racer:
         )
         s = house.switches
         spare = ev.spare_for_cars(site, house.car + house.pool + house.water)
-        state = ev.CarState(s.plugged, house.car > 0.3, house.car, house.car_soc)
+        state = ev.CarState(
+            s.plugged, house.car > 0.3, house.car, house.car_soc, home=True
+        )
         order = self.car.decide(
             ev.SMART, state, site, spare, booked=self.booked("car", now)
         )

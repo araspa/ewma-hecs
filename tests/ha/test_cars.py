@@ -13,6 +13,7 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.core.ev import CarCommand
+from custom_components.hecs.devices import run_actions
 
 from .common import FLAT, FRONIUS, TOU, House, at, part
 
@@ -25,6 +26,7 @@ WAKE = "input_button.test_wake"
 TRACKER = "device_tracker.test_car"
 
 CAR = {
+    "tracker": "device_tracker.parked",
     "name": "Test car",
     "switch": SWITCH,
     "current": AMPS,
@@ -94,6 +96,7 @@ class Charger:
         kw = self.kw()
         self.soc = min(self.soc + kw * seconds / 3600 / 60 * 90, 100.0)
         put = self.house.hass.states.async_set
+        put(CAR["tracker"], "home")
         put(POWER, str(round(kw * 1000)), {"unit_of_measurement": "W"})
         put(PLUG, "on" if self.plugged else "off")
         put(LEVEL, f"{self.soc:.2f}", {"unit_of_measurement": "%"})
@@ -125,6 +128,11 @@ async def car(house: House) -> Charger:
 async def begin(house: House, when: str, mode: str | None = None, **data: Any) -> None:
     """Set the house up with one car and control on."""
     house.freezer.move_to(at(when))
+    if data.get("tracker") and (state := house.hass.states.get(data["tracker"])):
+        # The scenario starts at the simulated clock, not fixture creation time.
+        house.hass.states.async_set(
+            state.entity_id, state.state, dict(state.attributes)
+        )
     plan = data.pop("plan", FLAT)
     options = data.pop("options", {})
     parts = [part("car", "car", data.get("name", "Test car"), {**CAR, **data})]
@@ -434,6 +442,69 @@ async def test_tracked_car_requires_home(
     assert car.on
 
 
+@pytest.mark.parametrize(
+    ("tracker", "location", "restored"),
+    [
+        (None, None, False),
+        (PLUG, "on", False),
+        (TRACKER, "Public Supercharger", False),
+        (TRACKER, "home", True),
+        ("person.driver", "home", False),
+        ("binary_sensor.test_location", "unknown", False),
+    ],
+)
+async def test_unconfirmed_home_blocks_all_charger_writes(
+    hass: HomeAssistant,
+    house: House,
+    car: Charger,
+    tracker: str | None,
+    location: str | None,
+    restored: bool,
+) -> None:
+    """A remote charging session must not become household power or a stop retry."""
+    if tracker and location:
+        hass.states.async_set(tracker, location, {"restored": restored})
+    car.stuck_on = True
+    await begin(house, "2026-06-10T12:00", "smart", tracker=tracker, wake=WAKE)
+    vehicle = house.hub.cars["car"]
+    assert not vehicle.location_ok
+    assert vehicle.state.home_kw == 0
+    assert house.state("sensor", "car_home_charge_power") == "unknown"
+    for command in (True, False, None):
+        vehicle.stopping = 2
+        vehicle.tries = 1
+        vehicle.command = CarCommand(command, 16, "Queued")
+        await vehicle.apply(house.freezer().timestamp(), None)
+        assert vehicle.stopping == vehicle.tries == 0
+    await house.minutes(2)
+    assert not car.said()
+    assert vehicle.sessions.current is None
+    assert vehicle.key not in house.hub.bookings
+    with pytest.raises(HomeAssistantError, match="at home"):
+        vehicle.charge_now()
+
+
+async def test_car_requires_recent_home_and_definite_plug(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    hass.states.async_set(TRACKER, "home")
+    await begin(house, "2026-06-10T12:00", tracker=TRACKER, wake=WAKE)
+    vehicle = house.hub.cars["car"]
+    assert vehicle.can_start
+    for status in ("unavailable", "unknown", "fault"):
+        hass.states.async_set(PLUG, status)
+        vehicle.command = CarCommand(True, 16, "Queued")
+        await vehicle.apply(house.freezer().timestamp(), None)
+        assert not vehicle.can_start
+    hass.states.async_set(PLUG, "on")
+    assert vehicle.can_start
+    house.freezer.tick(901)
+    assert not vehicle.location_ok
+    vehicle.command = CarCommand(False, 0, "Queued")
+    await vehicle.apply(house.freezer().timestamp(), None)
+    assert not car.said()
+
+
 async def test_tracked_stop_retry_after_departure(
     hass: HomeAssistant, house: House, car: Charger
 ) -> None:
@@ -485,9 +556,11 @@ async def test_your_own_actions(hass: HomeAssistant, house: House) -> None:
 
     hass.services.async_register("test_charger", "go", listen)
     hass.services.async_register("test_charger", "halt", listen)
+    house.freezer.move_to(at("2026-06-10T20:00"))
     hass.states.async_set(PLUG, "connected")
     data = {
         "name": "Test car",
+        "tracker": TRACKER,
         "plugged": PLUG,
         "start_actions": [
             {"action": "test_charger.go", "data": {"amps": "{{ amps }}"}}
@@ -495,7 +568,7 @@ async def test_your_own_actions(hass: HomeAssistant, house: House) -> None:
         "stop_actions": [{"action": "test_charger.halt"}],
         "max_amps": 16,
     }
-    house.freezer.move_to(at("2026-06-10T20:00"))
+    hass.states.async_set(TRACKER, "home")
     await house.start({"plan": FLAT}, [part("car", "car", "Test car", data)])
     await house.control()
     await choose(house, "now")
@@ -506,8 +579,46 @@ async def test_your_own_actions(hass: HomeAssistant, house: House) -> None:
     assert heard == [("go", 16), ("halt", None)]
 
 
+@pytest.mark.parametrize(
+    ("rate", "expected"),
+    [("Fast", []), ("{{ amps }}", [10]), ("{{ power_w }}", [2300])],
+)
+async def test_action_respects_physical_rate(
+    hass: HomeAssistant, house: House, rate: str, expected: list[int]
+) -> None:
+    """A fixed 32 A action cannot run with only 10 A spare."""
+    heard = []
+
+    async def listen(call: ServiceCall) -> None:
+        heard.append(call.data["rate"])
+        hass.states.async_set(PLUG, "charging")
+
+    hass.services.async_register("test_charger", "go", listen)
+    house.freezer.move_to(at("2026-06-10T20:00"))
+    hass.states.async_set(TRACKER, "home")
+    hass.states.async_set(PLUG, "connected")
+    house.battery, house.load = 0.0, 0.5
+    data = {
+        "name": "Test car",
+        "tracker": TRACKER,
+        "plugged": PLUG,
+        "start_actions": [{"action": "test_charger.go", "data": {"rate": rate}}],
+        "stop_actions": [{"action": "test_charger.halt"}],
+        "max_amps": 32,
+    }
+    await house.start(
+        {"plan": FLAT, "import_limit": 2.9, "has_battery": False},
+        [part("car", "car", "Test car", data)],
+    )
+    await house.control()
+    await choose(house, "now")
+    await house.tick()
+    assert heard == expected
+
+
 async def test_two_cars_share_the_sun(hass: HomeAssistant, house: House) -> None:
     """The emptier one first, and never more than there is."""
+    house.freezer.move_to(at("2026-06-10T11:00"))
     for key in ("one", "two"):
         hass.states.async_set(f"sensor.{key}_plug", "connected")
     hass.states.async_set("sensor.one_soc", "70")
@@ -520,8 +631,10 @@ async def test_two_cars_share_the_sun(hass: HomeAssistant, house: House) -> None
     hass.services.async_register("test_charger", "go", listen)
 
     def one(key: str) -> Any:
+        hass.states.async_set(f"device_tracker.{key}", "home")
         data = {
             "name": key,
+            "tracker": f"device_tracker.{key}",
             "plugged": f"sensor.{key}_plug",
             "soc": f"sensor.{key}_soc",
             "start_actions": [
@@ -534,7 +647,6 @@ async def test_two_cars_share_the_sun(hass: HomeAssistant, house: House) -> None
         }
         return part("car", key, key, data)
 
-    house.freezer.move_to(at("2026-06-10T11:00"))
     house.soc, house.pv, house.load = 100, 2.5, 0.5
     await house.start({"plan": FLAT}, [one("one"), one("two")])
     await house.control()
@@ -587,3 +699,142 @@ async def test_a_car_that_does_not_charge_does_not_keep_the_battery(
     assert car.on
     assert house.state("sensor", "battery_action") != "hold"
     assert "Keeping the battery" not in house.state("sensor", "why")
+
+
+async def test_public_car_power_is_not_home_history(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    hass.states.async_set(TRACKER, "home")
+    car.stuck_on = True
+    await begin(house, "2026-06-10T12:00", tracker=TRACKER)
+    await house.tick()
+    assert float(house.state("sensor", "car_home_charge_power")) == pytest.approx(
+        car.kw()
+    )
+    hass.states.async_set(TRACKER, "not_home")
+    await house.tick()
+    assert house.state("sensor", "car_home_charge_power") == "unknown"
+    assert house.hub.cars["car"].state.home_kw == 0
+
+
+async def test_current_is_rounded_down_to_real_steps(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    await begin(house, "2026-06-10T12:00")
+    vehicle = house.hub.cars["car"]
+    hass.states.async_set(AMPS, "32", {"min": 5, "max": 32, "step": 2})
+    vehicle.command = CarCommand(True, 16, "Power budget")
+    await vehicle.apply(house.freezer().timestamp(), None)
+    assert car.on
+    assert car.amps == 15
+
+
+async def test_stop_waits_for_zero_before_restoring_current(
+    house: House, car: Charger
+) -> None:
+    await begin(house, "2026-06-10T12:00", "now", options={"import_limit": 4})
+    await house.minutes(2)
+    before = car.amps
+    assert car.on
+    assert 6 <= before < 32
+    car.stuck_on = True
+    house.calls.clear()
+    await choose(house, "off")
+    await house.minutes(4)
+    assert car.amps == before
+    assert not any(name == "amps" for name, _ in car.said())
+    car.stuck_on = False
+    await house.minutes(1)
+    assert not car.on
+    assert car.amps == 32
+
+
+async def test_changed_vehicle_report_invalidates_old_home_attributes(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    hass.states.async_set(TRACKER, "home")
+    await begin(house, "2026-06-10T12:00", tracker=TRACKER)
+    vehicle = house.hub.cars["car"]
+    hass.states.async_set(TRACKER, "not_home")
+    hass.states.async_set(POWER, "3400", {"unit_of_measurement": "W"})
+    vehicle.read()
+    house.freezer.tick(10)
+    hass.states.async_set(TRACKER, "home")
+    vehicle.read()
+    assert not vehicle.can_start
+    assert vehicle.home_charge_power() is None
+    assert not vehicle.state.home_kw
+    await house.tick()
+    assert vehicle.can_start
+
+
+async def test_each_action_rechecks_location(hass: HomeAssistant) -> None:
+    calls = []
+
+    async def leave(call: ServiceCall) -> None:
+        calls.append(call.service)
+        hass.states.async_set(TRACKER, "not_home")
+
+    hass.services.async_register("test_charger", "prepare", leave)
+    hass.services.async_register("test_charger", "go", leave)
+    hass.states.async_set(TRACKER, "home")
+    await run_actions(
+        hass,
+        [{"action": "test_charger.prepare"}, {"action": "test_charger.go"}],
+        "Charge",
+        {},
+        None,
+        allowed=lambda: hass.states.is_state(TRACKER, "home"),
+    )
+    assert calls == ["prepare"]
+
+
+async def test_delayed_actions_rejected_before_first_write(hass: HomeAssistant) -> None:
+    calls = []
+
+    async def go(call: ServiceCall) -> None:
+        calls.append(call.service)
+
+    hass.services.async_register("test_charger", "go", go)
+    with pytest.raises(HomeAssistantError, match="direct charger actions"):
+        await run_actions(
+            hass,
+            [{"action": "test_charger.go"}, {"delay": 1}],
+            "Charge",
+            {},
+            None,
+            allowed=lambda: True,
+        )
+    assert not calls
+
+
+async def test_replugged_car_cannot_inherit_an_old_session(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    await begin(house, "2026-06-10T12:00", "now")
+    await house.minutes(2)
+    vehicle = house.hub.cars["car"]
+    saved = vehicle.dump()
+    assert saved["ours"]
+    house.freezer.tick(30)
+    hass.states.async_set(PLUG, "off")
+    house.freezer.tick(30)
+    hass.states.async_set(PLUG, "on")
+    vehicle.control.ours = False
+    vehicle.restore(saved)
+    assert not vehicle.control.ours
+
+
+async def test_stop_restores_the_previous_current_only(
+    house: House, car: Charger
+) -> None:
+    await begin(house, "2026-06-10T12:00")
+    await house.call("input_number.set_value", AMPS, value=12)
+    await choose(house, "now")
+    await house.minutes(2)
+    assert car.on
+    assert car.amps > 12
+    await choose(house, "off")
+    await house.minutes(1)
+    assert not car.on
+    assert car.amps == 12

@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from math import ceil, isfinite
+from statistics import median
 
 from .battery import BatterySpec
 from .ledger import HourRow
+from .overnight import Evidence, Night, learn_extension, rates_until_cheap
 from .planner import Limits, Slot
 
 LOOKBACK_DAYS = 14
@@ -27,6 +29,8 @@ class PeakTarget:
     days: int
     risk_kwh: float
     forecast_kwh: float
+    overnight: Evidence = field(default_factory=Evidence)
+    recent_kwh: float = 0.0
 
 
 def required_energy(
@@ -152,7 +156,11 @@ def peak_target(
     if exclude_cars is None:
         exclude_cars = exclude_flexible
     samples = []
-    for days in range(1, LOOKBACK_DAYS + 1):
+    yesterday: list[float] = []
+    nights: list[Night] = []
+    rates, until = rates_until_cheap(slots, edge, end)
+    hours = duration + max(0, len(rates) - 1)
+    for days in range(1, (2 if rates else 1) * LOOKBACK_DAYS + 1):
         previous = start - timedelta(days=days)
         stamp = int(previous.timestamp())
         if stamp % HOUR or stamp + duration * HOUR > now:
@@ -162,7 +170,10 @@ def peak_target(
         ).timestamp() != stamp + duration * HOUR:
             continue
         net = []
-        for t in range(stamp, stamp + duration * HOUR, HOUR):
+        needs = []
+        for t in range(stamp, stamp + hours * HOUR, HOUR):
+            if t + HOUR > now:
+                break
             r = rows.get(t)
             if (
                 r is None
@@ -182,8 +193,18 @@ def peak_target(
                 - (r.ev if exclude_cars else 0)
             )
             net.append((max(load, 0.0) - r.pv, 1.0))
-        if len(net) == duration:
-            samples.append(required_energy(net, spec, limits.reserve_soc))
+            if len(net) >= duration:
+                needs.append(required_energy(net, spec, limits.reserve_soc))
+        if needs and days <= LOOKBACK_DAYS:
+            samples.append(needs[0])
+            if days == 1:
+                yesterday = needs
+        if (
+            rates
+            and len(net) == hours
+            and (previous + timedelta(hours=hours)).timestamp() == stamp + hours * HOUR
+        ):
+            nights.append(Night(days, tuple(needs)))
     n = len(samples)
     if n < MIN_DAYS:
         return None
@@ -193,7 +214,54 @@ def peak_target(
         [(s.load - s.pv, s.hours) for s in slots[edge:end]], spec, limits.reserve_soc
     )
     floor = max(spec.min_soc, limits.reserve_soc)
-    if floor >= spec.max_soc or max(risk, forecast) <= 0:
+    base = max(risk, forecast)
+    if floor >= spec.max_soc or base <= 0:
         return None
-    target = min(spec.max_soc, floor + 100 * max(risk, forecast) / spec.capacity)
-    return PeakTarget(edge - 1, target, percentile, n, risk, forecast)
+    evidence = Evidence()
+    if until:
+        evidence = learn_extension(
+            nights,
+            rates,
+            until,
+            base,
+            percentile,
+            cheap,
+            spec.one_way,
+            limits.wear,
+            LOOKBACK_DAYS,
+            MIN_DAYS,
+        )
+        # Past hungry nights alone cannot justify a purchase on a mild day.
+        # The current forecast must also need the additional stored energy.
+        remaining = [s for s in slots[edge:] if s.start.timestamp() < until.timestamp()]
+        if all(isfinite(v) and v >= 0 for s in remaining for v in (s.pv, s.load)):
+            outlook = required_energy(
+                [(s.load - s.pv, s.hours) for s in remaining], spec, limits.reserve_soc
+            )
+            evidence = replace(
+                evidence, extra_kwh=min(evidence.extra_kwh, max(0.0, outlook - base))
+            )
+        else:
+            evidence = Evidence()
+    # A short run of heavy evenings can outpace the two-week quantile.
+    # Stress-test one repeat against one day with no use for extra energy.
+    # Never count the same energy as both an overnight and a repeat allowance.
+    normal = base + evidence.extra_kwh
+    repeat = 0.0
+    if (
+        yesterday
+        and yesterday[0] >= risk
+        and yesterday[0] > max(median(samples), forecast)
+        and rates
+    ):
+        for hour, (rate, need) in enumerate(zip(rates, yesterday, strict=False)):
+            # Only use yesterday's *completed* local evening. A later, less
+            # valuable hour cannot justify carrying more at this price.
+            if hour and (finish + timedelta(hours=hour - 1)).date() != start.date():
+                break
+            if (rate - limits.wear) * spec.round_trip <= 2 * cheap:
+                break
+            repeat = need
+    recent = max(0.0, repeat - normal)
+    target = min(spec.max_soc, floor + 100 * (normal + recent) / spec.capacity)
+    return PeakTarget(edge - 1, target, percentile, n, risk, forecast, evidence, recent)

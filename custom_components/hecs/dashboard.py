@@ -188,6 +188,8 @@ WIDE = (
     "charge_battery",
     "charge_now",
     "grid_limit",
+    "morning_solar",
+    "evening_solar",
     "car_mode",
     "load_mode",
     "back_to_auto",
@@ -668,6 +670,8 @@ CAR_ROWS = [
     "car_target",
     "grid_limit",
     "ready_by",
+    "morning_solar",
+    "evening_solar",
     "charge_now",
     "last_charge",
 ]
@@ -851,6 +855,24 @@ def build_cars(hub: HecsCoordinator) -> Card:
         guide = CAR_WORDS
     else:
         guide = "HECS has no charger switches here. Targets and limits help it plan."
+    if any(f"{key}_evening_solar" in ids for key in hub.cars):
+        guide += (
+            "\n\n**Evening battery top-up** is optional from 15:00 to 23:00. "
+            "Spare sun only and Cheap modes can use storage if the house has enough "
+            "left and tomorrow's sun can refill it. Each car has its own switch."
+        )
+    if any(f"{key}_morning_solar" in ids for key in hub.cars):
+        guide += "\n\n**Top up before morning solar** is off by default. "
+        if hub.watch_only:
+            guide += (
+                "Preview whether spare home battery energy could charge a parked car "
+                "overnight. This choice does not carry over to Control."
+            )
+        else:
+            guide += (
+                "In Spare sun only, a car at home can use spare battery energy overnight "
+                "when enough solar is forecast to replace it. Charging requires Control."
+            )
     head: list[Card] = [
         {"type": "heading", "heading": "Cars", "icon": "mdi:car-electric"},
         {"type": "markdown", "content": _watch_notice(ids) + guide, **FULL},
@@ -925,7 +947,10 @@ def build_cars(hub: HecsCoordinator) -> Card:
             cards.insert(1, {"type": "markdown", "content": note, **FULL})
         graphed = [
             {"entity": entity_id}
-            for entity_id in (car.data.get(CONF_SOC), car.data.get(CONF_POWER))
+            for entity_id in (
+                car.data.get(CONF_SOC),
+                ids.get(f"{key}_home_charge_power"),
+            )
             if entity_id
         ]
         if graphed:
@@ -1122,7 +1147,7 @@ def _flow_device(
             continue
         domains: tuple[str, ...] = ("sensor.",)
         if field == "tracker":
-            domains = ("binary_sensor.", "device_tracker.", "person.")
+            domains = ("binary_sensor.", "device_tracker.")
         elif field == "climate":
             domains = ("climate.",)
         elif field in ("plugged", "status"):
@@ -1214,9 +1239,10 @@ def visual(hub: HecsCoordinator, page: str) -> Card:
         ids["level"] = soc
     cars = []
     for key, car in hub.cars.items():
-        for name in (CONF_SOC, CONF_POWER):
-            if entity := car.data.get(name):
-                ids[f"{key}_{name}"] = entity
+        if entity := car.data.get(CONF_SOC):
+            ids[f"{key}_{CONF_SOC}"] = entity
+        if home_meter := ids.get(f"{key}_home_charge_power"):
+            ids[f"{key}_{CONF_POWER}"] = home_meter
         cars.append(key)
     card_config = {
         "type": "custom:hecs-overview",

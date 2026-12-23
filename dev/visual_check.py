@@ -228,8 +228,13 @@ async def watch_transition(page: Page, cars: bool) -> None:
         await expect(target).to_be_focused()
     checks = await card.evaluate("""async e=>{
       const old=e.ha, id=e.ids.stage, r=e.shadowRoot;
+      // Queue incoming HA updates during the two frames of this synthetic
+      // transition. Exercise the real setter and restore the newest state.
+      const apply=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),"hass").set;
+      let latest=old;
+      Object.defineProperty(e,"hass",{configurable:true,set(v){latest=v;}});
       try {
-        e.hass={...old,states:{...old.states,[id]:{...old.states[id],state:"watching"}}};
+        apply.call(e,{...old,states:{...old.states,[id]:{...old.states[id],state:"watching"}}});
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         return [r.querySelector(".stage").title.startsWith(id),
           r.querySelector(".stage").textContent==="Watch only",
@@ -237,7 +242,7 @@ async def watch_transition(page: Page, cars: bool) -> None:
             n.getClientRects().length && (n.textContent.includes("Battery command")
              || n.textContent.includes("Automatic control")
              || n.querySelector("hui-select-options-card-feature")))];
-      } finally {e.hass=old;}
+      } finally {delete e.hass; e.hass=latest;}
     }""")
     require(all(checks), f"Saved dashboard mode switch failed {checks}")
 
@@ -348,20 +353,34 @@ async def audit(
                         await pic.locator("img").screenshot(path=images / "plan.png")
                         await pic.close()
         if path == "energy-plan":
-            await page.reload()
+            await page.reload(wait_until="commit")
             await expect(
                 card.get_by_role("button", name="Control", exact=True).first
             ).to_have_attribute("aria-pressed", "true", timeout=30000)
-            await page.emulate_media(color_scheme="dark")
             await card.locator("nav").get_by_text("Now", exact=True).click()
-            await page.wait_for_timeout(750)
-            await inspect_view(page, "dark", True)
+            # Start with dark media before HA selects a theme. Switching a
+            # loaded session can trigger a reload in the middle of axe.run.
+            phone = await open_page(browser, api, {"width": 320, "height": 1700})
+            phone.on("pageerror", lambda e: errors.append(str(e)))
+            await phone.add_init_script(path=axe)
+            await phone.emulate_media(color_scheme="dark", reduced_motion="reduce")
+            await phone.goto(f"{api.base}/hecs-review/{path}")
+            dark = phone.locator("hecs-overview[dark]")
+            await expect(dark.locator("main")).to_be_visible(timeout=60000)
+            await phone.wait_for_timeout(4500)  # first service worker activation
+            await expect(
+                dark.get_by_role("region", name="Now", exact=True)
+            ).to_be_visible(timeout=30000)
+            await inspect_view(phone, "dark", True)
             require(
-                await card.evaluate("e=>e.hasAttribute('dark')"),
+                await phone.locator("hecs-overview").evaluate(
+                    "e=>e.hasAttribute('dark')"
+                ),
                 "Expected actual dark theme",
             )
             if images:
-                await card.screenshot(path=images / "phone.png")
+                await dark.screenshot(path=images / "phone.png")
+            await phone.context.close()
             await page.emulate_media(color_scheme="light", forced_colors="active")
             await inspect_view(page, "forced", False)
             await page.emulate_media(forced_colors="none")

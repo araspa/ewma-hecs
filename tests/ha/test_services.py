@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -68,6 +69,35 @@ async def test_a_question_asked_while_a_plan_is_made_gets_an_answer(
     assert len(hub.slots) != before
     assert answers
     assert all("start" in answer for answer in answers)
+
+
+async def test_best_time_waits_for_replacement_after_withdrawal(house: House) -> None:
+    """A read-only query waits through empty updates and never acts."""
+    await house.start({"has_solar": False, "has_battery": False})
+    hub = house.hub
+    old_slots, hub.slots = hub.slots, []
+    before = len(hub._listeners)
+    calls = house.sent()
+    task = asyncio.create_task(house.call("hecs.best_time", minutes=60, power=1))
+    try:
+        for _ in range(10):
+            await asyncio.sleep(0)
+            if len(hub._listeners) > before:
+                break
+        assert len(hub._listeners) == before + 1
+        hub.async_update_listeners()
+        await asyncio.sleep(0)
+        assert not task.done()
+        hub.slots = old_slots
+        hub.async_update_listeners()
+        result = await asyncio.wait_for(task, timeout=5)
+        assert result
+        assert "start" in result
+        assert len(hub._listeners) == before
+        assert house.sent() == calls
+    finally:
+        if not task.done():
+            task.cancel()
 
 
 async def test_best_time_before_a_deadline(house: House) -> None:

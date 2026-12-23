@@ -93,6 +93,32 @@ async def test_watch_only_never_pauses_anything(house: House) -> None:
     assert house.hass.states.is_state(PUMP, "on")
 
 
+async def test_vetoed_start_never_claims_a_later_manual_run(house: House) -> None:
+    pump = await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.battery, house.load = 0.0, 6.0
+    await house.start(with_demand(), [pump])
+    await house.control()
+    await house.minutes(3)
+    guard = house.hub.foresight
+    assert guard.guard
+    load = house.hub.loads["pump"]
+    now = dt_util.now().timestamp()
+    load.command = load.control.decide("cheap", now, False, 0.0, cheap=True)
+    assert load.command.on
+    guard.hold_load(load, "cheap", now)
+    assert load.command.on is None
+    assert load.command.reason == PAUSED
+    assert not load.control.ours
+    assert load.control.awaiting_on is None
+    assert load.control.switched_at == float("-inf")
+    await house.call("input_boolean.turn_on", PUMP)
+    await house.minutes(1)
+    assert guard.guard
+    assert house.hass.states.is_state(PUMP, "on")
+    assert not load.control.ours
+
+
 async def test_a_car_waits_but_charge_now_does_not(house: House) -> None:
     car = Charger(house)
     await car.add()

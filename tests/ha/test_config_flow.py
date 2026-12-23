@@ -1210,9 +1210,29 @@ async def test_add_car(hass: HomeAssistant, entry: MockConfigEntry) -> None:
         "charger", plugged="binary_sensor.cable", min_amps=16, max_amps=10
     )
     assert walk.errors == {"min_amps": "min_above_max"}
-    await walk.answer("charger", min_amps=6, max_amps=16, phases="3")
+    await walk.answer(
+        "charger", min_amps=6, max_amps=16, phases="3", switch="switch.charger"
+    )
+    assert walk.errors == {"tracker": "vehicle_location"}
+    await walk.answer("charger", tracker="binary_sensor.cable")
+    assert walk.errors == {"tracker": "vehicle_location"}
+    await walk.answer("charger", tracker="device_tracker.runabout")
     assert walk.result["type"] is FlowResultType.CREATE_ENTRY
     assert walk.result["data"]["name"] == "Runabout"
+
+
+async def test_power_alone_cannot_authorise_charging(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    walk = await part(hass, entry, "car")
+    await walk.answer("user", name="Runabout")
+    await walk.answer(
+        "charger",
+        power="sensor.ev_power",
+        tracker="device_tracker.runabout",
+        switch="switch.charger",
+    )
+    assert walk.errors == {"plugged": "vehicle_plug"}
 
 
 async def test_car_with_one_action(hass: HomeAssistant, entry: MockConfigEntry) -> None:

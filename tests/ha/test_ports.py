@@ -201,7 +201,13 @@ class Liar(Charger):
 
 
 async def test_a_car_meter_the_house_disagrees_with(house: House) -> None:
-    liar = Liar(house)
+    class SinglePhase(Liar):
+        def kw(self) -> float:
+            # Only one phase draws power. The charger reports all three,
+            # still within its rating. The house sees the actual draw.
+            return super().kw() / 3
+
+    liar = SinglePhase(house)
     house.soc = 100
     await liar.add()
     liar.soc = 20
@@ -214,6 +220,30 @@ async def test_a_car_meter_the_house_disagrees_with(house: House) -> None:
     assert house.attributes("sensor", "car_car_status")["house_meters_see"] == 33
     assert "33%" in house.hub.data.problems["carmeter_car"]
     assert "Test car" in house.hub.data.problems["carmeter_car"]
+
+
+async def test_impossible_power_stops_our_home_session(house: House) -> None:
+    """An invalid high reading cannot silently leave our charger running."""
+    liar = Liar(house)
+    house.soc = 100
+    await liar.add()
+    await begin(house, "2026-06-10T11:00", "off")
+    await choose(house, "now")
+    await house.minutes(1)
+    assert ("on", None) in liar.said()
+    assert ("off", None) in liar.said()
+    assert not liar.on
+    vehicle = house.hub.cars["car"]
+    assert vehicle.state.home_kw == 0
+    assert vehicle.control.power_fault
+    assert vehicle.dump()["power_fault"] is True
+    await house.minutes(4)
+    assert liar.said().count(("on", None)) == 1
+    assert not vehicle.can_start
+    liar.plugged = False
+    await house.minutes(1)
+    assert not vehicle.control.power_fault
+    assert not vehicle.can_start
 
 
 async def test_an_honest_car_meter_is_left_alone(house: House, car: Charger) -> None:
@@ -247,6 +277,7 @@ class Phone:
 PARKED = {
     "name": "Test car",
     "plugged": "sensor.test_plug",
+    "tracker": "device_tracker.parked",
     "soc": "sensor.test_soc",
     "power": "sensor.test_car_power",
     "switch": "switch.test_charger",
@@ -267,10 +298,11 @@ async def test_sun_is_sold_past_an_unplugged_car(
     hass: HomeAssistant, house: House
 ) -> None:
     phone = Phone(hass)
-    park(hass, "disconnected", 30)
     house.freezer.move_to(at("2026-06-10T10:00"))
+    park(hass, "disconnected", 30)
     house.pv, house.soc = 5.0, 100
     options = {"notify": [PHONE], "alerts": ["car"]}
+    hass.states.async_set("device_tracker.parked", "home")
     await house.start(options, [part("car", "car", "Test car", PARKED)])
     await house.minutes(8)
     assert phone.got == []
@@ -290,12 +322,16 @@ async def test_a_car_waiting_for_sun_that_will_not_come(
 ) -> None:
     sky.peak = peak
     phone = Phone(hass)
-    park(hass, "connected", 30)
     house.freezer.move_to(at("2026-06-10T20:30"))
+    park(hass, "connected", 30)
     options = {"notify": [PHONE], "alerts": ["car"]}
+    hass.states.async_set("device_tracker.parked", "home")
     await house.start(options, [part("car", "car", "Test car", PARKED)])
     await choose(house, mode)
-    await house.minutes(25)
+    await house.minutes(12)
+    hass.states.async_set("device_tracker.parked", "home")
+    park(hass, "connected", 30)
+    await house.minutes(13)
     waiting = [text for text in phone.got if "spare sun" in text]
     if mode == "smart" or peak:
         assert waiting == []  # smart charges by itself, and sun tomorrow is no dead end

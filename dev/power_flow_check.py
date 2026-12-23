@@ -343,6 +343,21 @@ async def exercise(page: Page) -> None:
         )
         await update(car[field], present)
         await watts(card, "car", 1420)
+    # An away car can still report a large public charging power, or its
+    # tracker can display a retained home state after losing updates.
+    state[car["status"]]["attributes"]["home_confirmed"] = False
+    await update(car["power"], "180000")
+    await expect(node(card, "car")).to_contain_text("Location unknown")
+    require(
+        not POWER.search(await node(card, "car").inner_text()),
+        "Remote charge shown at home",
+    )
+    state[car["status"]]["attributes"]["home_confirmed"] = True
+    state[car["tracker"]]["last_reported"] = "2001-01-01T00:00:00Z"
+    await update(car["tracker"], "home")
+    await expect(node(card, "car")).to_contain_text("Location unknown")
+    del state[car["tracker"]]["last_reported"]
+    await update(car["power"], "1420")
     await update(car["plugged"], " Not-Connected ")
     await expect(node(card, "car")).to_contain_text("Check plug")
     await update(car["power"], "0")

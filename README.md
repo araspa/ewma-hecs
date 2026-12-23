@@ -135,8 +135,10 @@ evening and let flexible loads use the solar that's left.
 HECS learns how demand changes through the week and checks its solar forecasts
 against what your panels produced. It measures how charging slows near full and
 can [calibrate battery capacity and efficiency](docs/battery-calibration.md)
-once it has enough reliable observations. Optional peak protection helps plan
-ahead for expensive hours.
+once it has enough reliable observations. [Optional peak protection](docs/energy-model.md#optional-peak-protection)
+checks what happened on recent high-use evenings. Before cheap power ends,
+HECS also checks what happens if the sun falls short. The plan shows the
+battery target, the projected level and any gap.
 
 ### Cool the room before prices rise
 
@@ -323,40 +325,47 @@ device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling 
 
 [See the charging history and controls](docs/images/cars.png)
 
-Every car gets one of five modes. You pick it on the car's tile, or for every car at once:
+Give each car its own **Where the car is** and **Plugged in** sensors.
+HECS needs fresh confirmation of both before starting a charge. If the vehicle
+is away or its location is uncertain, HECS sends no commands, even a stop.
+Check both readings in **Watch only** before enabling control.
+
+Choose a mode on the car's tile or use **All cars** to set a shared mode.
 
 | Mode | What it means |
 | --- | --- |
-| **Spare sun only** | The car takes only sun that would otherwise be sold. Free, but slow on a cloudy day. |
+| **Spare sun only** | Uses spare solar by default. You can separately allow partial grid support or battery top-ups. |
 | **Spare sun and cheap power** | Spare sun all day, plus the cheapest hours on your plan, up to the grid limit you set. |
-| **Ready by a set time** | HECS books the cheapest hours that get the car to its target by the time you leave. |
-| **Charge now** | Charges at once, at any price. For the day you need it. |
+| **Ready by a set time** | HECS books low-cost hours to aim for your departure target. |
+| **Charge now** | Requests charging regardless of price. Home, plug, charger and site limits still apply. |
 | **Off** | HECS leaves the car alone. |
 
 - **A Cars page built for you.** One page with every car, its mode, its target as a slider, a
   12-hour graph of its level and power, and who gets the spare sun first. With two or more cars,
   **All cars** buttons set every car to one mode at once. Charge now asks before it starts.
-- **Your battery is not emptied into the car.** When a car charges on bought power, cheap hours,
-  its booked time or Charge now, the home battery holds and keeps its charge for the evening.
-  Sun still fills it. The car is paid for by cheap power, not by the battery you will need at
-  six o'clock. The car's charge rate leaves room for the house, which now runs on the grid, so
-  the main breaker stays safe.
+- **Optional battery top-ups.** In **Cars**, turn on **Top up before morning solar**
+  or **Evening battery top-up** for each eligible car. Both start off. HECS checks
+  the household reserve and the forecast solar refill before offering energy.
+  [See the time windows and conditions](docs/chargers.md#evening-battery-top-up).
+- **Manual sessions.** Automatic modes leave a charge you started alone. Charge now
+  explicitly asks HECS to manage it.
 - **Two limits per car.** Fill from the grid up to one level, and from the sun up to a higher
   one. Cheap power gets you to 60%, free sun takes it to 90%.
 - **Start on part sun.** Let a car start when the sun covers, say, half of its lowest charge
   speed, with the grid giving the rest.
 - **Ready for when you usually leave.** HECS learns the time each car usually leaves in the
-  morning on each day of the week, and has it ready a little before.
+  morning on each day of the week and can plan for an earlier finish.
 - **The car's own charge limit.** If the car stops itself at its own limit, HECS can raise it
-  while it charges at home, and puts your value back after.
+  while the car is plugged in at home. Restoring the earlier setting requires confirmed
+  home location and an unchanged limit.
 - **Cars that charge on their own timer.** For a car Home Assistant cannot start or stop, HECS
-  writes the cheap window it booked into the car's own timer.
+  can write the first continuous booking into its timer. Manual timer edits pause scheduling.
 - **A level that does not freeze.** When a car stops reporting its level while it charges,
   HECS carries the level on from the energy that went in, and marks it as estimated.
 - **Each charge split three ways.** How much came from the sun, the battery and the grid, and
   what a kWh in the car really cost.
-- **Under your main breaker.** Car and battery charging together stay under the limit you
-  give it, and the car slows before the house trips.
+- **Shared power budget.** HECS accounts for pending starts when planning car, battery
+  and appliance loads. Keep the charger's own electrical protections in place.
 
 ### Spare sun and loads
 

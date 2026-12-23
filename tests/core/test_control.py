@@ -35,13 +35,13 @@ def site(ts, export=0.0, imp=0.0, **kw):
 
 def drive(controller, mode, spare, seconds, start=0, car=None, **kw):
     """Run the controller with a car that obeys it."""
-    car = car or CarState(plugged=True, charging=False, soc=50)
+    car = car or CarState(plugged=True, charging=False, soc=50, home=True)
     log = []
     for ts in range(start, start + seconds, 30):
         command = controller.decide(mode, car, site(ts), spare(ts), **kw)
         if command.on is not None:
             kwatt = CAR.kw(command.amps) if command.on else 0.0
-            car = CarState(True, command.on, kwatt, soc=car.soc)
+            car = CarState(True, command.on, kwatt, soc=car.soc, home=True)
         log.append((ts, command))
     return log, car
 
@@ -77,7 +77,7 @@ def test_solar_never_asks_for_less_than_the_minimum():
 
 def test_now_is_absolute_but_respects_the_breaker():
     controller = CarController(CAR)
-    car = CarState(True, False, soc=50)
+    car = CarState(True, False, soc=50, home=True)
     command = controller.decide(
         ev.NOW, car, site(0, imp=6.0, import_limit_kw=10), spare_kw=-6
     )
@@ -85,7 +85,7 @@ def test_now_is_absolute_but_respects_the_breaker():
     assert command.amps == 17
     busy = controller.decide(
         ev.NOW,
-        CarState(True, True, kw=3.9, soc=50),
+        CarState(True, True, kw=3.9, soc=50, home=True),
         site(30, imp=13, import_limit_kw=10),
         spare_kw=-9,
     )
@@ -97,7 +97,7 @@ def test_solar_charging_drops_to_the_breaker_limit_at_once():
     controller = CarController(
         CAR, ours=True, seen_charging=True, amps=32, changed_at=0.0
     )
-    car = CarState(True, True, kw=CAR.kw(32), soc=50)
+    car = CarState(True, True, kw=CAR.kw(32), soc=50, home=True)
     near_limit = site(10, imp=17.6, import_limit_kw=15)
     command = controller.decide(ev.SOLAR, car, near_limit, spare_kw=8.0)
     assert command.on
@@ -106,7 +106,7 @@ def test_solar_charging_drops_to_the_breaker_limit_at_once():
 
 def test_only_stops_what_it_started():
     controller = CarController(CAR)
-    car = CarState(True, True, kw=7, soc=50)
+    car = CarState(True, True, kw=7, soc=50, home=True)
     assert controller.decide(ev.OFF, car, site(0), 0).on is None
     assert controller.decide(ev.SOLAR, car, site(30), 0).on is None
 
@@ -114,9 +114,9 @@ def test_only_stops_what_it_started():
 @pytest.mark.parametrize(
     ("car", "text"),
     [
-        (CarState(False, False), "Not plugged in"),
+        (CarState(False, False, home=True), "Not plugged in"),
         (CarState(True, False, home=False), "away"),
-        (CarState(True, False, soc=81), "Charged"),
+        (CarState(True, False, soc=81, home=True), "Charged"),
     ],
 )
 def test_reasons_not_to_charge(car, text):
@@ -125,9 +125,12 @@ def test_reasons_not_to_charge(car, text):
     assert text in command.reason
 
 
-def test_unknown_is_not_no():
-    car = CarState(plugged=None, charging=None, soc=None, home=None)
-    assert CarController(CAR).decide(ev.NOW, car, site(0), 0).on
+@pytest.mark.parametrize(
+    ("home", "plugged"), [(None, True), (True, None), (None, None)]
+)
+def test_charge_now_requires_home_and_plugged(home, plugged):
+    car = CarState(plugged=plugged, charging=None, soc=None, home=home)
+    assert CarController(CAR).decide(ev.NOW, car, site(0), 0).on is None
 
 
 @pytest.mark.parametrize("home", [False, None])
@@ -143,7 +146,7 @@ def test_tracked_car_requires_home_even_for_a_stop(home, mode):
 def test_stops_at_target():
     controller = CarController(CAR)
     _, _ = drive(controller, ev.NOW, lambda ts: 0, 60)
-    full = CarState(True, True, kw=7, soc=80)
+    full = CarState(True, True, kw=7, soc=80, home=True)
     assert controller.decide(ev.NOW, full, site(90), 0).on is False
 
 
@@ -151,17 +154,25 @@ def test_gives_up_on_a_car_that_keeps_stopping():
     controller = CarController(CAR)
     ts = 0
     for _ in range(2):
-        controller.decide(ev.NOW, CarState(True, False, soc=50), site(ts), 0)
-        controller.decide(ev.NOW, CarState(True, True, 7, soc=50), site(ts + 30), 0)
+        controller.decide(ev.NOW, CarState(True, False, soc=50, home=True), site(ts), 0)
+        controller.decide(
+            ev.NOW, CarState(True, True, 7, soc=50, home=True), site(ts + 30), 0
+        )
         for wait in (60, 120, 200):
-            controller.decide(ev.NOW, CarState(True, False, soc=50), site(ts + wait), 0)
+            controller.decide(
+                ev.NOW, CarState(True, False, soc=50, home=True), site(ts + wait), 0
+            )
         ts += 1000
-    command = controller.decide(ev.NOW, CarState(True, False, soc=50), site(ts), 0)
+    command = controller.decide(
+        ev.NOW, CarState(True, False, soc=50, home=True), site(ts), 0
+    )
     assert command.on is None
     assert "replugged" in command.reason
     # plugging in again clears it
-    controller.decide(ev.NOW, CarState(False, False), site(ts + 30), 0)
-    again = controller.decide(ev.NOW, CarState(True, False, soc=50), site(ts + 60), 0)
+    controller.decide(ev.NOW, CarState(False, False, home=True), site(ts + 30), 0)
+    again = controller.decide(
+        ev.NOW, CarState(True, False, soc=50, home=True), site(ts + 60), 0
+    )
     assert again.on
 
 
@@ -170,12 +181,12 @@ def test_fixed_rate_charger():
     controller = CarController(fixed)
     for ts in range(0, 300, 30):
         command = controller.decide(
-            ev.SOLAR, CarState(True, False, soc=1), site(ts), 2.0
+            ev.SOLAR, CarState(True, False, soc=1, home=True), site(ts), 2.0
         )
         assert command.on is None
     for ts in range(300, 600, 30):
         command = controller.decide(
-            ev.SOLAR, CarState(True, False, soc=1), site(ts), 2.6
+            ev.SOLAR, CarState(True, False, soc=1, home=True), site(ts), 2.6
         )
     assert command.on
     assert command.amps == 10
@@ -225,15 +236,15 @@ def test_the_home_battery_feeds_a_car_only_when_told_it_may():
 def test_a_feed_backs_off_when_the_battery_cannot_keep_up():
     """Buying shows the inverter is at its limit, so the car is given less."""
     controller = CarController(CAR)
-    car = CarState(plugged=True, charging=False, soc=50)
+    car = CarState(plugged=True, charging=False, soc=50, home=True)
     for ts in range(0, 600, 30):
         command = controller.decide(ev.SOLAR, car, site(ts), -0.5, feed_kw=3.0)
         if command.on:
-            car = CarState(True, True, CAR.kw(command.amps), soc=50)
+            car = CarState(True, True, CAR.kw(command.amps), soc=50, home=True)
     assert controller.amps == 13
     for ts in range(600, 900, 30):
         command = controller.decide(ev.SOLAR, car, site(ts, imp=1.0), -1.5, feed_kw=3.0)
-        car = CarState(True, True, CAR.kw(command.amps), soc=50)
+        car = CarState(True, True, CAR.kw(command.amps), soc=50, home=True)
     assert controller.amps == 8
 
 
@@ -668,3 +679,20 @@ def test_charges_that_disagree_are_not_believed():
     assert sure
     pack.size.update(size * 2)  # a level reading that lagged doubles one charge
     assert pack.estimate(75) == (75, False)
+
+
+@pytest.mark.parametrize(
+    ("gap", "same", "resume"),
+    [(30, True, True), (30, False, False), (300, True, False)],
+)
+def test_location_interruption_preserves_only_continuous_owned_sessions(
+    gap, same, resume
+):
+    controller = CarController(CAR)
+    controller.decide(ev.NOW, CarState(True, False, home=True), site(1), 0)
+    running = CarState(True, True, kw=7.36, home=True)
+    controller.decide(ev.NOW, running, site(31), 0)
+    unknown = CarState(True, True, kw=7.36, home=None, continuing=same)
+    assert controller.decide(ev.OFF, unknown, site(61), 0).on is None
+    command = controller.decide(ev.OFF, running, site(61 + gap), 0)
+    assert (command.on is False) == resume

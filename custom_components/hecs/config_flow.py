@@ -35,6 +35,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import detect, plan_lookup, readings
+from .care import car_mapping_conflicts
 from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     ALERT_SUN_LOST,
     ALERTS,
@@ -2276,9 +2277,7 @@ class CarFlow(_Part):
                 vol.Required(CONF_VOLTS, default=230): _number(100, 260, 1, "V"),
                 vol.Optional(CONF_POWER): _power(multiple=False),
                 vol.Optional(CONF_SOC): _soc(),
-                vol.Optional(CONF_TRACKER): _entity(
-                    "device_tracker", "binary_sensor", "person"
-                ),
+                vol.Optional(CONF_TRACKER): _entity("device_tracker", "binary_sensor"),
                 vol.Optional(CONF_WAKE): _entity("button", "input_button"),
                 vol.Optional(CONF_START): ACTIONS,
                 vol.Optional(CONF_STOP): ACTIONS,
@@ -2303,8 +2302,38 @@ class CarFlow(_Part):
                 errors[CONF_STOP] = "both_actions"
             if not (data.get(CONF_PLUGGED) or data.get(CONF_POWER)):
                 errors[CONF_PLUGGED] = "plug_needed"
+            tracker = data.get(CONF_TRACKER)
+            if tracker and (
+                not tracker.startswith(("device_tracker.", "binary_sensor."))
+                or tracker == data.get(CONF_PLUGGED)
+            ):
+                errors[CONF_TRACKER] = "vehicle_location"
             if bool(data.get(CONF_TIMER_START)) != bool(data.get(CONF_TIMER_END)):
                 errors[CONF_TIMER_END] = "both_timers"
+            controls = any(
+                data.get(k)
+                for k in (CONF_SWITCH, CONF_START, CONF_LIMIT_ENTITY, CONF_TIMER_START)
+            )
+            if controls and not errors:
+                if not tracker:
+                    errors[CONF_TRACKER] = "vehicle_location"
+                if not data.get(CONF_PLUGGED):
+                    errors[CONF_PLUGGED] = "vehicle_plug"
+            if not errors:
+                key = (
+                    self._get_reconfigure_subentry().subentry_id
+                    if self.source == "reconfigure"
+                    else ""
+                )
+                mappings = {
+                    sub.subentry_id: sub.data
+                    for sub in self._get_entry().subentries.values()
+                    if sub.subentry_type == SUB_CAR
+                }
+                conflicts = car_mapping_conflicts({**mappings, key: data})
+                errors.update(
+                    dict.fromkeys(sorted(conflicts.get(key, set())), "vehicle_mapping")
+                )
             if not errors:
                 data[CONF_PHASES] = int(data[CONF_PHASES])
                 return self._save(data, data[CONF_NAME])

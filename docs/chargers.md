@@ -1,11 +1,18 @@
 # Cars and chargers
 
-HECS works with any car or charger that Home Assistant can start and stop. There is no list of
-approved models.
+HECS can manage a charger when Home Assistant can verify the vehicle, cable and
+charging state and can send direct start and stop commands. Start in Watch only
+and confirm the readings for each vehicle.
 
 > **Tested status.** The notes below come from the documents and source code of each
 > integration. They have not been confirmed on hardware with this version. If you get yours
 > going, please open an issue and tell us what you picked.
+
+If a running HECS charge loses trustworthy power readings, HECS asks the
+charger to stop only when it can still confirm the same home session. Check
+the charger, power units and number of phases. Confirm that charging stopped
+at the charger. Let Home Assistant see the car unplugged at home before
+reconnecting it. A power fault blocks automatic restarts across reloads.
 
 ## Add a car
 
@@ -16,19 +23,20 @@ Check each one.
 | What it asks for | Needed? | Why |
 | --- | --- | --- |
 | **Name** | Yes | Shown on the dashboard and in messages |
-| **Switch that starts and stops charging** | Yes, or use actions | The only thing HECS really has to have |
+| **Switch that starts and stops charging** | Yes, or use actions | For control, also confirm location and plug state |
 | **Start and stop actions** | Instead of the switch | For chargers that need an action, not a switch |
-| **Plugged in** | This or the charging power | So HECS never tries to charge a car that is not there. A yes/no sensor or the charger's status text both work. |
+| **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. |
 | **Charge current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
-| **Charging power** | This or plugged in. Best to have both. | Proves that charging really started, and keeps the car out of your house's average |
+| **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. |
 | **Battery level** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
-| **Location** | Optional | A device tracker, person or yes/no sensor. Leaves the car alone when it is charging somewhere else |
+| **Where the car is** | Required for control | Use the vehicle tracker or a separate binary sensor that identifies this car at home. |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |
 | **Volts, phases, lowest and highest amps** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
 | **Battery size** | Yes | To know how long a charge takes. Default 60 kWh. HECS measures it afterwards. |
 | **Let the home battery charge this car** | Optional, off at first | See [below](#from-the-home-battery) |
 
-If you give neither a switch nor both actions, HECS only watches the car.
+Without a switch or both actions, HECS cannot directly start or stop the car.
+A compatible vehicle timer can still accept bookings in Smart mode.
 
 Charger and car are often two integrations. Mix them freely: the switch and amps from the
 charger, the battery level and location from the car.
@@ -41,12 +49,42 @@ These are on the car's settings page too. Each one is optional.
 | --- | --- |
 | **Fill from the grid up to** | Bought power stops at this level. Spare sun carries on to the target. Leave it at 100 % to use one limit. On the dashboard it is the **Grid limit** number. |
 | **Start on spare sun when it covers** | At 100 % the car waits until spare sun can run it alone. At 50 % it starts when the sun covers half of its lowest charge speed and the grid gives the rest. |
-| **Be ready for when it usually leaves** | Off at first. HECS learns when the car leaves on each day of the week and has it charged 15 minutes before. Until it knows a day, it uses the ready-by time. See [how it learns](how-it-learns.md#when-the-car-leaves). |
-| **The car's own charge limit** | For a car that stops itself at its own limit. While the car is plugged in at home and HECS looks after it, HECS raises that limit to your target, and can restore your value when unplugged at home. Restoration waits for a confirmed home location when a tracker is configured. |
-| **The car's timer: start** and **end** | For a car that cannot be started and stopped from Home Assistant. HECS writes the cheap time it booked into the car's own timer. Choose both or neither. It only writes while the car is plugged in and not charging. |
+| **Be ready for when it usually leaves** | Off at first. HECS learns when the car leaves on each day of the week and aims to finish 15 minutes earlier. Until it knows a day, it uses the ready-by time. See [how it learns](how-it-learns.md#when-the-car-leaves). |
+| **The car's own charge limit** | For a car that stops itself at its own limit. While the car is plugged in at home and HECS looks after it, HECS raises that limit to your target, and can restore your value when unplugged at home. Restoration waits for a confirmed home location before sending any command. |
+| **The car's timer: start** and **end** | For a car that cannot be started and stopped from Home Assistant. Choose both timer fields or neither. In Smart mode HECS writes the first continuous booking only while the car is at home, plugged in and idle. |
 
 **Last charge** shows the last session: how much came from the sun, the battery and the grid,
 what it cost, and the price per kWh.
+
+## Check the car before enabling control
+
+Every vehicle needs its own location and plug signals. A phone, a household
+presence sensor or another car cannot identify the vehicle at the cable. Check the
+settings again if two cars use the same charger. HECS disables ambiguous mappings
+until they are resolved. A direct charger switch is the simplest control. Custom
+actions must be direct service calls. Delays and nested scripts cannot be safely
+cancelled after a departure.
+
+**Cars** shows where the car is, the cable state, and who is managing a charge.
+A fresh report of arrival cannot validate old charging data. HECS waits for
+consistent readings after arrival and rejects implausible power. When these
+checks fail, inspect the car status and the last reports from the charger before
+changing any setting. HECS does not treat a missing reading as zero energy.
+
+- **Current limits.** With a current control, HECS rounds down to a supported
+  setting and checks the reported value before starting. If its minimum exceeds the available power,
+  HECS waits. It waits for charging to stop before restoring the earlier current.
+- **Manual charging.** Solar, Cheap and Smart leave an outside session alone.
+  Charge now is an explicit request. A manual timer edit pauses timer management.
+  Leave Smart and select it again when you want HECS to resume.
+- **Split bookings.** A single timer uses only the first continuous block.
+  Two timer fields cannot be changed atomically. A partial update can require
+  manual inspection if permission or location is lost between writes.
+- **Loss of location.** HECS sends no command while the car is away or unverified.
+  For up to two minutes it can recognise a continuing session after a brief gap.
+  If the session cannot be tied to the original request, check the charger
+  directly. A local charger deadline can still operate while Home Assistant
+  is offline.
 
 ## Charging modes
 
@@ -55,10 +93,10 @@ Each car gets its own **Mode**, **Target** and **Ready by**.
 | Mode | What it does |
 | --- | --- |
 | **Off** | HECS leaves this car alone |
-| **Solar** | Charges only from sun that would otherwise be sold |
-| **Cheap** | Charges when power is cheap, and from spare sun at other times |
-| **Smart** | Reaches the target by the ready-by time, in the cheapest hours, and takes spare sun on the way |
-| **Now** | Charges now at full speed, whatever it costs |
+| **Solar** | Uses spare solar by default. Partial grid support and battery top-ups are separate choices. |
+| **Cheap** | Uses cheap power and spare sun. The optional evening top-up can use the home battery outside cheap periods. |
+| **Smart** | Books low-cost hours to aim for the ready-by target and takes spare sun on the way |
+| **Now** | Starts at the fastest supported rate that fits within the site limit, regardless of price |
 
 A new car starts in **Solar** mode with a target of 80 %.
 
@@ -67,7 +105,7 @@ A new car starts in **Solar** mode with a target of 80 %.
 - It starts when there has been enough spare sun for the car's lowest amps for a minute and a
   half. On one phase at 230 V with 6 A, that is about 1.5 kW. On three phases it is three times
   as much.
-- It changes the amps as the sun changes, but not more than every 45 seconds.
+- It can increase current as the sun strengthens and reduce it sooner if the site limit requires it.
 - It rides through clouds. It stops after about five minutes without enough sun, sooner if it is
   far short, and waits ten minutes before it starts again. Cars do not like being switched on
   and off all day.
@@ -92,7 +130,21 @@ All of this can be changed, and a car can go ahead of the home battery. See
 [Who gets the spare sun](wizard.md#who-gets-the-spare-sun). The **Spare sun now** sensor shows
 the order in use and how much the battery is handing over.
 
-### From the home battery
+### Evening battery top-up
+
+Open **Cars** and enable **Evening battery top-up** for one vehicle. This
+optional rule runs from 15:00 to 23:00 local time in Solar or Cheap mode,
+outside cheap periods. It checks the next departure and whether the household
+can get through the night and refill from solar tomorrow. It uses the same
+reserve, weather, tariff and charger checks as the morning option. It can
+start earlier in the evening when enough energy is available.
+
+The two timed options start off. A Watch-only preview cannot enable either
+option when you later switch to Control. The separate setting below permits
+battery use outside those times. Leave it off to restrict transfers to the
+selected windows.
+
+## From the home battery
 
 Some evenings the home battery holds more than the house will use before the sun is back. With
 **Let the home battery charge this car** on, a car in **Solar** mode may take that energy.
@@ -124,11 +176,10 @@ this car is then wrong. See [troubleshooting](troubleshooting.md).
 
 ### Manners
 
-- If somebody else started the charge, by hand or from the car's app, HECS lets it run.
+- Automatic modes leave manual charges alone. Charge now explicitly asks HECS to take over.
 - If the car stops by itself twice, HECS takes the hint until you plug it in again.
 - When the house is close to its breaker limit, the car slows down first.
-- When HECS stops a charge it puts the amps back to the highest, so your next manual charge is
-  not slow.
+- After a confirmed stop, HECS can restore the previous current if its setting is still unchanged.
 
 ### If the car does not start
 
@@ -142,7 +193,7 @@ chose that one.
 | --- | --- |
 | **Tesla** (Tessie, Tesla Fleet, Teslemetry) | Switch *Charge*, number *Charge current*, button *Wake*, and the car's battery level, location and charging sensors. Set the car's own *Charge limit* at or above your HECS target. |
 | **Tesla over Bluetooth** | A local Bluetooth proxy can give you the same controls without the cloud |
-| **Tesla Wall Connector** (built in) | Read only. Use it for *Plugged in* and power, and the car for the switch and amps. |
+| **Tesla Wall Connector** (built in) | Read only. Use it for power and cable status on a dedicated charger, with vehicle location and controls from the car. |
 | **OCPP chargers** (OCPP, HACS) | The charge control switch and the *Maximum current* number. Or use actions with `ocpp.set_charge_rate`. |
 | **Easee** (HACS) | Use actions, see below |
 | **Zappi** (myenergi, HACS) | Zappi has its own solar modes. Use one or the other. For HECS, use actions, see below. |
@@ -150,8 +201,8 @@ chose that one.
 | **go-e** (HACS) | The charging current number, and actions that set the force state |
 | **OpenEVSE** (built in) | Number for the charge rate, and actions that set the override |
 | **KEBA** (built in) | Use actions: `keba.set_current`, `keba.enable`, `keba.disable` |
-| **Ohme** (built in) | Ohme plans charging by itself. Use actions that choose its charge mode, and turn its own smart plan off. |
-| **BYD cars** | The community *BYD Vehicle* integration from HACS gives the battery level and whether the car is charging. Let HECS start and stop the **charger**, with a switch or actions, and use the car only for its battery level. |
+| **Ohme** (built in) | Ohme plans charging by itself. Check for schedule conflicts before using charge-mode actions. |
+| **BYD cars** | The community *BYD Vehicle* integration from HACS gives the battery level and whether the car is charging. For control, also provide a vehicle-specific home signal and separate plug status. |
 | **A plain smart plug or relay** | The switch, and the power sensor if it has one. It must be rated for hours at full load. |
 | **Others** (Kia, Hyundai, Ford, Volkswagen, BMW and so on) | Often good for battery level and location. For starting and stopping, the charger is usually more reliable than the car's cloud. |
 
@@ -166,6 +217,10 @@ Use actions when a switch is not enough. Give both a start and a stop list. HECS
 | `{{ reason }}` | Why, in words |
 
 The **start actions run again every time the amps change**, so they must be safe to repeat.
+Without a separate current control, pass `{{ amps }}` or `{{ power_w }}` directly
+to the charging limit. HECS budgets the full configured power for a fixed action.
+A custom action can request a limit without proving the charger applied it.
+Confirm the measured draw before relying on an action.
 
 ### Easee
 
@@ -262,24 +317,58 @@ has.
 
 ## More than one car
 
-Add each one. HECS finishes serving the car that is already charging, then the one with the
-lowest battery. Together they stay under your grid connection limit.
+Give each vehicle its own tracker, plug status and charging controls. HECS
+shares the available power across eligible cars. If two cars share a charger,
+do not assign the same switch or current control to both. Use vehicle-specific
+controls that identify the connected car unambiguously. If you cannot tell
+which vehicle would receive a command, keep automatic control off.
 
-If two cars share one charger, add each car with the same switch, and use the location or
-plugged-in sensor of **the car** so that HECS knows which one is there.
+## Check other schedules
 
-## Turn off other schedules
+Choose one scheduler for routine charging. Check the vehicle and charger apps
+for conflicting windows. Keep independent safety limits and protective cutoffs
+in place. A timer already stored in a car can run while Home Assistant is offline.
 
-Turn off scheduled charging in the car's app and in the charger's app. If they stop the car
-while HECS wants it to charge, it looks like a fault.
+## Top up before morning solar
 
+Open **Cars**, select **Solar** for the car and turn on **Top up before morning solar**.
+The switch starts off for every car. Watch only previews the decision without starting
+the charger. Enabling a preview never grants control when you leave Watch only.
+The separate **Let the home battery charge this car** setting allows a broader
+transfer outside the overnight policy. For overnight top-ups alone, leave both the broader setting and the evening switch off.
+
+From 22:00 until 05:00 local time HECS checks whether the coming daylight can
+refill the home battery after supplying the household and scheduled loads. The
+earlier of 05:00 and the next departure sets the deadline. HECS works back from
+that deadline using the car's remaining need, usable battery energy and rate
+limits. It keeps the protected reserve, learning margin and an additional energy
+buffer. It checks a lower solar and higher demand scenario before offering the transfer.
+This option is for fixed tariffs with no export payment. It waits during demand
+pricing, personal battery goals, storm reserves and grid or export overrides.
+A grid recharge in the plan cannot count as a solar refill.
+
+The top-up requires a current plan, a plugged-in car confirmed at home, a current
+charge level and a compatible solar and battery system. Only one car may take the
+top-up at a time. A charge started elsewhere stays with its owner. A new
+household load, shortfall, grid import, safety override or poor forecast can
+cancel the transfer. There is no scheduled purchase to finish a missed top-up.
+Use the separate ready-by mode if a departure charge is essential.
 
 ## When location is uncertain
 
-For a car that can charge elsewhere, configure **Location**. HECS then requires a
-confirmed home state to operate that car, including retries, wake requests, timers
-and limit changes. When the tracker is away or unavailable, HECS sends no remote
-stop either. Do not rely on leaving the home zone to stop a charge. Without a tracker
-HECS cannot tell where the car is. A script that has already started can keep
-running after a location change. Check the location again in your own script before
-any delayed action.
+**Upgrading an existing car**. Under the integration's car settings set **Where the
+car is** and **Plugged in** to different sources. A person, a phone or the cable
+alone cannot establish that this vehicle is parked at home. A vehicle tracker
+must report `home`, or a dedicated at-home binary sensor must report `on`.
+Reports older than 15 minutes, restored values and missing states do not qualify.
+
+The **Home charging power** sensor uses the car meter only while the vehicle
+is confirmed at home. The Cars page uses this sensor for power history. It may
+take a few hours to fill the chart after an upgrade. Previously saved custom
+cards pointing directly to the vehicle meter still show that meter.
+
+Without confirmation HECS excludes the car from home charging calculations.
+It sends no start, current change, wake, timer, charge limit or remote stop,
+including retries. This applies to **Charge now** too. A charger or an automation
+already running independently can continue. Do not rely on leaving a zone to
+stop a charge. Recheck the vehicle in any external script before a delayed action.

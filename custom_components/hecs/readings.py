@@ -116,8 +116,14 @@ def temperature(
     state = hass.states.get(entity_id)
     if state is None:
         return None
-    if max_age is not None and (age(hass, [entity_id]) or 0.0) > max_age:
-        return None
+    if max_age is not None:
+        seconds = age(hass, [entity_id])
+        if (
+            state.attributes.get("restored")
+            or seconds is None
+            or not 0 <= seconds <= max_age
+        ):
+            return None
     domain = entity_id.partition(".")[0]
     if domain in ("climate", "weather"):
         key = "current_temperature" if domain == "climate" else "temperature"
@@ -140,7 +146,7 @@ def average_temperature(
     hass: HomeAssistant, entity_ids: Iterable[str] | None
 ) -> float | None:
     """Mean of the sensors that are working."""
-    values = [temperature(hass, e) for e in entity_ids or ()]
+    values = [temperature(hass, e, 3600) for e in entity_ids or ()]
     good = [v for v in values if v is not None]
     return sum(good) / len(good) if good else None
 

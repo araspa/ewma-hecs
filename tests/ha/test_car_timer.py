@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
-from datetime import time
+from datetime import time, timedelta
 from typing import Any
 
 import pytest
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+from custom_components.hecs.core.planner import Booking, Slot
 
 from .common import TOU, House, at, part
 from .test_cars import CAR, TRACKER, Charger, begin, choose
@@ -56,10 +59,11 @@ async def test_the_booked_time_is_written(house: House, car: Charger) -> None:
     assert len(writes(house)) == count  # the timer already says so
 
 
-async def test_tracked_timer_rechecks_location(
-    house: House, car: Charger, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("interruption", ["departure", "manual_start"])
+async def test_timer_rechecks_permission(
+    house: House, car: Charger, monkeypatch: pytest.MonkeyPatch, interruption: str
 ) -> None:
-    """An existing booking must not write away, even midway through a pair."""
+    """An existing booking must not bypass a change midway through a pair."""
     car.soc = 70
     house.hass.states.async_set(TRACKER, "home")
     await begin(house, "2026-06-10T18:00", plan=TOU, tracker=TRACKER, **TIMER)
@@ -68,14 +72,23 @@ async def test_tracked_timer_rechecks_location(
 
     async def leave(*args: Any) -> bool:
         result = await send(*args)
-        house.hass.states.async_set(TRACKER, "not_home")
+        if interruption == "departure":
+            house.hass.states.async_set(TRACKER, "not_home")
+        else:
+            car.stuck_on = True
+            house.hass.states.async_set(
+                CAR["power"], "2300", {"unit_of_measurement": "W"}
+            )
         return result
 
     monkeypatch.setattr(care, "_send", leave)
     await choose(house, "smart")
     await house.minutes(2)
     assert [entity for entity, _ in writes(house)] == [START]
-    assert "car" not in house.hub.bookings
+    if interruption == "departure":
+        assert "car" not in house.hub.bookings
+    else:
+        assert house.hub.cars["car"].timer.hands_off
 
 
 async def test_watch_only_never_writes(house: House, car: Charger) -> None:
@@ -168,3 +181,65 @@ async def test_a_car_without_a_timer_has_no_modes(house: House, car: Charger) ->
     assert writes(house) == []
     with pytest.raises(AssertionError):
         house.entity("select", "car_car_mode")
+
+
+async def test_timer_uses_first_contiguous_booking_only(
+    house: House, car: Charger
+) -> None:
+    car.soc = 70
+    await begin(house, "2026-06-10T18:00", plan=TOU, **TIMER)
+    hub = house.hub
+    vehicle = hub.cars["car"]
+    vehicle.mode = "smart"
+    here = dt_util.now()
+    start = here.replace(hour=20, minute=0, second=0, microsecond=0)
+    hub.slots = [
+        Slot(start + timedelta(hours=i), 1, 0, 0, rate, 0)
+        for i, rate in enumerate((0.1, 0.5, 0.1))
+    ]
+    hub.bookings["car"] = Booking("car", {0: 7.36, 2: 7.36}, 0, 0)
+    await hub.care._timer(here.timestamp(), here, vehicle, True)
+    assert writes(house) == [(START, "20:00:00"), (END, "21:00:00")]
+
+
+@pytest.mark.parametrize("failed", [START, END])
+async def test_timer_failed_pair_is_checked_before_retry(
+    house: House, car: Charger, monkeypatch: pytest.MonkeyPatch, failed: str
+) -> None:
+    car.soc = 70
+    await begin(house, "2026-06-10T18:00", plan=TOU, **TIMER)
+    care = house.hub.care
+    send = care._send
+    calls = []
+
+    async def refuse_once(*args: Any) -> bool:
+        calls.append(args[-1]["entity_id"])
+        if calls.count(failed) == 1 and calls[-1] == failed:
+            return False
+        return await send(*args)
+
+    monkeypatch.setattr(care, "_send", refuse_once)
+    await choose(house, "smart")
+    await house.minutes(1)
+    assert calls == ([START] if failed == START else [START, END, START])
+    assert all(house.hass.states.is_state(e, "22:00:00") for e in (START, END))
+    await house.minutes(3)
+    assert calls[-2:] == [START, END]
+    assert all(not house.hass.states.is_state(e, "22:00:00") for e in (START, END))
+
+
+async def test_manual_timer_edit_wins_after_reload(house: House, car: Charger) -> None:
+    car.soc = 70
+    await begin(house, "2026-06-10T18:00", "smart", plan=TOU, **TIMER)
+    await house.minutes(2)
+    assert writes(house)
+    await house.call("input_datetime.set_datetime", START, time="08:00:00")
+    house.calls.clear()
+    await house.minutes(1)
+    assert house.hub.cars["car"].timer.hands_off
+    assert house.entry
+    await house.hub.async_save()
+    await house.hass.config_entries.async_reload(house.entry.entry_id)
+    await house.minutes(35)
+    assert writes(house) == []
+    assert house.hass.states.is_state(START, "08:00:00")

@@ -100,12 +100,13 @@ def build_review(hub: HecsCoordinator) -> str | None:
 
 
 def _kwh(value: Any) -> float:
-    """An answer as energy: a real number, and not below zero."""
+    """Apply the task's numeric limits even when a provider skips validation."""
+    if isinstance(value, bool):
+        raise TypeError("Expected kWh")
     number = float(value)
-    if not isfinite(number):
-        msg = "the answer is not a number"
-        raise ValueError(msg)
-    return max(number, 0.0)
+    if not isfinite(number) or not 0 <= number <= 500:
+        raise ValueError("Outside the forecast range")
+    return number
 
 
 async def calendar_lines(hub: HecsCoordinator, entity_id: str) -> str:
@@ -190,6 +191,8 @@ class SecondOpinion:
         self.hub.config_entry.async_on_unload(self.hub.async_add_listener(self.check))
         self.hub.day_listeners.append(self.score)
         self.hub.day_listeners.append(self.look_back)
+        # Recover a pending comparison if HA was stopped at local midnight.
+        self.score()
 
     @callback
     def look_back(self) -> None:
@@ -242,7 +245,9 @@ class SecondOpinion:
         if self.hub.data.load_tomorrow is None:
             return
         self.asking = True
-        self.hub.hass.async_create_task(self.ask(tomorrow))
+        self.hub.config_entry.async_create_background_task(
+            self.hub.hass, self.ask(tomorrow), "hecs_second_opinion"
+        )
 
     async def ask(self, tomorrow: str) -> None:
         """Put the question to the AI Task entity."""
@@ -252,7 +257,17 @@ class SecondOpinion:
 
         hub = self.hub
         answer: dict[str, Any] = {}
+        # Freeze the baseline before either external service can yield. A late
+        # answer cannot count as an advance prediction of a day already begun.
+        own_load = hub.data.load_tomorrow
+        own_solar = hub.data.solar_tomorrow or 0.0
+
+        def timely() -> bool:
+            return (dt_util.now().date() + timedelta(days=1)).isoformat() == tomorrow
+
         try:
+            if own_load is None or not timely():
+                return
             question = build_question(hub)
             if hub.ai_calendar:
                 try:
@@ -260,6 +275,8 @@ class SecondOpinion:
                         question += await calendar_lines(hub, hub.ai_calendar)
                 except TimeoutError:
                     _LOGGER.debug("The calendar took too long and was left out")
+                if not timely():
+                    return
             result = await async_generate_data(
                 hub.hass,
                 task_name="HECS second opinion",
@@ -272,26 +289,50 @@ class SecondOpinion:
                 "load": _kwh(result.data["load_kwh"]),
                 "note": str(result.data["note"])[:250],
             }
-        except (HomeAssistantError, KeyError, TypeError, ValueError) as err:
-            _LOGGER.warning("The AI gave no usable second opinion: %s", err)
+        except (
+            HomeAssistantError,
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+            AttributeError,
+            TimeoutError,
+        ) as err:
+            _LOGGER.warning(
+                "The AI gave no usable second opinion (%s)", type(err).__name__
+            )
             answer = {"note": "No answer tonight"}
         finally:
             self.asking = False
+        if not timely():
+            return
         hub.ai = {
             "day": tomorrow,
-            "own_solar": hub.data.solar_tomorrow,
-            "own_load": hub.data.load_tomorrow,
+            "own_solar": own_solar,
+            "own_load": own_load,
             **answer,
         }
+        if own_load is not None and "load" in answer:
+            hub.ai_pending[tomorrow] = {
+                "own_solar": own_solar,
+                "own_load": own_load,
+                "solar": answer["solar"],
+                "load": answer["load"],
+            }
         hub.save_soon()
 
     @callback
     def score(self) -> None:
         """Compare yesterday's opinions with what really happened."""
-        hub, ai = self.hub, self.hub.ai
+        hub = self.hub
         yesterday = dt_util.now().date() - timedelta(days=1)
-        if ai.get("day") != yesterday.isoformat() or "load" not in ai:
+        day = yesterday.isoformat()
+        ai = hub.ai_pending.pop(day, None)
+        for stale in [key for key in hub.ai_pending if key < day]:
+            del hub.ai_pending[stale]
+        if ai is None:
             return
+        hub.save_soon()
         start: datetime = dt_util.start_of_local_day(yesterday)
         rows = [
             r
@@ -304,8 +345,8 @@ class SecondOpinion:
             return
         pv, used = sum(r.pv for r in rows), sum(r.base_load for r in rows)
         scale = max(pv + used, 1.0)
-        theirs = abs(ai.get("solar", 0) - pv) + abs(ai["load"] - used)
-        ours = abs((ai.get("own_solar") or 0) - pv) + abs(ai["own_load"] - used)
+        theirs = abs(ai["solar"] - pv) + abs(ai["load"] - used)
+        ours = abs(ai["own_solar"] - pv) + abs(ai["own_load"] - used)
         # A wild guess is scored as the worst there is. It is not left out.
         hub.ai_error.update(min(theirs / scale, hub.ai_error.high))
         hub.own_error.update(min(ours / scale, hub.own_error.high))

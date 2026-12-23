@@ -2,6 +2,59 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.8
+
+### Before peak prices
+
+- Optional peak protection checks for a repeat of a high-use evening. The plan
+  separates that allowance from energy already reserved for overnight use.
+- In the last cheap interval HECS prices a smaller top-up if a cloudy spell
+  could leave the battery short. Predicted solar above the request stays
+  separate from the inverter command.
+- Control stays off in Watch only. Check the location and plug signal for
+  each vehicle after upgrading. Conflicting charger device targets now
+  block automatic charging, including direct actions with a shared device ID.
+
+### Charging safeguards and household power
+
+- Cars now shows home and plug status and who started each charge. Automatic
+  modes respect manually started sessions. Check each car for shared controls,
+  stale readings and unsupported actions before enabling Control.
+- **Evening battery top-up** is a separate opt-in from the overnight rule.
+  Both previews stay separate from active permissions.
+- Charger current settings are verified before a start. HECS waits for a
+  confirmed stop before restoring the previous setting. Timers respect
+  manual edits and skip gaps between bookings.
+- Fixed loads need room for their full power. A metered pool counts powered
+  minutes. The household forecast checks its accuracy against the last
+  temperature reading before recommending early heating or cooling.
+- Check charger power after a metering fault. An interrupted HECS charge
+  needs a confirmed disconnection at home before another start. Fixed
+  charging actions require room for the full configured current.
+- Best time waits for a replacement schedule when an update interrupts
+  planning. Watch-only completion alerts recognise measured home charging.
+- Peak allowances follow available discharge capacity. A future battery
+  goal keeps its actual deadline. Export price changes refresh the plan.
+
+### Cars and home detection
+
+- **Existing users** should check each car's **Where the car is** and
+  **Plugged in** settings. Charging now requires a fresh vehicle location
+  and a separate plug indication. Unconfirmed vehicles are excluded from
+  home charging power. Remote commands stay blocked, including stops.
+- **Cars** has an optional **Top up before morning solar** switch for each
+  eligible vehicle. Its Watch-only preview stays separate from control.
+
+### Battery planning and forecast learning
+
+- Optional peak protection checks the cost of running short after peak as well
+  as during it. The Energy card shows when the planned charge may fall short.
+- A new evening AI forecast no longer replaces today's prediction before it
+  can be scored. Forecasts are matched by day and source. Existing scores
+  without source information start fresh.
+- Watch-only installations remain in Watch only. Peak protection and AI
+  voting remain optional.
+
 ## 2.1.7
 
 ### MAJOR GRAPHICS and Layout uplift

@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import CONF_PLUGGED, CONF_SOC
 from .coordinator import HecsConfigEntry, HecsCoordinator
 from .core.planner import CHARGE, EXPORT
 from .entity import HecsEntity
@@ -50,6 +51,9 @@ SWITCHES: tuple[HecsSwitch, ...] = (
     ),
 )
 
+EVENING_SOLAR = HecsSwitch(key="evening_solar", field="evening_solar")
+MORNING_SOLAR = HecsSwitch(key="morning_solar", field="morning_solar")
+
 
 async def async_setup_entry(
     _hass: HomeAssistant,
@@ -59,6 +63,21 @@ async def async_setup_entry(
     """Add the switches."""
     hub = entry.runtime_data
     async_add_entities(Switch(hub, d) for d in SWITCHES if d.when(hub))
+    if hub.has_battery:
+        for car in hub.cars.values():
+            preview = (
+                hub.watch_only and car.data.get(CONF_PLUGGED) and car.data.get(CONF_SOC)
+            )
+            if (car.controllable or preview) and (car.tracker or "").startswith(
+                ("device_tracker.", "binary_sensor.")
+            ):
+                async_add_entities(
+                    [
+                        Switch(hub, item, car.key, car.name)
+                        for item in (MORNING_SOLAR, EVENING_SOLAR)
+                    ],
+                    config_subentry_id=car.key,
+                )
 
 
 class Switch(HecsEntity, SwitchEntity):
@@ -74,6 +93,10 @@ class Switch(HecsEntity, SwitchEntity):
     @property
     def is_on(self) -> bool:
         """The setting."""
+        if self.entity_description is EVENING_SOLAR:
+            return self.part in self.hub.evening_solar
+        if self.entity_description is MORNING_SOLAR:
+            return self.part in self.hub.morning_solar
         return bool(getattr(self.hub, self.entity_description.field))
 
     async def async_turn_on(self, **_kwargs: Any) -> None:
@@ -92,7 +115,18 @@ class Switch(HecsEntity, SwitchEntity):
             )
         if self.entity_description.key == "control":
             self.hub.guard.manual_control()
-        setattr(self.hub, self.entity_description.field, value)
+        if self.entity_description in (MORNING_SOLAR, EVENING_SOLAR):
+            allowed = (
+                self.hub.evening_solar
+                if self.entity_description is EVENING_SOLAR
+                else self.hub.morning_solar
+            )
+            if value:
+                allowed.add(self.part)
+            else:
+                allowed.discard(self.part)
+        else:
+            setattr(self.hub, self.entity_description.field, value)
         self.async_write_ha_state()
         self.hub.save_soon()
         self.hub.replan()

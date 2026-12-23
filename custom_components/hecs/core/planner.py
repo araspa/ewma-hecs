@@ -14,8 +14,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from itertools import pairwise
+from math import ceil, isfinite
 from statistics import NormalDist
 
 from .battery import BatterySpec
@@ -55,6 +56,7 @@ class Slot:
     goal_soc: float = 0.0  # be at least this full when the slot ends; 0 is no goal
     peak_kw: float = 0.0  # grid use above this adds to a demand charge; 0 is none
     may_charge: bool | None = None  # buy for the battery here; None follows Limits
+    economic_goal_soc: float = 0.0  # peak protection only; never an owner's goal
 
 
 @dataclass(frozen=True)
@@ -230,8 +232,9 @@ def _price_step(
     if limits.storm_soc:
         short = spec.capacity * limits.storm_soc / 100 - after
         penalty += max(short, 0.0) * slot.hours * 2.0
-    if slot.goal_soc:
-        short = spec.capacity * min(slot.goal_soc, spec.max_soc) / 100 - after
+    goal = slot.goal_soc or slot.economic_goal_soc
+    if goal:
+        short = spec.capacity * min(goal, spec.max_soc) / 100 - after
         penalty += max(short, 0.0) * GOAL_COST
     if slot.peak_kw and limits.peak_cost and slot.hours:
         over = grid_in / slot.hours - slot.peak_kw
@@ -265,7 +268,7 @@ def _future_costs(
 ) -> list[list[float]]:
     """Cost-to-go after each slot, for every battery level."""
     size = spec.capacity / LEVELS
-    # Energy left at the end is worth what it would cost to buy it back cheaply.
+    # Value closing inventory by cheap imports it can displace after discharge.
     table = [[-keep * size * level for level in range(LEVELS + 1)]]
     for index in range(len(slots) - 1, 0, -1):
         after = table[-1]
@@ -291,6 +294,156 @@ def _future_costs(
     return table
 
 
+# First interval and its own cost-to-go for a single weather scenario.
+_FirstCase = tuple[float, Slot, list[float]]
+
+
+def _needs_protection(
+    slots: Sequence[Slot],
+    flex: Sequence[float],
+    energy: float,
+    spec: BatterySpec,
+    limits: Limits,
+    scenarios: Sequence[tuple[float, float, float]],
+) -> bool:
+    """Keep ordinary planning when the forecast already covers the peak goal."""
+    if (
+        not scenarios
+        or not any(s.economic_goal_soc for s in slots)
+        or not limits.allow_grid_charge
+        or limits.allow_export
+        or limits.storm_soc
+        or limits.peak_cost
+        or any(s.goal_soc for s in slots)
+        or not all(isfinite(v) and v >= 0 for case in scenarios for v in case)
+        or not any(weight for weight, _, _ in scenarios)
+    ):
+        return False
+    for index, (slot, extra) in enumerate(zip(slots, flex, strict=True)):
+        before = energy
+        energy = step(slot, extra, energy, SELF_USE, 0.0, spec, limits)[0]
+        if slot.economic_goal_soc:
+            goal = spec.capacity * min(slot.economic_goal_soc, spec.max_soc) / 100
+            if energy + 0.01 < goal:
+                return True
+            # In the last cheap interval a forecast refill has no recovery
+            # time. Price the same executable request under poorer weather.
+            if index or before >= goal:
+                return False
+            return any(
+                weight > 0
+                and step(
+                    replace(slot, pv=slot.pv * sun, load=slot.load * use),
+                    extra,
+                    before,
+                    SELF_USE,
+                    0.0,
+                    spec,
+                    limits,
+                )[0]
+                + 0.01
+                < goal
+                for weight, sun, use in scenarios
+            )
+    return False
+
+
+def _top_up_option(
+    slot: Slot, energy: float, spec: BatterySpec, limits: Limits
+) -> tuple[str, float] | None:
+    """Price a small final top-up alongside the coarse charger presets.
+
+    Use the same rate resolution as the command. The step simulation still
+    clips the request to load, generation, headroom, taper and capacity.
+    """
+    if (
+        not limits.allow_grid_charge
+        or slot.may_charge is False
+        or slot.goal_soc
+        or limits.storm_soc
+        or limits.peak_cost
+        or limits.allow_export
+        or not 0 < slot.economic_goal_soc <= spec.max_soc
+        or slot.hours <= 0
+    ):
+        return None
+    gap = spec.capacity * slot.economic_goal_soc / 100 - energy
+    room = spec.charge_room(energy, slot.hours)
+    if gap <= 0 or room <= 0:
+        return None
+    kw = max(0.2, ceil(100 * gap / spec.one_way / slot.hours - 1e-9) / 100)
+    fraction = kw * slot.hours / room
+    return (CHARGE, fraction) if 0 < fraction < 1 else None
+
+
+def _first_cost(
+    cases: Sequence[_FirstCase],
+    option: tuple[str, float],
+    energy: float,
+    charged: float,
+    flex: float,
+    spec: BatterySpec,
+    limits: Limits,
+    late: float,
+) -> float:
+    """Score one executable request before finding out which forecast was right."""
+    mode, fraction = option
+    if mode == CHARGE:
+        # The nominal plan may have clipped the requested power to available
+        # headroom. Each scenario gets that same rounded kW request.
+        hours = cases[0][1].hours
+        room = spec.charge_room(energy, hours)
+        fraction = min(1.0, round(charged / hours, 2) * hours / room) if room else 0.0
+    total = 0.0
+    for weight, first, continuation in cases:
+        cost, penalty, result = _price_step(
+            first, flex, energy, (mode, fraction), spec, limits, late
+        )
+        future = _interpolate(continuation, result[0], spec.capacity / LEVELS)
+        total += weight * (cost + penalty + future)
+    return total
+
+
+def _forecast_with_margin(
+    slots: Sequence[Slot],
+    flex: Sequence[float],
+    spec: BatterySpec,
+    sun: float,
+    use: float,
+    margin_kwh: float,
+) -> list[Slot]:
+    """Price the learned allowance once, where the battery can actually deliver it.
+
+    Putting all the extra demand into one busy interval can make it impossible
+    to cover even with a full battery. Share it across the first peak block in
+    proportion to remaining discharge capacity, including already booked loads.
+    Do this separately for each weather case. The meter forecast stays untouched.
+    """
+    day = [
+        replace(s, pv=s.pv * max(sun, 0.0), load=s.load * max(use, 0.0)) for s in slots
+    ]
+    if not isfinite(margin_kwh) or margin_kwh <= 0 or not day:
+        return day
+    first = max(range(len(day)), key=lambda i: day[i].buy)
+    # Only future costs can change today's purchase. The current interval
+    # is priced from its own forecast, even if the peak has already started.
+    room = {}
+    for i in range(max(first, 1), len(day)):
+        slot = day[i]
+        if slot.buy != day[first].buy:
+            break
+        demand = max(slot.load + flex[i] - slot.pv, 0.0)
+        spare = spec.max_discharge * slot.hours - demand
+        if spare > 0:
+            room[i] = spare
+    available = sum(room.values())
+    if available > 0:
+        share = min(margin_kwh / available, 1.0)
+        for i, spare in room.items():
+            day[i] = replace(day[i], load=day[i].load + share * spare)
+    return day
+
+
 def _average_costs(
     slots: Sequence[Slot],
     flex: Sequence[float],
@@ -299,22 +452,17 @@ def _average_costs(
     limits: Limits,
     keep: float,
     scenarios: Sequence[tuple[float, float, float]],
-    dearest: int,
     margin_kwh: float,
+    first_cases: list[_FirstCase] | None = None,
 ) -> list[list[float]]:
-    """Cost-to-go averaged over several possible days, by their weights."""
+    """Average continuation costs, optionally keeping each first-step row."""
     whole = sum(weight for weight, _, _ in scenarios) or 1.0
     average = [[0.0] * (LEVELS + 1) for _ in slots]
     for weight, sun, use in scenarios:
-        day = [
-            replace(
-                s,
-                pv=s.pv * max(sun, 0.0),
-                load=s.load * max(use, 0.0) + (margin_kwh if i == dearest else 0.0),
-            )
-            for i, s in enumerate(slots)
-        ]
+        day = _forecast_with_margin(slots, flex, spec, sun, use, margin_kwh)
         table = _future_costs(day, flex, late, spec, limits, keep)
+        if first_cases is not None:
+            first_cases.append((weight / whole, day[0], table[0]))
         for row, costs in zip(average, table, strict=True):
             for level, cost in enumerate(costs):
                 row[level] += cost * weight / whole
@@ -442,21 +590,26 @@ def _plan_once(
         return Plan()
     flexes = list(flex) if flex is not None else [0.0] * len(slots)
     late = _timing_costs(slots)
-    dearest = max(range(len(slots)), key=lambda i: (slots[i].buy, -i))
-    worse = [
-        replace(
-            s,
-            pv=s.pv * max(1 - sun_short, 0.0),
-            load=s.load * (1 + load_extra) + (margin_kwh if i == dearest else 0.0),
-        )
-        for i, s in enumerate(slots)
-    ]
     keep = max(min(s.buy for s in slots) * spec.one_way, 0.0)
+    energy = spec.capacity * clamp(soc, 0.0, 100.0) / 100
+    first_cases: list[_FirstCase] = []
     if scenarios:
+        protect = _needs_protection(slots, flexes, energy, spec, limits, scenarios)
         future = _average_costs(
-            slots, flexes, late, spec, limits, keep, scenarios, dearest, margin_kwh
+            slots,
+            flexes,
+            late,
+            spec,
+            limits,
+            keep,
+            scenarios,
+            margin_kwh,
+            first_cases if protect else None,
         )
     else:
+        worse = _forecast_with_margin(
+            slots, flexes, spec, 1 - sun_short, 1 + load_extra, margin_kwh
+        )
         future = _future_costs(worse, flexes, late, spec, limits, keep)
     size = spec.capacity / LEVELS
     # Staying put breaks near ties, but holding needs something worth saving for.
@@ -466,28 +619,54 @@ def _plan_once(
     sticky = (
         previous != HOLD
         or limits.storm_soc > 0
-        or any(s.goal_soc for s in slots)
+        or any(s.goal_soc or s.economic_goal_soc for s in slots)
         or best_later > slots[0].buy + HOLD_WORTH
     )
     plan = Plan()
-    energy = spec.capacity * clamp(soc, 0.0, 100.0) / 100
+    first_request = 0.0
     for index, slot in enumerate(slots):
         best_total = float("inf")
         best = None
-        for option in _options(limits, slot):
+        choices = _options(limits, slot)
+        extra = None
+        if index == 0 and first_cases:
+            extra = _top_up_option(slot, energy, spec, limits)
+            if extra is not None:
+                choices.append(extra)
+        for option in choices:
             money, penalty, result = _price_step(
                 slot, flexes[index], energy, option, spec, limits, late[index]
             )
             if option[0] == EXPORT and min(result[2], result[4]) < 0.01:
                 continue  # nothing left to sell
             sun = max(slot.pv - slot.load - flexes[index], 0.0)
+            request = result[3]
             if option[0] == CHARGE and result[3] - sun < 0.01:
-                continue  # the sun does this by itself, and never buys in a cloud
-            total = money + penalty + _interpolate(future[index], result[0], size)
+                room = spec.charge_room(energy, slot.hours)
+                if option != extra or sun >= room:
+                    continue
+                # Surplus can exceed the requested rate. Never ask the
+                # inverter for the extra solar energy if it turns cloudy.
+                request = min(request, room * option[1])
+            if index == 0 and first_cases:
+                total = _first_cost(
+                    first_cases,
+                    option,
+                    energy,
+                    request,
+                    flexes[index],
+                    spec,
+                    limits,
+                    late[index],
+                )
+            else:
+                total = money + penalty + _interpolate(future[index], result[0], size)
             if index == 0 and sticky and option[0] == previous:
                 total -= 0.005
             if best is None or total < best_total - 1e-9:
                 best_total, best = total, (option[0], money, result)
+                if index == 0 and slot.hours:
+                    first_request = round(request / slot.hours, 2)
         if best is None:  # there is always at least self-use
             break
         action, money, (energy, grid_in, grid_out, charged, discharged) = best
@@ -518,7 +697,7 @@ def _plan_once(
         )
     first = plan.slots[0]
     plan.action = first.action
-    plan.charge_kw = first.charge_kw if first.action == CHARGE else 0.0
+    plan.charge_kw = first_request if first.action == CHARGE else 0.0
     if first.action in (CHARGE, EXPORT):
         run = first
         for item in plan.slots:
@@ -526,6 +705,10 @@ def _plan_once(
                 break
             run = item
         plan.target_soc = run.soc
+        if first.action == CHARGE and plan.charge_kw < first.charge_kw:
+            # The forecast includes extra free solar. Only request the
+            # protected level, even on an inverter with a target register.
+            plan.target_soc = min(run.soc, slots[0].economic_goal_soc)
     plan.reason = explain(plan, limits, spec.min_soc)
     return plan
 
@@ -545,6 +728,8 @@ def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
     first = plan.slots[0]
     dearest = max(plan.slots, key=lambda s: s.buy)
     if first.action == CHARGE:
+        if plan.charge_kw < first.charge_kw and plan.target_soc:
+            return f"If solar falls short, top up to {plan.target_soc:.0f}% before peak prices"
         if limits.storm_soc and first.soc <= limits.storm_soc:
             return f"Filling to at least {limits.storm_soc:.0f}% for the storm reserve"
         if dearest.buy <= first.buy:
@@ -608,6 +793,8 @@ class Job:
     contiguous: bool = False
     solar_only: bool = False
     max_price: float | None = None
+    fixed: bool = False  # a switch cannot run at a fraction of its rated power
+    min_on_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -635,6 +822,64 @@ def slot_cost(slot: Slot, spare: float, kwh: float, lost: float = 0.0) -> float:
     return (sun - free) * slot.sell + (kwh - sun) * slot.buy
 
 
+def _fixed_runs(
+    job: Job,
+    allowed: Sequence[tuple[float, int, float]],
+    parts: Sequence[tuple[int, float, float]],
+) -> dict[int, float]:
+    """Choose the cheapest feasible blocks for equipment with an on/off switch.
+
+    Each part can carry the full rated power. A last part may finish early,
+    but never by reducing the wattage. Only an existing run can be extended
+    by less than the minimum or start part way through a split slot.
+    """
+    by_index = {index: (price, kwh) for price, index, kwh in allowed}
+    minimum = max(job.min_on_s, 0.0) * job.kw / 3600
+    booked: dict[int, float] = {}
+    need = job.kwh
+
+    def adjacent(index: int) -> bool:
+        if index == 0:
+            return False
+        _, previous, hours = parts[index - 1]
+        return abs(previous + hours * 3600 - parts[index][1]) < 0.01
+
+    while need > 1e-6:
+        best: dict[int, float] = {}
+        best_price = float("inf")
+        for start in by_index:
+            if start in booked:
+                continue
+            extends = start - 1 in booked and adjacent(start)
+            if not extends and start and parts[start - 1][0] == parts[start][0]:
+                continue
+            target = 0.0 if extends else minimum
+            if job.contiguous:
+                target = max(need, minimum)
+            if target > need + 1e-6:
+                continue
+            block: dict[int, float] = {}
+            energy = cost = 0.0
+            i = start
+            while i in by_index and i not in booked:
+                if i > start and not adjacent(i):
+                    break
+                price, possible = by_index[i]
+                block[i] = min(need - energy, possible)
+                energy += block[i]
+                cost += price * block[i]
+                if energy + 1e-6 >= target:
+                    if cost / energy < best_price - 1e-9:
+                        best, best_price = block, cost / energy
+                    break
+                i += 1
+        if not best:
+            break
+        booked.update(best)
+        need -= sum(best.values())
+    return booked
+
+
 def schedule(
     jobs: Sequence[Job],
     slots: Sequence[Slot],
@@ -642,46 +887,61 @@ def schedule(
     import_kw: float = 100.0,
     grid_in: Sequence[float] | None = None,
     lost: Sequence[float] | None = None,
+    *,
+    flexible_reserve: Sequence[float] | None = None,
 ) -> tuple[list[Booking], list[float]]:
     """Book jobs, in order, into the cheapest slots.
 
     spare is the kWh each slot would otherwise export, and lost is the part of it
     the export limit would throw away, which is free. Returns the bookings and the
-    total kWh they add to each slot.
+    total kWh they add to each slot. flexible_reserve is the equivalent kWh
+    above the planned average that earlier cars can draw when starting.
     """
     # Split at deadlines before sharing sun and grid headroom. Two jobs due
     # halfway through a slot must share only the first half's available energy.
-    deadlines = {job.latest for job in jobs if job.latest is not None}
-    parts: list[tuple[int, datetime, float]] = []
-    left, free, used = [], [], []
+    deadlines = {job.latest.timestamp() for job in jobs if job.latest is not None}
+    parts: list[tuple[int, float, float]] = []
+    left, free, used, pending = [], [], [], []
     for original, slot in enumerate(slots):
         if slot.hours <= 0:
             continue
-        end = slot.start + timedelta(hours=slot.hours)
-        cuts = sorted(t for t in deadlines if slot.start < t < end)
-        for start, until in pairwise([slot.start, *cuts, end]):
-            hours = (until - start).total_seconds() / 3600
+        begin = slot.start.timestamp()
+        end = begin + slot.hours * 3600
+        cuts = sorted(t for t in deadlines if begin < t < end)
+        for start, until in pairwise([begin, *cuts, end]):
+            hours = (until - start) / 3600
             share = hours / slot.hours
             parts.append((original, start, hours))
             left.append(spare[original] * share)
             free.append(lost[original] * share if lost is not None else 0.0)
             used.append(grid_in[original] * share if grid_in is not None else 0.0)
+            pending.append(
+                flexible_reserve[original] * share
+                if flexible_reserve is not None
+                else 0.0
+            )
     total = [0.0] * len(slots)
     bookings = []
     for job in jobs:
         allowed = []
         for index, (original, start, hours) in enumerate(parts):
             slot = slots[original]
-            if job.latest and start >= job.latest:
+            if job.latest and start >= job.latest.timestamp():
                 continue
-            if job.earliest and slot.start < job.earliest:
+            if job.earliest and slot.start.timestamp() < job.earliest.timestamp():
                 continue
             headroom = max(import_kw * hours - used[index], 0.0) + left[index]
+            if job.fixed:
+                # A car with little energy left may still start at full speed.
+                # Other adjustable jobs can share power, a switch cannot.
+                headroom = max(0.0, headroom - pending[index])
             kwh = min(job.kw * hours, headroom)
             if job.solar_only:
                 kwh = min(kwh, left[index])
                 if kwh < job.kw * hours * 0.5:
                     continue
+            if job.fixed and kwh + 1e-9 < job.kw * hours:
+                continue
             if kwh <= 0:
                 continue
             price = slot_cost(slot, left[index], kwh, free[index]) / kwh
@@ -690,7 +950,10 @@ def schedule(
             allowed.append((price, index, kwh))
         booked: dict[int, float] = {}
         need = job.kwh
-        if job.contiguous:
+        if job.fixed:
+            booked = _fixed_runs(job, allowed, parts)
+            need -= sum(booked.values())
+        elif job.contiguous:
             booked = _best_run(allowed, need)
             need -= sum(booked.values())
         else:
@@ -703,11 +966,18 @@ def schedule(
         combined: dict[int, float] = {}
         for index, kwh in booked.items():
             original = parts[index][0]
-            cost += slot_cost(slots[original], left[index], kwh, free[index])
-            sun = min(left[index], kwh)
+            # Charge only for actual runtime. Reserve the full instantaneous
+            # draw, so another switch cannot reuse it at the start of a slot.
+            draw = job.kw * parts[index][2] if job.fixed else kwh
+            if not job.fixed:
+                pending[index] += max(job.kw * parts[index][2] - kwh, 0.0)
+            cost += slot_cost(slots[original], left[index], draw, free[index]) * (
+                kwh / draw
+            )
+            sun = min(left[index], draw)
             left[index] -= sun
             free[index] = max(free[index] - sun, 0.0)
-            used[index] += kwh - sun
+            used[index] += draw - sun
             total[original] += kwh
             combined[original] = combined.get(original, 0.0) + kwh
         bookings.append(Booking(job.key, combined, cost, max(need, 0.0)))
@@ -762,7 +1032,22 @@ def schedule_ranked(
             g + max(t - a - b, 0.0)
             for g, t, a, b in zip(bought, took, sold, stored, strict=True)
         ]
-    late, more = schedule(rest, slots, left, import_kw, used, wasted)
+    # A short switch run can occupy the full available power at the start of
+    # the interval. The second group sees the battery plan's average kWh, so
+    # subtract any unrepresented draw before allowing simultaneous starts.
+    pending = [0.0] * len(slots)
+    for job, booking in zip(first, early, strict=True):
+        for i, kwh in booking.slots.items():
+            extra = max(job.kw * slots[i].hours - kwh, 0.0)
+            if not job.fixed:
+                pending[i] += extra
+                continue
+            used[i] += max(extra - left[i], 0.0)
+            left[i] = max(left[i] - extra, 0.0)
+            wasted[i] = max(wasted[i] - extra, 0.0)
+    late, more = schedule(
+        rest, slots, left, import_kw, used, wasted, flexible_reserve=pending
+    )
     return [*early, *late], [a + b for a, b in zip(took, more, strict=True)]
 
 

@@ -46,6 +46,10 @@ def parts() -> list[Any]:
     timer = {
         **CAR,
         "name": "Timer car",
+        "tracker": "device_tracker.timer_car",
+        "plugged": "binary_sensor.timer_car",
+        "soc": "sensor.timer_car_soc",
+        "power": "sensor.timer_car_power",
         "switch": "",
         "current": "",
         "timer_start": START,
@@ -67,6 +71,10 @@ async def test_watch_only_writes_nothing(hass: HomeAssistant, house: House) -> N
     house.freezer.move_to(at("2026-06-10T11:00"))
     charger.soc = 60
     house.soc, house.pv, house.load = 100, 8.0, 0.5
+    hass.states.async_set("device_tracker.timer_car", "home")
+    hass.states.async_set("binary_sensor.timer_car", "on")
+    hass.states.async_set("sensor.timer_car_soc", "60", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.timer_car_power", "0", {"unit_of_measurement": "W"})
     await house.start({"plan": TOU, "watch_only": True}, parts())
     await target(house, 92)
     await choose(house, "now")

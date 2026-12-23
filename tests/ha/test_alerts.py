@@ -224,6 +224,7 @@ async def test_car_messages(hass: HomeAssistant, house: House, phone: Phone) -> 
     """Forgotten to plug in, will not be ready, full."""
 
     def car(plug: str, soc: int, kw: float = 0.0) -> None:
+        hass.states.async_set("device_tracker.parked", "home")
         hass.states.async_set("sensor.test_plug", plug)
         hass.states.async_set("sensor.test_soc", str(soc))
         hass.states.async_set(
@@ -231,11 +232,12 @@ async def test_car_messages(hass: HomeAssistant, house: House, phone: Phone) -> 
         )
 
     hass.states.async_set("switch.test_charger", "off")
-    car("disconnected", 30)
     house.freezer.move_to(at("2026-06-10T19:20"))
+    car("disconnected", 30)
     data = {
         "name": "Test car",
         "plugged": "sensor.test_plug",
+        "tracker": "device_tracker.parked",
         "soc": "sensor.test_soc",
         "power": "sensor.test_car_power",
         "switch": "switch.test_charger",

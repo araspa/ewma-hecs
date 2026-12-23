@@ -332,12 +332,14 @@ async def test_plug_in_reminder_at_the_chosen_time(
     hass: HomeAssistant, house: House, phone: Mobile
 ) -> None:
     hass.states.async_set("switch.test_charger", "off")
+    house.freezer.move_to(at("2026-06-10T18:50"))
     hass.states.async_set("sensor.test_plug", "disconnected")
     hass.states.async_set("sensor.test_soc", "60")
     hass.states.async_set("sensor.test_car_power", "0", {"unit_of_measurement": "kW"})
-    house.freezer.move_to(at("2026-06-10T18:50"))
+    hass.states.async_set("device_tracker.parked", "home")
     await house.start(
-        chosen("cars", plug_at="19:00"), [part("car", "car", "Test car", CAR)]
+        chosen("cars", plug_at="19:00"),
+        [part("car", "car", "Test car", {**CAR, "tracker": "device_tracker.parked"})],
     )
     await house.call(
         "select.select_option", house.entity("select", "car_car_mode"), option="smart"

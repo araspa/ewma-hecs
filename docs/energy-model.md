@@ -96,6 +96,55 @@ buy or operate equipment. A goal can still cause extra buying if control is enab
    reserve and cap the percentage at the maximum state of charge. The planner
    decides how close to get. Check projected charge alongside the goal.
 
+### Learning from the hours after peak
+
+If the next cheap price is visible and tariffs line up with whole recorded hours,
+HECS considers extending the stored energy target. It prices each additional
+stored kWh once, at the hour the home could use it, after efficiency and wear.
+Unused stock is worth zero in this test. HECS compares that target with the
+peak-only target on up to 14 recently completed nights. Each test uses only the
+preceding 14 days to choose its target and needs at least seven usable samples.
+This can require up to 28 days of history. Missing hours and unusual days do not
+qualify. At least seven tests must qualify. The total advantage must stay positive
+even after removing the largest single win. The current forecast also caps the
+extra purchase. A mild night can therefore cancel it.
+
+### After a high-use evening
+
+With a visible return to cheap power, HECS compares yesterday's completed
+peak against the two-week rank, the sample median and today's forecast.
+Yesterday must reach the rank and exceed both the median and the forecast.
+The planner then considers a repeat of that demand through the end of the
+local evening. It stops at the first missing or flagged hour, at midnight, or
+when the price no longer pays for a purchase in the following stress test.
+
+Suppose the extra energy is used once in two comparable evenings and unused
+energy has no value. Carrying it pays only while
+`(later price − wear) × round-trip efficiency > 2 × cheap price`. This is
+a conservative price test for a possible repeat, not a measured probability.
+HECS uses the larger of the repeat requirement and the existing peak plus
+overnight requirement. Only the difference appears as `recent_peak_buffer_kwh`
+in the plan details. An isolated spike can still lead to unnecessary charging.
+The repeat allowance expires when a new day replaces yesterday.
+
+### Last cheap interval
+
+When normal solar use would miss the economic goal, the planner prices each
+eligible immediate action against the household and weather scenarios and their
+respective future costs. In the last cheap interval it also checks whether a
+poorer solar outcome could leave a shortfall even if the central forecast
+would fill the battery. It compares a request sized to the remaining gap with
+the ordinary charging presets. The same request is scored in each scenario.
+The forecast can show more charging from solar than the power requested
+from the inverter. This extra solar does not raise the requested power.
+The final stored energy in the planning table is valued at the cheapest
+import price times discharge efficiency, representing future imports displaced.
+For a comparison against an existing bill, the cost of replacing an energy
+shortfall can instead be estimated using the cheap price divided by charge
+efficiency. Show the raw purchases too so the adjustment is visible.
+Owner goals and site limits still take priority. This test estimates the value of
+a target. Actual battery operation, meter timing and forecasts can differ.
+
 The option is for stable time-of-use plans without a paid export window or demand
 charge. It skips live or dynamic plans, tariff events, conflicting goals, storm
 protection and owner overrides. A missing goal can be expected. It is possible for
@@ -142,6 +191,33 @@ distinguish total and sensible output and operating conditions. HECS uses a
 timing and price rule. It does not measure these coefficients from a thermostat
 mode or guarantee that this inequality holds. Keep the thermostat and manual
 comfort controls in charge. See [house physics](physics.md) for the actual gates.
+
+### Check whether acting early is worthwhile
+
+Before fitting each passive temperature observation, HECS compares the
+predicted end temperature with simply retaining the initial reading. It
+tracks the difference in absolute errors in degrees Celsius. Once 24
+comparisons exist, predictive preconditioning needs a positive average
+improvement as well as the usual minimum of 48 observations. A missing
+or old indoor reading cannot justify starting the system.
+
+With heat exchange coefficient *k* per hour, only exp(−k × hours) of an
+initial temperature difference remains after that delay. For optional
+preconditioning, the later price discounted by this fraction must still
+justify the earlier price. This is an optimistic screen assuming equal
+equipment efficiency. Actual performance depends on weather and equipment.
+A confirmed minimum run can raise the near-term forecast to the observed
+household draw. The forecast already contains ordinary heating and cooling.
+
+### Match scheduling to actual equipment
+
+A fixed-power switch needs its full rated power and a feasible minimum
+run. Recheck the site budget on each start, including power requested
+from other devices that the meters have yet to confirm. The battery
+planner distributes its uncertainty allowance across available discharge
+capacity in the peak window. An owner deadline beyond the plan stays
+outside the plan until it comes into view. Both import and export price
+changes trigger a new decision.
 
 ## What other projects teach us
 

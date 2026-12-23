@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from math import floor, isclose, isfinite
 from typing import Any
 
 import probatio as vol
@@ -61,6 +62,7 @@ from .const import (
     KIND_AC,
     KIND_OTHER,
     KIND_POOL,
+    SOURCE_STALE_S,
 )
 from .core.carcare import MARGIN, DepartLearner, SocCarry, TimerWriter
 from .core.ev import (
@@ -90,12 +92,84 @@ NOT_STARTING = "The car did not start charging when asked"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
+def _fresh(
+    hass: HomeAssistant, entity_id: str | None, since: datetime | None = None
+) -> bool:
+    """Check the report itself. An unchanged value may still be freshly reported."""
+    state = hass.states.get(entity_id) if entity_id else None
+    if state is None or state.attributes.get("restored"):
+        return False
+    age = readings.age(hass, [state.entity_id])
+    return (
+        age is not None
+        and 0 <= age <= SOURCE_STALE_S
+        and (since is None or state.last_reported >= since)
+    )
+
+
 def tracker_home(hass: HomeAssistant, tracker: str | None) -> bool | None:
-    """Read the current location, keeping an unavailable tracker unknown."""
-    value = readings.text(hass, tracker)
-    if not tracker or value is None:
+    """Require a recent vehicle report. A person or restored state is no proof."""
+    if not isinstance(tracker, str) or not tracker.startswith(
+        ("device_tracker.", "binary_sensor.")
+    ):
         return None
-    return value.lower() == ("on" if tracker.startswith("binary_sensor.") else "home")
+    if not _fresh(hass, tracker):
+        return None
+    value = readings.text(hass, tracker)
+    if value is None:
+        return None
+    if tracker.startswith("binary_sensor."):
+        return {"on": True, "off": False}.get(value.lower())
+    return value.lower() == "home"
+
+
+def _plugged(
+    hass: HomeAssistant, entity_id: str | None, since: datetime | None = None
+) -> bool | None:
+    """Unrecognised charger states do not confirm a plugged-in car."""
+    if not _fresh(hass, entity_id, since):
+        return None
+    value = readings.text(hass, entity_id)
+    if not value or readings.plugged(hass, entity_id) is not True:
+        return False if value else None
+    known = value.strip().lower().replace("-", "_").replace(" ", "_")
+    if known in readings.CHARGING or known in {
+        "on",
+        "connected",
+        "plugged",
+        "plugged_in",
+        "ev_connected",
+        "vehicle_connected",
+        "stopped",
+        "complete",
+        "charging_complete",
+        "suspended_ev",
+        "suspended_evse",
+        "suspendedev",
+        "suspendedevse",
+        "b",
+        "b1",
+        "b2",
+    }:
+        return True
+    return None
+
+
+def _sets_rate(actions: Any) -> bool:
+    """An action selecting a fixed mode cannot honour a smaller current."""
+    if not isinstance(actions, list):
+        return False
+    for step in actions:
+        data = step.get("data") if isinstance(step, Mapping) else None
+        if not isinstance(data, Mapping):
+            continue
+        for value in data.values():
+            if isinstance(value, str) and "".join(value.split()) in {
+                "{{amps}}",
+                "{{power_w}}",
+            }:
+                return True
+    return False
 
 
 async def run_actions(
@@ -105,14 +179,27 @@ async def run_actions(
     variables: dict[str, Any],
     context: Context | None,
     *,
-    tracker: str | None = None,
+    allowed: Callable[[], bool],
 ) -> None:
     """Run actions the owner chose in the settings."""
     steps = await async_validate_actions_config(hass, cv.SCRIPT_SCHEMA(sequence))
-    if tracker and tracker_home(hass, tracker) is not True:
-        return
-    script = Script(hass, steps, name, DOMAIN)
-    await script.async_run(variables, context)
+    # A nested sequence could keep writing after departure. Only direct,
+    # independently guarded service calls can safely target a vehicle.
+    for action in sequence:
+        service = action.get("action", action.get("service"))
+        if (
+            not isinstance(service, str)
+            or not service.replace("_", "").replace(".", "").isalnum()
+            or service.startswith(("script.", "automation."))
+        ):
+            raise HomeAssistantError(
+                "Use direct charger actions without delays or nested scripts"
+            )
+    for step in steps:
+        if not allowed():
+            return
+        script = Script(hass, [step], name, DOMAIN)
+        await script.async_run(variables, context)
 
 
 async def switch(
@@ -148,6 +235,10 @@ class Car:
     sent_at: float = float("-inf")
     sent_amps: int = 0
     stopping: int = 0
+    applied_amps: float | None = None
+    original_amps: float | None = None
+    plug_changed: datetime | None = None
+    reset_pending: bool = False
     problem: str | None = None
     before: str | None = None  # the mode to go back to after "charge now"
     pack: PackLearner = field(default_factory=PackLearner)
@@ -174,7 +265,8 @@ class Car:
                 min_amps=int(data.get(CONF_MIN_AMPS) or 6),
                 max_amps=int(data.get(CONF_MAX_AMPS) or 32),
                 battery_kwh=float(data.get(CONF_CAR_KWH) or 60),
-                adjustable=bool(data.get(CONF_CURRENT)) or bool(data.get(CONF_START)),
+                adjustable=bool(data.get(CONF_CURRENT))
+                or _sets_rate(data.get(CONF_START)),
             )
         )
 
@@ -231,14 +323,68 @@ class Car:
 
     @property
     def tracker(self) -> str | None:
-        """The owner's location entity, if configured."""
-        return self.data.get(CONF_TRACKER) or None
+        """A plug sensor follows the car to other chargers and proves no location."""
+        entity_id = self.data.get(CONF_TRACKER)
+        if not isinstance(entity_id, str) or entity_id == self.data.get(CONF_PLUGGED):
+            return None
+        return entity_id or None
 
     @property
     def location_ok(self) -> bool:
         """Check both the decision and the latest location before each write."""
-        return self.state.location_ok and (
-            not self.tracker or tracker_home(self.hass, self.tracker) is True
+        return self.state.location_ok and tracker_home(self.hass, self.tracker) is True
+
+    def _arrival(self) -> datetime | None:
+        tracker = self.tracker
+        state = self.hass.states.get(tracker) if tracker else None
+        return (
+            state.last_changed if state and tracker_home(self.hass, tracker) else None
+        )
+
+    def _level(self, since: datetime | None) -> float | None:
+        entity = self.data.get(CONF_SOC)
+        if not _fresh(self.hass, entity, since):
+            return None
+        level = readings.number(self.hass, entity)
+        return level if level is not None and 0 <= level <= 100 else None
+
+    def _power(self, since: datetime | None) -> float | None:
+        entity = self.data.get(CONF_POWER)
+        if not entity or not _fresh(self.hass, entity, since):
+            return None
+        power = readings.power(self.hass, [entity])
+        spec = self.control.spec
+        # Allow modest voltage variation. A public DC reading must never
+        # become plausible AC charging merely because the tracker moved first.
+        if power is None or not 0 <= power <= spec.kw(spec.max_amps) * 1.1:
+            return None
+        return power
+
+    def home_charge_power(self) -> float | None:
+        """Return only confirmed home metering, using the same limits as read()."""
+        if not self.location_ok:
+            return None
+        since = self._arrival()
+        power = self._power(since)
+        if power and (
+            self.state.plugged is not True
+            or _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is not True
+        ):
+            return None
+        return power
+
+    @property
+    def can_start(self) -> bool:
+        """Recheck every configured input before sending a start or current change."""
+        since = self._arrival()
+        return (
+            self.location_ok
+            and not self.control.power_fault
+            and self.state.plugged is True
+            and self.state.ready
+            and _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is True
+            and (not self.data.get(CONF_SOC) or self._level(since) is not None)
+            and (not self.data.get(CONF_POWER) or self._power(since) is not None)
         )
 
     @property
@@ -280,7 +426,9 @@ class Car:
         """Measure the car's battery and check its power against the house meters."""
         state = self.state
         # The car's own reading, not a carried one, or it would learn from itself.
-        self.pack.update(ts, self.raw_soc, state.kw, bool(state.charging))
+        self.pack.update(
+            ts, self.raw_soc, state.home_kw, bool(state.home_kw and state.charging)
+        )
         self.match.update(ts, house_kw, state.home_kw)
 
     def read(self, ts: float | None = None) -> CarState:
@@ -291,28 +439,41 @@ class Car:
         """
         hass, data, spec = self.hass, self.data, self.control.spec
         plug = data.get(CONF_PLUGGED)
-        kw = readings.power(hass, [data[CONF_POWER]] if data.get(CONF_POWER) else None)
+        home = tracker_home(hass, self.tracker)
+        since = self._arrival()
+        plugged = _plugged(hass, plug, since)
+        kw = self._power(since)
         switch_id = data.get(CONF_SWITCH) or ""
+        current = data.get(CONF_CURRENT)
+        amps = readings.number(hass, current)
+        charging: bool | None = None
         if kw is not None:
-            charging: bool | None = kw >= CHARGING_KW
-        else:
+            charging = kw >= CHARGING_KW
+        elif not data.get(CONF_POWER) and plugged is True:
             charging = readings.is_charging(hass, plug)
             if charging is None and switch_id.startswith(("switch.", "input_boolean.")):
                 charging = readings.on(hass, switch_id)
-        if kw is None:
-            amps = readings.number(hass, data.get(CONF_CURRENT)) or self.control.amps
-            kw = spec.kw(amps or spec.max_amps) if charging else 0.0
-        plugged = readings.plugged(hass, plug)
-        if charging:
-            plugged = True  # some cars report the plug late
-        home = tracker_home(hass, self.tracker)
-        soc = readings.number(hass, data.get(CONF_SOC))
-        self.raw_soc = soc = soc if soc is not None and 0 <= soc <= 100 else None
+            estimate = amps or self.control.amps or spec.max_amps
+            if 0 < estimate <= spec.max_amps:
+                kw = spec.kw(estimate) if charging else 0.0
+        self.raw_soc = soc = self._level(since)
+        ready = kw is not None and (not data.get(CONF_SOC) or soc is not None)
+        if kw is None or plugged is not True:
+            kw = 0.0
+            charging = False if plugged is False else None
+        connection = hass.states.get(plug) if plug else None
+        changed = connection.last_changed if connection else None
+        continuing = (
+            changed is not None
+            and changed == self.plug_changed
+            and (not current or (amps is not None and amps == self.applied_amps))
+        )
+        self.plug_changed = changed
         if ts is not None:
             # Only a charge adds to the level, never a car warming or cooling itself.
             told = readings.is_charging(hass, plug)
             filling = told if told is not None else kw > CARRY_KW
-            filling = charging is True and filling
+            filling = home is True and charging is True and filling
             soc = self.carry.update(
                 ts,
                 soc=self.guard.read(ts, soc),
@@ -328,6 +489,8 @@ class Car:
             target_soc=self.target_soc,
             home=home,
             tracked=bool(self.tracker),
+            ready=ready,
+            continuing=continuing,
             grid_soc=self.grid_soc,
         )
         return self.state
@@ -336,6 +499,12 @@ class Car:
         """A person wants this car charged right away."""
         if not self.location_ok:
             raise HomeAssistantError(f"Cannot confirm {self.name} is at home")
+        if self.control.power_fault:
+            raise HomeAssistantError("Check charger power and reconnect the car")
+        if not self.can_start:
+            raise HomeAssistantError(
+                f"Cannot confirm {self.name} is plugged in with fresh readings"
+            )
         if self.mode != NOW:
             self.before, self.mode = self.mode, NOW
 
@@ -344,8 +513,26 @@ class Car:
         if self.mode == NOW and self.before:
             self.mode, self.before = self.before, None
 
+    def _session(self) -> dict[str, float] | None:
+        """Identity and change times of the live charging controls on reload."""
+        since = self._arrival()
+        if (
+            since is None
+            or _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is not True
+        ):
+            return None
+        session: dict[str, float] = {}
+        for key in (CONF_TRACKER, CONF_PLUGGED, CONF_SWITCH, CONF_CURRENT):
+            if not (entity := self.data.get(key)):
+                continue
+            state = self.hass.states.get(entity)
+            if not state or state.attributes.get("restored"):
+                return None
+            session[f"{key}:{entity}"] = state.last_changed.timestamp()
+        return session
+
     def restore(self, data: Any) -> None:
-        """Pick up a charge HECS started before a restart."""
+        """Retain ownership only for an uninterrupted, unchanged home charge."""
         if not isinstance(data, dict):
             return
         self.pack.load(data.get("pack"))
@@ -355,15 +542,40 @@ class Car:
         self.limit.load(data.get("limit"))
         self.timer.load(data.get("timer"))
         self.sessions.load(data.get("sessions"))
-        if data.get("ours"):
+        self.control.power_fault = data.get("power_fault") is True
+        amps = data.get("amps")
+        applied = data.get("applied_amps")
+        current = self.data.get(CONF_CURRENT)
+        if (
+            data.get("ours") is True
+            and data.get("session")
+            and data["session"] == self._session()
+            and isinstance(amps, int)
+            and self.control.spec.min_amps <= amps <= self.control.spec.max_amps
+            and (
+                not current
+                or (
+                    isinstance(applied, int | float)
+                    and applied == readings.number(self.hass, current)
+                )
+            )
+        ):
             self.control.ours = self.control.seen_charging = True
-            self.control.amps = int(data.get("amps") or 0)
+            self.control.amps = self.sent_amps = amps
+            self.applied_amps = applied
+            original = data.get("original_amps")
+            if isinstance(original, int | float) and isfinite(original):
+                self.original_amps = original
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
         return {
             "ours": self.control.ours,
+            "power_fault": self.control.power_fault,
+            "session": self._session() if self.control.ours else None,
             "amps": self.control.amps,
+            "applied_amps": self.applied_amps,
+            "original_amps": self.original_amps,
             "pack": self.pack.dump(),
             "match": self.match.dump(),
             "carry": self.carry.dump(),
@@ -377,37 +589,105 @@ class Car:
 
     async def apply(self, ts: float, context: Context | None) -> None:
         """Carry out the last command, and try again if the car did not react."""
-        if not self.location_ok:
+        if not self._connected():
             self.tries = self.stopping = 0
+            self.reset_pending = False
+            if not self.control.ours:
+                self.original_amps = None
             self.problem = None
             return
         command = self.command
         charging = self.state.charging
         if command.on is None:
             self.tries = 0
-            if not charging:
+            if charging is False:
                 self.stopping = 0
-            elif self.stopping and ts - self.sent_at >= RESEND_S / 2:
+                if self.reset_pending and self._stop_confirmed():
+                    self.reset_pending = False
+                    await self._reset_current(context)
+            elif charging and self.stopping and ts - self.sent_at >= RESEND_S / 2:
                 self.stopping -= 1
                 await self._send(
                     ts, CarCommand(False, 0, "Stopping"), context, start=False
                 )
+            elif charging and self.reset_pending and not self.stopping:
+                self.problem = "Charger still drawing power after stop requests"
             return
         if command.on:
+            if not self.can_start:
+                self.tries = self.stopping = 0
+                if not charging:
+                    self.control.ours = False
+                return
             self.stopping = 0
-            same = charging and command.amps == self.sent_amps
+            self.reset_pending = False
+            current = self.data.get(CONF_CURRENT)
+            actual = readings.number(self.hass, current)
+            same = (
+                charging
+                and command.amps == self.sent_amps
+                and (
+                    not current or (actual is not None and actual == self.applied_amps)
+                )
+            )
             if same:
                 self.tries, self.problem = 0, None
                 return
-            if not charging and ts - self.sent_at < RESEND_S:
+            # A rejected current limit has not started the charger. Recheck
+            # it sooner than a sent start, without claiming a manual session.
+            retry_after = RESEND_S / 2 if self.sent_amps < 0 else RESEND_S
+            if not charging and ts - self.sent_at < retry_after:
+                if self.sent_amps <= 0:
+                    self.control.ours = False
                 return
             if not charging and self.tries >= MAX_TRIES:
+                self.control.ours = False
                 self.problem = NOT_STARTING
                 return
             await self._send(ts, command, context, start=not charging)
             return
         self.stopping = 2  # ask again if it carries on
         await self._send(ts, command, context, start=False)
+
+    def _connected(self) -> bool:
+        return (
+            self.location_ok
+            and self.state.plugged is True
+            and _plugged(self.hass, self.data.get(CONF_PLUGGED), self._arrival())
+            is True
+        )
+
+    def _stop_confirmed(self) -> bool:
+        """A command acknowledgement is not evidence that current has stopped."""
+        meter = self.data.get(CONF_POWER)
+        source = meter or self.data.get(CONF_SWITCH) or self.data.get(CONF_PLUGGED)
+        state = self.hass.states.get(source) if source else None
+        if (
+            not state
+            or state.last_reported.timestamp() <= self.sent_at
+            or not self.can_start
+        ):
+            return False
+        if meter:
+            return self.home_charge_power() == 0
+        return (
+            readings.on(self.hass, source) is False
+            or readings.is_charging(self.hass, source) is False
+        )
+
+    async def _reset_current(self, context: Context | None) -> None:
+        """Only restore our own setting after a verified stop."""
+        current = self.data.get(CONF_CURRENT)
+        original, self.original_amps = self.original_amps, None
+        if not current or self.applied_amps is None or original is None:
+            return
+        if readings.number(self.hass, current) != self.applied_amps:
+            return  # someone changed it
+        try:
+            await self._set_amps(original, context)
+            self.problem = None
+        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
+            self.problem = f"Could not reset the charger current: {err}"
 
     async def _send(
         self, ts: float, command: CarCommand, context: Context | None, *, start: bool
@@ -416,6 +696,9 @@ class Car:
         self.sent_at, self.sent_amps = ts, command.amps
         if start:
             self.tries += 1
+        if command.on and self.original_amps is None:
+            self.original_amps = readings.number(hass, data.get(CONF_CURRENT))
+        current_set = False
         variables = {
             "amps": command.amps,
             "power_w": round(self.control.spec.kw(command.amps) * 1000),
@@ -425,9 +708,20 @@ class Car:
             if command.on:
                 if start and self.tries > 1 and data.get(CONF_WAKE):
                     await switch(hass, data[CONF_WAKE], True, context)
+                    if not self.can_start:
+                        self.control.ours = False
+                        return
                 await self._set_amps(command.amps, context)
-                if not self.location_ok:
+                current_set = True
+                if not self.can_start:
+                    if start:
+                        self.control.ours = False
                     return
+                if self.applied_amps is not None and data.get(CONF_CURRENT):
+                    variables["amps"] = self.applied_amps
+                    variables["power_w"] = round(
+                        self.control.spec.kw(self.applied_amps) * 1000
+                    )
                 if data.get(CONF_START):
                     await run_actions(
                         hass,
@@ -435,11 +729,12 @@ class Car:
                         f"HECS start {self.name}",
                         variables,
                         context,
-                        tracker=self.tracker,
+                        allowed=lambda: self.can_start,
                     )
                 elif start and data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], True, context)
             else:
+                self.reset_pending = True
                 if data.get(CONF_STOP):
                     await run_actions(
                         hass,
@@ -447,28 +742,54 @@ class Car:
                         f"HECS stop {self.name}",
                         variables,
                         context,
-                        tracker=self.tracker,
+                        allowed=self._connected,
                     )
                 elif data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], False, context)
-                # A later charge started by hand should not crawl.
-                await self._set_amps(self.control.spec.max_amps, context)
+                # Leave the existing limit in place until the meter confirms zero.
         except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
+            if start:
+                self.control.ours = False
+                if not current_set:
+                    self.tries -= 1  # the charger has not been asked to start
+            elif command.on and self.control.ours and self._connected():
+                # A current reduction that cannot be applied must never turn
+                # into an increase, or leave an owned charge above its budget.
+                actual = readings.number(hass, data.get(CONF_CURRENT))
+                if actual is not None and actual > command.amps:
+                    self.control.ours = False
+                    self.stopping = 2
+                    await self._send(
+                        ts,
+                        CarCommand(False, 0, "Current limit unavailable"),
+                        context,
+                        start=False,
+                    )
             self.sent_amps = -1  # not what the car was told, so ask again
             self.problem = f"Could not reach the charger: {err}"
             _LOGGER.warning("%s: %s", self.name, self.problem)
 
-    async def _set_amps(self, amps: int, context: Context | None) -> None:
+    async def _set_amps(self, amps: float, context: Context | None) -> None:
         entity_id = self.data.get(CONF_CURRENT)
-        if not entity_id or not self.location_ok:
+        if not entity_id or not self.can_start:
             return
         state = self.hass.states.get(entity_id)
-        if state is None:
-            raise HomeAssistantError(f"{entity_id} does not exist")
-        low, high = state.attributes.get("min"), state.attributes.get("max")
-        value = float(amps)
-        if isinstance(low, int | float) and isinstance(high, int | float):
-            value = min(max(value, low), high)
+        if state is None or state.attributes.get("restored"):
+            raise HomeAssistantError("Charger current settings unavailable")
+        attrs, spec = state.attributes, self.control.spec
+        low = float(attrs.get("min", spec.min_amps))
+        high = float(attrs.get("max", spec.max_amps))
+        step = float(attrs.get("step", 1))
+        if not all(isfinite(v) for v in (low, high, step)) or step <= 0 or high < low:
+            raise HomeAssistantError("Invalid charger current settings")
+        # Snap down, never up. Even when the hardware minimum exceeds our
+        # configured minimum, the requested amps remain a hard upper bound.
+        limit = min(amps, high, spec.max_amps)
+        value = round(low + floor((limit - low) / step + 1e-9) * step, 6)
+        if not max(low, spec.min_amps) <= value <= limit:
+            raise HomeAssistantError(
+                "No supported charger current fits the available power"
+            )
         domain = entity_id.partition(".")[0]
         await self.hass.services.async_call(
             domain,
@@ -477,6 +798,12 @@ class Car:
             blocking=True,
             context=context,
         )
+        actual = readings.number(self.hass, entity_id)
+        if actual is None or not isclose(actual, value, abs_tol=1e-6):
+            raise HomeAssistantError(
+                "Waiting for the charger to confirm its current limit"
+            )
+        self.applied_amps = value
 
 
 @dataclass
@@ -499,6 +826,8 @@ class Load:
     problem: str | None = None
     boosted: Raised = field(default_factory=Raised)
     pool: PoolNeed = field(default_factory=PoolNeed)
+    powered: bool | None = None
+    short_kwh: float = 0.0
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -579,12 +908,28 @@ class Load:
         """Read whether it is on and what it uses."""
         meter = self.data.get(CONF_POWER)
         kw = readings.power(self.hass, [meter]) if meter else None
+        if meter:
+            age = readings.age(self.hass, [meter])
+            state = self.hass.states.get(meter)
+            if (
+                state is None
+                or state.attributes.get("restored")
+                or age is None
+                or not 0 <= age <= SOURCE_STALE_S
+            ):
+                kw = None
         if self.controllable:
             self.is_on = readings.on(self.hass, self.data[CONF_ENTITY])
         else:
             # Only a meter: it is on when it draws a real share of its usual power.
             running = max(0.05, 0.1 * self.control.spec.kw)
             self.is_on = None if kw is None else kw >= running
+        self.powered = self.is_on
+        if self.kind == KIND_POOL and meter and self.is_on:
+            # Switch state proves ownership. Only the meter confirms motor work.
+            self.powered = (
+                None if kw is None else kw >= max(0.05, 0.1 * self.control.spec.kw)
+            )
         if kw is None:
             kw = self.control.spec.kw if self.is_on else 0.0
         self.kw = max(kw, 0.0)

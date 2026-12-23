@@ -288,25 +288,35 @@ class Foresight:
         return replace(limits, peak_cost=tracker.spec.rate * days)
 
     def goals(self, now: float) -> list[tuple[datetime, float]]:
-        """Every goal from now to the end of the planning horizon."""
+        """Upcoming requests, including those beyond the current plan."""
         found: list[tuple[datetime, float]] = []
         here = dt_util.as_local(dt_util.utc_from_timestamp(now))
         if self.goal > 0:
             for ahead in range(3):
                 day = here.date() + timedelta(days=ahead)
                 at = datetime.combine(day, self.goal_by, here.tzinfo)
-                if at > here:
+                if at.timestamp() > now:
                     found.append((at, self.goal))
-        if self.once is not None and self.once[1] > here:
+        if self.once is not None and self.once[1].timestamp() > now:
             found.append((dt_util.as_local(self.once[1]), self.once[0]))
-        return sorted(found)
+        return sorted(found, key=lambda item: item[0].timestamp())
 
     @staticmethod
     def goal_slot(slots: Sequence[Slot], at: datetime) -> int | None:
-        """The slot that ends at the goal time, or the last one that ends before it."""
+        """Find the last complete slot before an in-plan deadline.
+
+        Slot lengths measure elapsed time. Local clock arithmetic can map the
+        two occurrences of an autumn clock time to the same interval.
+        """
+        if not slots:
+            return None
+        due = at.timestamp()
+        last = slots[-1]
+        if due > last.start.timestamp() + last.hours * 3600 + 1:
+            return None
         index = None
         for i, slot in enumerate(slots):
-            if slot.start + timedelta(hours=slot.hours) > at + timedelta(seconds=1):
+            if slot.start.timestamp() + slot.hours * 3600 > due + 1:
                 break
             index = i
         return index
@@ -402,7 +412,15 @@ class Foresight:
         if not self.load_pauses(load, mode):
             self.held.discard(load.key)
             return
-        if load.command.on or (load.is_on and load.control.ours):
+        if load.command.on and load.is_on is False:
+            # decide() tentatively claimed the switch, but no start was
+            # dispatched. A subsequent manual start belongs to the owner.
+            load.control.ours = False
+            load.control.awaiting_on = None
+            load.control.switched_at = float("-inf")
+            load.command = loads.LoadCommand(None, PAUSED)
+            self.held.add(load.key)
+        elif load.is_on and load.control.ours:
             load.command = load.control.stop(now, load.is_on, PAUSED)
             self.held.add(load.key)
         elif load.key in self.held:
@@ -482,7 +500,11 @@ class Foresight:
         planned = None
         if index is not None and index < len(plan.slots):
             planned = plan.slots[index].soc
-        elif slots and index is None and at < slots[0].start + timedelta(hours=1):
+        elif (
+            slots
+            and index is None
+            and at.timestamp() < slots[0].start.timestamp() + slots[0].hours * 3600
+        ):
             planned = hub.data.meters.soc
         if planned is None:
             text = f"Not planned yet: {level:.0f}% by {by}"

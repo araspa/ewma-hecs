@@ -1085,7 +1085,7 @@
         },
         "charger": {
           "title": "How to charge",
-          "description": "Check the suggested sensors and charger limits. Choose a plug sensor or a power meter. To start and stop charging, add a switch or both actions.",
+          "description": "Check the suggested sensors and charger limits. Control requires a separate home signal and plug status for this car. To start and stop charging, add a switch or both actions.",
           "data": {
             "name": "Name",
             "car_kwh": "Battery size of the car",
@@ -1100,10 +1100,10 @@
             "car_kwh": "Roughly is fine. HECS measures what it can.",
             "plugged": "A sensor that says whether the cable is in, or the charger's status.",
             "switch": "Starts and stops charging. Leave empty if you use actions below.",
-            "current": "Lets HECS follow the sun up and down.",
+            "current": "HECS checks the reported current setting before starting. Choose a control specific to this charger.",
             "power": "Use the charger's live power sensor in W or kW.",
             "soc": "Optional. Without it, HECS cannot stop at a target or plan for a time.",
-            "tracker": "Choose a tracker if the car can be plugged in away from home."
+            "tracker": "Required for charging and home energy accounting. Select a vehicle tracker or a sensor that is on only when this car is home. A phone or a plug reading cannot confirm this."
           },
           "sections": {
             "electrical": {
@@ -1132,8 +1132,8 @@
                 "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it.",
                 "grid_soc": "Stop buying power for this car at this level. Spare solar can still take it to the target.",
                 "sun_share": "At 100%, solar must cover the minimum charging rate. At 50%, the grid can supply the other half.",
-                "learn_ready": "Off unless you turn it on. HECS learns when the car leaves on each day of the week and has it charged 15 minutes before. Until it knows a day, it uses Ready by.",
-                "limit_entity": "If the car stops itself at its own limit, HECS can raise that limit to your target while the car is plugged in at home, and puts your value back when it is unplugged or leaves."
+                "learn_ready": "Off unless you turn it on. HECS learns when the car leaves on each day of the week and aims to finish 15 minutes earlier. Until it knows a day, it uses Ready by.",
+                "limit_entity": "HECS can raise the limit while the car is plugged in at home. It can restore the previous value only when the car is confirmed home and the limit is unchanged."
               }
             },
             "driver": {
@@ -1149,8 +1149,8 @@
                 "wake": "Optional. Pressed when a sleeping car has to start.",
                 "start_actions": "Only if there is no switch.",
                 "stop_actions": "Only if there is no switch.",
-                "timer_start": "For a car that cannot be started and stopped from Home Assistant. HECS writes the cheap time it has booked into the car's own timer.",
-                "timer_end": "Choose both or neither. HECS only writes while the car is plugged in and not charging."
+                "timer_start": "For cars with their own timer, Smart mode writes the first continuous booking. Editing the timer yourself pauses scheduling.",
+                "timer_end": "Choose both fields or neither. HECS only writes while the car is confirmed home, plugged in and idle."
               }
             }
           }
@@ -1161,6 +1161,9 @@
         "min_above_max": "Reduce the lowest current or increase the highest within the charger's limits.",
         "both_actions": "Choose both start and stop actions, or clear both.",
         "plug_needed": "Choose a plug sensor or a charging power sensor.",
+        "vehicle_location": "Choose a vehicle tracker or a separate at-home sensor for this car. The cable sensor cannot tell where the car is.",
+        "vehicle_mapping": "Use a separate entity for each vehicle and setting. Check the other cars and both timer fields.",
+        "vehicle_plug": "Choose a plug sensor or charger status. Charging power alone cannot confirm the cable.",
         "both_timers": "Choose both timer values, or clear both."
       },
       "abort": {
@@ -1757,6 +1760,9 @@
             "name": "Size on the label"
           }
         }
+      },
+      "home_charge_power": {
+        "name": "Home charging power"
       },
       "car_status": {
         "name": "Status",
@@ -2455,6 +2461,12 @@
       "grid_charging": {
         "name": "Charge from the grid"
       },
+      "evening_solar": {
+        "name": "Evening battery top-up"
+      },
+      "morning_solar": {
+        "name": "Top up before morning solar"
+      },
       "protect_peak": {
         "name": "Protect against peak prices"
       }
@@ -2537,7 +2549,7 @@
     },
     "charge_car": {
       "name": "Charge a car",
-      "description": "Charges a car now, whatever the price. Needs HECS control to be on and the car to be plugged in.",
+      "description": "Requests charging regardless of price. Requires control to be on and fresh confirmation that this car is at home and plugged in. Charger and site limits still apply.",
       "fields": {
         "device_id": {
           "name": "Car",

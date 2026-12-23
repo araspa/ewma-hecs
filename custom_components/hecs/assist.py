@@ -242,7 +242,7 @@ def cars(hub: HecsCoordinator) -> dict[str, Any]:
                 "ready_by": f"{car.ready_by:%H:%M}",
                 "plugged_in": car.state.plugged,
                 "at_home": car.state.home,
-                "charging_kw": round(car.state.kw, 1),
+                "charging_kw": round(car.state.home_kw, 1) if car.location_ok else None,
                 "reason": car.command.reason,
                 "problem": car.problem,
             }

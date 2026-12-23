@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import KIND_AC
+from .const import CONF_POWER, KIND_AC, KIND_POOL
 from .coordinator import Data, HecsConfigEntry, HecsCoordinator, local
 from .core.flows import Flows
 from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
@@ -157,6 +157,13 @@ def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
                 "percentile": round(target.percentile * 100, 1),
                 "history_kwh": round(target.risk_kwh, 2),
                 "forecast_kwh": round(target.forecast_kwh, 2),
+                "extra_overnight_kwh": round(target.overnight.extra_kwh, 2),
+                "recent_peak_buffer_kwh": round(target.recent_kwh, 2),
+                "overnight_test_days": target.overnight.tested,
+                "overnight_test_value": round(target.overnight.gain, 4),
+                "overnight_until": target.overnight.until.isoformat(timespec="minutes")
+                if target.overnight.until
+                else None,
                 "projected_soc": round(data.plan.slots[target.slot].soc, 1),
             }
             if (target := data.peak_target) is not None
@@ -710,6 +717,11 @@ SENSORS: tuple[HecsSensor, ...] = (
         suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
         value=lambda h, _d: h.thermal.time_constant if h.thermal.ready else None,
+        attrs=lambda h, _d: {
+            "passive_checks": h.thermal.skill.n,
+            "improvement_over_last_reading_c": h.thermal.skill.value,
+            "forecast_ready": h.thermal.ready,
+        },
         when=_indoor,
     ),
     HecsSensor(
@@ -818,6 +830,11 @@ SENSORS: tuple[HecsSensor, ...] = (
         when=_battery,
     ),
 )
+
+
+def _home_charge_power(car: Car) -> float | None:
+    """Only report metered power at this house, never guessed amps or a public charger."""
+    return car.home_charge_power()
 
 
 def _charge_kwh(car: Car) -> float | None:
@@ -1004,10 +1021,35 @@ X2_SENSORS: tuple[HecsSensor, ...] = (
 
 CAR_SENSORS: tuple[PartSensor, ...] = (
     PartSensor(
+        key="home_charge_power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=2,
+        value=_home_charge_power,
+        when=lambda c: bool(c.data.get(CONF_POWER)),
+    ),
+    PartSensor(
         key="car_status",
         value=lambda c: c.command.reason[:255],
         attrs=lambda c: {
             "amps": c.command.amps if c.command.on else 0,
+            "home_confirmed": c.location_ok,
+            "vehicle_location": "home"
+            if c.location_ok
+            else ("away" if c.state.home is False else "unknown"),
+            "plugged": c.state.plugged,
+            "readings_valid": c.state.ready,
+            "session": (
+                "unconfirmed"
+                if not c.location_ok or not c.state.ready
+                else "managed"
+                if c.control.ours
+                else "external"
+                if c.state.charging
+                else "idle"
+            ),
+            "unplanned_kwh": round(c.short_kwh, 2),
             "battery_kwh": round(c.pack_kwh, 1),
             "battery_measured": c.pack.estimate(0.0)[1],
             "house_meters_see": (
@@ -1037,14 +1079,30 @@ LOAD_SENSORS: tuple[PartSensor, ...] = (
     PartSensor(
         key="load_status",
         value=lambda x: x.command.reason[:255],
-        attrs=lambda x: (
-            {
-                "water_temperature": x.pool.water,
-                "run_time_today_min": round(x.control.spec.daily_minutes),
-            }
-            if x.water_probe
-            else {}
-        ),
+        attrs=lambda x: {
+            "unplanned_kwh": round(x.short_kwh, 2),
+            "minutes_remaining": round(
+                max(0.0, x.control.spec.daily_minutes - x.control.minutes_today), 1
+            ),
+            **(
+                {
+                    "runtime_source": "meter" if x.data.get(CONF_POWER) else "switch",
+                    "pump_power_confirmed": x.powered
+                    if x.data.get(CONF_POWER)
+                    else None,
+                }
+                if x.kind == KIND_POOL
+                else {}
+            ),
+            **(
+                {
+                    "water_temperature": x.pool.water,
+                    "run_time_today_min": round(x.control.spec.daily_minutes),
+                }
+                if x.water_probe
+                else {}
+            ),
+        },
     ),
     PartSensor(
         key="minutes_today",

@@ -17,6 +17,7 @@ def watched(**data: str) -> dict[str, object]:
     return {
         "name": "Test car",
         "plugged": PLUG,
+        "tracker": "device_tracker.parked",
         "power": POWER,
         "soc": LEVEL,
         "car_kwh": 20,
@@ -31,6 +32,7 @@ async def start(house: House, plug: str, kw: float, level: str = "50") -> None:
 
     def report(seconds: float = 0.0) -> None:
         old(seconds)
+        hass.states.async_set("device_tracker.parked", "home")
         hass.states.async_set(PLUG, plug)
         hass.states.async_set(POWER, str(kw * 1000), {"unit_of_measurement": "W"})
         hass.states.async_set(LEVEL, level, {"unit_of_measurement": "%"})

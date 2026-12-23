@@ -525,7 +525,16 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       let note = percent(state("soc")) || temp(state("temperature"));
       let reason = "";
       if (d.kind === "car") {
-        if (d.tracker && !valid(location)) reason = "Location unknown";
+        const position = state("tracker");
+        const reported = Date.parse(position?.last_reported);
+        const age = Date.now() - reported;
+        if (
+          !d.tracker ||
+          !/^(binary_sensor|device_tracker)\./.test(d.tracker) ||
+          !valid(location) ||
+          position?.attributes?.restored ||
+          (Number.isFinite(age) && (age < 0 || age > 900000))
+        ) reason = "Location unknown";
         else if (
           (d.tracker &&
             String(location).trim().toLowerCase() !==
@@ -533,6 +542,8 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           String(raw("status")).trim().toLowerCase() === "away"
         )
           reason = "Away";
+        else if (state("status")?.attributes?.home_confirmed === false)
+          reason = "Location unknown";
         else if (d.plugged && !valid(plug)) reason = "Plug unknown";
         else if (
           disconnected.has(

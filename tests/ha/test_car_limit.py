@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from .common import House
-from .test_cars import TRACKER, Charger, begin, choose
+from .test_cars import AMPS, TRACKER, Charger, begin, choose
 
 LIMIT = "input_number.test_limit"
 
@@ -272,3 +272,29 @@ async def test_put_back_when_the_limit_is_taken_out_of_the_settings(
     assert writes(house) == [95.0, 80.0]
     await house.minutes(10)
     assert writes(house) == [95.0, 80.0]  # once, then forgotten
+
+
+async def test_reassigned_or_unproven_limit_is_never_restored(
+    hass: HomeAssistant, house: House, car: LimitCharger
+) -> None:
+    await begin(house, "2026-06-10T20:00", limit_entity=LIMIT)
+    hass.states.async_set("device_tracker.former", "home")
+    care = house.hub.care
+    for record in (
+        [LIMIT, 60, "device_tracker.former", 80],
+        [AMPS, 16, "device_tracker.former", 32],
+        [LIMIT, 60, "device_tracker.former", None],
+    ):
+        care.adopt_orphans({"limit_orphans": [record]}, house.hub.cars)
+        assert not care.orphans
+    vehicle = house.hub.cars["car"]
+    saved = {
+        "tracker": "device_tracker.former",
+        "limit_entity": LIMIT,
+        "limit": {"saved": 60, "written": 80},
+    }
+    vehicle.restore(saved)
+    care.adopt_orphans({"cars": {"car": saved}}, house.hub.cars)
+    assert not vehicle.limit.held
+    assert not care.orphans
+    assert writes(house) == []
