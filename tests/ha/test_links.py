@@ -327,6 +327,31 @@ async def test_control_and_hand_back(
     assert inverter.sent[-1][0] == "self_use"
 
 
+async def test_a_direct_inverter_that_refuses_an_order(
+    house: House, inverter: Pretend
+) -> None:
+    """An order that fails on the link is reported in plain words and tried again."""
+    inverter.reading = Reading(pv=0.0, grid=0.5, battery=0.0, soc=15.0, load=0.5)
+    inverter.refuse = LinkError("no answer")
+    house.load = 2.0
+    await house.start(direct(inverter="direct"))
+    await house.control()
+    await house.call("button.press", house.entity("button", "charge_battery"))
+    await house.tick(3)
+    # A link error is a refused order. Anything else would be logged as an error,
+    # and the suite fails on every error in the log.
+    assert house.hub.battery.problem == "no answer"
+    assert inverter.sent == []
+    inverter.refuse = None
+    await house.minutes(1)  # a refused order goes again after a minute
+    assert [order[0] for order in inverter.sent] == ["charge"]
+    inverter.reading = Reading(pv=0.0, grid=3.5, battery=3.0, soc=15.0, load=0.5)
+    await house.minutes(3)
+    # The battery is now seen to charge, so nothing is sent again.
+    assert [order[0] for order in inverter.sent] == ["charge"]
+    assert house.hub.battery.problem is None
+
+
 @pytest.mark.parametrize("watch_only", [False, True])
 async def test_no_order_goes_to_the_inverter_without_control(
     house: House, inverter: Pretend, watch_only: bool
