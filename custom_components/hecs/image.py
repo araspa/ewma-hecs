@@ -27,7 +27,7 @@ async def async_setup_entry(
 
 
 class PlanImage(HecsEntity, ImageEntity):
-    """The next day and a half."""
+    """The plan ahead, 36 or 48 hours."""
 
     _attr_content_type = "image/svg+xml"
 
