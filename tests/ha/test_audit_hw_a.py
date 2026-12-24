@@ -264,3 +264,27 @@ async def test_hardware_08_one_battery_needs_no_size() -> None:
     reading = await pair.async_read()
     assert reading is not None
     assert reading.soc == 60.0
+
+
+# ------------------------------------------------------------- hardware-13
+
+
+async def test_hardware_13_only_networks_that_can_be_searched_are_offered(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card without an address of its own must not stop the search of the home."""
+
+    async def cards(_: HomeAssistant) -> list[dict[str, Any]]:
+        return [
+            {"enabled": True, "ipv4": [{"address": address, "network_prefix": bits}]}
+            for address, bits in (
+                ("192.168.1.5", 24),  # privacy: ok
+                ("169.254.7.7", 16),  # privacy: ok
+                ("198.18.0.1", 15),  # privacy: ok
+            )
+        ]
+
+    monkeypatch.setattr(links.network, "async_get_adapters", cards)
+    offered = await home_networks(hass)
+    assert offered == [IPv4Network("192.168.1.0/24")]  # privacy: ok
+    assert len(finder._hosts(offered)) == 254

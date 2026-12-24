@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from .const import CONF_CAPACITY, CONF_LINKS
 from .core.planner import SELF_USE
 from .link import Found, Link, LinkConfig, LinkError, Reading, open_link
+from .link.finder import HOME_NETWORKS
 
 _LOGGER = logging.getLogger(__name__)
 READ_WITHIN_S = 12
@@ -34,7 +35,11 @@ async def home_networks(hass: HomeAssistant) -> list[IPv4Network]:
         for ip in adapter["ipv4"]:
             bits = max(ip["network_prefix"], SMALLEST_SCAN)
             net = ip_interface(f"{ip['address']}/{bits}").network
-            if isinstance(net, IPv4Network) and net.is_private and not net.is_loopback:
+            if (
+                isinstance(net, IPv4Network)
+                and not net.is_loopback
+                and any(net.subnet_of(home) for home in HOME_NETWORKS)
+            ):
                 nets.add(net)
     return sorted(nets)
 
