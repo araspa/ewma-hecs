@@ -129,3 +129,38 @@ def test_tests_01_control_a_load_hecs_never_started_may_start() -> None:
     again = _restarted(controller)
     # 120 s of steady sun first.
     assert _orders(again, False, 7200, 7500) == [(7320, True)]
+
+
+# --------------------------------------------------------------------- lead-11
+
+
+def test_lead_11_the_shortest_rest_counts_from_a_stop_by_hand() -> None:
+    """A pump rests as long after a stop by hand as after a stop by HECS."""
+    controller = LoadController(PUMP)
+    assert _orders(controller, True, 0, 600) == []  # a person started it
+    # Off since 600 s, so with 1800 s of rest it may start again at 2400 s.
+    assert _orders(controller, False, 600, 3000) == [(2400, True)]
+
+
+def test_lead_11_the_shortest_rest_also_holds_in_cheap_hours() -> None:
+    """Cheap power does not shorten the rest after a stop by hand."""
+    controller = LoadController(PUMP)
+    more = {"mode": loads.CHEAP, "cheap": True}
+    assert _orders(controller, True, 0, 600, **more) == []
+    assert _orders(controller, False, 600, 3000, **more) == [(2400, True)]
+
+
+def test_lead_11_control_the_shortest_rest_after_a_stop_by_hecs() -> None:
+    """After its own stop HECS keeps the rest, counted from the order."""
+    controller = _running_for_hecs()
+    controller.observe(1200, True)
+    assert controller.decide(loads.OFF, 1200, True, SUN).on is False
+    controller.observe(1290, False)  # the switch took 90 s to say so
+    # Ordered off at 1200 s, so with 1800 s of rest it may start at 3000 s.
+    assert _orders(controller, False, 1320, 3300) == [(3000, True)]
+
+
+def test_lead_11_control_a_load_that_was_never_seen_on_does_not_wait() -> None:
+    """Without a stop there is no rest to wait for."""
+    controller = LoadController(PUMP)
+    assert _orders(controller, False, 0, 300) == [(120, True)]

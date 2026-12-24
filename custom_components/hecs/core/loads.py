@@ -100,6 +100,8 @@ class LoadController:
         ):
             self.minutes_today += (ts - self.last_ts) / 60
         if self.last_on and not is_on:
+            if not self._asked_off:  # somebody else's stop needs its rest too
+                self.switched_at = ts
             if self.ours and not self._asked_off:
                 self.hands_off, self.run_until = True, None
             self.ours = self._asked_off = False
