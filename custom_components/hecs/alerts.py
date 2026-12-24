@@ -49,6 +49,7 @@ from .const import (
 )
 from .core import ev
 from .core.planner import CHARGE
+from .core.savings import rows_since
 from .core.tariff import parse_time
 from .devices import NOT_STARTING
 from .foresight import Foresight  # v2 X2
@@ -492,7 +493,15 @@ class Alerts:
         """The evening report: how today went, with the day's energy."""
         text = self.night(data)
         start = dt_util.start_of_local_day().timestamp()
-        rows = self.hub.ledger.between(start, dt_util.now().timestamp() + 1)
+        now = dt_util.now().timestamp()
+        # A saved hour can start before local midnight and end after it.
+        rows = rows_since(
+            self.hub.ledger.between(start - 3600, now + 1),
+            start,
+            now,
+            self.hub.tariff,
+            lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)),
+        )
         if not rows:
             return text
         sun = sum(r.pv for r in rows)

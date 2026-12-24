@@ -8,8 +8,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.alerts import Alerts
+from custom_components.hecs.core.ledger import HourRow
 
-from .common import House, at, part
+from .common import FLAT, House, at, part
 from .test_push import PHONE, Mobile, chosen, notes, settle
 
 PLUG = "sensor.test_washer"
@@ -138,3 +139,36 @@ async def test_lead_66_control_a_short_pause_keeps_the_message(house: House) -> 
     house.load = 4.8
     await house.minutes(7)
     assert phone.cleared == []
+
+
+# ------------------------------------- lead-05: the evening report after midnight
+
+
+# 1 kWh bought in each saved hour. In Adelaide (UTC+9:30) the first hour starts at
+# 23:30, so half of it is today: at 06:30 that is 0.5 + 6 = 6.5 kWh. In Brisbane
+# midnight falls between two hours: 6.0 kWh at 06:00.
+@pytest.mark.parametrize(
+    ("zone", "first", "now", "bought"),
+    [
+        ("Australia/Adelaide", "23:30", "06:30", "6.5"),
+        pytest.param(
+            "Australia/Brisbane", "23:00", "06:00", "6.0", id="control-brisbane"
+        ),
+    ],
+)
+async def test_lead_05_the_report_counts_today_from_local_midnight(
+    house: House, zone: str, first: str, now: str, bought: str
+) -> None:
+    """The evening report counts the energy from local midnight in every zone."""
+    await house.hass.config.async_update(time_zone=zone)
+    house.freezer.move_to(at(f"2026-06-10T{now}"))
+    await house.start({"plan": FLAT})
+    start = int(at(f"2026-06-09T{first}").timestamp())
+    house.hub.ledger.rows = {
+        ts: HourRow(
+            ts=ts, load=1.0, grid_in=1.0, cost=0.3, seconds=3600.0, price_in=None
+        )
+        for ts in range(start, start + 7 * 3600, 3600)
+    }
+    said = Alerts(house.hub).report(house.hub.data)
+    assert f"bought {bought} kWh" in said
