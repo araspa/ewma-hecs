@@ -2845,6 +2845,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # monthly high. It is switched off only if HECS switched it on.
         self.foresight.hold_load(load, mode, now)
         await self._send(load, load.apply(Context()))
+        if load.command.on is False:
+            self.save_soon()  # or a crash makes our stop look like one by hand
         if load.command.on and load.problem:
             load.control.ours = False
             load.control.awaiting_on = None

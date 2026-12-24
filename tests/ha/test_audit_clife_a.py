@@ -183,6 +183,29 @@ async def test_control_06_a_run_that_still_waits_survives_a_power_cut(
     assert house.sent() == [(ON, {"entity_id": PUMP})]
 
 
+@pytest.mark.parametrize(
+    "after_s", [pytest.param(30, id="after_an_update_control"), 10]
+)
+async def test_control_06_a_stop_by_hecs_is_not_taken_for_a_stop_by_hand(
+    house: House, hass_storage: dict[str, Any], after_s: int
+) -> None:
+    """HECS stopped the pump for a cloud, so after a power cut it may start it again."""
+    await sunny_pump(house)
+    await house.control()
+    await house.minutes(20)
+    house.pv = 0.0
+    while house.hass.states.is_state(PUMP, "on"):
+        await house.tick()
+    assert house.sent() == [(ON, {"entity_id": PUMP}), (OFF, {"entity_id": PUMP})]
+    await house.tick(seconds=after_s)
+    await crash(house, hass_storage)
+    house.pv = 5.0
+    house.calls.clear()
+    await start_again(house)
+    await house.minutes(25)
+    assert house.sent() == [(ON, {"entity_id": PUMP})]
+
+
 # ------------------------------------------------------------------- ev-01
 
 
