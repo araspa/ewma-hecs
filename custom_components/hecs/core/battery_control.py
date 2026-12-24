@@ -57,6 +57,7 @@ class BatteryControl:
     problem: str | None = None
     unsent: bool = False  # the last order never reached the inverter
     forced: bool = False  # the meters show a charge or sale that normal use never does
+    seen: bool = True  # the battery's power could be read at the last look
 
     def look(
         self,
@@ -71,7 +72,14 @@ class BatteryControl:
 
         In normal use neither happens, so after a release it means that the inverter
         did not let go. An unknown meter shows nothing.
+
+        A battery that can be read again may be back from being away, so an order that
+        never reached it is tried quickly again.
         """
+        seen = batt_in is not None or batt_out is not None
+        if seen and not self.seen and self.unsent:
+            self.tries = 0
+        self.seen = seen
         bought = min((batt_in or 0.0) - (pv or 0.0), grid_in or 0.0)
         sold = min(batt_out or 0.0, grid_out or 0.0)
         self.forced = max(bought, sold) > FORCED_KW
@@ -108,11 +116,11 @@ class BatteryControl:
             return self._send(ts, mode, kw, target_soc, reason)
         age = ts - self.sent_at
         if mode == SELF_USE:
-            # An order that arrives but does nothing is repeated less often in the end.
-            idle = not self.unsent and self.tries >= GIVE_UP_AFTER
+            # Never given up, but repeated less often in the end.
+            slow = self.tries >= GIVE_UP_AFTER
             return (
                 self._send(ts, mode, kw, target_soc, reason)
-                if age >= (RENEW_EVERY_S if idle else RETRY_EVERY_S)
+                if age >= (RENEW_EVERY_S if slow else RETRY_EVERY_S)
                 else None
             )
         step = max(0.2 * self.kw, 0.3)
