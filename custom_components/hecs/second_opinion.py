@@ -78,9 +78,15 @@ def build_review(hub: HecsCoordinator) -> str | None:
         return None
     day = dt_util.start_of_local_day(dt_util.parse_date(look.day))
     rows = hub.ledger.between(day.timestamp(), (day + timedelta(days=1)).timestamp())
+
+    def used(r: HourRow) -> str:
+        if hub.use_known(r):
+            return f"house {r.base_load:.1f}, car {r.ev:.1f}"
+        return f"house and any car or load together {r.load:.1f}"
+
     hours = [
         f"{dt_util.as_local(dt_util.utc_from_timestamp(r.ts)):%H}: sun {r.pv:.1f}, "
-        f"house {r.base_load:.1f}, car {r.ev:.1f}, bought {r.grid_in:.1f}"
+        f"{used(r)}, bought {r.grid_in:.1f}"
         + (f" at {r.price_in:.2f}" if r.price_in is not None else "")
         + f", sold {r.grid_out:.1f}"
         + (f", battery {r.soc:.0f}%" if r.soc is not None else "")
@@ -267,9 +273,12 @@ def build_question(hub: HecsCoordinator) -> str:
         ]
         warm = f", warmest hour {max(temps):.0f} C" if temps else ""
         least = "at least " if _held_back(good) else ""
+        use = "use not known"
+        if all(hub.use_known(r) for r in good):
+            use = f"{sum(r.base_load for r in good):.1f} kWh"
         lines.append(
             f"{day:%A}: solar {least}{sum(r.pv for r in good):.1f} kWh, "
-            f"house {sum(r.base_load for r in good):.1f} kWh{warm}"
+            f"house {use}{warm}"
         )
     hours = _day_hours(now.date() + timedelta(days=1))
     ahead = [o for ts in hours if (o := hub.forecasts.outlook(ts))]
@@ -554,6 +563,9 @@ class SecondOpinion:
         hub.save_soon()
         rows = _full_day(hub.ledger, yesterday)
         if not rows or _held_back(rows):
+            return
+        # A car that nobody could see would pass for house use, and choose the winner.
+        if not all(hub.use_known(r) for r in rows):
             return
         pv, used = sum(r.pv for r in rows), sum(r.base_load for r in rows)
         scale = max(pv + used, 1.0)
