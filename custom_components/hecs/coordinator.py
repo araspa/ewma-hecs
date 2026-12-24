@@ -578,6 +578,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         ):
             self._morning_active = active
         self.care.adopt_orphans(saved, self.cars)  # v2
+        self.links.restore(saved.get("links"))  # before the first connection
         self._started_kept = self._started()
         for key, load in self.loads.items():
             load.restore_care(part("load_care").get(key))
@@ -656,6 +657,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "load_care": {k: v.dump_care() for k, v in self.loads.items()},
             "appliances": {k: v[2].dump() for k, v in self.appliances.items()},
             "guard": self.guard.dump(),
+            "links": self.links.kept(),  # the owner's, to give back after a hold
             "limit_orphans": [list(o) for o in self.care.orphans],  # v2
             "push": self.push.dump(),  # v2 N
             STORE_INSIGHT: self.insight.dump(),  # v2 Y2
