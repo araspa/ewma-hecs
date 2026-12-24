@@ -573,6 +573,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.push.load(saved.get("push"))  # v2 N
         # v2 Y2: after `since`, which decides whether an old house is told the replay
         self.insight.load(saved)
+        # Before the first update and the history, which both need the right prices.
+        await self._refresh_holidays(dt_util.now().date())
         return bool(self.ledger.rows)
 
     def _dump(self) -> dict[str, Any]:
@@ -3506,7 +3508,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                         blocking=True,
                         return_response=True,
                     )
-            except (HomeAssistantError, TimeoutError, ValueError) as err:
+            except Exception as err:  # a fault in Workday must never stop the start
                 _LOGGER.debug("Workday did not answer: %s", err)
                 return
             found: Any = (answer or {}).get(entity_id)
