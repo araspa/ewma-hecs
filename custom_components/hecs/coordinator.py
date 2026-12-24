@@ -413,6 +413,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._planned_blind = False
         self._saved_at = 0.0
         self._started_kept: dict[str, Any] = {}  # as last written to the disk
+        self._filed: list[dict[int, float]] = [{}, {}]  # by the last two long writes
         self._bills_at = 0.0
         self._plans_at = 0.0
         self._replan = True
@@ -485,6 +486,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return value if isinstance(value, dict) else {}
 
         self.ledger.load(history.get("rows"), history.get("kept_s"))
+        filed = {ts: row.seconds for ts, row in self.ledger.rows.items()}
+        self._filed = [filed, filed]
+        new, kept_s = Ledger(), part("new_hours").get("kept_s")
+        new.load(part("new_hours").get("rows"))
+        # Of an hour in both files, the one that was measured for longer is the later.
+        later = [r.dump() for t, r in new.rows.items() if r.seconds > filed.get(t, -1)]
+        self.ledger.load(later, kept_s)
+        self.ledger.rows = dict(sorted(self.ledger.rows.items()))
         self.forecasts.load(saved.get("forecasts"))
         self.solar.load(saved.get("solar"))
         self.load_model.load(saved.get("load"))
@@ -596,7 +605,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         return bool(self.ledger.rows)
 
     def _dump(self) -> dict[str, Any]:
+        # What the long file may lack. Home Assistant only logs a write that failed,
+        # so an hour stays here until the long file was written twice with it.
+        filed, ledger = self._filed[0], self.ledger
+        rows = {t: r for t, r in ledger.rows.items() if filed.get(t) != r.seconds}
+        new = Ledger(rows=rows, kept_s=ledger.kept_s, live_s=ledger.live_s)
         return {
+            "new_hours": {"rows": new.dump(), "kept_s": new.dump_kept()},
             "day": self._day.isoformat() if self._day else None,
             "settings": self._settings(),
             "events": [
@@ -746,11 +761,18 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     async def async_save(self) -> None:
         """Write everything learned to disk."""
         await self.store.async_save(self._dump())
-        # A year of hours takes a moment, so not on the main loop.
+        # The long file is megabytes and its past does not change. To spare the disk
+        # it waits for a day of new hours, which the other file holds until then.
         rows = list(self.ledger.rows.values())
+        hours = {row.ts: row.seconds for row in rows}
+        new = sum(self._filed[1].get(ts) != seconds for ts, seconds in hours.items())
+        if new < 24 and not self._closing:
+            return
+        # A year of hours takes a moment, so not on the main loop.
         kept_s = self.ledger.dump_kept()
         saved = await self.hass.async_add_executor_job(dump_rows, rows)
         await self.history_store.async_save({"rows": saved, "kept_s": kept_s})
+        self._filed = [self._filed[1], hours]
 
     def _started(self) -> dict[str, Any]:
         """What HECS switched on, with all it takes to know it again after a restart."""
