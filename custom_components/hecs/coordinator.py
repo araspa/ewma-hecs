@@ -517,11 +517,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for ts, seconds in part("unclear_s").items()
             if str(ts).isdecimal() and isinstance(seconds, int | float)
         }
-        today = dt_util.now().date().isoformat()
-        if saved.get("day") == today:
-            self._day = dt_util.now().date()
-            for key, load in self.loads.items():
-                load.control.load(part("loads").get(key))
+        day = dt_util.parse_date(str(saved.get("day")))
+        if day is not None and day <= dt_util.now().date():
+            # A day that ended while HECS was down is closed by the first update,
+            # which learns it and starts the loads' counts for the new day.
+            self._day = day
+        for key, load in self.loads.items():
+            # What HECS started and until when holds over midnight too.
+            load.control.load(part("loads").get(key))
+            if self._day is None:
+                load.control.new_day()
         for key, car in self.cars.items():
             car.restore(part("cars").get(key))
         # A reload must not turn a timed top-up into an ordinary solar
@@ -935,6 +940,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 car.end_now()
         for load in self.loads.values():
             load.read()
+            fresh = load.control.last_ts is None and not load.control.last_on
+            if fresh and load.is_on is False and load.control.awaiting_on is None:
+                # Off when HECS came back, so a later start is somebody else's.
+                load.control.ours = False
             load.control.observe(
                 now,
                 load.is_on,
