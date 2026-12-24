@@ -142,6 +142,15 @@ def temperature(
     return value if -60 <= value <= 70 else None
 
 
+def working_thermometers(
+    hass: HomeAssistant, entity_ids: Iterable[str] | None
+) -> frozenset[str]:
+    """The sensors that `average_temperature` takes its mean from."""
+    return frozenset(
+        e for e in entity_ids or () if temperature(hass, e, 3600) is not None
+    )
+
+
 def average_temperature(
     hass: HomeAssistant, entity_ids: Iterable[str] | None
 ) -> float | None:

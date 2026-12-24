@@ -417,7 +417,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._running_since: float | None = None
         self._day: date | None = None
         self._thermal_from: (
-            tuple[float, float, str, list[tuple[float, float]]] | None
+            tuple[float, float, str, list[tuple[float, float]], frozenset[str]] | None
         ) = None
         self._recent: deque[tuple[float, float]] = deque(maxlen=10)
         # Seconds of each saved hour in which house use could not be told apart
@@ -1359,14 +1359,24 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if mode is None:
             self._thermal_from = None
             return
+        # One warm room dropping out changes the mean, not the house.
+        rooms = readings.working_thermometers(
+            self.hass, self.config_entry.options.get(CONF_INDOOR)
+        )
+        fresh = (now, data.t_in, mode, [(data.t_out, outlook[1])], rooms)
         begin = self._thermal_from
-        if begin is None or begin[2] != mode or now - begin[0] > 2 * THERMAL_STEP_S:
-            self._thermal_from = (now, data.t_in, mode, [(data.t_out, outlook[1])])
+        if (
+            begin is None
+            or begin[2] != mode
+            or begin[4] != rooms
+            or now - begin[0] > 2 * THERMAL_STEP_S
+        ):
+            self._thermal_from = fresh
             return
         begin[3].append((data.t_out, outlook[1]))
         if now - begin[0] < THERMAL_STEP_S:
             return
-        start, t_start, _, samples = begin
+        start, t_start, _, samples, _ = begin
         t_out = sum(s[0] for s in samples) / len(samples)
         sun = sum(s[1] for s in samples) / len(samples)
         hours = (now - start) / 3600
@@ -1376,7 +1386,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.thermal.learn_active(
                 t_start, data.t_in, t_out, sun, hours, mode == "cool"
             )
-        self._thermal_from = (now, data.t_in, mode, [(data.t_out, outlook[1])])
+        self._thermal_from = fresh
 
     def _aircon_mode(self) -> str | None:
         """'off', 'cool', 'heat', or None when mixed or unknown."""

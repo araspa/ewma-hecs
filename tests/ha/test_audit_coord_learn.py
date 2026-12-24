@@ -14,7 +14,8 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.core.ledger import HourRow
 
-from .common import House, at, part
+from .common import FRONIUS, House, at, part
+from .conftest import Sky
 from .test_cars import CAR, PLUG, POWER, TRACKER, Charger, begin
 from .test_curtail import LIMIT, limits, prices, sunny
 from .test_learning import saved_day, start_with
@@ -369,6 +370,54 @@ async def test_learn_05_missing_hours_are_not_blamed_on_the_weather(
     assert text.startswith(("The battery ran short", "More was bought")), text
     assert ("less sun" in text) is less_sun, text
     assert "less than expected" not in text
+
+
+# --------------------------------------------- learn-08: a thermometer that drops out
+
+
+@pytest.mark.parametrize("drops", [pytest.param(False, id="control-both-report"), True])
+async def test_learn_08_a_lost_thermometer_is_not_a_warmer_house(
+    hass: HomeAssistant,
+    house: House,
+    sky: Sky,
+    monkeypatch: pytest.MonkeyPatch,
+    drops: bool,
+) -> None:
+    """The house physics learns from the house, not from which sensors answer."""
+    sky.warm = 15.0  # 10 degrees outside at night
+    cool, warm = "sensor.test_hall", "sensor.test_lounge"
+    lost = False
+
+    def rooms() -> float:
+        unit = {"unit_of_measurement": "°C", "device_class": "temperature"}
+        hall = "unavailable" if lost else "22"
+        hass.states.async_set(cool, hall, unit, force_update=True)
+        hass.states.async_set(warm, "24", unit, force_update=True)
+        return 0.0
+
+    house.extra = rooms
+    await house.start({**FRONIUS, "inverter": "none", "indoor_temp": [cool, warm]})
+    thermal = house.hub.thermal
+    learned: list[float] = []
+    real = thermal.learn_idle
+
+    def spy(t_start: float, t_end: float, *rest: Any) -> Any:
+        answer = real(t_start, t_end, *rest)
+        learned.append(round(t_end - t_start, 3))
+        return answer
+
+    monkeypatch.setattr(thermal, "learn_idle", spy)
+    await house.minutes(45)
+    assert learned == [0.0]
+    lost = drops
+    await house.minutes(60)
+    # Neither room changed by a tenth of a degree all night.
+    assert set(learned) == {0.0}
+    assert len(learned) >= 2
+    lost = False
+    await house.minutes(60)
+    assert set(learned) == {0.0}
+    assert len(learned) >= 3  # and it goes on learning
 
 
 def test_audit_helpers() -> None:
