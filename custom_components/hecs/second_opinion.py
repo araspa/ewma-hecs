@@ -311,6 +311,9 @@ class SecondOpinion:
         self.hub.config_entry.async_on_unload(self._stop)
         self.hub.day_listeners.append(self.score)
         self.hub.day_listeners.append(self.look_back)
+        # The saved requests are known only now. A fresh comparison starts after them.
+        if not self.hub.comparison.restored:
+            self.hub.comparison.earlier = self.hub.ai_usage.latest()
         # Recover a pending comparison if HA was stopped at local midnight.
         self.score()
 

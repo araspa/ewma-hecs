@@ -52,16 +52,32 @@ class Comparison:
         self.source = model_id(hub)
         self.results: dict[str, dict[str, float]] = {}
         self.pending: dict[str, dict[str, Any]] = {}
+        # Requests made before this comparison began are not in its fees.
+        self.earlier: dict[str, str] = hub.ai_usage.latest()
+        self.restored = False
 
     def dump(self) -> dict[str, Any]:
         """Serialise recent paired evidence and pending forecast inputs."""
-        return {"model": self.source, "results": self.results, "pending": self.pending}
+        return {
+            "model": self.source,
+            "results": self.results,
+            "pending": self.pending,
+            "earlier": self.earlier,
+        }
 
     def restore(self, data: Any) -> bool:
         """Reject unrelated, non-finite, future and malformed evidence."""
         if not isinstance(data, dict) or data.get("model") != self.source:
             return False
         now = dt_util.now().date()
+        self.restored = True
+        # A file from before this was saved charges every fee, as it did then.
+        earlier = data.get("earlier")
+        self.earlier = {
+            job: day
+            for job, day in (earlier if isinstance(earlier, dict) else {}).items()
+            if isinstance(day, str) and day <= now.isoformat()
+        }
         for key, target in (("results", self.results), ("pending", self.pending)):
             raw = data.get(key)
             if not isinstance(raw, dict):
@@ -229,7 +245,9 @@ class Comparison:
             return 0, None, None
         gross = sum(points)
         # Charge all scheduled calls over the same window, including failed calls.
-        fees = self.hub.ai_usage.comparison_cost(dt_util.now().date(), WINDOW)
+        fees = self.hub.ai_usage.comparison_cost(
+            dt_util.now().date(), WINDOW, self.earlier
+        )
         return len(points), gross, None if fees is None else gross - fees
 
     def channels(self) -> tuple[bool, bool]:

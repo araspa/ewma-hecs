@@ -9,10 +9,12 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hecs.ai_comparison import Comparison
 from custom_components.hecs.second_opinion import SecondOpinion, build_question
 
 from .common import House, at
@@ -20,6 +22,7 @@ from .test_learning import saved_day, start_with
 
 TASK = "ai_task.test"
 AI = {"ai_task": TASK}
+PAIR = {"solar": 9.0, "load": 14.0, "own_solar": 7.0, "own_load": 11.0}
 
 
 class Provider:
@@ -194,3 +197,96 @@ async def test_ai_02_the_note_on_the_day_follows_the_model(
     assert provider.asked == ["HECS review of the day"]
     note = "Bought at the peak." if when == "before" else None
     assert house.attributes("sensor", "review")["ai_note"] == note
+
+
+# ------------------------------------------- ai-03: whose fees are in the net figure
+
+
+def win_ten_days(house: House) -> None:
+    """Ten days with a free model, each 0.10 better in the replay."""
+    hub = house.hub
+    today = dt_util.now().date()
+    for back in range(10, 0, -1):
+        sent = today - timedelta(days=back + 1)
+        assert hub.ai_usage.reserve(sent, "forecast", {"ai_free": True})
+        day = (today - timedelta(days=back)).isoformat()
+        hub.record_ai_result(day, PAIR, 10.0, 15.0)
+        hub.comparison.results[day].update(local_cost=0.1, ai_cost=0.0, saved=0.1)
+
+
+@pytest.mark.parametrize("earlier", [False, True])
+async def test_ai_03_fees_belong_to_the_model_that_charged_them(
+    house: House, provider: Provider, earlier: bool
+) -> None:
+    """The net figure of a new model leaves out what the last model charged."""
+    house.freezer.move_to(at("2026-06-20T12:00"))
+    await house.start({**AI, "ai_vote": True})
+    hub = house.hub
+    today = dt_util.now().date()
+    if earlier:
+        for back in range(30, 11, -1):  # 19 requests at 0.30 is 5.70
+            sent = today - timedelta(days=back)
+            assert hub.ai_usage.reserve(sent, "forecast", {"ai_call_cost": 0.3})
+    provider.use_model("two")
+    hub.reset_ai_evidence()
+    win_ten_days(house)
+    # Ten days at 0.10 is 1.00, and the new model is free.
+    assert hub.comparison.status()["estimated_net_saving"] == 1.0
+    assert hub.comparison.suspension() is None
+    # The allowance still knows every request.
+    calls = hub.ai_usage.status(today, hub.options)["total_calls"]
+    assert calls == (29 if earlier else 10)
+
+    # The same figure after a restart.
+    saved = hub.comparison.dump()
+    again = Comparison(hub)
+    assert again.restore(saved)
+    assert again.status()["estimated_net_saving"] == 1.0
+    # A file from before this was kept, or a damaged one, charges every fee.
+    whole = -4.7 if earlier else 1.0
+    saved.pop("earlier", None)
+    for damaged in (None, "x", {"forecast": 7}, {"forecast": "2099-01-01"}):
+        old = Comparison(hub)
+        assert old.restore({**saved, "earlier": damaged} if damaged else saved)
+        assert old.status()["estimated_net_saving"] == whole
+
+
+async def test_ai_03_the_new_models_own_fees_all_count(
+    house: House, provider: Provider
+) -> None:
+    """From its first evening on, a new model pays for its failed requests too."""
+    house.freezer.move_to(at("2026-06-10T20:29"))
+    await house.start({**AI, "ai_call_cost": 0.3})
+    await house.minutes(2)
+    provider.use_model("two")
+    answer = provider.answer
+    provider.answer = HomeAssistantError("Offline")
+    await house.jump(at("2026-06-11T20:31"))
+    provider.answer = answer
+    await house.jump(at("2026-06-12T20:31"))
+    await house.jump(at("2026-06-14T12:00"))
+    assert len(provider.asked) == 3
+    hub = house.hub
+    hub.record_ai_result("2026-06-13", PAIR, 10.0, 15.0)
+    hub.comparison.results["2026-06-13"]["saved"] = 1.0
+    # Two requests by the new model at 0.30. The first model's 0.30 is not its.
+    assert hub.comparison.status()["estimated_net_saving"] == 0.4
+
+
+async def test_ai_03_a_change_found_at_the_start_leaves_old_fees_behind(
+    house: House, provider: Provider
+) -> None:
+    """A model changed while HECS was stopped starts with no fees of its own."""
+    house.freezer.move_to(at("2026-06-20T12:00"))
+    entry = await house.start(AI)
+    today = dt_util.now().date()
+    old = house.hub.ai_usage
+    assert old.reserve(today - timedelta(days=12), "forecast", {"ai_call_cost": 0.3})
+    assert await house.hass.config_entries.async_unload(entry.entry_id)
+    provider.use_model("two")
+    assert await house.hass.config_entries.async_setup(entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert house.hub.ai_usage is not old
+    win_ten_days(house)
+    assert house.hub.ai_usage.status(today, {})["total_calls"] == 11
+    assert house.hub.comparison.status()["estimated_net_saving"] == 1.0

@@ -170,8 +170,18 @@ class AIUsage:
         total = _sum(costs)
         return float(total) if total is not None and costs else None
 
-    def comparison_cost(self, today: date, days: int) -> float | None:
-        """Match fees to the local day forecast or reviewed, including failures."""
+    def latest(self) -> dict[str, str]:
+        """The day of the last request of each kind, whatever came of it."""
+        return {key[11:]: key[:10] for key in sorted(self._receipts)}
+
+    def comparison_cost(
+        self, today: date, days: int, earlier: Mapping[str, str] | None = None
+    ) -> float | None:
+        """Match fees to the local day forecast or reviewed, including failures.
+
+        `earlier` holds the day of the last request of each kind from before the
+        comparison. Requests up to then are left out.
+        """
         if self._damaged or not 0 < days <= HISTORY_DAYS:
             return None
         first = today - timedelta(days=days)
@@ -190,6 +200,7 @@ class AIUsage:
             fee
             for key, fee in self._receipts.items()
             if start[key[11:]] <= key[:10] < end[key[11:]]
+            and key[:10] > (earlier or {}).get(key[11:], "")
         ]
         total = _sum(costs)
         return float(total) if total is not None and costs else None
