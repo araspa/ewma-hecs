@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -271,3 +272,75 @@ def test_sim_14_control_hecs_warnings_count_and_known_noise_does_not(
         )
     )
     assert smoke.complaints(log) == [ours]
+
+
+async def test_sim_12_one_unexpected_error_does_not_end_the_run(
+    smoke: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One broken check is reported, and the checks after it still run."""
+    _fake_house(smoke, monkeypatch, tmp_path)
+    ran: list[str] = []
+
+    async def unreadable(_house: Any) -> None:
+        float("unavailable")
+
+    async def fine(_house: Any) -> None:
+        ran.append("fine")
+
+    try:
+        code = await _run(smoke, monkeypatch, tmp_path, unreadable, fine)
+    except ValueError:
+        pytest.fail("one unexpected error ended the whole run")
+    said = capsys.readouterr().out
+    assert "FAIL ValueError: could not convert" in said
+    assert "1 of 2 passed" in said
+    assert ran == ["fine"]
+    assert code == 1
+
+
+@pytest.mark.parametrize(
+    "answer", ["something else went wrong", "HECS is set to watch only"]
+)
+async def test_sim_12_watch_only_is_taken_back_however_the_check_ends(
+    smoke: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    answer: str,
+) -> None:
+    """The self-test check leaves watch only off and control on, passed or failed."""
+    calls = _fake_house(smoke, monkeypatch, tmp_path)
+    stored = tmp_path / ".storage" / "core.config_entries"
+    stored.parent.mkdir()
+    entry = {"entry_id": smoke.ENTRY, "options": {"plan": {}}}
+    stored.write_text(json.dumps({"data": {"entries": [entry]}}))
+
+    async def refuse(_self: Any, kind: str, **_extra: Any) -> Any:
+        if kind == "call_service":
+            raise RuntimeError(answer)
+        return []
+
+    monkeypatch.setattr(smoke.Smoke, "ws", refuse)
+    house = smoke.Smoke(smoke.Api(None, 0), tmp_path)
+    house.process = await smoke.start(tmp_path, 0)
+    house.ids = {
+        "control": "switch.hecs_control",
+        "test_control": "button.hecs_test_control",
+        "control_test": "sensor.hecs_control_test",
+    }
+    # learn_names() would forget the ids with this ws, which knows no registry.
+    monkeypatch.setattr(smoke.Smoke, "learn_names", _nothing)
+    if "watch only" in answer:
+        await smoke.check_self_test_refused_in_watch_only(house)
+    else:
+        with pytest.raises(AssertionError, match="something else"):
+            await smoke.check_self_test_refused_in_watch_only(house)
+    options = json.loads(stored.read_text())["data"]["entries"][0]["options"]
+    assert options == {"plan": {}}
+    assert calls == [CONTROL_ON]
+
+
+async def _nothing(_self: Any) -> None:
+    return None

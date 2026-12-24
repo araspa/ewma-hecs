@@ -518,22 +518,26 @@ async def check_answers(s: Smoke) -> None:
 
 async def check_self_test_refused_in_watch_only(s: Smoke) -> None:
     """Watch only refuses the battery test and leaves the battery alone."""
-    await s.reconfigure(watch_only=True)
-    before = await s.state("control_test")
-    press = {"entity_id": s.ids["test_control"]}
-    refused = ""
     try:
-        await s.ws("call_service", domain="button", service="press", service_data=press)
-    except RuntimeError as err:
-        refused = str(err)
-    assert "watch only" in refused, refused or "the test was not refused"
-    for _ in range(10):
-        assert await s.state(MODE) == "auto", "Watch only touched the battery"
-        await asyncio.sleep(3)
-    assert await s.state("control_test") == before
-    print("    refused, and the battery was left alone")
-    await s.reconfigure(watch_only=None)
-    await s.act("switch.turn_on", entity_id=s.ids["control"])
+        await s.reconfigure(watch_only=True)
+        before = await s.state("control_test")
+        press = {"entity_id": s.ids["test_control"]}
+        refused = ""
+        try:
+            await s.ws(
+                "call_service", domain="button", service="press", service_data=press
+            )
+        except RuntimeError as err:
+            refused = str(err)
+        assert "watch only" in refused, refused or "the test was not refused"
+        for _ in range(10):
+            assert await s.state(MODE) == "auto", "Watch only touched the battery"
+            await asyncio.sleep(3)
+        assert await s.state("control_test") == before
+        print("    refused, and the battery was left alone")
+    finally:  # the checks after this one need control back
+        await s.reconfigure(watch_only=None)
+        await s.act("switch.turn_on", entity_id=s.ids["control"])
 
 
 async def check_battery_goal(s: Smoke) -> None:
@@ -793,9 +797,11 @@ async def main() -> int:
                     await house.calm_down(50 if name.startswith("battery_") else 85)
                     await check(house)
                     print("    PASS", flush=True)
-                except (AssertionError, RuntimeError) as err:
+                except Exception as err:  # whatever it is, the other checks still run
                     failed += 1
-                    print(f"    FAIL {err}", flush=True)
+                    known = isinstance(err, AssertionError | RuntimeError)
+                    kind = "" if known else f"{type(err).__name__}: "
+                    print(f"    FAIL {kind}{err}", flush=True)
         finally:
             if house.process:
                 await stop(house.process)
