@@ -610,6 +610,8 @@ class Inverter:
                 return
             failed: InverterError | None = None
             for step, target in self._steps(self.preset, request.mode):
+                if failed and isinstance(step, Step) and step.value == PRESS:
+                    continue  # the button would send the old order once more
                 work = (
                     self._call(step, target, request, context)
                     if isinstance(step, Call)
