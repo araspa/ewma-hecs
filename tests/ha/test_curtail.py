@@ -164,7 +164,7 @@ async def test_a_put_back_that_fails_is_tried_again_and_said(
     assert tried == [5000.0] * 6
     assert hub.guard.curtail.pending == 5000.0
     message = (
-        "The export limit could not be put back to 5000 yet. "
+        "The export limit (test export limit) could not be put back to 5000 yet. "
         "HECS keeps trying. You can also set it by hand."
     )
     assert hub.data.problems["curtail"] == message

@@ -99,6 +99,7 @@ class Curtail:
     restores: int = 0
     blocked: bool = False
     message: str | None = None
+    name: str | None = None  # what the owner calls the setting, for the message
     below_since: float | None = None
     above_since: float | None = None
     unknown_since: float | None = None
@@ -358,8 +359,9 @@ class Curtail:
             # The quick tries are used up. Say so, and keep trying slowly: a limit
             # left at zero would throw the owner's selling away for good.
             self.restores = MAX_RESTORES + 1
+            which = f" ({self.name})" if self.name else ""
             self.message = (
-                f"The export limit could not be put back to {pending:g} yet. "
+                f"The export limit{which} could not be put back to {pending:g} yet. "
                 "HECS keeps trying. You can also set it by hand."
             )
         else:

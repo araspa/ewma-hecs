@@ -14,9 +14,10 @@ from homeassistant.setup import async_setup_component
 
 from .common import CHARGING, FLAT, GRID, HOLDING, NORMAL, SELLING, TOU, House
 from .test_audit_cbatt_a import modes, tell_level, watch
+from .test_audit_ctl_d import OTHER, pick, two_limits, writes
 from .test_car_timer import END, START, TIMER
 from .test_cars import Charger, begin, choose
-from .test_curtail import limits, prices, sunny
+from .test_curtail import LIMIT, limits, prices, sunny
 from .test_storm_watch import WEATHER, Forecast
 from .test_trial import press
 
@@ -242,3 +243,29 @@ async def test_lead_71_a_lost_grid_meter_is_not_a_failed_export_limit(
     prices(house, "0.05")
     await house.minutes(3)
     assert limits(house) == [0.0, 5000.0]
+
+
+async def test_lead_70_the_message_names_the_limit_that_waits_for_its_value(
+    hass: HomeAssistant, house: House
+) -> None:
+    """After another limit is picked, the message names the one that is still owed."""
+    await two_limits(hass, house, other=8000)
+    hass.states.async_set(LIMIT, "0", {"friendly_name": "Grid limit A"})
+    hass.states.async_set(OTHER, "8000", {"friendly_name": "Grid limit B"})
+
+    async def lost(_call: ServiceCall) -> None:
+        raise HomeAssistantError("The inverter is away")
+
+    hass.services.async_register("input_number", "set_value", lost)
+    await pick(house, OTHER)
+    await house.minutes(8)
+    # One write when HECS stopped, five quick tries, and then every quarter of an hour.
+    # All of them to the first limit: the second one is never touched.
+    assert writes(house) == [(LIMIT, 0.0), *[(LIMIT, 5000.0)] * 6]
+    message = (
+        "The export limit (Grid limit A) could not be put back to 5000 yet. "
+        "HECS keeps trying. You can also set it by hand."
+    )
+    assert house.hub.data.problems["curtail"] == message
+    note = house.attributes("binary_sensor", "selling_stopped")["note"]
+    assert note == message

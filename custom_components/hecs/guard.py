@@ -1001,6 +1001,9 @@ class Guard:
             and self.aside(now) is None
             and not self.selftest.active
         )
+        # It may not be the setting that is picked now, so a message names it.
+        state = hub.hass.states.get(entity_id)
+        self.curtail.name = state.name if state else entity_id
         write = self.curtail.decide(
             now,
             enabled=enabled,
