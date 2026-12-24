@@ -627,6 +627,114 @@ async def no_unit(page: Page) -> None:
     print("Power without a unit passed")
 
 
+async def opened_reading(page: Page) -> None:
+    """Solar, Grid and Battery open a reading of their own, never Home's use."""
+    # Made-up paths in kW, the rest are 0. Each circle opens the path that
+    # carries most of its power, read off the numbers here. "off" is a path
+    # sensor that was turned off after the card was saved.
+    for flows, off, level, expected in (
+        (
+            {"solar_house": 2.85, "solar_battery": 1.23, "solar_grid": 0.82},
+            (),
+            True,
+            {
+                "home": "house_power",
+                "solar": "flow_solar_house",
+                "grid": "flow_solar_grid",
+                "battery": "level",
+            },
+        ),
+        (
+            {"solar_house": 0.6, "solar_battery": 4.4},
+            (),
+            False,
+            {
+                "home": "house_power",
+                "solar": "flow_solar_battery",
+                "grid": "flow_grid_house",
+                "battery": "flow_solar_battery",
+            },
+        ),
+        (
+            {"grid_house": 0.6, "grid_battery": 4.4},
+            (),
+            False,
+            {
+                "home": "house_power",
+                "solar": "flow_solar_house",
+                "grid": "flow_grid_battery",
+                "battery": "flow_grid_battery",
+            },
+        ),
+        (
+            {"battery_house": 0.6, "battery_grid": 3.0},
+            (),
+            False,
+            {
+                "home": "house_power",
+                "grid": "flow_battery_grid",
+                "battery": "flow_battery_grid",
+            },
+        ),
+        (
+            {"solar_house": 2.0, "solar_grid": 0.5},
+            ("flow_solar_house", "flow_solar_grid"),
+            False,
+            {
+                "solar": "flow_solar_battery",
+                "grid": "flow_battery_grid",
+                "battery": "flow_battery_house",
+            },
+        ),
+    ):
+        sample = fixture()
+        ids, states = sample["config"]["entities"], sample["hass"]["states"]
+        if not level:
+            del ids["level"]
+
+        def total(end: int, place: str, paths: dict[str, float] = flows) -> float:
+            """Add the made-up paths that leave (0) or reach (1) one place."""
+            return sum(
+                kw for path, kw in paths.items() if path.split("_")[end] == place
+            )
+
+        for key in ids:
+            if key.startswith("flow_"):
+                states[ids[key]].update(
+                    state=str(flows.get(key.removeprefix("flow_"), 0)),
+                    attributes={"unit_of_measurement": "kW"},
+                )
+        home = states[ids["house_power"]]
+        home["state"] = str(round(total(1, "house") * 1000))
+        home["attributes"]["flow_power_kw"] = {
+            "solar": total(0, "solar"),
+            "grid_in": total(0, "grid"),
+            "grid_out": total(1, "grid"),
+            "battery_in": total(1, "battery"),
+            "battery_out": total(0, "battery"),
+        }
+        for key in off:
+            del states[ids[key]]
+        card = await mount(page, sample)
+        for key, source in expected.items():
+            await page.evaluate("window.opened.length = 0")
+            await node(card, key).click()
+            opened = await page.evaluate("window.opened")
+            require(
+                opened == [f"sensor.example_{source}"],
+                f"{key} opened {opened}, not {source}, with {flows}",
+            )
+    # The last path turned off leaves the sensor that holds the totals.
+    sample = fixture(solar=False, battery=False)
+    del sample["hass"]["states"]["sensor.example_flow_grid_house"]
+    card = await mount(page, sample)
+    await page.evaluate("window.opened.length = 0")
+    await node(card, "grid").click()
+    opened = await page.evaluate("window.opened")
+    require(opened == ["sensor.example_house_power"], f"Grid only opened {opened}")
+    print("Opened readings passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -819,6 +927,7 @@ async def main() -> None:
             await plug_words(page)
             await below_zero(page)
             await no_unit(page)
+            await opened_reading(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})

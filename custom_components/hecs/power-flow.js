@@ -347,7 +347,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         el(
           "p",
           "note",
-          "Home already includes the devices drawing power here. HECS estimates the paths between meters. On the battery, ↓ means charging and ↑ means discharging. Select a reading for its source.",
+          "Home already includes the devices drawing power here. HECS estimates the paths between meters. On the battery, ↓ means charging and ↑ means discharging. Select a reading for its source or largest path.",
         ),
       );
       this.totals = el("p", "note");
@@ -696,15 +696,24 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
             ]
           : []),
       ].join(" · ");
-      const target = (a, b) =>
-        snapshot
-          ? this.ids.house_power
-          : this.ids[routeKey(a, b)] || this.ids.house_power;
+      // The totals are attributes of the home sensor, whose own history shows
+      // only home use. Open the path that carries most of a total instead.
+      const largest = (parts) =>
+        parts
+          .map(([a, b]) => ({
+            id: this.ids[routeKey(a, b)],
+            w: flow(a, b) ?? 0,
+          }))
+          .filter(({ id }) => this.state(id))
+          .reduce((best, path) => (path.w > best.w ? path : best), {
+            id: this.ids.house_power,
+            w: -1,
+          }).id;
       this.display(
         "solar",
         formatPower(sun),
         "",
-        target("solar", "home"),
+        largest(out("solar")),
         sun === 0,
       );
       const dual = (key, one, two, first, second, extra, id) => {
@@ -750,14 +759,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         "Import",
         "Export",
         "",
-        gridOut > 0
-          ? target(
-              flow("battery", "grid") > flow("solar", "grid")
-                ? "battery"
-                : "solar",
-              "grid",
-            )
-          : target("grid", "home"),
+        largest(gridOut > 0 ? into("grid") : out("grid")),
       );
       dual(
         "battery",
@@ -766,7 +768,8 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         "Charging",
         "Discharging",
         level,
-        this.ids.level || target("battery", "home"),
+        this.ids.level ||
+          largest(charge > 0 ? into("battery") : out("battery")),
       );
       const deviceWatts = new Map(
         this.devices.map((d) => [d.key, this.device(d)]),
