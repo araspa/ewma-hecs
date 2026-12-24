@@ -166,6 +166,29 @@ def test_money_13_days_without_hours_are_not_charged() -> None:
     assert compare_plans(rows, [plan], clock) == [("Supply only", pytest.approx(2.0))]
 
 
+# money-16: 30 days of 1 kW at 0.20 and 1.00 a day. Days 11 to 15 were not measured:
+# 25 x 24 x 0.20 = 120.00 of measured energy, 30 supply charges, 120 hours unknown.
+def test_money_16_unmeasured_days_are_counted_and_keep_their_supply_charge() -> None:
+    """A gap is told as a gap, and the supply charge of those days is still due."""
+    rows = [bought(h, 0.20) for h in range(30 * 24) if not 10 <= h // 24 < 15]
+    result = bill(rows, Tariff("Flat", 0.20, supply_per_day=1.0), clock)
+    assert result.supply == pytest.approx(30.0)
+    assert result.actual == pytest.approx(150.0)
+    assert result.days == 25
+    assert result.missing_hours == pytest.approx(120.0)
+
+
+def test_money_16_a_whole_period_has_nothing_missing() -> None:
+    """The hour still running is not a gap."""
+    rows = [bought(h, 0.20) for h in range(49)]
+    rows[-1].seconds = 600
+    result = bill(rows, Tariff("Flat", 0.20, supply_per_day=1.0), clock)
+    assert result.supply == pytest.approx(3.0)
+    assert result.missing_hours == 0.0
+    rows[5].seconds = 1800
+    assert bill(rows, Tariff("Flat", 0.20), clock).missing_hours == pytest.approx(0.5)
+
+
 # money-17: 2 kWh sold at 0.05 in one half hour and 2 kWh bought at 0.30 in the other.
 def test_money_17_a_battery_that_did_nothing_saved_nothing() -> None:
     """Selling and buying in one hour is no loss of a battery that stood still."""

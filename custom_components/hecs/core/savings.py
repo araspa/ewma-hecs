@@ -111,7 +111,8 @@ class Bill:
     no_battery: float
     no_solar: float
     supply: float
-    days: int
+    days: int  # with at least one measured hour
+    missing_hours: float = 0.0  # not measured, between the first and the last hour
 
     @property
     def saved_battery(self) -> float:
@@ -143,10 +144,27 @@ def bill(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> Bill:
             paid -= (row.grid_out - to_grid + row.batt_in - from_grid) * sell
         no_battery += paid
         no_solar += row.load * buy
-    supply = tariff.supply_per_day * len(days)
+    # A day without readings still has its supply charge. Its energy is not known,
+    # so the hours without readings are counted, not guessed.
+    elapsed = (max(days) - min(days)).days + 1 if days else 0
+    supply = tariff.supply_per_day * elapsed
     return Bill(
-        actual + supply, no_battery + supply, no_solar + supply, supply, len(days)
+        actual + supply,
+        no_battery + supply,
+        no_solar + supply,
+        supply,
+        len(days),
+        _missing_hours(rows),
     )
+
+
+def _missing_hours(rows: Sequence[HourRow]) -> float:
+    """Hours without readings from the first row up to the last, which may be open."""
+    if not rows:
+        return 0.0
+    first, last = min(row.ts for row in rows), max(row.ts for row in rows)
+    measured = sum(min(row.seconds, 3600.0) for row in rows if row.ts < last)
+    return max(last - first - measured, 0.0) / 3600
 
 
 def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
