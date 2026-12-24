@@ -1021,10 +1021,13 @@ class Guard:
     async def async_close(self) -> None:
         """Put the export limit back when HECS stops.
 
+        First, a car or load that was just deleted or given another switch is
+        stopped. That needs the same moment: no update runs, nothing is saved yet.
         The value stays owed in the saved state, so the next start reads the
         setting and writes it again if it did not take. A value the owner set in
         the meantime is left alone.
         """
+        await self.hub.care.async_close()
         entity_id = self.hub.options.get(CONF_EXPORT_CONTROL)
         if not isinstance(entity_id, str) or not entity_id:
             return

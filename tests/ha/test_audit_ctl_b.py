@@ -1,0 +1,210 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Deleting, disabling and re-wiring what HECS is running, and numbers it refuses."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
+
+from . import test_load_boost as boost
+from .common import House, at
+from .test_cars import CAR, SWITCH, Charger, begin
+from .test_loads import PUMP, pump
+
+OTHER = "input_boolean.other_plug"
+LEFT_ON = "hecs_left_on"
+
+
+async def settle(hass: HomeAssistant) -> None:
+    """Let a reload that somebody's change started run to its end."""
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def delete(house: House, key: str) -> None:
+    """Delete one car or load, as its owner would."""
+    assert house.entry is not None
+    assert house.hass.config_entries.async_remove_subentry(house.entry, key)
+    await settle(house.hass)
+    assert house.entry.state is ConfigEntryState.LOADED
+
+
+async def change(house: House, key: str, **data: Any) -> None:
+    """Change the answers of one car or load, as its owner would."""
+    assert house.entry is not None
+    sub = house.entry.subentries[key]
+    house.hass.config_entries.async_update_subentry(
+        house.entry, sub, data={**sub.data, **data}
+    )
+    await settle(house.hass)
+    assert house.entry.state is ConfigEntryState.LOADED
+
+
+async def sunny_pump(house: House) -> None:
+    """A pump that HECS runs on spare sun, and a second plug it knows nothing of."""
+    hass = house.hass
+    plugs = {"test_pump": {}, "other_plug": {}}
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": plugs})
+    house.extra = lambda: 1.0 if hass.states.is_state(PUMP, "on") else 0.0
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.soc, house.pv = 100, 5.0
+    await house.start(parts=[pump()])
+
+
+@pytest.fixture
+async def charger(house: House) -> Charger:
+    """A charger in the house. The battery is full and stays out of it."""
+    found = Charger(house)
+    house.soc = 100
+    await found.add()
+    return found
+
+
+# ------------------------------------------------ control-09: deleted or re-wired
+
+
+async def test_control_09_a_deleted_load_is_switched_off(house: House) -> None:
+    """HECS switches off what it started before it forgets that it exists."""
+    await sunny_pump(house)
+    await house.control()
+    await house.minutes(6)
+    assert house.sent() == [("input_boolean.turn_on", {"entity_id": PUMP})]
+    house.calls.clear()
+    await delete(house, "pump")
+    await house.minutes(60)
+    assert house.sent() == [("input_boolean.turn_off", {"entity_id": PUMP})]
+    assert house.hass.states.is_state(PUMP, "off")
+    assert LEFT_ON not in house.hass.data.get("persistent_notification", {})
+
+
+async def test_control_09_a_load_started_by_hand_is_left_on(house: House) -> None:
+    """Deleting a load that a person switched on does not switch it off."""
+    await sunny_pump(house)
+    await house.call("input_boolean.turn_on", PUMP)
+    await house.control()
+    await house.minutes(6)
+    house.calls.clear()
+    await delete(house, "pump")
+    await house.minutes(10)
+    assert house.sent() == []
+    assert house.hass.states.is_state(PUMP, "on")
+
+
+async def test_control_09_another_plug_is_not_taken_for_the_old_one(
+    house: House,
+) -> None:
+    """The old plug is switched off. The new one was switched on by hand and stays on."""
+    await sunny_pump(house)
+    await house.control()
+    await house.minutes(6)
+    assert house.hass.states.is_state(PUMP, "on")
+    await house.call("input_boolean.turn_on", OTHER)
+    house.calls.clear()
+    await change(house, "pump", entity=OTHER)
+    house.pv = 0.0
+    await house.minutes(40)
+    assert house.sent() == [("input_boolean.turn_off", {"entity_id": PUMP})]
+    assert house.hass.states.is_state(OTHER, "on")
+
+
+async def test_control_09_another_setting_leaves_the_load_running(house: House) -> None:
+    """A change that keeps the same switch does not interrupt the run."""
+    await sunny_pump(house)
+    await house.control()
+    await house.minutes(6)
+    house.calls.clear()
+    await change(house, "pump", name="Renamed pump")
+    await house.minutes(3)
+    assert house.sent() == []
+    assert house.hub.loads["pump"].control.ours
+
+
+async def test_control_09_a_deleted_tank_gets_its_own_setting_back(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A tank that HECS set hotter gets the owner's temperature back when deleted."""
+    await boost.sunny(hass, house)
+    await house.control()
+    await house.minutes(5)
+    assert boost.writes(house) == [70]  # 60, and 10 extra on spare sun
+    await delete(house, "tank")
+    await house.minutes(60)
+    assert boost.writes(house) == [70, 60]
+    assert boost.setting(hass) == 60
+    assert hass.states.is_state(boost.TANK, "off")
+
+
+async def test_control_09_a_tank_set_by_hand_is_left_alone(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A temperature the owner chose since then is not written over."""
+    await boost.sunny(hass, house)
+    await house.control()
+    await house.minutes(5)
+    await house.call("water_heater.set_temperature", boost.TANK, temperature=55)
+    await delete(house, "tank")
+    await house.minutes(10)
+    assert boost.writes(house) == [70, 55]  # the 55 is the owner's own
+
+
+async def test_control_09_a_deleted_car_stops_charging(
+    house: House, charger: Charger
+) -> None:
+    """A charge that HECS started ends when its car is deleted."""
+    house.pv = 8.0
+    await begin(house, "2026-06-10T11:00", "now")
+    await house.minutes(3)
+    assert charger.on
+    house.calls.clear()
+    await delete(house, "car")
+    await house.minutes(60)
+    assert charger.said() == [("off", None)]
+    assert not charger.on
+
+
+async def test_control_09_a_car_charged_by_hand_is_left_charging(
+    house: House, charger: Charger
+) -> None:
+    """A charge that a person started goes on when its car is deleted."""
+    await begin(house, "2026-06-10T20:00")
+    await house.call("input_boolean.turn_on", SWITCH)
+    await house.minutes(3)
+    house.calls.clear()
+    await delete(house, "car")
+    await house.minutes(10)
+    assert charger.said() == []
+    assert charger.on
+
+
+async def test_control_09_a_car_with_another_charger_stops_the_old_one(
+    house: House, charger: Charger
+) -> None:
+    """The charger HECS switched on is switched off when the car gets another one."""
+    assert charger
+    await begin(house, "2026-06-10T20:00", "now")
+    await house.minutes(3)
+    assert charger.on
+    house.calls.clear()
+    await change(house, "car", switch="switch.another_charger")
+    offs = [d for n, d in house.calls if n == "input_boolean.turn_off"]
+    assert offs == [{"entity_id": CAR["switch"]}]
+
+
+async def test_control_09_a_load_that_does_not_answer_is_told(house: House) -> None:
+    """When HECS cannot stop what it leaves behind, it tells the owner."""
+    await sunny_pump(house)
+    await house.control()
+    await house.minutes(6)
+
+    async def dead(_call: ServiceCall) -> None:
+        raise HomeAssistantError("no answer")
+
+    house.hass.services.async_register("input_boolean", "turn_off", dead)
+    await delete(house, "pump")
+    notes = house.hass.data["persistent_notification"]
+    assert LEFT_ON in notes
+    assert "Test pump" in notes[LEFT_ON]["message"]

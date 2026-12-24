@@ -5,19 +5,22 @@ Three things here write to a device: a car's own charge limit, a car's own
 timer and a set temperature. Each writes only while the Control switch is on.
 Putting back a value HECS raised can run with control off. For every car
 even this waits for a confirmed home location.
+
+A car or load that is deleted, or gets another switch, is stopped here too.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from dataclasses import replace
 from datetime import datetime, time, timedelta
 from math import ceil, isfinite
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import probatio as vol
+from homeassistant.components import persistent_notification
 from homeassistant.const import (
     ATTR_DEVICE_ID,
     ATTR_ENTITY_ID,
@@ -26,6 +29,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import readings
@@ -54,7 +58,7 @@ from .const import (
     SUB_CAR,
 )
 from .core import ev, loads
-from .core.raised import RETRIES, RETRY_S
+from .core.raised import RETRIES, RETRY_S, Raised
 from .devices import CHARGING_KW, NOT_STARTING, Car, Load, tracker_home
 
 if TYPE_CHECKING:
@@ -80,6 +84,16 @@ _CAR_ENTITIES = (
     CONF_SOC,
     CONF_POWER,
 )
+# What HECS stops a charge with, and what tells it that the car is there
+_CHARGER = (
+    CONF_TRACKER,
+    CONF_PLUGGED,
+    CONF_SWITCH,
+    CONF_CURRENT,
+    CONF_START,
+    CONF_STOP,
+)
+LEFT_ON = "hecs_left_on"  # the note about a car or load that could not be stopped
 
 
 def _action_entities(action: Any) -> set[str]:
@@ -516,6 +530,89 @@ class Care:
         if left != self.orphans:
             self.orphans = left
             self.hub.save_soon()
+
+    async def async_close(self) -> None:
+        """Let go of a car or load that was deleted or given another switch.
+
+        Runs when HECS stops or reloads. A part with the same settings is left
+        running, because HECS picks it up again. The next start does not know an
+        old switch, so this is the last chance to stop what HECS started there.
+        """
+        now = dt_util.utcnow().timestamp()
+        subs = self.hub.config_entry.subentries
+        left: list[str] = []
+        for car in self.hub.cars.values():
+            sub = subs.get(car.key)
+            same = sub is not None and all(
+                sub.data.get(field) == car.data.get(field) for field in _CHARGER
+            )
+            if car.control.ours and not same:
+                if not await self._let_go(car.name, self._stop_car(now, car)):
+                    left.append(car.name)
+                car.control.ours = False
+        for load in self.hub.loads.values():
+            sub = subs.get(load.key)
+            if sub and sub.data.get(CONF_ENTITY) == load.data.get(CONF_ENTITY):
+                continue
+            done = True
+            if load.control.ours:
+                done = await self._let_go(load.name, self._stop_load(now, load))
+            if load.boosted.held:
+                done &= await self._let_go(load.name, self._put_back(now, load))
+            if not done:
+                left.append(load.name)
+            # Another switch must not inherit the run or the old temperature.
+            load.control.ours, load.control.run_until = False, None
+            load.boosted = Raised()
+        if left:
+            persistent_notification.async_create(
+                self.hass,
+                f"You deleted or changed {', '.join(left)} in HECS, but HECS could "
+                "not undo what it had started there. Please check that it is off, "
+                "and that its temperature is set as you want it.",
+                title="Check what was left on",
+                notification_id=LEFT_ON,
+            )
+
+    async def _let_go(self, name: str, work: Coroutine[Any, Any, bool]) -> bool:
+        """Whether it worked. Whatever a device raises, the rest is still stopped."""
+        try:
+            async with asyncio.timeout(WRITE_WITHIN_S):
+                return await work
+        except Exception as err:
+            _LOGGER.warning("Could not stop %s: %s", name, err)
+            return False
+
+    async def _stop_car(self, now: float, car: Car) -> bool:
+        """Stop a charge that HECS started. Never one away from home."""
+        car.read()
+        if car.state.home is False:
+            return True
+        car.problem = None
+        site = ev.SiteState(now, 0.0, 0.0)
+        car.command = car.control.decide(ev.OFF, car.state, site, 0.0)
+        await car.apply(now, Context())
+        if car.command.on is False:
+            return car.problem is None
+        return car.state.charging is False
+
+    async def _stop_load(self, now: float, load: Load) -> bool:
+        """Switch off what HECS switched on."""
+        load.read()
+        load.problem, load.control.run_until = None, None
+        load.command = load.control.decide(loads.OFF, now, load.is_on, 0.0, room_kw=0.0)
+        await load.apply(Context())
+        return load.is_on is not None and load.problem is None
+
+    async def _put_back(self, now: float, load: Load) -> bool:
+        """Set a raised temperature back to what the owner chose."""
+        state = self.hass.states.get(str(load.data.get(CONF_ENTITY)))
+        if state is None or _number(state.attributes.get("temperature")) is None:
+            return False
+        what = f"the set temperature of {load.name}"
+        self.failed.discard(what)  # an older failure says nothing about this write
+        await self._boost(now, load, False)
+        return what not in self.failed
 
     async def _guarded(self, key: str, work: Any) -> None:
         """One helper's turn. A mistake in one never stops the update."""
