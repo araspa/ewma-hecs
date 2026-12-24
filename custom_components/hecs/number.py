@@ -50,7 +50,9 @@ async def async_setup_entry(
         if any(hub.options.get(key) for key in storm):
             entities.append(Level(hub, _percent("storm_reserve", low), "storm_soc"))
     entities += [CarTarget(hub, c) for c in hub.cars.values()]
-    entities += [GridLimit(hub, c) for c in hub.cars.values()]
+    entities += [
+        GridLimit(hub, c) for c in hub.cars.values() if c.controllable or c.has_timer
+    ]
     if hub.has_battery:  # v2 X2
         entities.append(BatteryGoal(hub))
     for part, group in parts(hub, entities):

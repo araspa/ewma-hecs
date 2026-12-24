@@ -7,14 +7,16 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.hecs.const import DOMAIN
 
 from . import test_car_limit as car_limit
-from .common import House
+from .common import FLAT, House, part
 from .test_audit_ctl_b import change, settle
 from .test_car_limit import LIMIT, LimitCharger
-from .test_cars import TRACKER, begin
+from .test_car_timer import TIMER
+from .test_cars import CAR, LEVEL, TRACKER, begin
 
 # --------------------------------- release-01: a limit raised before trackers
 
@@ -70,3 +72,28 @@ async def test_release_01_a_limit_raised_before_trackers_is_put_back(
     await house.minutes(5)
     assert car_limit.writes(house) == expected
     assert car_limit.limit(house) == expected[-1]
+
+
+# ----------------------------- inventory-07: a setting for a car HECS cannot steer
+
+
+@pytest.mark.parametrize(
+    ("data", "steered"),
+    [
+        pytest.param(CAR, True, id="switch"),
+        pytest.param({**CAR, **TIMER}, True, id="timer"),
+        pytest.param({"name": "Test car", "soc": LEVEL}, False, id="only_watched"),
+    ],
+)
+async def test_inventory_07_only_a_steered_car_has_a_grid_limit(
+    hass: HomeAssistant, house: House, data: dict[str, Any], steered: bool
+) -> None:
+    """A car HECS can only watch gets no setting for how far to fill it."""
+    await house.start({"plan": FLAT}, [part("car", "car", "Test car", data)])
+    assert house.entry is not None
+    found = er.async_get(hass).async_get_entity_id(
+        "number", DOMAIN, f"{house.entry.entry_id}_car_grid_limit"
+    )
+    assert (found is not None) == steered
+    # Messages about a car that is not full enough use the target, so it stays.
+    assert house.state("number", "car_car_target")
