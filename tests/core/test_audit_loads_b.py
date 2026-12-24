@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Audit: a stop by hand during a run that somebody asked for."""
+
+from __future__ import annotations
+
+import pytest
+
+from custom_components.hecs.core import loads
+from custom_components.hecs.core.loads import LoadController, LoadSpec
+
+PUMP = LoadSpec("pump", "Pump", 1.0, min_on_s=900, min_off_s=600)
+SUN = 3.0  # kW to spare, three times what the pump uses
+HOUR = 3600
+
+
+def _restarted(controller: LoadController) -> LoadController:
+    again = LoadController(controller.spec)
+    again.load(controller.dump())
+    return again
+
+
+def _orders(
+    controller: LoadController, is_on: bool, first: int, last: int, spare: float
+) -> list[tuple[int, bool]]:
+    """Every order between two moments, for a switch that does what it is told."""
+    sent = []
+    for ts in range(first, last, 30):
+        controller.observe(ts, is_on)
+        order = controller.decide(loads.SOLAR, ts, is_on, spare).on
+        if order is not None:
+            sent.append((ts, order))
+            is_on = order
+    return sent
+
+
+def _by_hand() -> LoadController:
+    """A person started the pump, and it has been seen running until 570 s."""
+    controller = LoadController(PUMP)
+    assert _orders(controller, True, 0, 600, 0.0) == []
+    return controller
+
+
+def _by_hecs() -> LoadController:
+    """HECS started the pump on spare sun at 120 s. It ran until 570 s."""
+    controller = LoadController(PUMP)
+    assert _orders(controller, False, 0, 600, SUN) == [(120, True)]
+    return controller
+
+
+# ----------------------------------------------------------------------- ev-06
+
+
+def test_ev_06_stop_by_hand_ends_run_now_on_a_load_started_by_hand() -> None:
+    """What a person switches off during 'Run now' stays off for the day."""
+    controller = _by_hand()
+    controller.run_for(600, 120)  # until 7800 s
+    assert _orders(controller, True, 600, 1200, 0.0) == []
+    # Switched off by hand at 1200 s. Five hours of sun, past the end of the run.
+    assert _orders(controller, False, 1200, 1200 + 5 * HOUR, SUN) == []
+    controller.new_day()
+    # A new day, a new chance: 120 s of steady sun and it starts.
+    assert _orders(controller, False, 90000, 90300, SUN) == [(90120, True)]
+
+
+def test_ev_06_control_stop_by_hand_ends_run_now_on_a_load_hecs_started() -> None:
+    """The same stop already lasts the day when 'Run now' itself started the pump."""
+    controller = LoadController(PUMP)
+    controller.run_for(0, 120)
+    assert _orders(controller, False, 0, 1200, 0.0) == [(0, True)]
+    assert _orders(controller, False, 1200, 1200 + 5 * HOUR, SUN) == []
+
+
+def test_ev_06_control_a_load_started_by_hand_outlives_run_now() -> None:
+    """When the asked run is over, HECS leaves on what a person switched on."""
+    controller = _by_hand()
+    controller.run_for(600, 20)  # until 1800 s
+    assert _orders(controller, True, 600, 7200, 0.0) == []
+
+
+@pytest.mark.parametrize("start", [_by_hand, _by_hecs])
+def test_ev_06_run_now_after_a_stop_by_hand_runs(start) -> None:
+    """The last wish counts: off by hand and then 'Run now' runs the load."""
+    controller = start()
+    # Off by hand at 610 s and 'Run now' for 20 minutes at 620 s. The next look at
+    # the switch is at 630 s, and the first look after the end (1820 s) at 1830 s.
+    controller.run_for(620, 20)
+    assert _orders(controller, False, 630, 5400, 0.0) == [(630, True), (1830, False)]
+
+
+def test_ev_06_stop_by_hand_during_a_restart_ends_run_now() -> None:
+    """The same stop lasts the day when HECS was restarting at that moment."""
+    controller = _by_hand()
+    controller.run_for(600, 600)  # until 36600 s
+    assert _orders(controller, True, 600, 1200, 0.0) == []
+    again = _restarted(controller)
+    assert _orders(again, False, 7200, 7200 + 5 * HOUR, SUN) == []
+
+
+def test_ev_06_control_run_now_that_waits_for_power_survives_a_restart() -> None:
+    """A run that could not start yet was not stopped by anybody."""
+    controller = LoadController(PUMP)
+    controller.run_for(0, 600)
+    controller.observe(0, False)
+    assert controller.decide(loads.SOLAR, 0, False, 0.0, room_kw=0.0).on is None
+    again = _restarted(controller)
+    assert _orders(again, False, 7200, 7500, 0.0) == [(7200, True)]
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_ev_06_control_a_stop_after_the_asked_run_is_only_a_stop(restart: bool) -> None:
+    """Once the asked run is over, the load is the person's again, not a hand-off."""
+    controller = _by_hand()
+    controller.run_for(600, 20)  # until 1800 s
+    assert _orders(controller, True, 600, 1200, 0.0) == []
+    if restart:
+        controller = _restarted(controller)
+    else:
+        assert _orders(controller, True, 1200, 7200, 0.0) == []
+    # Off since 7200 s, so with 600 s of rest it may start on the sun at 7800 s.
+    assert _orders(controller, False, 7200, 9000, SUN) == [(7800, True)]

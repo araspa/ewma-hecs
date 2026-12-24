@@ -64,6 +64,7 @@ class LoadController:
     awaiting_on: float | None = None
     _asked_off: bool = field(default=False, repr=False)
     _restored: bool = field(default=False, repr=False)
+    _just_asked: bool = field(default=False, repr=False)  # no reading since run_for
 
     def new_day(self) -> None:
         """Forget yesterday's run time and any hand-off."""
@@ -89,8 +90,8 @@ class LoadController:
             return
         if self._restored:
             self._restored = False
-            # A load of ours was on when we left. Off now is a stop we did not see.
-            self.last_on = self.ours and self.awaiting_on is None
+            # A load that was on when we left and is off now had a stop we did not see.
+            self.last_on = (self.ours or self.last_on) and self.awaiting_on is None
         if (
             self.last_ts is not None
             and self.last_on
@@ -102,15 +103,20 @@ class LoadController:
         if self.last_on and not is_on:
             if not self._asked_off:  # somebody else's stop needs its rest too
                 self.switched_at = ts
-            if self.ours and not self._asked_off:
+            # A stop by hand also ends a run on a load that a person had started, but
+            # it cannot be an answer to a run that was asked for only after it.
+            running = self.ours or (self.run_until or 0.0) > ts
+            if running and not self._asked_off and not self._just_asked:
                 self.hands_off, self.run_until = True, None
             self.ours = self._asked_off = False
+        self._just_asked = False
         self.last_ts, self.last_on = ts, is_on
         self.last_delivered = delivered
 
     def run_for(self, ts: float, minutes: float) -> None:
         """A person pressed 'run now'."""
         self.run_until, self.hands_off = ts + minutes * 60, False
+        self._just_asked = True
 
     def stop(self, ts: float, is_on: bool | None, reason: str) -> LoadCommand:
         """Switch off what HECS started, whatever else was asked for."""
@@ -207,6 +213,7 @@ class LoadController:
             "run_until": self.run_until,
             "minutes_today": self.minutes_today,
             "awaiting_on": self.awaiting_on,
+            "last_on": self.last_on,
             "asked_off": self._asked_off,
             "switched_at": self.switched_at if isfinite(self.switched_at) else None,
         }
@@ -222,6 +229,7 @@ class LoadController:
         self.run_until = float(until) if isinstance(until, int | float) else None
         awaiting = saved_number(data.get("awaiting_on"), -1.0)
         self.awaiting_on = awaiting if awaiting >= 0 else None
+        self.last_on = data.get("last_on") is True
         self._asked_off = data.get("asked_off") is True
         self.switched_at = saved_number(data.get("switched_at"), float("-inf"))
         self._restored = True
