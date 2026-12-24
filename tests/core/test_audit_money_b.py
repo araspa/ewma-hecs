@@ -106,6 +106,26 @@ def test_money_15_a_repeated_half_hour_is_two_half_hours(zone: str) -> None:
     assert tracker.peak == pytest.approx(4.0)
 
 
+# Monday 8 June 2026 is made a public holiday here; Monday 15 June is an ordinary one.
+@pytest.mark.parametrize(
+    ("days", "holiday", "monday"),
+    [("weekdays", False, True), ("weekends", True, False), ("all", True, True)],
+)
+def test_money_14_a_public_holiday_counts_as_a_weekend_day(
+    days: str, holiday: bool, monday: bool
+) -> None:
+    """The demand window follows the same day rule as the prices do."""
+    spec = DemandSpec(
+        rate=0.35,
+        start=16 * 60,
+        end=21 * 60,
+        days=days,
+        is_holiday=lambda day: day == date(2026, 6, 8),
+    )
+    assert spec.on(datetime(2026, 6, 8, 17, 0)) is holiday
+    assert spec.on(datetime(2026, 6, 15, 17, 0)) is monday
+
+
 # ------------------------------------------------------------ prices on a bill
 
 

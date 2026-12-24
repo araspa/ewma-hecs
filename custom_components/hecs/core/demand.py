@@ -15,9 +15,9 @@ how much can still be drawn in this half hour without raising the month's peak.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from math import isfinite
 from typing import Any
 
@@ -48,6 +48,10 @@ class DemandSpec:
     days: str = "all"  # "all", "weekdays", "weekends"
     block_min: int = 30
     keep_under: float = 2.0  # kW: the owner's aim before any peak is set this month
+    # A public holiday counts as a Sunday, as it does for prices.
+    is_holiday: Callable[[date], bool] = field(
+        default=lambda _: False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         """Refuse a plan that cannot be measured."""
@@ -60,7 +64,8 @@ class DemandSpec:
 
     def on(self, local: datetime) -> bool:
         """Whether the window is on at this local time."""
-        if local.weekday() not in DAY_GROUPS[self.days]:
+        weekday = 6 if self.is_holiday(local.date()) else local.weekday()
+        if weekday not in DAY_GROUPS[self.days]:
             return False
         minute = local.hour * 60 + local.minute
         start, end = self.start % 1440, self.end % 1440
