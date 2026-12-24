@@ -58,6 +58,9 @@ LOGIN_PORT = 6607
 LOGIN = 0x41
 ASK_CHALLENGE = 0x24
 ANSWER_CHALLENGE = 0x25
+# One byte gives the length of our answer: a challenge (16), a proof (32), the length of
+# the name, the length of the proof, and the name itself.
+LONGEST_NAME = 0xFF - 16 - 32 - 2
 
 MOST_DISCHARGE = 47077
 MINUTES = 47083
@@ -78,13 +81,15 @@ def digest(password: str, challenge: bytes) -> bytes:
 
 async def log_in(client: ModbusClient, unit: int, user: str, password: str) -> None:
     """Log in. Both sides prove that they know the password."""
+    name = user.encode()
+    if len(name) > LONGEST_NAME:
+        raise LinkAuthError("This name is too long for the inverter")
     try:
         asked = await client.request(unit, LOGIN, bytes([ASK_CHALLENGE, 1, 0]))
         if len(asked) < 18 or asked[0] != ASK_CHALLENGE:
             raise LinkError("The inverter did not offer a login")
         theirs = asked[2:18]
         ours = secrets.token_bytes(16)
-        name = user.encode()
         proof = digest(password, theirs)
         body = ours + bytes([len(name)]) + name + bytes([len(proof)]) + proof
         answer = await client.request(
@@ -94,7 +99,8 @@ async def log_in(client: ModbusClient, unit: int, user: str, password: str) -> N
         raise LinkAuthError("The inverter refused this name and password") from err
     if len(answer) < 3 or answer[0] != ANSWER_CHALLENGE or answer[2] != 0:
         raise LinkAuthError("The inverter refused this name and password")
-    if not hmac.compare_digest(answer[4 : 4 + answer[3]], digest(password, ours)):
+    theirs = answer[4 : 4 + answer[3]] if len(answer) > 3 else b""
+    if not hmac.compare_digest(theirs, digest(password, ours)):
         raise LinkAuthError("The inverter could not prove that it knows the password")
 
 
