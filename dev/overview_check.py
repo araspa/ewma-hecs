@@ -481,7 +481,56 @@ async def cardsplan_06(page: Page) -> None:
         check(f"cardsplan-06 {name}, hint", await shown(page, "small.hint"), [hint])
 
 
-CHECKS = (cardsplan_02, cardshome_03, cardsplan_03, cardsplan_05, cardsplan_06)
+async def cardshome_05(page: Page) -> None:
+    """Speak of a deadline and an early start only for a car that gets them.
+
+    Only the mode Ready by a set time uses the deadline. A car away from home, a
+    car set to Off and a car with no Ready by row get no such promise.
+    """
+    can, no_row = car_page(), car_page(off=("a_ready_by",))
+    no_mode = car_page(off=("a_car_mode",))
+    cannot = car_page(controllable=False)
+    starts = ["Ready by sets a deadline. Charging may start earlier."]
+    waits = ["No automatic start while Control is off."]
+    for name, config, stage, control, mode, where, want in (
+        ("ready by a set time", can, "control", "on", "smart", "home", starts),
+        ("mode entity gone", can, "unavailable", "on", "smart", "home", starts),
+        ("switch gone", can, "control", "unavailable", "smart", "home", starts),
+        ("away", can, "control", "on", "smart", "away", []),
+        ("location unknown", can, "control", "on", "smart", "unknown", []),
+        ("car set to Off", can, "control", "on", "off", "home", []),
+        ("sun only", can, "control", "on", "solar", "home", []),
+        ("sun and cheap", can, "control", "on", "cheap", "home", []),
+        ("charge now", can, "control", "on", "now", "home", []),
+        ("no Ready by row", no_row, "control", "on", "smart", "home", []),
+        ("car mode turned off", no_mode, "control", "on", "smart", "home", []),
+        ("no charger control", cannot, "control", "on", "smart", "home", []),
+        ("Control off, sun only", can, "ready", "off", "solar", "home", waits),
+        ("Control off, no row", no_row, "ready", "off", "smart", "home", waits),
+        (
+            "both gone",
+            can,
+            "unavailable",
+            "unavailable",
+            "smart",
+            "home",
+            ["Ready by sets a deadline."],
+        ),
+    ):
+        states = car_states(stage, control, mode, vehicle_location=where)
+        await mount(page, config, states)
+        hints = await shown(page, "small.hint")
+        check(f"cardshome-05 {name}", hints[1:], want)
+
+
+CHECKS = (
+    cardsplan_02,
+    cardshome_03,
+    cardsplan_03,
+    cardsplan_05,
+    cardsplan_06,
+    cardshome_05,
+)
 
 
 async def run(name: str, engine: Any) -> None:

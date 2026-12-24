@@ -1440,19 +1440,29 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       });
       return note;
     }
-    chargingNote(scheduled) {
+    chargingNote(car, scheduled) {
       const copy = el("small", "hint");
       this.onData(() => {
+        // Only the mode Ready by a set time uses the deadline, and only at home.
+        const deadline =
+          this.ids[car + "_ready_by"] && this.raw(car + "_car_mode") === "smart"
+            ? "Ready by sets a deadline."
+            : "";
+        const place = this.attr(car + "_car_status").vehicle_location;
         copy.textContent =
           this.raw("stage") === "watching"
             ? "Watch only. Saved targets guide the plan."
             : !scheduled
               ? ""
               : this.inControl()
-                ? "Ready by sets a deadline. Charging may start earlier."
+                ? deadline && (!place || place === "home")
+                  ? deadline + " Charging may start earlier."
+                  : ""
                 : this.known("control") || this.known("stage")
-                  ? "No automatic start while Control is off. Ready by sets a deadline."
-                  : "Ready by sets a deadline.";
+                  ? ["No automatic start while Control is off.", deadline]
+                      .filter(Boolean)
+                      .join(" ")
+                  : deadline;
         copy.hidden = !copy.textContent;
       });
       return copy;
@@ -1479,7 +1489,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           this.sessionNote(k, startable),
           this.row(status, "Status"),
           this.row(k + "_power", "Charging power"),
-          this.chargingNote(startable || !!this.ids[k + "_ready_by"]),
+          this.chargingNote(k, startable || !!this.ids[k + "_ready_by"]),
           this.native(help),
           this.native(controls),
           this.row(
