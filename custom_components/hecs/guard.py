@@ -962,8 +962,8 @@ class Guard:
         when: datetime | None = here
         for _ in range(48):
             when = tariff.next_change(when) if when else None
-            if when is None:
-                break
+            if when is None or not tariff.is_known(when):
+                break  # what a fallback says is no price, so no time can be named
             if tariff.import_rate(when) >= 0:
                 return clock(when)
         return "the price changes"
