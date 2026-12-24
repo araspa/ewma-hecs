@@ -2465,6 +2465,29 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
         self._ask_about(new)
         if not new and controllable(self.options):
             self.queue = ["inverter"]
+        if missing := self._lost_meters():
+            # The check page then shows what the chosen sensors read.
+            rest = [s for s in self.queue if s not in (*missing, "check")]
+            self.queue = [*missing, "check", *rest]
+
+    def _lost_meters(self) -> list[str]:
+        """Meter pages for readings that a forgotten connection took with it."""
+        lost = covered(self._original_options) - covered(self.options)
+        saved = self.options.get
+        grid = saved(CONF_GRID_POWER) or saved(CONF_GRID_IMPORT)
+        battery = saved(CONF_BATTERY_SOC) and (
+            saved(CONF_BATTERY_POWER) or saved(CONF_BATTERY_CHARGE)
+        )
+        needed = {
+            "grid": "grid" in lost and not grid,
+            "solar": saved(CONF_HAS_SOLAR)
+            and "pv" in lost
+            and not saved(CONF_SOLAR_POWER),
+            "battery": saved(CONF_HAS_BATTERY)
+            and lost & {"soc", "battery"}
+            and not battery,
+        }
+        return [step for step, wanted in needed.items() if wanted]
 
     @override
     async def _link_reading(self) -> Reading | None:
@@ -2477,7 +2500,7 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
     @override
     async def async_step_grid(self, user_input: Input = None) -> Any:
         """The grid meter, then look at the readings again."""
-        if user_input is None:
+        if user_input is None and "check" not in self.queue:
             self.queue = ["check"]
         return await super().async_step_grid(user_input)
 

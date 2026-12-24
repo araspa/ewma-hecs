@@ -75,7 +75,7 @@
       },
       "disconnect": {
         "title": "Forget a connection",
-        "description": "HECS will stop reading and controlling the devices you select once you finish saving.",
+        "description": "HECS will stop reading and controlling the devices you select once you finish saving. If nothing else reads one of your meters, HECS asks you for a sensor next.",
         "data": {
           "devices": "Connections to forget"
         }
@@ -654,7 +654,7 @@
       },
       "disconnect": {
         "title": "Forget a connection",
-        "description": "HECS will stop reading and controlling the devices you select once you finish saving.",
+        "description": "HECS will stop reading and controlling the devices you select once you finish saving. If nothing else reads one of your meters, HECS asks you for a sensor next.",
         "data": {
           "devices": "Connections to forget"
         }

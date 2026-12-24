@@ -14,8 +14,16 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hecs.const import DOMAIN
 
-from .common import BASE
-from .test_config_flow import EN, Walk, part  # noqa: F401
+from .common import BASE, BATTERY, FLAT, GRID, SOC, SOLAR
+from .test_config_flow import (  # noqa: F401
+    EN,
+    PLACE,
+    Walk,
+    meters,
+    network,
+    part,
+    settings,
+)
 
 
 def _made(
@@ -205,3 +213,93 @@ async def test_setup_09_control_text_is_still_refused(
     walk = await part(hass, _made(hass), "appliance")
     await walk.answer("user", name="Washer", power="sensor.washer")
     assert walk.errors == {"power": "no_reading"}
+
+
+# ------------------------------------------------------------------- setup-10
+
+
+def _link(reads: list[str], host: str = PLACE.host) -> dict[str, Any]:
+    """A saved direct connection that reads these things."""
+    return {
+        **PLACE.as_dict(),
+        "host": host,
+        "model": "SolaX",
+        "modes": ["self_use", "charge"],
+        "capacity": 10,
+        "max_charge": 5,
+        "max_discharge": 5,
+        "reads": reads,
+    }
+
+
+async def _forget_first(hass: HomeAssistant, entry: MockConfigEntry) -> Walk:
+    """Tick the first direct connection, forget it and carry on."""
+    walk = await (await settings(hass, entry)).choose("init", "connect")
+    await walk.choose("connect", "disconnect")
+    await walk.answer("disconnect", devices=["0"])
+    return await walk.choose("connect", "connect_done")
+
+
+@pytest.mark.usefixtures("network")
+async def test_setup_10_forgetting_the_only_meters_asks_for_new_ones(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A meter that nothing reads any more is asked for before saving."""
+    meters(hass)
+    options = {
+        "has_solar": True,
+        "has_battery": True,
+        "links": [_link(["grid", "pv", "soc", "battery"])],
+        "inverter": "direct",
+        "plan": FLAT,
+    }
+    entry = _made(hass, options)
+    walk = await _forget_first(hass, entry)
+    assert walk.result["type"] is FlowResultType.FORM, "saved a home with no meters"
+    await walk.answer("grid", grid_power=[GRID])
+    await walk.answer("solar", solar_power=[SOLAR])
+    await walk.answer(
+        "battery",
+        battery_soc=SOC,
+        battery_power=[BATTERY],
+        capacity=10,
+        max_charge=5,
+        max_discharge=5,
+    )
+    await walk.answer("check")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["links"] == []
+    assert entry.options["inverter"] == "none"
+    assert entry.options["grid_power"] == [GRID]
+    assert entry.options["solar_power"] == [SOLAR]
+    assert entry.options["battery_power"] == [BATTERY]
+    assert entry.options["battery_soc"] == SOC
+
+
+@pytest.mark.usefixtures("network")
+async def test_setup_10_only_the_lost_meter_is_asked_for(
+    hass: HomeAssistant, place: str
+) -> None:
+    """Meters that sensors already cover are not asked about again."""
+    meters(hass)
+    options = {k: v for k, v in BASE.items() if k != "solar_power"}
+    entry = _made(hass, {**options, "links": [_link(["grid", "pv"])]})
+    walk = await _forget_first(hass, entry)
+    assert walk.result["type"] is FlowResultType.FORM, "saved without a solar meter"
+    await walk.answer("solar", solar_power=[SOLAR])
+    await walk.answer("check")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["solar_power"] == [SOLAR]
+
+
+@pytest.mark.usefixtures("network")
+async def test_setup_10_control_a_meter_another_link_reads_is_not_asked(
+    hass: HomeAssistant, place: str
+) -> None:
+    """Forgetting one of two inverters that both read the grid saves at once."""
+    options = {k: v for k, v in BASE.items() if k != "grid_power"}
+    links = [_link(["grid"]), _link(["grid"], "10.0.0.22")]
+    entry = _made(hass, {**options, "links": links})
+    walk = await _forget_first(hass, entry)
+    # The other inverter still controls the battery, so only that page follows.
+    assert walk.step == "inverter"
