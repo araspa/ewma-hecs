@@ -409,7 +409,7 @@ at no more than 1 kW. Run it after dark. See [The battery test](safety.md#the-ba
 
 - **Size (kWh).** The usable size from the data sheet. HECS uses it until it has measured the
   real one.
-- **Fastest charge and discharge (kW).** The lower of what the battery and the inverter can do.
+- **Fastest charge** and **Fastest discharge** (kW). The lower of what the battery and the inverter can do.
 - **Lowest level (%).** The level at which your inverter stops discharging. Use the same number
   as in the inverter's app.
 

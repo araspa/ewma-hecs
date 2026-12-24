@@ -23,16 +23,16 @@ Check each one.
 | What it asks for | Needed? | Why |
 | --- | --- | --- |
 | **Name** | Yes | Shown on the dashboard and in messages |
-| **Switch that starts and stops charging** | Yes, or use actions | For control, also confirm location and plug state |
-| **Start and stop actions** | Instead of the switch | For chargers that need an action, not a switch |
+| **Charging switch** | Yes, or use actions | For control, also confirm location and plug state |
+| **Actions to start** and **Actions to stop** | Instead of the switch | For chargers that need an action, not a switch |
 | **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. |
-| **Charge current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
+| **Charging current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
 | **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. |
-| **Battery level** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
+| **Charge level of the car** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
 | **Where the car is** | Required for control | Use the vehicle tracker or a separate binary sensor that identifies this car at home. |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |
-| **Volts, phases, lowest and highest amps** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
-| **Battery size** | Yes | To know how long a charge takes. Default 60 kWh. HECS measures it afterwards. |
+| **Voltage**, **Phases**, **Lowest current** and **Highest current** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
+| **Battery size of the car** | Yes | To know how long a charge takes. Default 60 kWh. HECS measures it afterwards. |
 | **Let the home battery charge this car** | Optional, off at first | See [below](#from-the-home-battery) |
 
 Without a switch or both actions, HECS cannot directly start or stop the car.
@@ -88,7 +88,7 @@ changing any setting. HECS does not treat a missing reading as zero energy.
 
 ## Charging modes
 
-Each car gets its own **Mode**, **Target** and **Ready by**.
+Each car gets its own **Charging mode**, **Charge up to** and **Ready by**.
 
 | Mode | What it does |
 | --- | --- |
@@ -110,7 +110,7 @@ A new car starts in **Solar** mode with a target of 80 %.
   far short, and waits ten minutes before it starts again. Cars do not like being switched on
   and off all day.
 - If your charger cannot change its amps, HECS waits for enough sun to cover full speed. Set
-  **highest amps** to a lower number if you want it to start earlier, and set the charger to
+  **Highest current** to a lower number if you want it to start earlier, and set the charger to
   the same number.
 
 ### The home battery and the car
@@ -273,7 +273,7 @@ Stop:
 ```
 
 HECS assumes that a charger with start actions follows the amps you give it. Because a Zappi in
-*Fast* mode does not, set **lowest amps** and **highest amps** to the same number, the speed it
+*Fast* mode does not, set **Lowest current** and **Highest current** to the same number, the speed it
 really charges at.
 
 ### KEBA

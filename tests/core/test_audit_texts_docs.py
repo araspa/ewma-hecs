@@ -157,3 +157,42 @@ def test_inventory_03_guides_use_the_sensor_names_on_screen() -> None:
         if name in " ".join(guide.read_text(encoding="utf-8").split())
     ]
     assert found == []
+
+
+# ---- inventory-04
+def test_inventory_04_guides_use_the_field_names_on_the_forms() -> None:
+    """The guides name the fields as the setup forms label them."""
+    old = {
+        "docs/loads.md": (
+            "What switches it",
+            "| **Power** |",
+            "Minutes a day",
+            "Done sensor",
+            "**From** and **to**",
+        ),
+        "docs/chargers.md": (
+            "Switch that starts and stops charging",
+            "Start and stop actions",
+            "**Charge current** |",
+            "**Battery level** |",
+            "**Battery size** |",
+            "**Target**",
+            "lowest amps**",
+            "highest amps**",
+        ),
+        "docs/wizard.md": (
+            "**Wear cost**",
+            "**Remove this period**",
+            "**Appliance finished**",
+            "**Fastest charge and discharge**",
+        ),
+        "docs/inverters.md": ("**Fastest charge and discharge",),
+        "docs/power-plans.md": ("**Flat price** |", "**My own plan** |"),
+    }
+    found = [
+        f"{name}: {label}"
+        for name, labels in old.items()
+        for label in labels
+        if label in _doc(name)
+    ]
+    assert found == []

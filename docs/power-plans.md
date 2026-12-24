@@ -49,8 +49,8 @@ unchecked, enter zero for the normal feed-in price and keep those selling period
 
 | Template | What it fills in |
 | --- | --- |
-| **Flat price** | Nothing. One price all day. |
-| **My own plan** | Nothing. You add each period. |
+| **One price all day** | Nothing. |
+| **I will type the hours myself** | Nothing. You add each period. |
 | **Peak and off-peak** | Peak 15:00 to 21:00, off-peak 22:00 to 07:00. Change the hours to yours. |
 | **Free midday power** | Free 11:00 to 14:00, peak 15:00 to 21:00 |
 | **Live prices** | Prices from a sensor. [See below](#live-prices). |

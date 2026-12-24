@@ -87,10 +87,10 @@ up. If one of them goes missing, the total counts as missing, never as zero.
 | **One sensor or two?** | Same idea as the grid: one number with plus and minus, or separate charge and discharge |
 | **Battery power** | In W or kW |
 | **Size** | Usable kWh from the data sheet. HECS measures the real size later. |
-| **Fastest charge and discharge** | In kW. Use the lower of what the battery and the inverter allow. |
+| **Fastest charge** and **Fastest discharge** | In kW. Use the lower of what the battery and the inverter allow. |
 | **Lowest level** | Where your inverter stops discharging. 10 % is common. |
 | **Round trip** | How much comes back out of every 100 you put in. Leave it at 90 % if you do not know. HECS measures it. |
-| **Wear cost** | What you think a kWh through the battery costs in wear, in cents or pence. Leave it at 0 unless you want HECS to use the battery less. |
+| **Wear per kWh, in cents or pence** | What you think a kWh through the battery costs in wear, in cents or pence. Leave it at 0 unless you want HECS to use the battery less. |
 
 ## 7. Do these numbers look right?
 
@@ -193,7 +193,7 @@ Then the wizard goes through the special periods one at a time:
 | **Days** | Every day, weekdays or weekends. Public holidays count as weekend if you have Workday. |
 | **Buying or selling** | Choose selling for a better feed-in price in some hours |
 | **Months** | Leave empty for the whole year. Pick months for summer and winter prices. |
-| **Remove this period** | If the template has one that your plan does not |
+| **My plan does not have this period** | If the template has one that your plan does not |
 | **Add another** | If your plan has more |
 
 If two periods overlap, the first in the list wins.
@@ -262,7 +262,7 @@ decide what is sent.
 | **Car** | Charged, not charging when it should, going to miss its ready-by time, or still low and not plugged in at the plug-in reminder time. Also: sun is being sold while the car is home, low and unplugged, at most once a day; and at 20:45, a car in solar mode with no spare sun in the forecast before tomorrow night. | Yes |
 | **Panels** | A string looks dead or weak | Yes |
 | **High use** | More than 4 kW for five minutes after sunset, with the battery under half full and power not cheap | No |
-| **Appliance finished** | With what the run used and cost | No |
+| **An appliance has finished** | With what the run used and cost | No |
 | **Morning summary** | 07:00 | No |
 | **Night summary** | The evening report, at **Evening report at** (20:00 unless you change it) | No |
 | **Sun will be thrown away** | The plan expects to lose 2 kWh or more of sun today to the selling limit, an hour or more before it starts. Once a day. | No |

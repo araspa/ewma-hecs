@@ -10,17 +10,17 @@ name and say what it is: pool pump, hot water, air conditioning or something els
 
 | Question | Notes |
 | --- | --- |
-| **What switches it** (optional) | A switch, or a helper. Lights, fans and water heaters work too. For air conditioning, a climate entity is best. Leave it empty if you only have an energy meter. |
-| **Power** | What it uses when it runs, in kW. On the label or from a smart plug. |
+| **What to switch** (optional) | A switch, or a helper. Lights, fans and water heaters work too. For air conditioning, a climate entity is best. Leave it empty if you only have an energy meter. |
+| **Power it uses** | What it uses when it runs, in kW. On the label or from a smart plug. |
 | **Power sensor** (optional) | If it has one. Then HECS knows what it really uses. You need this, the switch, or both. |
-| **Minutes a day** | How long it must run each day. 0 means only when power is free. |
-| **From** and **to** | The hours it may run. The same time twice means all day. |
+| **Needed every day** | How many minutes it must run each day. 0 means only when power is free. |
+| **Not before** and **Not after** | The hours it may run. The same time twice means all day. |
 | **Shortest run** and **shortest rest** | Protects motors and compressors from being switched on and off all the time |
-| **Done sensor** (optional) | A yes/no sensor that says there is nothing left to do, such as *water is hot* |
+| **Finished** (optional) | A yes/no sensor that says there is nothing left to do, such as *water is hot* |
 
 What the form suggests:
 
-| | Power | Minutes a day | Shortest run | Shortest rest |
+| | Power it uses | Needed every day (minutes) | Shortest run | Shortest rest |
 | --- | --- | --- | --- | --- |
 | Pool pump | 1 kW | 240 | 30 min | 10 min |
 | Hot water | 3 kW | 120 | 15 min | 10 min |
@@ -73,7 +73,7 @@ sun is gone it puts your own setting back.
 
 A power meter is enough to monitor a load without a controllable switch.
 
-Add the load, leave **What switches it** empty and pick the **power sensor**. HECS then:
+Add the load, leave **What to switch** empty and pick the **power sensor**. HECS then:
 
 - knows when it runs, from the meter, and counts its minutes today
 - keeps it in what it learns about the house, because it cannot move it
