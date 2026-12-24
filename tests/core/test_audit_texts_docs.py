@@ -196,3 +196,9 @@ def test_inventory_04_guides_use_the_field_names_on_the_forms() -> None:
         if label in _doc(name)
     ]
     assert found == []
+
+
+# ---- inventory-09
+def test_inventory_09_the_energy_guide_names_no_old_release() -> None:
+    """The energy model guide does not claim to belong to an old release."""
+    assert "This guide accompanies 2." not in _doc("docs/energy-model.md")

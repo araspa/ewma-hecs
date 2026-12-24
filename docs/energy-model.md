@@ -4,7 +4,7 @@ A cheaper bill for equivalent service is the objective. Count the energy left in
 battery, a car ready when needed, completed appliance work and time outside room
 comfort limits. A smaller import number alone cannot tell you that the house did better.
 
-This guide accompanies 2.1.3. See also the [five-minute field comparison](field-comparison.md). The examples are synthetic. The project review below
+See also the [five-minute field comparison](field-comparison.md). The examples are synthetic. The project review below
 compares published designs and selected implementations. It does not benchmark one
 product against another on hardware.
 
