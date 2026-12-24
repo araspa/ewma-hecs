@@ -423,8 +423,8 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - **A fair test run before you hand over.** In **Watch only**, HECS plays its own live decisions
   against each real day and shows what it would have paid next to what you paid. No hindsight:
   a day the forecast got wrong counts against it.
-- **Cost today and this month**, what the solar and battery saved, and how far you were from a
-  perfect month. "Would another plan be cheaper?" answered from your own history.
+- **Cost today and this month**, what the solar and battery saved, and what you paid above the
+  cheapest price of each day. "Would another plan be cheaper?" answered from your own history.
 - **Energy, Cars and a compact control card**, with a standard Home Assistant layout
   available as a fallback. See [the dashboard guide](docs/dashboard.md).
 

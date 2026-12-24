@@ -261,7 +261,7 @@ tonight gets corrected many times before tonight comes.
 | --- | --- |
 | **Trust in the forecasts** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. |
 | **Saved today**, **Saved this month** | What the same house would have paid without solar and battery, minus what you paid |
-| **Missed this month** | How much better a perfect month would have been, with every cloud known in advance. Nobody reaches zero. |
+| **Missed this month** | What you paid above the cheapest price of each day. It counts all power you bought, also use that cannot move, so few homes reach zero on a plan with changing prices. On a plan with one price it is always zero. |
 | **Solar forecast error**, **House forecast error** | How far off a normal day is |
 
 HECS keeps 400 days of hourly history for this, in its own file.

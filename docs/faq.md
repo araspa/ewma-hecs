@@ -67,8 +67,9 @@ your habits, and a year to see every season.
 
 **How much will I save?**
 That depends on your prices, battery and sun, and nobody can promise a number. **Saved today**
-compares with the same house without solar or a battery. **Missed this month** shows how much a perfect
-forecast would still have added.
+compares with the same house without solar or a battery. **Missed this month** shows what you paid above
+the cheapest price of each day. Part of that is use that cannot move, so it is not money you could
+have saved in full.
 
 **Why does it do nothing so often?**
 Because the normal mode of a battery is already good. HECS steps in when something is clearly

@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Audit: the guides must say what the program does."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from custom_components.hecs.core.ledger import HourRow
+from custom_components.hecs.core.savings import cost_gap
+
+ROOT = Path(__file__).parents[2]
+HECS = ROOT / "custom_components/hecs"
+
+
+def _doc(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+def _flat(name: str) -> str:
+    """The text of a guide with every run of white space made one space."""
+    return " ".join(_doc(name).split())
+
+
+def _row(name: str, start: str) -> str:
+    return next(line for line in _doc(name).splitlines() if line.startswith(start))
+
+
+# ---- money-04
+class _Prices:
+    live = False
+
+    def __init__(self, dear: float, other: float) -> None:
+        self.dear, self.other = dear, other
+
+    def import_rate(self, when: datetime) -> float:
+        return self.dear if 15 <= when.hour < 21 else self.other
+
+
+def _gap(dear: float, other: float) -> float:
+    prices = _Prices(dear, other)
+    start = int(datetime(2026, 1, 5, tzinfo=UTC).timestamp())
+    rows = [
+        HourRow(
+            ts=start + 3600 * hour,
+            grid_in=1.0,
+            cost=dear if 15 <= hour < 21 else other,
+        )
+        for hour in range(24)
+    ]
+    return cost_gap(rows, prices, lambda ts: datetime.fromtimestamp(ts, UTC))
+
+
+def test_money_04_missed_is_what_the_guides_say() -> None:
+    """The guides call "Missed this month" money paid above the cheapest price."""
+    # 1 kWh every hour: 6 at 0.50 and 18 at 0.20 is 6.60; all at 0.20 is 4.80.
+    assert _gap(0.50, 0.20) == pytest.approx(1.80)
+    assert _gap(0.30, 0.30) == pytest.approx(0.0)
+    for name in ("README.md", "docs/dashboard.md", "docs/how-it-learns.md"):
+        assert "cheapest price of" in _flat(name), name
+    assert "cheapest price of each day" in _flat("docs/faq.md")
+    for name, claim in (
+        ("README.md", "perfect month"),
+        ("docs/dashboard.md", "what perfect forecasts would still"),
+        ("docs/how-it-learns.md", "a perfect month would have been"),
+        ("docs/faq.md", "how much a perfect forecast would"),
+    ):
+        assert claim not in _flat(name), name
