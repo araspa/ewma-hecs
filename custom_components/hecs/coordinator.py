@@ -553,7 +553,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.control
             and isinstance(active, str)
             and active in self.cars
-            and self.cars[active].control.ours
+            and (
+                self.cars[active].control.ours
+                or self.cars[active].returning is not None  # taken back at a later read
+            )
             and self.cars[active].mode in (ev.SOLAR, ev.CHEAP)
         ):
             self._morning_active = active

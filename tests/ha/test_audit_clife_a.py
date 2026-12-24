@@ -8,12 +8,17 @@ from typing import Any
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from custom_components.hecs.coordinator import HecsCoordinator
 
 from . import test_load_boost as boost
 from .common import FLAT, House, at
 from .test_audit_coord_life import OFF, ON, crash, start_again, stop
 from .test_audit_ctl_b import OTHER, sunny_pump
+from .test_audit_ev_a import Wallbox, restart
 from .test_loads import PUMP, add_pump, device, pump
+from .test_morning_transfer import setup_hub
 
 OTHER_TANK = "water_heater.other_tank"
 
@@ -176,3 +181,67 @@ async def test_control_06_a_run_that_still_waits_survives_a_power_cut(
     await start_again(house)
     await house.minutes(3)
     assert house.sent() == [(ON, {"entity_id": PUMP})]
+
+
+# ------------------------------------------------------------------- ev-01
+
+
+@pytest.fixture
+async def early(house: House, monkeypatch: pytest.MonkeyPatch) -> Wallbox:
+    """A parked car at 04:53, before a day of 2.5 kW of sun from 6 to 17 o'clock."""
+    house.freezer.move_to(at("2026-06-10T04:53"))
+    house.soc = 85
+    box = Wallbox(house)
+    await box.add()
+
+    def forecast(_hub: HecsCoordinator) -> dict[int, float]:
+        start = int(dt_util.now().timestamp()) // 1800 * 1800
+        slots = range(start, start + 48 * 3600, 1800)
+        clock = {ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)) for ts in slots}
+        return {ts: 2.5 if 6 <= clock[ts].hour < 17 else 0.0 for ts in slots}
+
+    monkeypatch.setattr(HecsCoordinator, "solar_slots", forecast)
+    monkeypatch.setattr(HecsCoordinator, "expected_load", lambda _hub, _when: 0.5)
+    await setup_hub(house)
+    await house.minutes(3)
+    assert box.on
+    assert house.hub._morning_active == "car"
+    return box
+
+
+@pytest.mark.parametrize("full", [pytest.param(False, id="reload_control"), True])
+async def test_ev_01_a_top_up_still_ends_at_five_after_a_restart(
+    house: House, early: Wallbox, full: bool
+) -> None:
+    """The top-up from the battery has to end by 05:00, not when a cloud would."""
+    if full:
+        await restart(house, early, down_s=180)
+    else:
+        await stop(house)
+        house.freezer.tick(180)
+        early._report(180)
+        house.calls.clear()
+        await start_again(house)
+    assert dt_util.now().hour == 5
+    await house.tick()
+    assert not early.on
+    assert ("off", None) in early.said()
+    assert house.hub._morning_active is None
+
+
+async def test_ev_01_a_restart_does_not_end_the_charge_of_somebody_else(
+    house: House, early: Wallbox
+) -> None:
+    """Another current after the restart means that somebody took the car over."""
+    await stop(house)
+    early.leave()
+    house.freezer.tick(180)
+    early.held = (True, 20.0)
+    house.calls.clear()
+    early.back()
+    assert house.entry
+    assert await house.hass.config_entries.async_setup(house.entry.entry_id)
+    await house.minutes(7)
+    assert early.on
+    assert early.said() == []
+    assert house.hub._morning_active is None
