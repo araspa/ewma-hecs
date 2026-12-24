@@ -57,6 +57,7 @@ class Slot:
     peak_kw: float = 0.0  # grid use above this adds to a demand charge; 0 is none
     may_charge: bool | None = None  # buy for the battery here; None follows Limits
     economic_goal_soc: float = 0.0  # peak protection only; never an owner's goal
+    charge_to: float = 100.0  # bought power fills the battery no higher than this
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,8 @@ def step(
     net = slot.pv - slot.load - flex
     charge = discharge = 0.0
     if action == CHARGE:
-        wanted = min(max_in, room * fraction)
+        ceiling = spec.capacity * slot.charge_to / 100
+        wanted = min(max_in, room * fraction, max(ceiling - energy, 0.0) / eff)
         from_sun = min(max(net, 0.0), max_in)
         charge = max(min(wanted, import_cap + net), from_sun)
     elif action == EXPORT:
@@ -258,6 +260,55 @@ def _timing_costs(slots: Sequence[Slot]) -> list[float]:
     return costs
 
 
+def _only_for_goals(
+    slots: Sequence[Slot],
+    flex: Sequence[float],
+    late: Sequence[float],
+    spec: BatterySpec,
+    limits: Limits,
+    sun: float,
+    use: float,
+) -> tuple[Sequence[Slot], Sequence[float]]:
+    """Keep what a goal may buy to what that goal needs.
+
+    With grid charging off, a goal is the only reason to buy. So no slot buys above
+    the goal less the sun still to come, worked out for a poor day. Buying here to
+    use it at a dear hour and fill up again before the goal is trading, so what that
+    would earn is added to the nudge against buying here. As before a price rise, the
+    last slots are left to spare.
+    """
+    if limits.allow_grid_charge or not any(s.may_charge for s in slots):
+        return slots, late
+    kept, nudges = list(slots), list(late)
+    need = earn = 0.0
+    wait = 0  # slots until the goal
+    refill = float("inf")  # the lowest price between here and the goal
+    for index in range(len(slots) - 1, -1, -1):
+        slot = slots[index]
+        goal = spec.capacity * min(slot.goal_soc, spec.max_soc) / 100
+        if goal and goal >= need:
+            need, earn, wait, refill = goal, 0.0, 0, float("inf")
+        if slot.may_charge:
+            kept[index] = replace(slot, charge_to=100 * need / spec.capacity)
+            spare = {0: LATE_COST, 1: LATE_COST / 2}.get(wait, 0.0)
+            # The goal itself comes first, so the nudge stays below its cost.
+            nudges[index] = max(late[index], spare) + min(earn, GOAL_COST / 2)
+        wait += 1
+        net = slot.pv * sun - slot.load * use - flex[index]
+        most = spec.max_charge if net > 0 else spec.max_discharge
+        moved = min(abs(net), most * slot.hours)
+        if net > 0:
+            need = max(need - moved * spec.one_way, 0.0)
+        elif need and not limits.allow_hold:  # the house will take this out again
+            need = min(need + moved / spec.one_way, spec.capacity * spec.max_soc / 100)
+        worth = slot.buy if net < 0 else 0.0
+        if limits.allow_export:
+            worth = max(worth, slot.sell)
+        earn = max(earn, worth * spec.one_way**2 - refill)
+        refill = min(refill, slot.buy)
+    return kept, nudges
+
+
 def _future_costs(
     slots: Sequence[Slot],
     flex: Sequence[float],
@@ -286,6 +337,11 @@ def _future_costs(
                     limits,
                     late[index],
                 )
+                if option[0] == CHARGE and not limits.allow_hold:
+                    slot = slots[index]
+                    sun = max(slot.pv - slot.load - flex[index], 0.0)
+                    if result[3] - sun < 0.01:
+                        continue  # buying nothing is no way to hold the charge
                 total = money + penalty + _interpolate(after, result[0], size)
                 best = min(best, total)
             row.append(best)
@@ -589,7 +645,17 @@ def _plan_once(
     if not slots or spec.capacity <= 0:
         return Plan()
     flexes = list(flex) if flex is not None else [0.0] * len(slots)
-    late = _timing_costs(slots)
+    days = [(sun, use) for weight, sun, use in scenarios if weight > 0]
+    days = days or [(1 - sun_short, 1 + load_extra)]
+    slots, late = _only_for_goals(
+        slots,
+        flexes,
+        _timing_costs(slots),
+        spec,
+        limits,
+        max(min(sun for sun, _ in days), 0.0),
+        max(use for _, use in days),
+    )
     keep = max(min(s.buy for s in slots) * spec.one_way, 0.0)
     energy = spec.capacity * clamp(soc, 0.0, 100.0) / 100
     first_cases: list[_FirstCase] = []
