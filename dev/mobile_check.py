@@ -488,7 +488,7 @@ async def no_error(page: Page, reason: str = "") -> None:
 
 async def slow_start(browser: Browser) -> None:
     """The card appears however long Home Assistant takes to start on a phone."""
-    for seconds in (5, 30):
+    for seconds in (5, 30, 40, 120):
         async with phone(browser, 390) as seen:
             page = seen.page
             await page.clock.install()

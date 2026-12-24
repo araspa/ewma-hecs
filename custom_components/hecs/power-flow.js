@@ -877,16 +877,14 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
   }
   customElements.define(tag, HecsPowerFlow);
 }
+// The frontend can replace the native registry during startup, however late that
+// is. Register after a while without it, and once more when it has started.
 function startPowerFlow(attempt = 0) {
   const app = document.querySelector("home-assistant");
-  if (
-    location.protocol === "about:" ||
-    app?.hass ||
-    window.loadCardHelpers ||
-    attempt >= 80
-  )
-    installPowerFlow();
-  else
+  const started =
+    location.protocol === "about:" || app?.hass || window.loadCardHelpers;
+  if (started || attempt >= 80) installPowerFlow();
+  if (!started)
     setTimeout(
       () => startPowerFlow(attempt + 1),
       Math.min(500, 25 * (attempt + 1)),
