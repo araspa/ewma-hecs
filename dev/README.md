@@ -2,7 +2,7 @@
 
 You do not need an inverter, a battery or a car to work on HECS. This folder starts a
 real Home Assistant with a simulated house in it: panels, a 13.5 kWh battery, a charger
-with a car, a pool pump, an air conditioner, a weather forecast that is a little wrong,
+with a car, a pool pump, an air conditioner, a solar forecast that is a little wrong,
 and two months of history to learn from. Nothing here can reach a real device.
 
 The folder is not part of what HACS installs.
@@ -52,7 +52,7 @@ Actions** and watch what HECS does about it.
 | Field | Example | What happens |
 | --- | --- | --- |
 | `soc` | `20` | The house battery jumps to 20%. |
-| `cloud` | `0.8` | Clouds take 80% of the sun away. The forecast does not know. |
+| `cloud` | `0.8` | The sky is 80% cloud. At midday the panels make about half as much, and the forecasts see it too. |
 | `plugged` | `false` | The car drives off. |
 | `car_soc` | `50` | The car's battery jumps to 50%. |
 | `meters` | `false` | Every meter goes dead, as when an inverter drops off the Wi-Fi. |
