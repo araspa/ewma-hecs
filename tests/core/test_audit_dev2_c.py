@@ -175,3 +175,74 @@ async def test_lead_17_control_a_hecs_that_never_fills_still_fails(
     with pytest.raises(AssertionError, match="inverter is in charge_from_grid"):
         await smoke.check_storm_watch(house)
     assert clock.now < 1200
+
+
+# --- sim-10: only a folder the tool made is cleared -------------------------
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+
+
+def _no_home_assistant(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> list[list[str]]:
+    """Stop prepare_house where it would start Home Assistant, and note the folder."""
+    seen: list[list[str]] = []
+
+    def names(folder: Path) -> list[str]:
+        return sorted(p.name for p in folder.iterdir())
+
+    async def start(config: Path, _port: int) -> None:
+        seen.append(names(config))
+        raise LookupError("no Home Assistant here")
+
+    monkeypatch.setattr(smoke, "start", start)
+    return seen
+
+
+async def test_sim_10_smoke_leaves_a_folder_it_did_not_make(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A folder with somebody else's files is refused and not one file changes."""
+    home = tmp_path / "home"
+    files = {
+        "configuration.yaml": b"homeassistant:\n",
+        ".storage/auth": b"{}",
+        "custom_components/other/__init__.py": b"",
+    }
+    for name, content in files.items():
+        (home / name).parent.mkdir(parents=True, exist_ok=True)
+        (home / name).write_bytes(content)
+    seen = _no_home_assistant(smoke, monkeypatch)
+    with pytest.raises((SystemExit, LookupError)) as stopped:
+        await smoke.prepare_house(home)
+    assert _files(home) == files
+    assert seen == []
+    assert "did not make" in str(stopped.value)
+
+
+@pytest.mark.parametrize("there", ["missing", "empty", "its own"])
+async def test_sim_10_control_smoke_clears_a_folder_of_its_own(
+    smoke: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    there: str,
+) -> None:
+    """A new folder, an empty one and one from an earlier run are used."""
+    folder = tmp_path / "house"
+    seen = _no_home_assistant(smoke, monkeypatch)
+    if there == "empty":
+        folder.mkdir()
+    if there == "its own":
+        with pytest.raises(LookupError):
+            await smoke.prepare_house(folder)
+        (folder / "left-over").write_text("from the run before")
+    with pytest.raises(LookupError):
+        await smoke.prepare_house(folder)
+    assert "configuration.yaml" in seen[-1]
+    assert "left-over" not in seen[-1]

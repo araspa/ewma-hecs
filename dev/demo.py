@@ -118,6 +118,25 @@ def sunniest() -> str:
     )
 
 
+# A folder that carries this file was made by these tools, so they may empty it.
+MARKER = ".hecs-dev-folder"
+
+
+def fresh_folder(folder: Path) -> None:
+    """Empty a folder for a new house. Somebody else's folder is left alone."""
+    ours = not folder.exists() or (
+        folder.is_dir() and ((folder / MARKER).is_file() or not any(folder.iterdir()))
+    )
+    if not ours:
+        raise SystemExit(
+            f"Nothing in {folder} was touched, because it holds files that this tool "
+            "did not make: name a new or empty folder, or delete this one yourself."
+        )
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / MARKER).write_text("Made by the HECS developer tools. Safe to delete.\n")
+
+
 def prepare(config: Path, city: str) -> None:
     """Write the settings and copy both integrations in."""
     latitude, longitude, zone = CITIES[city]

@@ -14,7 +14,6 @@ import argparse
 import asyncio
 import json
 import re
-import shutil
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -35,6 +34,7 @@ from demo import (
     WARNINGS_TEXT,
     Api,
     add_hecs,
+    fresh_folder,
     prepare,
     start,
     stop,
@@ -867,7 +867,7 @@ def complaints(log: Path) -> list[str]:
 
 async def prepare_house(config: Path) -> None:
     """Seed a fresh house and put HECS in it."""
-    shutil.rmtree(config, ignore_errors=True)
+    fresh_folder(config)
     prepare(config, sunniest())
     process = await start(config, PORT)
     try:
