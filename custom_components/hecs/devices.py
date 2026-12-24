@@ -16,6 +16,7 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import readings
@@ -87,6 +88,18 @@ CHARGING_KW = 0.3
 CARRY_KW = 1.0  # with no word from the car, less than this may be it heating itself
 RESEND_S = 90.0
 MAX_TRIES = 3
+# After a restart a charge is taken back only this soon after it was last saved.
+# Later than that somebody may have unplugged the car and started it again.
+RESUME_WITHIN_S = 1800.0
+CHARGE_KEYS = (
+    "ours",
+    "session",
+    "saved_at",
+    "soc",
+    "amps",
+    "applied_amps",
+    "original_amps",
+)
 # v2 W: the charger still shows no power after every try to start it
 NOT_STARTING = "The car did not start charging when asked"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -251,6 +264,7 @@ class Car:
     limit: Raised = field(default_factory=Raised)
     timer: TimerWriter = field(default_factory=TimerWriter)
     sessions: Sessions = field(default_factory=Sessions)
+    returning: dict[str, Any] | None = None  # our charge, not seen since a restart
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -475,6 +489,8 @@ class Car:
         if kw is None or plugged is not True:
             kw = 0.0
             charging = False if plugged is False else None
+        if ts is not None:
+            self._resume(ts, home, charging)
         connection = hass.states.get(plug) if plug else None
         changed = connection.last_changed if connection else None
         continuing = (
@@ -557,14 +573,20 @@ class Car:
         self.timer.load(data.get("timer"))
         self.sessions.load(data.get("sessions"))
         self.control.power_fault = data.get("power_fault") is True
+        if data.get("ours") is not True or not isinstance(data.get("session"), dict):
+            return
+        if data["session"] == self._session():
+            self._take_back(data)
+        else:  # its entities may only be on their way, see _resume
+            self.returning = {key: data.get(key) for key in CHARGE_KEYS}
+
+    def _take_back(self, data: Mapping[str, Any]) -> None:
+        """Own a saved charge again, unless somebody changed its current."""
         amps = data.get("amps")
         applied = data.get("applied_amps")
         current = self.data.get(CONF_CURRENT)
         if (
-            data.get("ours") is True
-            and data.get("session")
-            and data["session"] == self._session()
-            and isinstance(amps, int)
+            isinstance(amps, int)
             and self.control.spec.min_amps <= amps <= self.control.spec.max_amps
             and (
                 not current
@@ -581,15 +603,70 @@ class Car:
             if isinstance(original, int | float) and isfinite(original):
                 self.original_amps = original
 
+    def _resume(self, ts: float, home: bool | None, charging: bool | None) -> None:
+        """Take back our charge once the car can be read after a full restart.
+
+        Home Assistant then makes every state anew, so no time of change can match
+        the saved one, and the car's entities may come later than HECS. The charge
+        is ours if all of them are new, the car never stopped, its current is still
+        the one we set, and its level did not drop as it would on a drive.
+        """
+        data = self.returning
+        if data is None:
+            return
+        saved_at, level = data["saved_at"], data["soc"]
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        off = charging is False
+        if charging is False and switch_id.startswith(("switch.", "input_boolean.")):
+            # Asked just before the restart, it may still have to start.
+            off = readings.on(self.hass, switch_id) is False
+        if (
+            self.control.ours
+            or not isinstance(saved_at, int | float)
+            or not 0 <= ts - saved_at <= RESUME_WITHIN_S
+            or home is False
+            or _plugged(self.hass, self.data.get(CONF_PLUGGED)) is False
+            or off
+        ):
+            self.returning = None
+            return
+        session, current = self._session(), self.data.get(CONF_CURRENT)
+        if (
+            not charging
+            or session is None
+            or (current and readings.number(self.hass, current) is None)
+            or (self.data.get(CONF_SOC) and self.raw_soc is None)
+        ):
+            return  # not all of it can be read yet
+        self.returning = None
+        same = session == data["session"] or (
+            session.keys() == data["session"].keys()
+            and all(changed >= saved_at for changed in session.values())
+        )
+        drove = (
+            isinstance(level, int | float)
+            and self.raw_soc is not None
+            and self.raw_soc < level - 1  # a point for rounding
+        )
+        if same and not drove:
+            self._take_back(data)
+
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
+        charge = self.returning  # not taken back yet, so still as it was saved
+        if charge is None or self.control.ours:
+            charge = {
+                "ours": self.control.ours,
+                "session": self._session() if self.control.ours else None,
+                "saved_at": dt_util.utcnow().timestamp(),
+                "soc": self.raw_soc,
+                "amps": self.control.amps,
+                "applied_amps": self.applied_amps,
+                "original_amps": self.original_amps,
+            }
         return {
-            "ours": self.control.ours,
+            **charge,
             "power_fault": self.control.power_fault,
-            "session": self._session() if self.control.ours else None,
-            "amps": self.control.amps,
-            "applied_amps": self.applied_amps,
-            "original_amps": self.original_amps,
             "pack": self.pack.dump(),
             "match": self.match.dump(),
             "carry": self.carry.dump(),
