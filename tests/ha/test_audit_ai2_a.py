@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.hecs.second_opinion import SecondOpinion, build_question
 
 from .common import House, at
-from .test_learning import saved_day
+from .test_learning import saved_day, start_with
 
 TASK = "ai_task.test"
 AI = {"ai_task": TASK}
@@ -129,3 +129,68 @@ async def test_ai_01_the_ai_is_told_that_a_held_back_day_is_a_minimum(
     text = build_question(house.hub)
     assert "Tuesday: solar 12.0 kWh, house 24.0 kWh" in text
     assert "Monday: solar at least 12.0 kWh, house 24.0 kWh" in text
+
+
+# ------------------------------------------------------- ai-02: a change of model
+
+
+@pytest.mark.parametrize("model", ["one", "two"])
+async def test_ai_02_a_new_model_is_asked_without_a_reload(
+    house: House, provider: Provider, model: str
+) -> None:
+    """A change of model starts a fresh comparison, and the questions go on."""
+    house.freezer.move_to(at("2026-06-10T20:29"))
+    await house.start(AI)
+    await house.minutes(2)
+    assert len(provider.asked) == 1
+    hub = house.hub
+    hub.ai_error.update(0.1)
+    hub.own_error.update(0.2)
+    provider.use_model(model)
+    await house.jump(at("2026-06-11T20:31"))
+    assert len(provider.asked) == 2
+    assert hub.ai["day"] == "2026-06-12"
+    assert hub.comparison.source.endswith(f"/{model}")
+    # The old model's score stays with the old model.
+    scored = 1 if model == "one" else 0
+    assert hub.ai_error.n == scored
+    assert hub.own_error.n == scored
+    await house.jump(at("2026-06-12T20:31"))
+    assert len(provider.asked) == 3
+
+
+async def test_ai_02_a_change_during_a_request_drops_that_answer(
+    house: House, provider: Provider
+) -> None:
+    """An answer that crossed a change of model is dropped and not asked again."""
+    house.freezer.move_to(at("2026-06-10T20:29"))
+    provider.change_during = "two"
+    await house.start(AI)
+    await house.minutes(3)
+    hub = house.hub
+    assert len(provider.asked) == 1
+    assert not hub.ai_pending
+    assert "load" not in hub.ai
+    await house.jump(at("2026-06-11T20:31"))
+    assert len(provider.asked) == 2
+    assert hub.ai["load"] == 90
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+async def test_ai_02_the_note_on_the_day_follows_the_model(
+    house: House, provider: Provider, hass_storage: dict[str, Any], when: str
+) -> None:
+    """A changed model writes the note, but not when it changed in mid-request."""
+    provider.answer = {"note": "Bought at the peak.", "tip": ""}
+    house.freezer.move_to(at("2026-06-10T23:58"))
+    rows = saved_day(date(2026, 6, 10), load=1.0, grid_in=1.0, soc=10.0)
+    await start_with(house, hass_storage, rows, **AI, ai_review=True)
+    provider.asked.clear()
+    if when == "before":
+        provider.use_model("two")
+    else:
+        provider.change_during = "two"
+    await house.minutes(4)
+    assert provider.asked == ["HECS review of the day"]
+    note = "Bought at the peak." if when == "before" else None
+    assert house.attributes("sensor", "review")["ai_note"] == note

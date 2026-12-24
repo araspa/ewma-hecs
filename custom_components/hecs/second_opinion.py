@@ -302,7 +302,6 @@ class SecondOpinion:
     def __init__(self, hub: HecsCoordinator, entity_id: str) -> None:
         """Set up for one AI Task entity."""
         self.hub, self.entity_id = hub, entity_id
-        self._source = hub.comparison.source
         self.asking = False
         self._closed = False
 
@@ -319,8 +318,12 @@ class SecondOpinion:
     def _stop(self) -> None:
         self._closed = True
 
-    def _enabled(self, job: Job) -> bool:
-        """Recheck sharing permissions after every await, including reloads."""
+    def _enabled(self, job: Job, source: str | None = None) -> bool:
+        """Recheck sharing permissions after every await, including reloads.
+
+        A request that has begun gives its `source`, so an answer that crossed a
+        change of model is dropped. The next request goes to the new model.
+        """
         from .ai_comparison import model_id  # noqa: PLC0415
 
         hub = self.hub
@@ -350,8 +353,17 @@ class SecondOpinion:
             and not isinstance(flags, bool)
             and bool(flags & AITaskEntityFeature.GENERATE_DATA)
             and not (row and row.disabled)
-            and self._source == model_id(hub)
+            and source in (None, model_id(hub))
         )
+
+    def _begin(self) -> str:
+        """Name the model of a new request. A changed one starts a fresh comparison."""
+        from .ai_comparison import model_id  # noqa: PLC0415
+
+        source = model_id(self.hub)
+        if self.hub.comparison.source != source:
+            self.hub.reset_ai_evidence()
+        return source
 
     def _baseline_ready(self) -> bool:
         """Never spend on a withdrawn plan, missing meters or invented totals."""
@@ -369,7 +381,7 @@ class SecondOpinion:
             )
         )
 
-    async def _persist(self, today: date, job: Job) -> bool:
+    async def _persist(self, today: date, job: Job, source: str) -> bool:
         """A lost reply, a crash or a reload must never trigger a second charge."""
         try:
             await self.hub.async_save_ai_usage()
@@ -378,7 +390,7 @@ class SecondOpinion:
                 "Could not save AI usage. Skipping request (%s)", type(err).__name__
             )
             return False
-        return dt_util.now().date() == today and self._enabled(job)
+        return dt_util.now().date() == today and self._enabled(job, source)
 
     @callback
     def look_back(self) -> None:
@@ -402,8 +414,12 @@ class SecondOpinion:
         if (
             not self._enabled("review")
             or day != (today - timedelta(days=1)).isoformat()
-            or not hub.ai_usage.reserve(today, "review", hub.options)
-            or not await self._persist(today, "review")
+        ):
+            return
+        source = self._begin()
+        if (
+            not hub.ai_usage.reserve(today, "review", hub.options)
+            or not await self._persist(today, "review", source)
             or hub.review.get("day") != day
         ):
             return
@@ -421,7 +437,11 @@ class SecondOpinion:
         except Exception as err:
             _LOGGER.warning("The AI gave no review of the day (%s)", type(err).__name__)
             return
-        if hub.review.get("day") != day or not note or not self._enabled("review"):
+        if (
+            hub.review.get("day") != day
+            or not note
+            or not self._enabled("review", source)
+        ):
             return
         hub.review = {**hub.review, "ai_note": note, "ai_tip": tip or None}
         hub.save_soon()
@@ -455,10 +475,11 @@ class SecondOpinion:
         # answer cannot count as an advance prediction of a day already begun.
         own_load = hub.data.load_tomorrow
         own_solar = hub.data.solar_tomorrow or 0.0
+        source: str | None = None
 
         def timely() -> bool:
             return (
-                self._enabled("forecast")
+                self._enabled("forecast", source)
                 and (dt_util.now().date() + timedelta(days=1)).isoformat() == tomorrow
             )
 
@@ -472,10 +493,16 @@ class SecondOpinion:
             ):
                 return
             question = build_question(hub)
-            if not question or not hub.ai_usage.reserve(today, "forecast", hub.options):
+            if not question:
+                return
+            source = self._begin()
+            if not hub.ai_usage.reserve(today, "forecast", hub.options):
                 return
             hub.record_ai_baseline(tomorrow)
-            if not await self._persist(today, "forecast") or not self._baseline_ready():
+            if (
+                not await self._persist(today, "forecast", source)
+                or not self._baseline_ready()
+            ):
                 return
             if hub.ai_calendar:
                 try:
