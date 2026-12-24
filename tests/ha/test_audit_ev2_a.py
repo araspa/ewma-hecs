@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
@@ -16,7 +17,7 @@ from custom_components.hecs.core.ev import CarCommand
 from .common import CHARGING, FLAT, FRONIUS, TOU, House, at, part
 from .test_audit_ev_b import Wallbox, cheap_night
 from .test_cars import AMPS, CAR, SWITCH, begin, choose
-from .test_loads import PUMP, add_pump, device, pump
+from .test_loads import PUMP, Air, add_pump, air, device, pump, sunny
 
 ON, OFF = "input_boolean.turn_on", "input_boolean.turn_off"
 LOGGER = "custom_components.hecs.devices"
@@ -263,3 +264,141 @@ async def test_life_06_a_cancelled_command_stays_cancelled(house: House) -> None
     with pytest.raises(asyncio.CancelledError):
         await load.apply(None)
     assert load.problem is None
+
+
+# ----------------------------------------------------------------------- lead-48
+
+
+def refuse(house: House, unit: Air, service: str, error: Exception) -> None:
+    """From now on the air conditioner hears this action and answers with an error."""
+
+    async def handler(call: ServiceCall) -> None:
+        data = {k: v for k, v in call.data.items() if k != "entity_id"}
+        unit.calls.append((call.service, data))
+        raise error
+
+    house.hass.services.async_register("climate", service, handler)
+
+
+async def warm_room(house: House, sky: Any) -> Air:
+    """An air conditioner in a room of 29 degrees, with no weather forecast."""
+    unit = await sunny(house, sky)
+    house.pv, sky.status = 0.0, 500
+    unit.current = 29.0
+    unit.show()
+    await house.start(parts=[air()])
+    await house.control()
+    return unit
+
+
+COOL = ("set_hvac_mode", {"hvac_mode": "cool"})
+COOL_TO = ("set_temperature", {"temperature": 22.0})
+STOP = ("set_hvac_mode", {"hvac_mode": "off"})
+
+
+@pytest.mark.parametrize("error", [None, *ERRORS, TimeoutError()], ids=repr)
+async def test_lead_48_a_start_without_its_temperature_still_ends(
+    house: House, sky: Any, caplog: pytest.LogCaptureFixture, error: Exception | None
+) -> None:
+    """HECS turns off the air conditioner it turned on, also after half a start."""
+    unit = await warm_room(house, sky)
+    if error:
+        refuse(house, unit, "set_temperature", error)
+    await house.call("hecs.run_load", device_id=device(house, "air"), minutes=20)
+    await house.minutes(5)
+    caplog.clear()
+    assert unit.calls == [COOL, COOL_TO]
+    status = house.state("sensor", "air_load_status")
+    problem = house.hub.data.problems.get("load_air")
+    await house.minutes(17)
+    assert unit.calls == [COOL, COOL_TO, STOP]
+    assert status == "Running because you asked"
+    if error:
+        why = str(error) or "no answer"
+        assert problem == f"Test air: Could not set its temperature: {why}"
+    else:
+        assert problem is None
+
+
+async def test_lead_48_disabling_hecs_ends_half_a_start(
+    house: House, sky: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Disabling HECS stops the air conditioner that it could only half start."""
+    unit = await warm_room(house, sky)
+    refuse(house, unit, "set_temperature", HomeAssistantError("No"))
+    await house.call("hecs.run_load", device_id=device(house, "air"), minutes=60)
+    await house.minutes(2)
+    caplog.clear()
+    unit.calls.clear()
+    assert house.entry
+    await house.hass.config_entries.async_set_disabled_by(
+        house.entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert unit.calls == [STOP]
+
+
+async def test_lead_48_a_mode_that_was_refused_claims_nothing(
+    house: House, sky: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """When the start itself was refused, a person's own start is left alone."""
+    unit = await warm_room(house, sky)
+    refuse(house, unit, "set_hvac_mode", HomeAssistantError("No"))
+    await house.call("hecs.run_load", device_id=device(house, "air"), minutes=1)
+    await house.minutes(2)
+    caplog.clear()
+    assert COOL_TO not in unit.calls
+    assert not house.hub.loads["air"].control.ours
+    unit.calls.clear()
+    unit.mode = "cool"  # by hand, on the unit itself
+    unit.show()
+    await house.minutes(15)
+    assert unit.calls == []
+
+
+UNSURE = [TimeoutError(), ConnectionError("lost"), RuntimeError("broken")]
+
+
+async def run_pump(house: House, minutes: int) -> None:
+    """Run now on a pump, with no sun and nothing else that wants it on."""
+    house.freezer.move_to(at("2026-06-10T20:00"))
+    await house.start(parts=[pump()])
+    await house.control()
+    house.calls.clear()
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=minutes)
+
+
+@pytest.mark.parametrize("error", UNSURE, ids=lambda e: type(e).__name__)
+async def test_lead_48_a_pump_that_started_in_spite_of_an_error_is_ours(
+    house: House, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """HECS turns off what it turned on, also when the start gave no clear answer."""
+    await add_pump(house)
+    broken(house, ON, PUMP, error, act=True)
+    await run_pump(house, 20)
+    await house.minutes(10)
+    caplog.clear()
+    assert house.hass.states.is_state(PUMP, "on")
+    problems = dict(house.hub.data.problems)
+    await house.minutes(12)
+    assert house.sent() == [(ON, {"entity_id": PUMP}), (OFF, {"entity_id": PUMP})]
+    assert house.hass.states.is_state(PUMP, "off")
+    assert "load_pump" not in problems  # it was running, so nothing was wrong
+
+
+@pytest.mark.parametrize("error", [ERRORS[0], *UNSURE], ids=lambda e: type(e).__name__)
+async def test_lead_48_a_pump_that_never_started_is_not_claimed(
+    house: House, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """After a start that came to nothing, a person's own start is left alone."""
+    await add_pump(house)
+    broken(house, ON, PUMP, error)
+    await run_pump(house, 1)
+    await house.minutes(5)
+    caplog.clear()
+    assert not house.hub.loads["pump"].control.ours
+    house.calls.clear()
+    await house.call("input_boolean.toggle", PUMP)
+    await house.minutes(20)
+    assert house.sent() == []
+    assert house.hass.states.is_state(PUMP, "on")

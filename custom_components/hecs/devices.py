@@ -1040,6 +1040,8 @@ class Load:
     pool: PoolNeed = field(default_factory=PoolNeed)
     powered: bool | None = None
     short_kwh: float = 0.0
+    # Whether a start that failed reached the device all the same. None: no answer.
+    started: bool | None = False
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -1136,6 +1138,14 @@ class Load:
             # Only a meter: it is on when it draws a real share of its usual power.
             running = max(0.05, 0.1 * self.control.spec.kw)
             self.is_on = None if kw is None else kw >= running
+        if self.started is not False:
+            # It may run because of us, and then it is ours to end. The controller
+            # lets go again when it does not come on.
+            self.control.ours = True
+            self.control.awaiting_on = self.control.switched_at
+            if self.started is None and self.is_on:
+                self.problem = None  # the start worked
+            self.started = False
         self.powered = self.is_on
         if self.kind == KIND_POOL and meter and self.is_on:
             # Switch state proves ownership. Only the meter confirms motor work.
@@ -1174,14 +1184,18 @@ class Load:
         if on is None or not self.controllable:
             return
         entity_id = self.data[CONF_ENTITY]
+        self.started = None if on else False
         try:
             if self.kind == KIND_AC and entity_id.startswith("climate."):
                 await self._climate(entity_id, on, context)
             else:
                 await switch(self.hass, entity_id, on, context)
-            self.problem = None
+            self.problem, self.started = None, False
         except Exception as err:
-            _failed(self, "Could not switch it", err)
+            what = "set its temperature" if self.started else "switch it"
+            _failed(self, f"Could not {what}", err)
+            if not self.started and isinstance(err, REFUSED):
+                self.started = False
 
     def choose_direction(self, t_in: float | None, t_out: float | None) -> None:
         """Pick cooling or heating from what is measured, without a forecast."""
@@ -1218,6 +1232,7 @@ class Load:
         )
         if not on:
             return
+        self.started = True  # it runs now, whatever becomes of its temperature
         target = self.comfort[0] if self.cooling else self.comfort[2]
         unit = self.hass.config.units
         await call(
