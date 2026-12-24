@@ -128,3 +128,53 @@ async def test_setup_05_control_a_load_keeps_its_own_switch(
     await walk.answer("details", name="Pool pump")
     assert walk.result["type"] is FlowResultType.ABORT
     assert walk.result["reason"] == "reconfigure_successful"
+
+
+# ------------------------------------------------------------------- setup-06
+
+
+@pytest.mark.parametrize(
+    ("cool_to", "too_hot", "heat_to", "too_cold"),
+    [
+        (20, 24, 26, 25),  # 24.5 degrees is both too hot and too cold
+        (22, 24, 25, 18),  # warming up would pass too hot
+        (17, 26, 21, 18),  # cooling down would pass too cold
+    ],
+)
+async def test_setup_06_comfort_limits_cannot_overlap(
+    hass: HomeAssistant,
+    place: str,
+    cool_to: float,
+    too_hot: float,
+    heat_to: float,
+    too_cold: float,
+) -> None:
+    """Neither heating nor cooling may aim past the limit that starts the other."""
+    walk = await part(hass, _made(hass), "load")
+    await walk.answer("user", name="Lounge", kind="ac")
+    await walk.answer(
+        "aircon",
+        entity="climate.lounge",
+        cool_to=cool_to,
+        too_hot=too_hot,
+        heat_to=heat_to,
+        too_cold=too_cold,
+    )
+    assert walk.result.get("errors") == {"base": "comfort_order"}
+
+
+async def test_setup_06_control_targets_on_the_limits_are_saved(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A target that stops exactly at the other limit starts nothing, so it is fine."""
+    walk = await part(hass, _made(hass), "load")
+    await walk.answer("user", name="Lounge", kind="ac")
+    await walk.answer(
+        "aircon",
+        entity="climate.lounge",
+        cool_to=20,
+        too_hot=24,
+        heat_to=24,
+        too_cold=20,
+    )
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY

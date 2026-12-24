@@ -2766,8 +2766,11 @@ class LoadFlow(_Part):
         )
         if user_input is not None:
             user_input = _answers("aircon", user_input)
-            low = user_input[CONF_TOO_COLD] < user_input[CONF_HEAT_TO]
-            high = user_input[CONF_COOL_TO] < user_input[CONF_TOO_HOT]
+            # Neither target may pass the limit that starts the other one, or one
+            # room can be too hot and too cold at once.
+            cold, hot = user_input[CONF_TOO_COLD], user_input[CONF_TOO_HOT]
+            low = cold < user_input[CONF_HEAT_TO] <= hot
+            high = cold <= user_input[CONF_COOL_TO] < hot
             if not low or not high:
                 errors["base"] = "comfort_order"
             elif not (user_input.get(CONF_ENTITY) or user_input.get(CONF_POWER)):

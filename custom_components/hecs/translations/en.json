@@ -1374,7 +1374,7 @@
         }
       },
       "error": {
-        "comfort_order": "Set Too cold below the heating target and Too hot above the cooling target.",
+        "comfort_order": "Warm up to must be above Too cold and no higher than Too hot. Cool down to must be below Too hot and no lower than Too cold.",
         "switch_or_meter": "Select a device to switch, a power meter for advice, or both.",
         "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch.",
         "switch_in_use": "A car or another load already switches this. Pick another one."
