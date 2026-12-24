@@ -93,9 +93,19 @@ async def test_ev_04_a_missing_power_report_still_stops_the_charge(
     assert box.said() == STOP
 
 
-@pytest.mark.parametrize("gone", ["cable", "car"])
+@pytest.mark.parametrize(
+    ("gone", "calls"),
+    [
+        # CONTRIBUTING.md, "Only turn off what HECS turned on": HECS switched this
+        # charger on, so with the cable out at home it switches it off, once. Meant by
+        # fb552ca "Turn our charger switch off when the car is unplugged at home"
+        # (ev-03) and wanted by its test in test_audit_ev_b.py.
+        ("cable", STOP),
+        ("car", []),
+    ],
+)
 async def test_ev_04_pulling_the_cable_or_driving_off_ends_charge_now(
-    house: House, box: Wallbox, gone: str
+    house: House, box: Wallbox, gone: str, calls: list[tuple[str, Any]]
 ) -> None:
     """A car that is known to be unplugged or away goes back to its old mode."""
     await charge_now(house, box)
@@ -105,7 +115,7 @@ async def test_ev_04_pulling_the_cable_or_driving_off_ends_charge_now(
         box.place = "not_home"
     await house.minutes(5)
     assert mode(house) == "smart"
-    assert box.said() == []
+    assert box.said() == calls
 
 
 async def test_ev_04_no_command_while_the_car_may_be_elsewhere(

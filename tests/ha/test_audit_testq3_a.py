@@ -11,9 +11,12 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import readings
 
-from .common import FLAT, TICK, House, at, part
+from .common import FLAT, TICK, TOU, House, at, part
+from .test_audit_cctl_b import STOP, charge_now, mode
 from .test_audit_clearn_a import WATTS, each_report, learned_at_11
 from .test_audit_ctl_b import PLUG_AWAY, PUMP_OFF, complaints, lost
+from .test_audit_ev_b import Wallbox
+from .test_cars import SWITCH, begin, choose
 from .test_loads import CLIMATE, INDOOR, PUMP, add_pump, pump
 
 HEATER = "input_boolean.test_hot_water"
@@ -109,3 +112,65 @@ async def test_lead_58_a_plug_that_stays_away_is_told(
     notes = house.hass.data["persistent_notification"]
     assert [n["message"] for n in notes.values()] == [f"- {PLUG_AWAY[1]}"]
     caplog.clear()
+
+
+# ------------------------------------------- lead-75: the charger without its car
+
+
+@pytest.fixture
+async def box(house: House) -> Wallbox:
+    """A charger in the house. The battery is full and stays out of it."""
+    charger = Wallbox(house)
+    house.soc = 100
+    await charger.add()
+    return charger
+
+
+async def test_lead_75_the_stop_is_sent_once_while_the_cable_is_out(
+    house: House, box: Wallbox
+) -> None:
+    """A charger HECS switched on goes off at the first update, and that is all."""
+    await charge_now(house, box)
+    box.plugged = False
+    await house.tick()
+    assert box.said() == STOP
+    assert not box.on
+    await house.minutes(30)
+    assert box.said() == STOP
+    assert mode(house) == "smart"
+
+
+@pytest.mark.parametrize("asked", [False, True], ids=["watched", "charge_now"])
+async def test_lead_75_a_charger_its_owner_switched_on_stays_on(
+    house: House, box: Wallbox, asked: bool
+) -> None:
+    """Only what HECS turned on is turned off, also when Charge now was asked."""
+    box.soc = 40
+    await begin(house, "2026-06-10T20:00", "smart", plan=TOU)
+    await house.call("input_boolean.turn_on", SWITCH)
+    await house.minutes(2)
+    if asked:
+        await choose(house, "now")
+        await house.minutes(2)
+    house.calls.clear()
+    box.plugged = False
+    await house.minutes(30)
+    assert box.said() == []
+    assert box.on
+
+
+async def test_lead_75_a_car_that_drives_off_leaves_the_charger_on_until_it_is_back(
+    house: House, box: Wallbox
+) -> None:
+    """HECS sends nothing for a car that is away. It stops its own switch on return."""
+    await charge_now(house, box)
+    # Cable and car are gone in the same half minute, between two updates.
+    box.plugged, box.place = False, "not_home"
+    await house.minutes(30)
+    assert mode(house) == "smart"
+    assert box.said() == []
+    assert box.on
+    box.place = "home"
+    await house.tick()
+    assert box.said() == STOP
+    assert not box.on
