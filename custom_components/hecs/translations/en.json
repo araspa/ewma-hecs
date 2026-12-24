@@ -1939,6 +1939,9 @@
           "days": {
             "name": "Days measured"
           },
+          "hours_missing": {
+            "name": "Hours without readings"
+          },
           "supply_charge": {
             "name": "Daily supply charges"
           }
@@ -1947,6 +1950,9 @@
       "cost_today": {
         "name": "Cost today",
         "state_attributes": {
+          "hours_missing": {
+            "name": "Hours without readings"
+          },
           "supply_charge": {
             "name": "Daily supply charge"
           }

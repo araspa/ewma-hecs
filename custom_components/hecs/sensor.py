@@ -585,7 +585,12 @@ SENSORS: tuple[HecsSensor, ...] = (
         # A bill with no day has no measured hour: its zeros are not a cost.
         value=lambda _h, d: d.today.actual if d.today and d.today.days else None,
         attrs=lambda _h, d: (
-            {"supply_charge": d.today.supply} if d.today and d.today.days else {}
+            {
+                "supply_charge": d.today.supply,
+                "hours_missing": round(d.today.missing_hours, 1),
+            }
+            if d.today and d.today.days
+            else {}
         ),
     ),
     HecsSensor(
@@ -604,7 +609,11 @@ SENSORS: tuple[HecsSensor, ...] = (
         native_unit_of_measurement=MONEY,
         value=lambda _h, d: d.month.actual if d.month and d.month.days else None,
         attrs=lambda _h, d: (
-            {"supply_charge": round(d.month.supply, 2), "days": d.month.days}
+            {
+                "supply_charge": round(d.month.supply, 2),
+                "days": d.month.days,
+                "hours_missing": round(d.month.missing_hours, 1),
+            }
             if d.month and d.month.days
             else {}
         ),
