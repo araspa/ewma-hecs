@@ -13,7 +13,7 @@ from __future__ import annotations
 import calendar
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from math import isfinite
@@ -65,7 +65,9 @@ LOST_KWH = 0.01  # less lost sun than this in a slot is rounding, not a loss
 GOOD_DAY_ROWS = 20  # hours measured before a day says anything about the sun
 
 
-def demand_spec(plan: Mapping[str, Any]) -> DemandSpec | None:
+def demand_spec(
+    plan: Mapping[str, Any], is_holiday: Callable[[date], bool] = lambda _: False
+) -> DemandSpec | None:
     """The demand charge in a power plan, or None when it has none.
 
     Raises ValueError when the plan has one that cannot be measured.
@@ -85,7 +87,14 @@ def demand_spec(plan: Mapping[str, Any]) -> DemandSpec | None:
     if value == 0:
         return None
     days = str(plan.get(CONF_DEMAND_DAYS) or "all")
-    return DemandSpec(rate=value, start=start, end=end, days=days, keep_under=keep)
+    return DemandSpec(
+        rate=value,
+        start=start,
+        end=end,
+        days=days,
+        keep_under=keep,
+        is_holiday=is_holiday,
+    )
 
 
 def days_in(when: date) -> int:
@@ -119,7 +128,7 @@ class Foresight:
         self.demand: DemandTracker | None = None
         self.demand_problem: str | None = None
         try:
-            spec = demand_spec(hub.options.get(CONF_PLAN) or {})
+            spec = demand_spec(hub.options.get(CONF_PLAN) or {}, hub.is_holiday)
         except ValueError as err:
             _LOGGER.warning("Demand charge ignored: %s", err)
             self.demand_problem = DEMAND_BAD

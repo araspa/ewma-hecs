@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -14,6 +14,7 @@ from custom_components.hecs.core.ledger import HourRow
 
 from .common import House, at
 from .test_learning import saved_day, start_with
+from .test_x2_demand import with_demand
 
 DAY = date(2026, 6, 10)  # a Wednesday
 SUN_HOURS = range(7, 17)  # ten hours
@@ -40,6 +41,14 @@ def morning() -> dict[str, Any]:
         "total": 20.0,
         "tables": {"test": {str(hour): 2.0 for hour in SUN_HOURS}},
     }
+
+
+def watch(house: House, start: str, minutes: int, kw: float | None) -> None:
+    """Give the demand meter one grid reading a minute, without a full update."""
+    meters = replace(house.hub.data.meters, grid_in=kw)
+    for minute in range(minutes + 1):
+        moment = at(start) + timedelta(minutes=minute)
+        house.hub.foresight.watch(moment.timestamp(), meters)
 
 
 # -------------------------------------------------- lead-06 and learn-01: the sun
@@ -77,3 +86,26 @@ async def test_learn_01_midnight_skips_a_day_without_its_morning(
     await house.minutes(3)
     assert house.hub._day == date(2026, 6, 11)  # the day was closed
     assert house.hub.foresight.caution.days == 0
+
+
+# ------------------------------------------------------- money-14: public holidays
+
+
+# 3 kW from 10:00 to 10:30, in a weekday window from 10:00 to 14:00. An ordinary
+# Wednesday sets a peak of 3 kW and a holiday sets none.
+@pytest.mark.parametrize("holiday", [True, False])
+async def test_money_14_a_holiday_is_no_weekday_for_the_demand_charge(
+    house: House, holiday: bool
+) -> None:
+    """Public holidays count as weekend days for the demand charge, as for prices."""
+    house.freezer.move_to(at("2026-06-10T09:50"))
+    await house.start(with_demand(demand_days="weekdays"))
+    house.hub.holidays = {DAY: holiday}
+    house.hub.replan()
+    await house.tick()
+    planned = [s for s in house.hub.slots if s.peak_kw > 0 and s.start.date() == DAY]
+    assert bool(planned) is not holiday
+    watch(house, "2026-06-10T10:00", 30, 3.0)
+    tracker = house.hub.foresight.demand
+    assert tracker is not None
+    assert tracker.peak == pytest.approx(0.0 if holiday else 3.0)
