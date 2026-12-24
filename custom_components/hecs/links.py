@@ -74,18 +74,29 @@ def to_option(found: Found, reading: Reading) -> dict[str, Any]:
 
 
 def same_place(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
-    """Whether two saved connections go to the same inverter."""
+    """Whether two saved connections go to the same address."""
     return all(one.get(key) == other.get(key) for key in ("host", "port", "unit"))
+
+
+def inverters(options: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The saved connections, with every inverter once.
+
+    One inverter can answer at two addresses, or get a new one from the router. Its
+    serial number tells. The connection that was made last is the one to use.
+    """
+    saved = list(options.get(CONF_LINKS) or ())
+    last = {serial: i for i, s in enumerate(saved) if (serial := s.get("serial"))}
+    return [s for i, s in enumerate(saved) if last.get(s.get("serial"), i) == i]
 
 
 def covered(options: Mapping[str, Any]) -> set[str]:
     """What the direct connections read, so the owner need not pick a sensor."""
-    return {q for saved in options.get(CONF_LINKS) or () for q in saved["reads"]}
+    return {q for saved in inverters(options) for q in saved["reads"]}
 
 
 def controllable(options: Mapping[str, Any]) -> bool:
     """Whether a direct connection can control a battery."""
-    return any(saved.get("modes") for saved in options.get(CONF_LINKS) or ())
+    return any(saved.get("modes") for saved in inverters(options))
 
 
 def has_battery(saved: Mapping[str, Any]) -> bool:
@@ -100,7 +111,7 @@ def limits(options: Mapping[str, Any]) -> dict[str, float]:
     others is not the figure of all of them.
     """
     sums: dict[str, float] = {}
-    batteries = [s for s in options.get(CONF_LINKS) or () if has_battery(s)]
+    batteries = [s for s in inverters(options) if has_battery(s)]
     for key in ("capacity", "max_charge", "max_discharge"):
         known = [s[key] for s in batteries if s.get(key)]
         if known and len(known) == len(batteries):
@@ -114,7 +125,7 @@ def battery_sizes(options: Mapping[str, Any]) -> list[float | None]:
     The owner types one size for all batteries together. When only one battery does not
     say how big it is, it has what the others leave over.
     """
-    saved = options.get(CONF_LINKS) or ()
+    saved = inverters(options)
     sizes = [float(s["capacity"]) if s.get("capacity") else None for s in saved]
     silent = [i for i, s in enumerate(saved) if sizes[i] is None and has_battery(s)]
     known = sum(size for size in sizes if size is not None)
@@ -153,7 +164,7 @@ class Links:
 
     def __init__(self, options: Mapping[str, Any]) -> None:
         """Nothing is opened until the first reading."""
-        self.saved: list[dict[str, Any]] = list(options.get(CONF_LINKS) or ())
+        self.saved = inverters(options)
         self.sizes = battery_sizes(options)
         self.links: list[Link | None] = [None] * len(self.saved)
         self.reading: Reading | None = None
