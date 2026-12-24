@@ -9,11 +9,11 @@ from typing import Any
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.setup import async_setup_component
 
 from . import test_load_boost as boost
-from .common import NORMAL, House, at
+from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, House, at, part
 from .test_cars import CAR, SWITCH, Charger, begin
 from .test_loads import PUMP, device, pump
 from .test_safety_net import charging, running_pump
@@ -257,3 +257,66 @@ async def test_lead_09_disabling_hecs_gives_the_battery_back_whatever_happens(
     await settle(house.hass)
     assert house.mode == NORMAL
     assert house.entry.state is ConfigEntryState.NOT_LOADED
+
+
+# ------------------------------------------------- control-11: not a real number
+
+
+def mode_action(option: str) -> list[dict[str, Any]]:
+    """The owner's own action that sets the inverter to a mode."""
+    return [
+        {
+            "action": "input_select.select_option",
+            "target": {"entity_id": MODE},
+            "data": {"option": option},
+        }
+    ]
+
+
+@pytest.mark.parametrize("value", [35.0, float("nan")])
+async def test_control_11_the_battery_is_given_back_whatever_the_reserve(
+    house: House, value: float
+) -> None:
+    """A reserve that is not a number never keeps the battery charging."""
+    house.freezer.move_to(at("2026-06-10T18:00:10"))
+    house.soc, house.load = 45, 2.0
+    await house.add_inverter()
+    actions = {
+        "self_use": mode_action(NORMAL),
+        "charge": mode_action(CHARGING),
+        "hold": mode_action("block_discharging"),
+    }
+    await house.start({"inverter": "custom", "plan": FLAT, "inverter_actions": actions})
+    await house.control()
+    await house.call("hecs.charge_battery", target=90, power=3)
+    await house.minutes(3)
+    assert house.mode == CHARGING
+    with contextlib.suppress(ServiceValidationError):
+        await house.call(
+            "number.set_value", house.entity("number", "reserve"), value=value
+        )
+    await house.minutes(2)
+    await house.control(False)
+    await house.minutes(10)
+    assert house.mode == NORMAL
+    assert not house.hub.battery.owned
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["reserve", "storm_reserve", "battery_goal", "car_car_target", "car_grid_limit"],
+)
+async def test_control_11_a_number_has_to_be_a_number(house: House, key: str) -> None:
+    """A value nobody can calculate with is refused, and the setting stays as it was."""
+    parts = [part("car", "car", "Test car", CAR)]
+    await house.start({**FRONIUS, "plan": FLAT, "storm": "binary_sensor.storm"}, parts)
+    entity = house.entity("number", key)
+    await house.call("number.set_value", entity, value=60)
+    assert float(house.state("number", key)) == 60
+    refused = False
+    try:
+        await house.call("number.set_value", entity, value=float("nan"))
+    except ServiceValidationError:
+        refused = True
+    await house.tick()
+    assert (refused, house.state("number", key)) == (True, "60.0")

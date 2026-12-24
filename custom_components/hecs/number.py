@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any
 
 from homeassistant.components.number import (
@@ -12,6 +13,7 @@ from homeassistant.components.number import (
 )
 from homeassistant.const import PERCENTAGE
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CONF_GUST_WEATHER, CONF_STORM, CONF_WARNING_ENTITIES, GOAL_STEP
@@ -61,6 +63,16 @@ class _Number(HecsEntity, NumberEntity):
         """Always there, also when the meters are not."""
         return True
 
+    @staticmethod
+    def real(value: float) -> float:
+        """The value, when it is one HECS can calculate with.
+
+        Home Assistant's own check of the lowest and highest value lets "nan" pass.
+        """
+        if not isfinite(value):
+            raise ServiceValidationError("Please give a normal number")
+        return value
+
     def saved(self) -> None:
         """Tell everybody."""
         self.async_write_ha_state()
@@ -85,7 +97,7 @@ class Level(_Number):
 
     async def async_set_native_value(self, value: float) -> None:
         """Change it."""
-        setattr(self.hub, self.field, value)
+        setattr(self.hub, self.field, self.real(value))
         self.saved()
 
 
@@ -104,7 +116,7 @@ class CarTarget(_Number):
 
     async def async_set_native_value(self, value: float) -> None:
         """Change it."""
-        self.car.target_soc = value
+        self.car.target_soc = self.real(value)
         self.saved()
 
 
@@ -133,7 +145,7 @@ class GridLimit(_Number):
 
     async def async_set_native_value(self, value: float) -> None:
         """Change it."""
-        self.car.grid_soc = value
+        self.car.grid_soc = self.real(value)
         self.saved()
 
 
@@ -164,5 +176,5 @@ class BatteryGoal(_Number):
 
     async def async_set_native_value(self, value: float) -> None:
         """Change it."""
-        self.hub.foresight.restore_settings({"goal": value})
+        self.hub.foresight.restore_settings({"goal": self.real(value)})
         self.saved()
