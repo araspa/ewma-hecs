@@ -92,3 +92,59 @@ async def test_entities_14_voice_money_says_which_money(
     before = assist.yesterday(house.hub)
     assert before["paid_for_energy"] == 4.2
     assert before.get("currency") == "AUD"
+
+
+def plan(key: str, name: str, rate: float) -> Any:
+    """A flat plan to compare with."""
+    return part("plan", key, name, {**FLAT, "plan_name": name, "base_rate": rate})
+
+
+# Ten days of 1 kW bought every hour is 240 kWh, so 0.01 a kWh is 2.40. The
+# supply charge is the same on every plan here.
+@pytest.mark.parametrize(
+    ("others", "state", "saving"),
+    [
+        # Control: different names. 0.30 against the cheaper 0.25 saves 12.00.
+        ([("Dear", 0.40), ("Third", 0.25)], "Third", 12.0),
+        # Two other plans share a name. The cheaper one, 0.20, saves 24.00.
+        ([("Same", 0.20), ("Same", 0.40)], "Same", 24.0),
+        # A plan shares the house's own name: which cost is ours is unknown.
+        ([("Test plan", 0.20)], "unknown", None),
+        ([("Test plan", 0.40), ("Third", 0.25)], "unknown", None),
+    ],
+)
+async def test_money_03_plans_with_one_name_give_no_wrong_saving(
+    house: House, others: list[tuple[str, float]], state: str, saving: float | None
+) -> None:
+    """Two plans with one name never give a wrong saving."""
+    await house.start(
+        {"plan": FLAT},
+        [plan(f"p{i}", name, rate) for i, (name, rate) in enumerate(others)],
+    )
+    remember(house, 10, None)
+    house.hub.forget_bills()
+    await house.tick()
+    found = house.attributes("sensor", "cheapest_plan")["switch_would_save"]
+    if saving is None:
+        assert found is None
+    else:
+        assert found == pytest.approx(saving, abs=0.05)
+    assert house.state("sensor", "cheapest_plan") == state
+
+
+@pytest.mark.parametrize(
+    ("recorded", "state"), [(None, "unknown"), (0.10, "Live plan")]
+)
+async def test_lead_04_no_cheaper_plan_without_our_own_cost(
+    hass: HomeAssistant, house: House, recorded: float | None, state: str
+) -> None:
+    """With the house's own cost unknown, no other plan is named as cheaper."""
+    hass.states.async_set(PRICE, "0.12")
+    await house.start(
+        {"plan": {**LIVE, "base_rate": 0.30}},
+        [plan("p1", "Forty", 0.40), plan("p2", "Fifty", 0.50)],
+    )
+    remember(house, 10, recorded)
+    house.hub.forget_bills()
+    await house.tick()
+    assert house.state("sensor", "cheapest_plan") == state

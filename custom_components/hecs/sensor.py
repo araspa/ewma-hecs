@@ -106,11 +106,14 @@ def _spare(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
 
 def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:
     """What the cheapest other plan would have saved over the house's own plan."""
-    costs = {n: c for n, c in data.plans if c is not None}
-    own = costs.pop(hub.tariff.name, None)
-    if own is None or not costs:
+    name = hub.tariff.name
+    own = [c for n, c in data.plans if n == name]
+    others = [c for n, c in data.plans if n != name and c is not None]
+    # Costs are only known by plan name: two plans with the house's name leave
+    # its own cost unknown.
+    if len(own) != 1 or own[0] is None or not others:
         return None
-    return max(own - min(costs.values()), 0.0)
+    return max(own[0] - min(others), 0.0)
 
 
 def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
@@ -118,10 +121,10 @@ def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
     priced = [n for n, c in data.plans if c is not None]
     if len(priced) < 2:
         return None  # with only one plan that can be priced, nothing to compare
-    own = dict(data.plans).get(hub.tariff.name)
     saving = _switch_saving(hub, data)
-    if own is None or saving is None:
-        return priced[0]
+    if saving is None:
+        return None  # without the house's own cost, nothing is known to be cheaper
+    own = dict(data.plans)[hub.tariff.name] or 0.0
     if saving > SWITCH_SHARE * abs(own) and saving > SWITCH_LEAST:
         return priced[0]
     return hub.tariff.name
