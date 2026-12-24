@@ -202,3 +202,17 @@ def test_inventory_04_guides_use_the_field_names_on_the_forms() -> None:
 def test_inventory_09_the_energy_guide_names_no_old_release() -> None:
     """The energy model guide does not claim to belong to an old release."""
     assert "This guide accompanies 2." not in _doc("docs/energy-model.md")
+
+
+# ---- release-06
+def test_release_06_guides_give_the_real_age_limits() -> None:
+    """The guides give the age at which HECS stops using each reading."""
+    code = (HECS / "readings.py").read_text(encoding="utf-8")
+    assert "temperature(hass, e, 3600) for e in entity_ids" in code
+    safety = _doc("docs/safety.md")
+    assert "A reading does not change for 15 minutes" not in safety
+    assert "An indoor temperature has not been reported for one hour" in safety
+    trouble = _flat("docs/troubleshooting.md")
+    assert "has not changed for six hours, so HECS does not act" not in trouble
+    assert "an indoor temperature that has not been reported for one hour" in trouble
+    assert "or has not changed for 15 minutes" not in trouble

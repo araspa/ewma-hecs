@@ -73,8 +73,9 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 | What happens | What HECS does |
 | --- | --- |
 | The grid, solar or battery level cannot be read | After five minutes it gives the battery back to the inverter and stops the cars and loads it started |
-| A reading does not change for 15 minutes | Counts as missing |
-| A battery level or temperature does not change for six hours | **Health** says which one |
+| A power meter has not reported for 15 minutes | Counts as missing |
+| An indoor temperature has not been reported for one hour | Counts as missing |
+| A battery level or temperature has not reported for six hours | **Health** says which one |
 | The live price is out of date | Does not act on it, and **Health** says so |
 | No new forecast | Keeps the last one, tells you after six hours |
 | You turn **Control** off | Gives the battery back, and stops the cars and loads it started, also the ones you started with **Run now** |

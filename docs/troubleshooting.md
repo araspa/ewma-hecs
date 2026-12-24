@@ -23,7 +23,7 @@ its `problems` attribute has one line for each problem.
 
 ### No reading from: ...
 
-A meter gives no number, or has not changed for 15 minutes.
+A meter gives no number, or has not reported for 15 minutes.
 
 1. Open **Developer tools > States** and look at the sensor.
 2. If it is *unavailable*, the problem is in that integration. Reload it.
@@ -157,9 +157,11 @@ Open the inverter's setting and check that it is not still at zero.
 
 ### The battery level has not reported for ... hours
 
-The battery level is read but has not changed for six hours, so HECS does not act on it. The same
-goes for the indoor temperature. A power meter that stops for some minutes shows the same kind of
-line. Reload the integration behind the sensor.
+The battery level has not reported for six hours. HECS warns you but still uses the last value.
+An indoor temperature gives the same kind of line after six hours, but HECS stops using
+an indoor temperature that has not been reported for one hour. Learning about the house and advice
+for heating and cooling wait until it reports again. A power meter that stops for some minutes
+shows the same kind of line. Reload the integration behind the sensor.
 
 ### The price is out of date
 
