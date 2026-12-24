@@ -1249,7 +1249,9 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           this.raw(key) === "unavailable"
             ? "Comparison unavailable. Check meter health."
             : (a.matched_intervals ?? "No") +
-              " matched intervals · " +
+              (a.matched_intervals === 1
+                ? " matched interval · "
+                : " matched intervals · ") +
               (a.rejected_intervals ?? "No") +
               " rejected. Fixed charges excluded.";
         const raw = a.raw_modelled_cost;
@@ -1262,7 +1264,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           valid && status && status.replace(/[.]?$/, "."),
           valid &&
             Number.isFinite(a.hours) &&
-            this.fmt(a.hours) + " matched hours.",
+            this.fmt(a.hours) +
+              (a.hours === 1 ? " matched hour." : " matched hours."),
           valid &&
             a.independent_intervals < a.matched_intervals &&
             "Some intervals lack an independent home meter check.",

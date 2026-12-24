@@ -597,6 +597,29 @@ async def cardsplan_10(page: Page) -> None:
         check(f"cardsplan-10 {name}", await shown(page, "small.hint"), want)
 
 
+async def cardsplan_09(page: Page) -> None:
+    """One interval and one hour are not in the plural.
+
+    An interval is five minutes: 12 are 1 hour, 1 is 0.08 hours, 13 are 1.08.
+    """
+    for count, hours, first, second in (
+        (1, 0.08, "1 matched interval", "0.08 matched hours."),
+        (12, 1.0, "12 matched intervals", "1 matched hour."),
+        (13, 1.08, "13 matched intervals", "1.08 matched hours."),
+        (24, 2.0, "24 matched intervals", "2 matched hours."),
+    ):
+        await costs(page, money(matched_intervals=count, hours=hours))
+        rows = [r for r in await shown(page, "small") if "matched interval" in r]
+        want = [f"{first} · 2 rejected. Fixed charges excluded."]
+        check(f"cardsplan-09 {count} intervals", rows, want)
+        note = " ".join(await shown(page, ".comparison-note"))
+        check(f"cardsplan-09 {count} intervals, hours", second in note, True)
+    await costs(page, money(matched_intervals=None, hours=None))
+    rows = [r for r in await shown(page, "small") if "matched interval" in r]
+    want = ["No matched intervals · 2 rejected. Fixed charges excluded."]
+    check("cardsplan-09 no intervals", rows, want)
+
+
 CHECKS = (
     cardsplan_02,
     cardshome_03,
@@ -605,6 +628,7 @@ CHECKS = (
     cardsplan_06,
     cardshome_05,
     cardsplan_10,
+    cardsplan_09,
 )
 
 
