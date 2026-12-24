@@ -55,6 +55,18 @@ NEAR_LIMIT = (
 )
 # The demo car's least charge: 6 A at 230 V on one phase (hecs_settings.json).
 CAR_MIN_KW = 6 * 230 / 1000
+# What the checks themselves provoke in a right run: the part that says it, and what
+# it says.
+PROVOKED = (
+    # check_self_test_refused_in_watch_only presses the button on purpose.
+    (
+        "homeassistant.components.websocket_api.http.connection",
+        "button.press: HECS is set to watch only, so it does not test",
+    ),
+    # check_battery_crash kills Home Assistant on purpose.
+    ("homeassistant.components.recorder.util", "was shutdown cleanly"),
+    ("homeassistant.components.recorder.util", "Ended unfinished session"),
+)
 
 type Check = Callable[["Smoke"], Awaitable[None]]
 
@@ -68,6 +80,11 @@ class Smoke:
         self.process: asyncio.subprocess.Process | None = None
         self.ids: dict[str, str] = {}
         self.devices: dict[str, str] = {}
+        self.log: list[str] = []  # the complaints of every start
+
+    def read_log(self) -> None:
+        """Keep this start's complaints: the next start begins a new log."""
+        self.log += complaints(self.config / "home-assistant.log")
 
     async def ws(self, kind: str, **extra: Any) -> Any:
         """One question over the WebSocket."""
@@ -153,6 +170,7 @@ class Smoke:
 
     async def boot(self) -> None:
         """Start and wait until HECS has read the meters once."""
+        self.read_log()  # Home Assistant moves it aside when it starts
         self.process = await start(self.config, PORT)
         await self.api.wait()
         await self.api.login()
@@ -683,6 +701,7 @@ def complaints(log: Path) -> list[str]:
         for line in lines
         if (" ERROR " in line or ("hecs" in line and " WARNING " in line))
         and not any(word in line for word in skip)
+        and not any(f"[{who}]" in line and said in line for who, said in PROVOKED)
     ]
 
 
@@ -747,7 +766,8 @@ async def main() -> int:
         finally:
             if house.process:
                 await stop(house.process)
-    log = complaints(args.config / "home-assistant.log")
+    house.read_log()  # the last start's
+    log = house.log
     print("\n".join(["", "Log:", *(log or ["nothing to complain about"])]))
     print(f"\n{len(checks) - failed} of {len(checks)} passed")
     return 1 if failed or log else 0
