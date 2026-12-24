@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import probatio as vol
 from homeassistant.components import persistent_notification
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
@@ -91,6 +92,7 @@ _LOGGER = logging.getLogger(__name__)
 
 WRITE_WITHIN_S = 60.0  # the same patience as a battery order
 FORECAST_WITHIN_S = 30.0  # the plan must not wait for a slow weather service
+STORM_UNREAD_S = 12 * 3600.0  # a silent source's last storm counts this long
 TEST_KW = 1.0
 TEST_SETTLE_S = 300.0  # readings after a test step are not the battery's own
 
@@ -267,6 +269,9 @@ class Guard:
         self.sell_old = False
         self._forecast: str | None = None
         self._forecast_due = 0.0
+        self._signs: dict[
+            str, tuple[float, str]
+        ] = {}  # the last storm each one told of
         self._was_testing = False
         self._logged: set[str] = set()
         # v2 W: what the phone has been told, so each alert goes once per event
@@ -326,6 +331,13 @@ class Guard:
         self.storm_watch.load(data.get("storm"))
         source = data.get("storm_source")
         self.storm_source = source if source in (WARNING, FORECAST) else None
+        if self.storm_on():
+            # A source that is away after the restart did not take its storm back.
+            sign = (self.storm_watch.found_at or 0.0, self.storm_watch.text or "")
+            keys = _ids(self.hub.options.get(CONF_WARNING_ENTITIES))
+            self._signs = dict.fromkeys(
+                keys if self.storm_source == WARNING else [FORECAST], sign
+            )
         raw = data.get("trial")
         trial: dict[str, Any] = raw if isinstance(raw, dict) else {}
         until = saved_number(trial.get("until"), float("nan"))
@@ -514,22 +526,42 @@ class Guard:
     async def async_storm(self, now: float) -> None:
         """Read the warnings, and the wind forecast now and then."""
         hub = self.hub
-        texts: list[str] = []
+        found, source = None, WARNING
         for entity_id in _ids(hub.options.get(CONF_WARNING_ENTITIES)):
             state = hub.hass.states.get(entity_id)
-            if state is not None:
-                texts += warning_texts(state.domain, state.state, state.attributes)
+            said: str | None = None
+            if state and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                texts = warning_texts(state.domain, state.state, state.attributes)
+                said = storm_in(texts) or ""
+            sign = self._storm_sign(now, entity_id, said)
+            found = found or sign
         weather = hub.options.get(CONF_GUST_WEATHER)
-        if isinstance(weather, str) and weather and now >= self._forecast_due:
-            self._forecast_due = now + GUST_EVERY_S
-            self._forecast = await self._gusts(weather)
-        found, source = storm_in(texts), WARNING
-        if found is None and isinstance(weather, str) and weather:
-            found, source = self._forecast, FORECAST
+        if isinstance(weather, str) and weather:
+            if now >= self._forecast_due:
+                self._forecast_due = now + GUST_EVERY_S
+                self._forecast = await self._gusts(weather)
+            sign = self._storm_sign(now, FORECAST, self._forecast)
+            if found is None:
+                found, source = sign, FORECAST
         if found is not None:
             self.storm_source = source
         self.storm_watch.update(now, found)
         self._storm_news(now)
+
+    def _storm_sign(self, now: float, key: str, said: str | None) -> str | None:
+        """The storm one source tells of. `said` is "" for none, None for no answer.
+
+        A storm is also what takes a source away. No answer is not good news, so the
+        last sign then counts for a while longer, but not for ever.
+        """
+        if said:
+            self._signs[key] = (now, said)
+        elif said is None and key in self._signs:
+            if now - self._signs[key][0] >= STORM_UNREAD_S:
+                del self._signs[key]
+        else:
+            self._signs.pop(key, None)
+        return self._signs[key][1] if key in self._signs else None
 
     # v2 W
     def _storm_news(self, now: float) -> None:
@@ -562,7 +594,7 @@ class Guard:
         )
 
     async def _gusts(self, entity_id: str) -> str | None:
-        """A sentence about strong wind in the hourly forecast. None on any failure."""
+        """Strong wind in the hourly forecast. "" for none, None for no forecast."""
         hass = self.hub.hass
         try:
             async with asyncio.timeout(FORECAST_WITHIN_S):
@@ -590,7 +622,9 @@ class Guard:
                 points.append(
                     (when, speed, condition if isinstance(condition, str) else None)
                 )
-            return gust_ahead(points, dt_util.utcnow())
+            if not points:
+                return None
+            return gust_ahead(points, dt_util.utcnow()) or ""
         except (
             HomeAssistantError,
             TimeoutError,
