@@ -108,9 +108,9 @@ def plan(key: str, name: str, rate: float) -> Any:
         ([("Dear", 0.40), ("Third", 0.25)], "Third", 12.0),
         # Two other plans share a name. The cheaper one, 0.20, saves 24.00.
         ([("Same", 0.20), ("Same", 0.40)], "Same", 24.0),
-        # A plan shares the house's own name: which cost is ours is unknown.
-        ([("Test plan", 0.20)], "unknown", None),
-        ([("Test plan", 0.40), ("Third", 0.25)], "unknown", None),
+        # A plan shares the house's own name, so it is shown as the second of them.
+        ([("Test plan", 0.20)], "Test plan (2)", 24.0),
+        ([("Test plan", 0.40), ("Third", 0.25)], "Third", 12.0),
     ],
 )
 async def test_money_03_plans_with_one_name_give_no_wrong_saving(

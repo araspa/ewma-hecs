@@ -221,6 +221,26 @@ def supply_days(rows: Sequence[HourRow], clock: Clock) -> int:
     return min(span, len({clock(ts).date() for ts in stamps}))
 
 
+def _names(plans: Sequence[Tariff], own: Tariff | None) -> list[str]:
+    """One name for each plan: "Name (2)" when another plan already has the name.
+
+    Costs are told apart by name. The house's own plan always keeps its name.
+    """
+    taken = {plan.name for plan in plans}
+    seen = {plan.name for plan in plans if plan is own}
+    names = []
+    for plan in plans:
+        name = plan.name
+        if plan is not own:
+            number = 2
+            while name in seen or (number > 2 and name in taken):
+                name = f"{plan.name} ({number})"
+                number += 1
+            seen.add(name)
+        names.append(name)
+    return names
+
+
 def compare_plans(
     rows: Sequence[HourRow],
     plans: Sequence[Tariff],
@@ -237,11 +257,11 @@ def compare_plans(
     """
     results: list[tuple[str, float | None]] = []
     days = supply_days(rows, clock)
-    for tariff in plans:
+    for tariff, name in zip(plans, _names(plans, own), strict=True):
         if tariff.live and (
             tariff is not own or not rows or any(r.price_in is None for r in rows)
         ):
-            results.append((tariff.name, None))
+            results.append((name, None))
             continue
         total = 0.0
         for row in rows:
@@ -250,7 +270,7 @@ def compare_plans(
                 continue
             buy, sell = hour_rates(tariff, clock(row.ts))
             total += row.grid_in * buy - row.grid_out * sell
-        results.append((tariff.name, total + tariff.supply_per_day * days))
+        results.append((name, total + tariff.supply_per_day * days))
     return sorted(results, key=lambda item: (item[1] is None, item[1] or 0.0))
 
 
@@ -271,14 +291,14 @@ def retimed_costs(
     """
     days = supply_days(rows, clock)
     found: dict[str, float | None] = {}
-    for tariff in plans:
+    for tariff, name in zip(plans, _names(plans, own), strict=True):
         if not rows or (
             tariff.live and (tariff is not own or any(r.price_in is None for r in rows))
         ):
-            found[tariff.name] = None
+            found[name] = None
             continue
         _, best = what_if(rows, tariff, spec, limits, clock)
-        found[tariff.name] = best + tariff.supply_per_day * days
+        found[name] = best + tariff.supply_per_day * days
     return found
 
 
