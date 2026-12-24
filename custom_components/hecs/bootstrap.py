@@ -132,6 +132,28 @@ def build_rows(
     return rows
 
 
+def use_unknown(hub: HecsCoordinator, means: Means, row: HourRow) -> bool:
+    """Whether a car or a load may be in this hour's house use, with nothing to say so.
+
+    A house that used too little to hold it rules it out. A car's meter that never
+    kept averages leaves every hour open. For a load only a hole in its history
+    counts: one that nobody metered yet was always part of the house.
+    """
+    for car in hub.cars.values():
+        meter, spec = car.data.get(CONF_POWER), car.control.spec
+        unknown = meter and row.ts not in means.get(meter, {})
+        if unknown and row.load >= spec.kw(spec.max_amps) / 2:
+            return True
+    for load in hub.loads.values():
+        if load.data.get(CONF_KIND) == KIND_AC or not load.controllable:
+            continue
+        table = means.get(str(load.data.get(CONF_POWER)), {})
+        hole = table and row.ts not in table and min(table) < row.ts < max(table)
+        if hole and row.load >= load.control.spec.kw / 2:
+            return True
+    return False
+
+
 async def async_backfill(hub: HecsCoordinator) -> int:
     """Fill the history from the recorder. Returns the number of days learned."""
     hass, options = hub.hass, hub.options
@@ -202,6 +224,8 @@ async def async_backfill(hub: HecsCoordinator) -> int:
         if row.ts in hub.ledger.rows:
             continue
         hub.ledger.rows[row.ts] = row
+        if use_unknown(hub, means, row):
+            hub.unclear_s[row.ts] = row.seconds
         when = dt_util.as_local(dt_util.utc_from_timestamp(row.ts))
         # Without a cost these hours would look free in this month's bill.
         buy, sell = hour_rates(hub.tariff, when)
