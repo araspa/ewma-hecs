@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import probatio as vol
 from homeassistant.components import persistent_notification
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Context
+from homeassistant.core import Context, CoreState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
@@ -247,6 +247,7 @@ class Guard:
         self.selftest = SelfTest()
         self.outside = OutsideWatch()
         self.curtail = Curtail()
+        self.limit_id: str | None = None  # the export limit HECS last wrote to
         self.storm_watch = StormWatch()
         self.storm_source: str | None = None
         self.trial_until: float | None = None
@@ -288,7 +289,7 @@ class Guard:
         return {
             "selftest": self.selftest.dump(),
             "outside": self.outside.dump(),
-            "curtail": self.curtail.dump(),
+            "curtail": {**self.curtail.dump(), "entity": self.limit_id},
             "storm": self.storm_watch.dump(),
             "storm_source": self.storm_source,
             "trial": {
@@ -327,7 +328,10 @@ class Guard:
         self.selftest.load(data.get("selftest"))
         self._was_testing = self.selftest.active
         self.outside.load(data.get("outside"))
-        self.curtail.load(data.get("curtail"))
+        held = data.get("curtail")
+        self.curtail.load(held)
+        limit = held.get("entity") if isinstance(held, dict) else None
+        self.limit_id = limit if isinstance(limit, str) else None
         self.storm_watch.load(data.get("storm"))
         source = data.get("storm_source")
         self.storm_source = source if source in (WARNING, FORECAST) else None
@@ -963,15 +967,34 @@ class Guard:
                 return clock(when)
         return "the price changes"
 
+    def _limit(self) -> tuple[str | None, bool]:
+        """The export limit to look at, and whether it is the one picked now.
+
+        What HECS took from one setting goes back to that setting, also after the
+        owner picked another one or none. Only a setting that no longer exists, as
+        after a new name, leaves it to the one picked now.
+        """
+        hass, old = self.hub.hass, self.limit_id
+        raw = self.hub.options.get(CONF_EXPORT_CONTROL)
+        chosen = raw if isinstance(raw, str) and raw else None
+        owed = self.curtail.saved is not None or self.curtail.pending is not None
+        if not owed or old is None or old == chosen:
+            return chosen, True
+        # While Home Assistant starts, the old setting may only be late.
+        if hass.state is CoreState.running and hass.states.get(old) is None:
+            return chosen, True
+        return old, False
+
     async def _curtail(self, now: float, here: datetime, data: Data) -> None:
         hub = self.hub
-        entity_id = hub.options.get(CONF_EXPORT_CONTROL)
-        if not isinstance(entity_id, str) or not entity_id:
+        entity_id, chosen = self._limit()
+        if entity_id is None:
             return
         # Off, Watch only, aside or testing: the module only ever puts back the
         # owner's value, and keeps at it until the setting reads it back.
         enabled = (
-            bool(hub.options.get(CONF_CURTAIL))
+            chosen
+            and bool(hub.options.get(CONF_CURTAIL))
             and hub.control
             and hub.inverter.preset is not None
             and self.aside(now) is None
@@ -986,6 +1009,7 @@ class Guard:
         )
         if write is None:
             return
+        self.limit_id = entity_id
         hub.save_soon()
         await self._write(entity_id, write.value)
 
@@ -1035,13 +1059,14 @@ class Guard:
         the meantime is left alone.
         """
         await self.hub.care.async_close()
-        entity_id = self.hub.options.get(CONF_EXPORT_CONTROL)
-        if not isinstance(entity_id, str) or not entity_id:
+        entity_id, _chosen = self._limit()
+        if entity_id is None:
             return
         write = self.curtail.close(
             dt_util.utcnow().timestamp(), readings.number(self.hub.hass, entity_id)
         )
         if write is not None:
+            self.limit_id = entity_id
             await self._write(entity_id, write.value)
 
     # -------------------------------------------------------------- health
