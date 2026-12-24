@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -418,6 +418,32 @@ async def turned_off(page: Page) -> None:
     print("Turned off sensors passed")
 
 
+async def wrong_clock(page: Page) -> None:
+    """A device with the wrong time says so when that hides the readings."""
+    # HECS samples now. A clock 90 s slow sees that sample 90 s in the future,
+    # and one 6 minutes fast sees it 360 s in the past. The limits are 60 s and 300 s.
+    for ahead, reason in (
+        (50, ""),
+        (-240, ""),
+        (90, "The clock on this device is behind Home Assistant."),
+        (-360, "check the clock on this device"),
+    ):
+        sample = fixture()
+        home = sample["config"]["entities"]["house_power"]
+        sample["hass"]["states"][home]["attributes"]["flow_sample_time"] = (
+            datetime.now(UTC) + timedelta(seconds=ahead)
+        ).isoformat()
+        card = await mount(page, sample)
+        alert = await card.locator(".alert").text_content() or ""
+        if reason:
+            require(reason in alert, f"Sample {ahead} s ahead: {alert!r}")
+            await expect(node(card, "home")).to_contain_text("Unavailable")
+        else:
+            require(not alert, f"Sample {ahead} s ahead: {alert!r}")
+            await watts(card, "home", 2850)
+    print("Wrong device clock passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -605,6 +631,7 @@ async def main() -> None:
             )
             await exercise(page)
             await turned_off(page)
+            await wrong_clock(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})

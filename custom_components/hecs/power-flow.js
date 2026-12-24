@@ -801,14 +801,16 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         : !this.ids.house_power
           ? "The HECS sensor House usage now is turned off. Turn it on, then refresh this page or generate the card again."
           : stale
-            ? "The last HECS update was at least five minutes ago."
-            : block
-              ? "Waiting for valid site readings."
-              : partial
-                ? "Some flow readings are unavailable."
-                : unmatched
-                  ? "Estimated paths differ from meter totals."
-                  : "";
+            ? "The last HECS update looks at least five minutes old. If HECS is running, check the clock on this device."
+            : age < -60000
+              ? "The clock on this device is behind Home Assistant. Check the time on both."
+              : block
+                ? "Waiting for valid site readings."
+                : partial
+                  ? "Some flow readings are unavailable."
+                  : unmatched
+                    ? "Estimated paths differ from meter totals."
+                    : "";
       this.alert.hidden = !this.alert.textContent;
       this.stamp.textContent =
         time && Number.isFinite(age) && !invalid
