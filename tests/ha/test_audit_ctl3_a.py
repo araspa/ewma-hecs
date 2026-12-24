@@ -5,10 +5,16 @@ from __future__ import annotations
 
 from typing import Any
 
+import aiohttp
 import pytest
+from homeassistant.core import ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 
-from .common import CHARGING, HOLDING, NORMAL, SELLING, House
+from .common import CHARGING, HOLDING, NORMAL, SELLING, TOU, House
 from .test_audit_cbatt_a import modes, tell_level, watch
+from .test_car_timer import END, START, TIMER
+from .test_cars import Charger, begin, choose
 from .test_trial import press
 
 # ------------------------------------------------- the battery test, an old level
@@ -74,3 +80,71 @@ async def test_lead_64_a_level_that_gets_old_ends_the_sale_of_the_test(
     assert modes(house) == [*before, NORMAL]
     await house.minutes(5)
     assert modes(house) == [*before, NORMAL]
+
+
+# ------------------------------------------------------------ errors of any kind
+
+
+@pytest.fixture
+async def car(house: House) -> Charger:
+    """A car with only a timer, both ends at 22:00. The battery is full."""
+    charger = Charger(house)
+    house.soc = 100
+    await charger.add()
+    clock = {"has_time": True, "has_date": False, "initial": "22:00"}
+    assert await async_setup_component(
+        house.hass,
+        "input_datetime",
+        {"input_datetime": {"test_timer_start": clock, "test_timer_end": clock}},
+    )
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    return charger
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        HomeAssistantError("No"),
+        TimeoutError(),
+        ConnectionError("The car is away"),
+        aiohttp.ClientError("lost"),
+        RuntimeError("odd"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+async def test_life_06_a_half_written_timer_is_put_back_after_any_error(
+    house: House, car: Charger, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """Whatever the car's timer raises, a start without its end is taken back."""
+    car.soc = 70
+    asked: list[tuple[str, str]] = []
+
+    async def write(call: ServiceCall) -> None:
+        ids = call.data["entity_id"]
+        entity_id = ids if isinstance(ids, str) else ids[0]
+        asked.append((entity_id, str(call.data["time"])))
+        if entity_id == END:
+            raise error
+        old = house.hass.states.get(entity_id)
+        assert old is not None
+        house.hass.states.async_set(entity_id, asked[-1][1], old.attributes)
+
+    house.hass.services.async_register("input_datetime", "set_datetime", write)
+    await begin(house, "2026-06-10T18:00", plan=TOU, **TIMER)
+    await choose(house, "smart")
+    await house.minutes(1)
+    # The new start went through, the new end did not. The old end at 22:00 with the
+    # new start would be a much longer charge, so the start goes back to 22:00.
+    assert [entity_id for entity_id, _ in asked] == [START, END, START]
+    assert asked[2] == (START, "22:00:00")
+    assert house.hass.states.is_state(START, "22:00:00")
+    assert not house.hub.cars["car"].timer.hands_off
+    told = [r for r in caplog.records if "the timer of Test car" in r.getMessage()]
+    assert len(told) == 1
+    if isinstance(error, RuntimeError):
+        # Nobody foresaw this one, so the log says where it came from.
+        assert told[0].levelname == "ERROR"
+        assert told[0].exc_info is not None
+        caplog.clear()
+    else:
+        assert told[0].levelname == "WARNING"

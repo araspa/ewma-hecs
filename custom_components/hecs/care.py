@@ -19,7 +19,6 @@ from datetime import datetime, time, timedelta
 from math import ceil, isfinite
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-import probatio as vol
 from homeassistant.components import persistent_notification
 from homeassistant.const import (
     ATTR_DEVICE_ID,
@@ -28,7 +27,6 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import Context, HomeAssistant, State
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
@@ -59,7 +57,15 @@ from .const import (
 )
 from .core import ev, loads
 from .core.raised import RETRIES, RETRY_S, Raised
-from .devices import CHARGING_KW, NOT_STARTING, Car, Load, tracker_home
+from .devices import (
+    CHARGING_KW,
+    NO_ANSWER,
+    NOT_STARTING,
+    REFUSED,
+    Car,
+    Load,
+    tracker_home,
+)
 
 if TYPE_CHECKING:
     from .coordinator import Data, HecsCoordinator
@@ -825,16 +831,16 @@ class Care:
                 await self.hass.services.async_call(
                     domain, service, data, blocking=True, context=Context()
                 )
-        except (
-            HomeAssistantError,
-            vol.Invalid,
-            ValueError,
-            TypeError,
-            TimeoutError,
-        ) as err:
+        except Exception as err:
+            # Another integration may raise anything. The callers must hear that the
+            # write failed, or a timer with only a new start is never put back.
             if what not in self.failed:
                 self.failed.add(what)
-                _LOGGER.warning("Could not change %s: %s", what, err)
+                text = "Could not change %s: %s"
+                if isinstance(err, (*REFUSED, *NO_ANSWER)):
+                    _LOGGER.warning(text, what, err)
+                else:
+                    _LOGGER.error(text, what, err, exc_info=err)
             return False
         self.failed.discard(what)
         return True
