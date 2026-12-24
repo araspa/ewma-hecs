@@ -766,7 +766,9 @@ class Car:
         ):
             return False
         if meter:
-            return self.home_charge_power() == 0
+            # A charger may use a few watts itself. That is no car charging.
+            power = self.home_charge_power()
+            return power is not None and power < CHARGING_KW
         return (
             readings.on(self.hass, source) is False
             or readings.is_charging(self.hass, source) is False
@@ -843,7 +845,7 @@ class Car:
                     )
                 elif data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], False, context)
-                # Leave the existing limit in place until the meter confirms zero.
+                # Leave the existing limit in place until the meter confirms the stop.
         except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
             if start:
                 self.control.ours = False
