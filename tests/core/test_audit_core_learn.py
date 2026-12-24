@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from custom_components.hecs.core import loads
+from custom_components.hecs.core import ewma, loads
 from custom_components.hecs.core.health import StringWatch
 from custom_components.hecs.core.load import LoadModel
 from custom_components.hecs.core.loads import LoadController, LoadSpec
@@ -324,3 +324,24 @@ def test_life_12_a_stop_just_before_a_restart_is_not_a_hand_stop() -> None:
     again.observe(1260, False)
     assert not again.hands_off
     assert not again.ours
+
+
+def _second_day(first: float, second: float) -> float:
+    model = LoadModel()
+    for kwh in (first, second):
+        model.learn_day(dict.fromkeys(range(24), kwh), {}, False)
+    return model.predict(12, False, None)
+
+
+def test_learn_09_the_first_days_are_what_the_rules_say() -> None:
+    """If the rules promise a plain average of the first days, the code gives one."""
+    if "plain average" in str(ewma.__doc__):
+        # An odd first day of 3.0 kWh an hour, then 0.5. Plain average: (3 + 0.5) / 2.
+        assert _second_day(3.0, 0.5) == pytest.approx(1.75, abs=0.01)
+    # One day takes off no more than a fifth: 3.0 x 0.8.
+    assert _second_day(3.0, 0.5) == pytest.approx(2.4, abs=0.001)
+
+
+def test_learn_09_control_ordinary_first_days_are_averaged() -> None:
+    """Two ordinary days are averaged: (1.0 + 0.9) / 2."""
+    assert _second_day(1.0, 0.9) == pytest.approx(0.95, abs=0.001)
