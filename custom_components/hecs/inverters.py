@@ -16,7 +16,7 @@ from math import trunc
 from typing import Any
 
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.script import Script, async_validate_actions_config
@@ -597,25 +597,45 @@ class Inverter:
                     raise InverterError(str(err)) from err
                 return
             failed: InverterError | None = None
-            for step in self.preset.modes[request.mode]:
-                targets = self.roles.get(step.role)
-                if not targets:
-                    continue  # optional, and not set up
-                for target in [targets] if isinstance(targets, str) else targets:
-                    work = (
-                        self._call(step, target, request, context)
-                        if isinstance(step, Call)
-                        else self._set(step, target, request, context)
-                    )
-                    try:
-                        await self._guard(work)
-                    except InverterError as err:
-                        if request.mode != SELF_USE:
-                            raise
-                        # Going back to normal must not stop at the first hurdle.
-                        failed = failed or err
+            for step, target in self._steps(self.preset, request.mode):
+                work = (
+                    self._call(step, target, request, context)
+                    if isinstance(step, Call)
+                    else self._set(step, target, request, context)
+                )
+                try:
+                    await self._guard(work)
+                except InverterError as err:
+                    if request.mode != SELF_USE:
+                        raise
+                    # Going back to normal must not stop at the first hurdle.
+                    failed = failed or err
             if failed:
                 raise failed
+
+    def _steps(self, preset: Preset, mode: str) -> list[tuple[Step | Call, str]]:
+        """Every step of a mode with its entity or device, in the order to send them.
+
+        Going back to normal starts with what answers now. Waiting for one entity must
+        not use up the time in which the others could be set.
+        """
+        now: list[tuple[Step | Call, str]] = []
+        later: list[tuple[Step | Call, str]] = []
+        for step in preset.modes[mode]:
+            targets = self.roles.get(step.role) or ()  # optional, and not set up
+            for target in [targets] if isinstance(targets, str) else targets:
+                # A button sends what was set before it, so it has to wait for that.
+                away = isinstance(step, Step) and (
+                    self._state(target) is None or (step.value == PRESS and bool(later))
+                )
+                row = later if away and mode == SELF_USE else now
+                row.append((step, target))
+        return now + later
+
+    def _state(self, entity_id: str) -> State | None:
+        """What an entity shows, or None while it is away."""
+        state = self.hass.states.get(entity_id)
+        return None if state is None or state.state == STATE_UNAVAILABLE else state
 
     @staticmethod
     async def _guard(work: Coroutine[Any, Any, None]) -> None:
@@ -687,8 +707,8 @@ class Inverter:
     ) -> None:
         # Home Assistant only allows a few seconds for everything when it stops.
         for _ in range(1 if self.hass.is_stopping else WAIT_AVAILABLE_S):
-            state = self.hass.states.get(entity_id)
-            if state is not None and state.state != STATE_UNAVAILABLE:
+            state = self._state(entity_id)
+            if state is not None:
                 break
             await asyncio.sleep(1)
         else:

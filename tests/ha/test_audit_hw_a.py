@@ -59,3 +59,41 @@ async def test_hardware_01_release_goes_on_to_the_next_inverter() -> None:
     with pytest.raises(LinkError, match="RuntimeError"):
         await pair.async_send(SELF_USE, 0, 80, 10, 20)
     assert good.sent == [(SELF_USE, 0, 80, 10, 20)]
+
+
+# ------------------------------------------------------------- hardware-02
+
+
+async def test_hardware_02_release_starts_with_what_answers(
+    hass: HomeAssistant,
+) -> None:
+    """Waiting for an entity that is away must not hold up the ones that answer."""
+    wires = Wires(hass)
+    inverter = wires.build("sigen")
+    normal = [
+        ("number.charge", 5),
+        ("number.discharge", 4),
+        ("select.mode", "Maximum Self Consumption"),
+        ("switch.remote", "off"),
+    ]
+    await inverter.send(RELEASE)
+    assert wires.heard == normal, "with everything there, the order stays as it was"
+    wires.heard.clear()
+    hass.states.async_set("switch.remote", "on")
+    hass.states.async_set("number.charge", "unavailable")
+    # The time for one try runs out long before the entity is back.
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.2):
+            await inverter.send(RELEASE)
+    assert wires.heard == normal[1:]
+
+
+async def test_hardware_02_a_button_waits_for_its_setting(hass: HomeAssistant) -> None:
+    """The SolaX button sends the mode. Before the mode is set it would send the old one."""
+    wires = Wires(hass)
+    inverter = wires.build("solax")
+    hass.states.async_set("select.mode", "unavailable")
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.2):
+            await inverter.send(RELEASE)
+    assert wires.heard == []
