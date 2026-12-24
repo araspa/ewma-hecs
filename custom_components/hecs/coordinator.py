@@ -973,7 +973,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if (car.state.location_ok, car.state.plugged, car.state.ready) != before:
                 self._replan = True
             car.learn(now, meters.load)
-            if not car.can_start:
+            if car.state.plugged is False or car.state.home is False:
+                # Known to be unplugged or away. A reading that is only missing
+                # is unknown, and does not cancel what the owner asked for.
                 car.end_now()
         for load in self.loads.values():
             load.read()
@@ -2082,7 +2084,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         site = ev.SiteState(now, 0.0, 0.0)
         for car in self.cars.values():
             if (let_go or self._morning_active == car.key) and (
-                car.mode != ev.NOW or not self.control or self._closing
+                car.mode != ev.NOW
+                or not car.can_start  # its own readings are missing too
+                or not self.control
+                or self._closing
             ):
                 car.command = car.control.decide(ev.OFF, car.state, site, 0.0)
                 if self._morning_active == car.key and not car.control.ours:
