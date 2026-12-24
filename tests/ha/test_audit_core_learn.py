@@ -9,12 +9,13 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from .common import House, at
-from .test_loads import PUMP, add_pump, pump
+from .test_loads import PUMP, add_pump, pump, set_mode
 
 EAST = "sensor.test_string_east"
 WEST = "sensor.test_string_west"
 
 ON = ("input_boolean.turn_on", {"entity_id": PUMP})
+OFF = ("input_boolean.turn_off", {"entity_id": PUMP})
 
 
 async def restart(house: House, while_down: Any = None) -> None:
@@ -139,3 +140,32 @@ async def test_life_03_control_without_downtime(house: House) -> None:
     await house.call("input_boolean.turn_on", PUMP)
     await house.minutes(40)
     assert house.sent() == [ON]
+
+
+async def _rest_after_a_stop(house: House, reload: bool) -> float:
+    """Minutes between a stop and the next start, with the sun back at once."""
+    await _pump_is_running_for_hecs(house, min_off=30)
+    await set_mode(house, "solar")
+    house.pv = 0.0
+    while house.sent()[-1] != OFF:
+        await house.tick()
+        assert dt_util.now().hour < 12
+    stopped = dt_util.now()
+    assert house.sent() == [ON, OFF]
+    house.pv = 3.0
+    if reload:
+        await restart(house)
+    while house.sent()[-1] != ON:
+        await house.tick()
+        assert dt_util.now().hour < 13
+    return (dt_util.now() - stopped).total_seconds() / 60
+
+
+async def test_life_12_reload_keeps_the_shortest_rest(house: House) -> None:
+    """A pump with a shortest rest of 30 minutes rests 30 minutes over a reload."""
+    assert await _rest_after_a_stop(house, reload=True) >= 30
+
+
+async def test_life_12_control_rest_without_a_reload(house: House) -> None:
+    """Without a reload the pump rests 30 minutes and then starts again."""
+    assert 30 <= await _rest_after_a_stop(house, reload=False) <= 33

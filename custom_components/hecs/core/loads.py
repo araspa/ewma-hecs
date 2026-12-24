@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import Any
 
 from .ewma import saved_number
@@ -71,8 +72,11 @@ class LoadController:
 
     def observe(self, ts: float, is_on: bool | None, *, delivered: bool = True) -> None:
         """Track run time and notice a person taking over."""
-        if self._restored and self.awaiting_on is not None and self.awaiting_on > ts:
-            self.awaiting_on = None  # saved before the clock was set back
+        if self._restored:  # a time to come was saved before the clock was set back
+            if self.awaiting_on is not None and self.awaiting_on > ts:
+                self.awaiting_on = None
+            if self.switched_at > ts:
+                self.switched_at = float("-inf")
         if self.awaiting_on is not None:
             if is_on is True:
                 self.awaiting_on = None
@@ -87,7 +91,7 @@ class LoadController:
             self._restored = False
             if not is_on and self.awaiting_on is None:
                 # Our run ended while nobody watched. The next start can be a person's.
-                self.ours = False
+                self.ours = self._asked_off = False
         if (
             self.last_ts is not None
             and self.last_on
@@ -202,6 +206,8 @@ class LoadController:
             "run_until": self.run_until,
             "minutes_today": self.minutes_today,
             "awaiting_on": self.awaiting_on,
+            "asked_off": self._asked_off,
+            "switched_at": self.switched_at if isfinite(self.switched_at) else None,
         }
 
     def load(self, data: Any) -> None:
@@ -215,4 +221,6 @@ class LoadController:
         self.run_until = float(until) if isinstance(until, int | float) else None
         awaiting = saved_number(data.get("awaiting_on"), -1.0)
         self.awaiting_on = awaiting if awaiting >= 0 else None
+        self._asked_off = data.get("asked_off") is True
+        self.switched_at = saved_number(data.get("switched_at"), float("-inf"))
         self._restored = True

@@ -287,3 +287,40 @@ def test_learn_07_a_long_silence_in_daylight_spoils_the_day() -> None:
         _watch_day(watch, 12, roof, first=first)
         assert watch.end_day() == []
         assert watch.share["east"].n == 12
+
+
+def test_life_12_shortest_run_survives_a_restart() -> None:
+    """A load that started two minutes ago keeps its shortest run over a restart."""
+    controller = _restarted(_started_by_hecs())  # on since 120 s, shortest run 900 s
+    stopped = None
+    for ts in range(240, 1500, 30):
+        controller.observe(ts, True)
+        if controller.decide(loads.SOLAR, ts, True, 0.0).on is False:
+            stopped = ts
+            break
+    # 120 + 900 = 1020 s is the first moment it may stop.
+    assert stopped is not None
+    assert stopped >= 1020
+
+
+@pytest.mark.parametrize("switched_at", [9e9, "soon", True, None])
+def test_life_12_a_damaged_time_does_not_hold_the_load(switched_at: object) -> None:
+    """A saved switching time that cannot be right does not block the next start."""
+    controller = LoadController(PUMP)
+    controller.load({"switched_at": switched_at})
+    controller.observe(7200, False)
+    controller.decide(loads.SOLAR, 7200, False, 3.0)
+    assert controller.decide(loads.SOLAR, 7320, False, 3.0).on is True
+
+
+def test_life_12_a_stop_just_before_a_restart_is_not_a_hand_stop() -> None:
+    """A slow switch that goes off after the restart was still stopped by HECS."""
+    controller = _started_by_hecs()
+    controller.observe(1200, True)
+    assert controller.decide(loads.OFF, 1200, True, 0.0).on is False
+    again = _restarted(controller)
+    again.observe(1230, True)  # the switch has not answered yet
+    again.decide(loads.SOLAR, 1230, True, 0.0)
+    again.observe(1260, False)
+    assert not again.hands_off
+    assert not again.ours
