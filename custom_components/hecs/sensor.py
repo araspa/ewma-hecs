@@ -1193,6 +1193,10 @@ class _Base(HecsEntity, SensorEntity):
             "flow_power_kw",
             "flow_power_valid",
             "flow_sample_time",
+            # The backup time sensor works these out afresh on every plan.
+            "assumed_load_kw",
+            "protected_ac_kwh",
+            "above_reserve_ac_kwh",
         }
     )
 

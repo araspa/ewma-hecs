@@ -190,3 +190,29 @@ async def test_entities_09_runs_low_is_unknown_without_a_plan(house: House) -> N
     house.hub.data.runs_low_at = None
     house.hub.async_update_listeners()
     assert house.state("binary_sensor", "battery_runs_low") == "unknown"
+
+
+async def test_platform_07_backup_time_records_one_set_of_attributes(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A moving battery level does not write a new attribute set each time."""
+    await house.start({"plan": FLAT})
+
+    def recorded() -> tuple[dict[str, Any], dict[str, Any]]:
+        state = hass.states.get(house.entity("sensor", "backup_time"))
+        assert state is not None
+        assert state.state_info is not None
+        skipped = state.state_info["unrecorded_attributes"]
+        kept = {k: v for k, v in state.attributes.items() if k not in skipped}
+        return kept, dict(state.attributes)
+
+    house.soc = 50
+    await house.tick()
+    first_kept, first = recorded()
+    house.soc = 60
+    await house.tick()
+    second_kept, second = recorded()
+    # What is on screen still moves with the battery.
+    assert second["above_reserve_ac_kwh"] > first["above_reserve_ac_kwh"]
+    assert second["assumed_load_kw"] is not None
+    assert second_kept == first_kept
