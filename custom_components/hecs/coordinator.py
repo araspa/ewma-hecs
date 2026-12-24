@@ -903,8 +903,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 load, load.data.get(CONF_ENTITY), asked
             ):
                 load.control.ours = False
+        # Noted first: a car that was told to stop does not count as ours any more.
+        started = {
+            key
+            for key, car in self.cars.items()
+            if car.control.ours or car.stopping or car.returning is not None
+        }
         # All at once, each with its own time limit: one that hangs delays no other.
-        await asyncio.gather(
+        stopped = await asyncio.gather(
             *(care._let_go(c.name, care._stop_car(now, c)) for c in self.cars.values()),
             *(
                 care._let_go(x.name, care._stop_load(now, x))
@@ -917,6 +923,26 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if load.command.on is False and load.is_on is False:
                 # Off as HECS asked, so a later start is somebody else's.
                 load.control.ours = False
+        for key, car in self.cars.items():
+            if car.sent_at == now and car.problem is None:
+                started.discard(key)  # it took the order, also when asked once more
+        started |= {key for key, load in self.loads.items() if load.control.ours}
+        devices: list[Car | Load] = [*self.cars.values(), *self.loads.values()]
+        left = [
+            device.name
+            for device, done in zip(devices, stopped, strict=True)
+            if device.key in started and not done
+        ]
+        still_on = "hecs_still_on"  # a note about what was deleted before stays
+        persistent_notification.async_dismiss(self.hass, still_on)
+        if left:
+            persistent_notification.async_create(
+                self.hass,
+                f"HECS stopped, but could not switch off {', '.join(left)}. "
+                "Please check that it is off.",
+                "Check what was left on",
+                still_on,
+            )
         await self._last_step(self.async_save())  # with what was just stopped
 
     # --------------------------------------------------------------- reading
