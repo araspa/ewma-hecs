@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from html import escape
-from math import isfinite
+from math import ceil, isfinite
 
 from .core.planner import CHARGE, EXPORT, HOLD, PlanSlot
 
@@ -122,18 +122,24 @@ def _time_axis(
     """Share the clock across all rows and keep a grid line even if a label won't fit."""
     out = [_text(LEFT, label_y, "Now", "middle")]
     previous = LEFT
-    for slot in slots:
-        if slot.start.minute or slot.start.hour % 6:
+    zone = slots[0].start.tzinfo
+    # Every clock is a whole number of quarter hours from UTC. The slots are cut
+    # at the half hours of UTC, so none may start on the hour of the clock here.
+    first = ceil(slots[0].start.timestamp() / 900) * 900
+    for ts in range(first, ceil(_end(slots[-1])), 900):
+        when = datetime.fromtimestamp(ts, zone)
+        # A clock can jump over midnight, or read it twice.
+        midnight = when.date() != datetime.fromtimestamp(ts - 900, zone).date()
+        if not midnight and (when.minute or when.hour % 6 or not when.hour):
             continue
-        left = x(slot.start.timestamp())
-        midnight = slot.start.hour == 0
+        left = x(ts)
         kind = "day" if midnight else "grid"
         out.extend(
             f'<line class="{kind}" x1="{left:.1f}" x2="{left:.1f}" '
             f'y1="{top:.0f}" y2="{top + PANEL:.0f}"/>'
             for top in panels
         )
-        label = f"{slot.start:%a}" if midnight else f"{slot.start:%H:%M}"
+        label = f"{when:%a}" if midnight else f"{when:%H:%M}"
         if left - previous >= 90 and left < WIDTH - 44:
             out.append(_text(left, label_y, label, "middle"))
             previous = left
