@@ -93,3 +93,48 @@ async def test_setup_01_control_loaded_forecast_stays_chosen(
     )
     await (await _forecast_page(hass, entry)).answer("forecast")
     assert entry.options["forecast_entries"] == ["east"]
+
+
+@pytest.mark.parametrize(
+    ("cleared", "another", "left"),
+    [
+        (2, True, [1.0, 3.0]),  # the middle group goes, the third stays
+        (3, True, [1.0, 2.0]),  # control: clearing the last group
+        (2, False, [1.0]),  # control: "no more groups" was chosen
+    ],
+)
+async def test_setup_02_clearing_a_group_removes_that_group_only(
+    hass: HomeAssistant, place: str, cleared: int, another: bool, left: list[float]
+) -> None:
+    """Clearing the size of one group of panels keeps the groups after it."""
+    entry = _made(hass, arrays=_groups(3))
+    walk = await (await _forecast_page(hass, entry)).answer("forecast")
+    for _ in range(3):
+        if walk.result["type"] is not FlowResultType.FORM:
+            break
+        # A group moves up a place once the one before it is gone, so go by size.
+        if walk.offered().get("kwp") == cleared:
+            await walk.answer("panels", kwp=None, more_panels=another)
+        else:
+            await walk.answer("panels")
+    assert [a["kwp"] for a in entry.options["arrays"]] == left
+    names = [f"Panels {n}" for n in range(1, len(left) + 1)]
+    assert [a["name"] for a in entry.options["arrays"]] == names
+
+
+@pytest.mark.parametrize(
+    ("another", "left"),
+    [(True, [2.0, 3.0]), (False, [])],  # the second case is the control
+)
+async def test_setup_02_clearing_the_first_group_keeps_the_others(
+    hass: HomeAssistant, place: str, another: bool, left: list[float]
+) -> None:
+    """With other forecasts in use, clearing the first group keeps the rest."""
+    _forecasters(hass, {"east": ConfigEntryState.LOADED})
+    entry = _made(hass, open_meteo=False, forecast_entries=["east"], arrays=_groups(3))
+    walk = await _forecast_page(hass, entry)
+    await walk.answer("forecast", kwp=None, more_panels=another)
+    for _ in range(3):
+        if walk.result["type"] is FlowResultType.FORM:
+            await walk.answer("panels")
+    assert [a["kwp"] for a in entry.options["arrays"]] == left

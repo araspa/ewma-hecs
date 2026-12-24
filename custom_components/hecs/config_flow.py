@@ -1694,11 +1694,13 @@ class HouseSteps(PlanSteps):
                 self.options[CONF_OPEN_METEO] = user_input[CONF_OPEN_METEO]
                 self.options[CONF_FORECAST_ENTRIES] = picked
                 first = self._array(user_input, 1)
-                self.options[CONF_ARRAYS] = [first, *arrays[1:]] if first else []
-                if first and user_input.get("more_panels"):
-                    self._index = 1
+                # Clearing the first size removes that group, not the later ones.
+                head = [first] if first else []
+                self.options[CONF_ARRAYS] = [*head, *arrays[1:]]
+                if self.options[CONF_ARRAYS] and user_input.get("more_panels"):
+                    self._index = len(head)
                     return await self.async_step_panels()
-                self.options[CONF_ARRAYS] = self.options[CONF_ARRAYS][:1]
+                self.options[CONF_ARRAYS] = head
                 return await self._next()
             shown = user_input
         else:
@@ -1730,7 +1732,9 @@ class HouseSteps(PlanSteps):
             arrays[self._index : self._index + 1] = [array] if array else []
             if array:
                 self._index += 1
-            if user_input.get("more_panels") and array and self._index < MAX_ARRAYS:
+            # After a cleared group the next one has moved into its place.
+            left = array or self._index < len(arrays)
+            if user_input.get("more_panels") and left and self._index < MAX_ARRAYS:
                 return await self.async_step_panels()
             del arrays[self._index :]
             return await self._next()
