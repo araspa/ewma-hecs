@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -582,6 +583,8 @@ class Push:
                         "notify", name, data, blocking=True
                     )
                 else:
+                    # An entity that is gone or away is skipped without an error.
+                    state = self.hass.states.get(target)
                     await self.hass.services.async_call(
                         "notify",
                         "send_message",
@@ -592,6 +595,9 @@ class Push:
                         },
                         blocking=True,
                     )
+                    if state is None or state.state == STATE_UNAVAILABLE:
+                        _LOGGER.warning("Could not notify %s: it is not there", target)
+                        continue
                 reached += 1
             except Exception as err:  # one broken target must not stop the rest
                 _LOGGER.warning("Could not notify %s: %s", target, err or type(err))
