@@ -13,13 +13,17 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.hecs import coordinator
 
-from .common import House, at
+from .common import CHARGING, HOLDING, MODE, NORMAL, House, at
+from .test_audit_cctl_a import ALWAYS, step_aside
 from .test_audit_coord_life import (
     FIRST,
     OFF,
     ON,
     SECOND,
+    charging,
     disable,
+    start_again,
+    stop,
     targets,
     two_loads,
     wrap,
@@ -27,12 +31,29 @@ from .test_audit_coord_life import (
 from .test_cars import SWITCH, Charger, begin
 from .test_load_boost import TANK, add_tank, setting, tank, writes
 from .test_loads import PUMP, add_pump, device, pump
+from .test_outside import holding, orders
 
 
 @pytest.fixture(autouse=True)
 def _no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
     """The tries of a hand back follow each other at once."""
     monkeypatch.setattr(coordinator, "RELEASE_PAUSE_S", 0)
+
+
+def ignores(house: House, count: int) -> None:
+    """The inverter takes every order, but the first `count` back to normal do nothing."""
+    left = [count]
+
+    async def select(call: ServiceCall) -> None:
+        option = call.data["option"]
+        if option == NORMAL and left[0]:
+            left[0] -= 1
+            return
+        old = house.hass.states.get(MODE)
+        assert old
+        house.hass.states.async_set(MODE, option, old.attributes)
+
+    house.hass.services.async_register("input_select", "select_option", select)
 
 
 # ------------------------------------------------------------------ life-13
@@ -188,3 +209,59 @@ async def test_lead_39_a_switch_that_never_answers_holds_up_nothing(
     assert writes(house) == [60]
     assert house.sent() == [(OFF, {"entity_id": PUMP})]
     assert ("Could not stop" in caplog.text) is hangs
+
+
+# ------------------------------------------------------ lead-40, control-02
+
+
+@pytest.mark.parametrize(
+    "lost", [pytest.param(0, id="works_control"), pytest.param(1, id="ignored")]
+)
+async def test_lead_40_a_release_that_did_nothing_is_not_forgotten(
+    house: House, lost: int
+) -> None:
+    """HECS looks again when it is back: an order that was taken may not have worked."""
+    await charging(house)
+    ignores(house, lost)
+    house.calls.clear()
+    await stop(house)
+    assert orders(house) == [NORMAL]
+    assert house.mode == (CHARGING if lost else NORMAL)
+    await start_again(house)
+    await house.minutes(20)
+    assert house.mode == NORMAL
+    # The one at the stop, and one more only when the battery was still charging.
+    assert orders(house) == [NORMAL] * (1 + lost)
+    assert not house.hub.battery.owned
+
+
+async def test_lead_40_another_controller_is_not_disturbed_after_a_restart(
+    house: House, sky: Any
+) -> None:
+    """A battery given back while something else steers it is not HECS's any more."""
+    inverter, _ = await step_aside(house, sky, ALWAYS)
+    inverter.misses = 0
+    await stop(house)
+    assert house.mode == NORMAL
+    house.calls.clear()
+    await start_again(house)
+    await house.minutes(5)
+    assert house.sent() == []
+
+
+async def test_lead_40_a_charge_of_the_owner_after_a_hold_is_left_alone(
+    house: House, sky: Any
+) -> None:
+    """HECS only held the battery, so a charge it finds later is not its own."""
+    await holding(house, sky, {})
+    await house.control()
+    await house.call("number.set_value", house.entity("number", "reserve"), value=40)
+    await house.tick(60, seconds=120)
+    assert house.mode == HOLDING
+    await stop(house)
+    assert house.mode == NORMAL
+    house.calls.clear()
+    house.battery = 3.0
+    await start_again(house)
+    await house.minutes(5)
+    assert house.sent() == []

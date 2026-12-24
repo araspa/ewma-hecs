@@ -781,7 +781,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             except Exception as err:  # whatever it was, the battery is still ours
                 problem = what_failed(err)
                 continue
-            self.battery.owned = False
+            # A charge or a sale shows on the meters. So the next start looks, and
+            # only sends this again when the battery took it but did not stop.
+            going = self.battery.mode in (CHARGE, EXPORT) or self.battery.forced
+            now = dt_util.utcnow().timestamp()
+            self.battery.owned = going and self.guard.aside(now) is None
             self.battery.mode = SELF_USE
             return
         _LOGGER.warning("Could not hand the battery back: %s", problem)
