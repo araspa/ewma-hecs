@@ -97,6 +97,8 @@ async def test_control_08_a_plug_picked_while_disabled_is_not_ours(
 ) -> None:
     """Disable HECS, pick another plug, enable it: the other plug stays on."""
     await sunny_pump(house)
+    states = house.hass.states  # behind either plug is a device of 1 kW
+    house.extra = lambda: 1.0 * sum(states.is_state(x, "on") for x in (PUMP, OTHER))
     await house.control()
     await house.minutes(6)
     await enable(house, False)
@@ -105,7 +107,7 @@ async def test_control_08_a_plug_picked_while_disabled_is_not_ours(
     edit(house, "pump", entity=OTHER)
     house.pv = 0.0
     house.calls.clear()
-    house.freezer.tick(120)
+    house.freezer.tick(7200)
     house.report()
     await enable(house, True)
     assert house.hub.control
