@@ -2216,14 +2216,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         data.action_charge_kw = kw if mode == CHARGE else 0.0
         if (aside := self.guard.aside(now)) is not None:
             # Something else steers the battery. One order gives it back to normal,
-            # then nothing more is sent: no retry, no renewal, no hand back on stop.
+            # then nothing more is sent. An order that did not arrive is still owed:
+            # it is sent again until it does, and also when HECS stops.
             data.why = aside
-            if self.hass.state is CoreState.running and self.guard.give_back():
-                await self._battery(
-                    now, data, SELF_USE, 0.0, 100.0, aside, hold_off=True
-                )
-                self.battery.owned = False
-                self.battery.mode = SELF_USE
+            if self.hass.state is CoreState.running:
+                if self.guard.give_back():
+                    self.battery.tries = 0
+                if self.battery.owned:
+                    await self._battery(
+                        now, data, SELF_USE, 0.0, 100.0, aside, hold_off=True
+                    )
             return
         if self.inverter.preset is None or not self.control:
             if mode != SELF_USE:
@@ -2334,6 +2336,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if order is None:
             return
         _LOGGER.debug("Battery: %s %.1f kW, %s", order.mode, order.kw, order.reason)
+        aside = not test and self.guard.aside(now) is not None
         # Written down first, so a power cut cannot leave an order nobody remembers.
         await self.store.async_save(self._dump())
         try:
@@ -2348,8 +2351,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             data.problems["inverter"] = (
                 f"The inverter did not take the order: {problem}"
             )
+            if aside and self.battery.tries == RELEASE_TRIES:
+                persistent_notification.async_create(
+                    self.hass,
+                    "HECS stepped aside, but could not put the battery back to normal "
+                    f"({problem}). HECS keeps trying. If this does not go away, please "
+                    "set the inverter to self-use in its own app.",
+                    title="Check your battery",
+                    notification_id=HAND_BACK,
+                )
             return
         self.guard.sent()
+        persistent_notification.async_dismiss(self.hass, HAND_BACK)
+        if aside:
+            # It arrived. Whatever the battery does now is the other controller's.
+            self.battery.owned, self.battery.problem = False, None
+            self.save_soon()
 
     def _charge_target_reached(self, m: Meters, target: float) -> bool:
         """Stop on either reading. Planning still uses only the filtered level."""

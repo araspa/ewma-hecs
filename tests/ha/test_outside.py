@@ -68,7 +68,7 @@ async def test_hold_then_outside_control_sends_one_release(
     assert "only watching" in house.state("sensor", "why")
 
 
-async def test_one_release_even_when_it_fails_and_nothing_on_stop(
+async def test_a_failed_release_is_repeated_and_still_owed_on_stop(
     hass: HomeAssistant, house: House, sky: Any
 ) -> None:
     await holding(house, sky, {})
@@ -87,19 +87,21 @@ async def test_one_release_even_when_it_fails_and_nothing_on_stop(
     hub.inverter.send = broken  # type: ignore[method-assign]
     await something_else_charges(house)
     assert house.state("binary_sensor", "stepped_aside") == "on"
-    assert tries.count(SELF_USE) == 1
     assert tries[-1] == SELF_USE
     count = len(tries)
-    # No retry and no renewal, however long HECS stays aside.
+    # The battery is still on hold, so HECS asks again every minute, and for
+    # nothing else, however long it stays aside.
     await house.minutes(90)
-    assert len(tries) == count
+    assert tries[count:] == [SELF_USE] * 90
     hub.inverter.send = original  # type: ignore[method-assign]
-    # Stopping HECS does not hand the battery back either: it was given back.
-    sent = len(house.sent())
+    # Stopping HECS hands the battery back: no order to do so ever arrived.
+    assert house.mode == HOLDING
+    before = len(orders(house))
     assert house.entry is not None
     assert await hass.config_entries.async_unload(house.entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert len(house.sent()) == sent
+    assert orders(house)[before:] == [NORMAL]
+    assert house.mode == NORMAL
 
 
 async def test_watch_only_sends_nothing(
