@@ -172,7 +172,31 @@ async def test_cardshome_11_the_browser_check_opens_the_page_hecs_makes(
         file = Path(where)
         saved = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
         saved = {key: saved[key] for key in HOMES if key in saved} | {name: page}
-        file.write_text(json.dumps(saved, indent=1) + "\n", encoding="utf-8")
+        text = json.dumps(saved, indent=1, sort_keys=True)
+        file.write_text(text + "\n", encoding="utf-8")
     saved = json.loads(PAGES.read_text(encoding="utf-8"))
     assert page == saved[name], "The page changed. See above how to save it again."
+    assert house.sent() == []
+
+
+# ------------------- cardsflow-01: charging power that HECS can vouch for at home
+
+
+async def test_cardsflow_01_the_card_gets_the_home_charging_power(house: House) -> None:
+    """The card keeps the raw meter and gets the sensor that proves it is at home."""
+    house.hass.states.async_set(TRACKER, "home")
+    watched = {"name": "Second car", "soc": "sensor.test_second_soc"}
+    await house.start(
+        {"plan": FLAT},
+        [
+            part("car", "car", "Test car", {**CAR, "tracker": TRACKER}),
+            part("car", "other", "Second car", watched),
+        ],
+    )
+    card = yaml.safe_load((await house.call("hecs.get_power_flow_card"))["yaml"])
+    car, other = card["devices"]
+    assert car["power"] == CAR["power"]
+    assert car.get("home_power") == house.entity("sensor", "car_home_charge_power")
+    # A car without a meter has no such sensor.
+    assert "home_power" not in other
     assert house.sent() == []

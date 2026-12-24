@@ -1187,6 +1187,7 @@ def power_flow_card(hub: HecsCoordinator) -> Card:
             car.name,
             "car",
             power=car.data.get(CONF_POWER),
+            home_power=ids.get(f"{key}_home_charge_power"),
             soc=car.data.get(CONF_SOC),
             plugged=car.data.get(CONF_PLUGGED),
             # Only the car status can tell the card that "home" is still true.

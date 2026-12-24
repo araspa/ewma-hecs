@@ -492,6 +492,9 @@ def example(name: str, page: dict[str, Any]) -> dict[str, Any]:
         for field in ("power", "soc", "plugged", "status", "tracker", "temperature"):
             if field in device and field in old:
                 read(device[field], old[field])
+        if "home_power" in device:
+            # The car charges at home, so HECS reports what the meter says.
+            read(device["home_power"], old["power"])
     ha["states"] = states
     ha["user"] = {"id": name}
     return ha

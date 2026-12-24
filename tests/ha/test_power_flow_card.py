@@ -79,6 +79,7 @@ async def test_power_flow_card(house: House, watch: bool) -> None:
         "name": "Test car",
         "status": house.entity("sensor", "a_car_status"),
         "power": POWER,
+        "home_power": house.entity("sensor", "a_home_charge_power"),
         "soc": LEVEL,
         "plugged": PLUG,
         "tracker": TRACKER,
