@@ -110,8 +110,8 @@ class Switch(HecsEntity, SwitchEntity):
     def _set(self, *, value: bool) -> None:
         if value and self.entity_description.key == "control" and self.hub.watch_only:
             raise HomeAssistantError(
-                "HECS is set to watch only. Turn Watch only off under Settings, "
-                "Your house, to let it take control."
+                "HECS is set to watch only. Turn Watch only off under Configure, "
+                "Your house and Watch only, to let it take control."
             )
         if self.entity_description.key == "control":
             self.hub.guard.manual_control()

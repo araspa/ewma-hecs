@@ -110,12 +110,12 @@ FORECAST = "forecast"
 NO_INVERTER = "No inverter is set up, so there is nothing to test."
 NO_INVERTER_TRIAL = "No inverter is set up, so HECS cannot take control."
 WATCH_ONLY = (
-    "HECS is set to watch only. Turn Watch only off under Settings, "
-    "Your house, to let it take control."
+    "HECS is set to watch only. Turn Watch only off under Configure, "
+    "Your house and Watch only, to let it take control."
 )
 WATCH_ONLY_TEST = (
     "HECS is set to watch only, so it does not test the battery. "
-    "Turn Watch only off under Settings, Your house, first."
+    "Turn Watch only off under Configure, Your house and Watch only, first."
 )
 CONTROL_ON = "Control is already on."
 TRIAL_RUNNING = "A trial is already running."

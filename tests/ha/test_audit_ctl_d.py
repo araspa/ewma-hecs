@@ -182,3 +182,29 @@ async def test_lead_19_a_fallback_below_zero_is_no_news(
     await live(house, "0.10", base=-0.02)
     await feed_is_gone(house)
     assert told(phone, PUSH_NEGATIVE_PRICE) == []
+
+
+# ------------------------------------------------------------ Watch only texts
+
+
+async def test_lead_35_the_watch_only_texts_name_the_right_page(house: House) -> None:
+    """Every refusal in Watch only says where the switch really is."""
+    await ready(house, {"watch_only": True})
+    menu = json.loads(TEXTS.read_text("utf-8"))["options"]["step"]["init"]
+    page = menu["menu_options"]["house"]
+    assert page == "Your house and Watch only"
+    refusals: list[str] = []
+    steps: list[Any] = [
+        house.control,
+        lambda: press(house, "test_control"),
+        lambda: press(house, "try_control"),
+    ]
+    for step in steps:
+        with pytest.raises(HomeAssistantError) as refused:
+            await step()
+        refusals.append(str(refused.value))
+    # Home Assistant opens the options with the button Configure. There is no page
+    # called Settings in them.
+    for text in refusals:
+        assert f"Turn Watch only off under Configure, {page}" in text
+    assert house.sent() == []
