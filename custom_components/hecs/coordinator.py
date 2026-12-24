@@ -549,6 +549,31 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             # A day that ended while HECS was down is closed by the first update,
             # which learns it and starts the loads' counts for the new day.
             self._day = day
+        # The package itself imports this module, so this can not be at the top.
+        from . import STOPPED  # noqa: PLC0415
+
+        stopped = self.hass.data.get(STOPPED, {}).get(self.config_entry.entry_id)
+
+        def restarted(key: str, entity_id: str | None) -> bool:
+            """Whether somebody switched it on after HECS stopped.
+
+            Only known while Home Assistant kept running: after a restart of that, every
+            switch has a new time of change.
+            """
+            state = self.hass.states.get(entity_id) if entity_id else None
+            old = stopped.loads.get(key) if stopped else None
+            if (
+                old is None
+                or state is None
+                or readings.on(self.hass, entity_id) is not True
+                or state.last_changed.timestamp() <= old.control.switched_at
+            ):
+                return False
+            # It took the order to stop, so it was off in between. Without such an order
+            # it may only have dropped out for a moment, unless a person did it.
+            took_stop = old.command.on is False and old.problem is None
+            return took_stop or state.context.user_id is not None
+
         moved = set()
         for key, load in self.loads.items():
             # What HECS started and until when holds over midnight too.
@@ -559,6 +584,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 # Another switch, picked while HECS was down, was not started by it.
                 load.control.ours, load.control.run_until = False, None
                 moved.add(key)
+            elif restarted(key, entity_id):
+                load.control.ours, load.control.run_until = False, None
             if self._day is None:
                 load.control.new_day()
         for key, car in self.cars.items():

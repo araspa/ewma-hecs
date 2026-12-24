@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""What a restart must not lose: the owner's own discharge limit."""
+"""What a restart must not lose: the owner's own discharge limit, and who started a pump."""
 
 from __future__ import annotations
 
@@ -8,16 +8,23 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockUser
 
-from custom_components.hecs import links
+from custom_components.hecs import STOPPED, links
 from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.link import Link, LinkConfig, Reading
 from custom_components.hecs.link.modbus import INPUT
 from custom_components.hecs.link.sungrow import SungrowLink
 
-from .common import FLAT, House
-from .test_audit_coord_life import crash, start_again, stop
+from .common import FLAT, House, hours
+from .test_audit_coord_life import OFF, crash, disable, start_again, stop, wrap
+from .test_audit_csafe_a import enable
 from .test_links import HYBRID, direct
+from .test_loads import PUMP
+from .test_safety_net import running_pump
 
 # ----------------------------------------------------------------- hardware-03
 
@@ -140,3 +147,87 @@ async def test_hardware_03_a_file_without_the_limits_still_loads(
     await start_again(house)
     assert house.hub.reserve_soc == 40
     assert house.hub.links.kept() == {}
+
+
+# ------------------------------------------------------------------- lead-84
+
+
+async def test_lead_84_a_switch_that_reports_late_is_the_owners_after_enabling(
+    house: House,
+) -> None:
+    """The pump went off just after HECS was disabled. The owner's later start stays."""
+    await running_pump(house)
+
+    async def accepted(_call: ServiceCall) -> None:
+        """The switch takes the order. Its state follows seconds later."""
+
+    house.hass.services.async_register("input_boolean", "turn_off", accepted)
+    await disable(house)
+    assert house.sent()[-1] == (OFF, {"entity_id": PUMP})
+    for seconds, state in ((5, "off"), (600, "on")):
+        house.freezer.tick(seconds)
+        house.hass.states.async_set(PUMP, state)
+    house.freezer.tick(600)
+    house.calls.clear()
+    await enable(house)
+    assert house.sent() == []
+    assert house.hass.states.is_state(PUMP, "on")
+
+
+async def test_lead_84_a_pump_switched_by_hand_while_hecs_is_away_is_the_owners(
+    hass: HomeAssistant, house: House, hass_admin_user: MockUser
+) -> None:
+    """Off and on again by a person between a stop and a start of HECS."""
+    await running_pump(house)
+    await stop(house)
+    person = Context(user_id=hass_admin_user.id)
+    for action in ("turn_off", "turn_on"):
+        house.freezer.tick(60)
+        await hass.services.async_call(
+            "input_boolean", action, {"entity_id": PUMP}, blocking=True, context=person
+        )
+    await start_again(house)
+    house.calls.clear()
+    await house.jump(dt_util.now() + hours(6))  # the run was to last 5 hours
+    assert house.sent() == []
+    assert hass.states.is_state(PUMP, "on")
+
+
+@pytest.mark.parametrize("away", ["untouched", "dropped_out", "all_restarted"])
+async def test_lead_84_a_pump_that_stayed_on_is_still_stopped(
+    house: House, away: str
+) -> None:
+    """A drop-out or a restart of Home Assistant is not a person taking over."""
+    await running_pump(house)
+    await stop(house)
+    if away == "all_restarted":
+        house.hass.data.pop(STOPPED)
+    if away != "untouched":
+        for state in ("unavailable", "on"):
+            house.freezer.tick(60)
+            house.hass.states.async_set(PUMP, state)
+    await start_again(house)
+    house.calls.clear()
+    await house.jump(dt_util.now() + hours(6))
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
+
+
+async def test_lead_84_a_pump_that_refused_the_stop_is_stopped_after_enabling(
+    house: House,
+) -> None:
+    """It never went off, so it is still the run that HECS started."""
+    await running_pump(house)
+    fails = [True]
+
+    async def broken(_call: ServiceCall) -> None:
+        if fails[0]:
+            raise HomeAssistantError("not now")
+
+    wrap(house, OFF, broken)
+    await disable(house)
+    assert house.hass.states.is_state(PUMP, "on")
+    fails[0] = False
+    house.freezer.tick(600)
+    house.calls.clear()
+    await enable(house)
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
