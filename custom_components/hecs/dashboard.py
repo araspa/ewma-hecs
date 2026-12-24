@@ -1189,7 +1189,8 @@ def power_flow_card(hub: HecsCoordinator) -> Card:
             power=car.data.get(CONF_POWER),
             soc=car.data.get(CONF_SOC),
             plugged=car.data.get(CONF_PLUGGED),
-            tracker=car.tracker,
+            # Only the car status can tell the card that "home" is still true.
+            tracker=car.tracker if f"{key}_car_status" in ids else None,
             status=ids.get(f"{key}_car_status"),
         )
         for key, car in hub.cars.items()
