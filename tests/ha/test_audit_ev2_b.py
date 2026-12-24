@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Chargers that show a new current late."""
+"""Chargers that show a new current late, or keep a current of their own."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class Slow(Wallbox):
 
     real = 32.0  # the current it is truly set to
     poll_s = 0  # how often it is asked. At 0 it shows a change at once
+    most = 99.0  # it sets itself no higher than this
     more = 0.0  # it sets itself this much higher than it was told
     deaf = False  # it takes no new current
     hopeful = False  # shows what it was told, until it is asked again
@@ -44,7 +45,7 @@ class Slow(Wallbox):
 
     async def _set(self, call: ServiceCall) -> None:
         if not self.deaf:
-            self.real = call.data["value"] + self.more
+            self.real = min(call.data["value"] + self.more, self.most)
         if self.hopeful:
             self.show(call.data["value"])
         elif not self.poll_s:
@@ -117,9 +118,11 @@ async def test_platform_01_a_lower_current_shown_late_does_not_stop_the_car(
     assert problem(house) is None
 
 
-@pytest.mark.parametrize("poll_s", [0, 60, 300])
+@pytest.mark.parametrize(
+    ("poll_s", "most"), [(0, 99.0), (60, 99.0), (300, 99.0), (60, 18.0)]
+)
 async def test_platform_01_a_late_charger_follows_the_sun(
-    house: House, slow: Slow, poll_s: int
+    house: House, slow: Slow, poll_s: int, most: float
 ) -> None:
     """In an hour of slowly changing sun the car is started once and never stopped.
 
@@ -127,7 +130,7 @@ async def test_platform_01_a_late_charger_follows_the_sun(
     the current at most every 45 seconds, which is every other update of 30 seconds:
     no more than 60 orders in the hour.
     """
-    slow.poll_s = poll_s
+    slow.poll_s, slow.most = poll_s, most
     house.pv, house.load = 5.0, 0.5
     await begin(house, "2026-06-10T11:00")
     for n in range(120):
@@ -280,3 +283,67 @@ async def test_platform_01_a_restart_before_the_current_is_shown(
     await house.minutes(2)
     assert not slow.on
     assert slow.real == 32
+
+
+# ------------------------------------------------------------------- platform-03
+
+
+@pytest.mark.parametrize(
+    ("shown", "hopeful"), [(16.0, False), (32.0, False), (16.0, True)]
+)
+async def test_platform_03_a_lower_limit_of_the_charger_is_used(
+    house: House, slow: Slow, shown: float, hopeful: bool
+) -> None:
+    """Asked for 32 A the charger settles on 16 A: charge at that, and ask rarely.
+
+    It is asked at the start and then every ten minutes: at most 1 + 6 = 7 times in
+    the hour. One that shows 32 A at first, and 16 A later, is asked twice each time.
+    """
+    slow.listen(shown)
+    slow.most, slow.hopeful = 16.0, hopeful
+    slow.poll_s = 60 if hopeful else 0
+    await begin(house, "2026-06-10T20:00", "now")
+    await house.minutes(2)
+    assert slow.on
+    await house.minutes(58)
+    assert slow.on
+    assert slow.real == 16
+    assert (slow.count("on"), slow.count("off")) == (1, 0)
+    assert 1 <= slow.count("amps") <= (14 if hopeful else 7)
+    assert problem(house) == "The charger does not go above 16 A"
+    house.calls.clear()
+    await choose(house, "off")
+    await house.minutes(15)
+    # Its 16 A stay. They are set once more if HECS had just asked for 32 A again.
+    again = [("amps", 16.0)] if hopeful else []
+    assert slow.said() == [("off", None), *again]
+    assert not slow.on
+    assert slow.real == slow.shown == 16
+
+
+async def test_platform_03_a_charger_that_obeys_is_told_once(
+    house: House, slow: Slow
+) -> None:
+    """The same hour with a charger that takes the 32 A: one order and one start."""
+    await begin(house, "2026-06-10T20:00", "now")
+    await house.minutes(60)
+    assert slow.said() == [("amps", 32.0), ("on", None)]
+    assert problem(house) is None
+
+
+async def test_platform_03_the_house_limit_still_comes_first(
+    house: House, slow: Slow
+) -> None:
+    """A charger that keeps to 16 A goes to 10 A at once when no more fits."""
+    slow.most = 16.0
+    house.load, house.battery = 1.0, 0.0
+    await begin(house, "2026-06-10T20:00", "now", options=TIGHT)
+    await house.minutes(10)
+    assert slow.on
+    assert slow.real == 16
+    house.calls.clear()
+    house.load = 3.5
+    await house.tick(2)
+    assert slow.said() == [("amps", 10.0)]
+    assert slow.on
+    assert slow.real == 10

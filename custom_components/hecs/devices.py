@@ -291,6 +291,8 @@ class Car:
     refused: int = 0  # orders in a row for a current that never came
     again_at: float = float("-inf")  # no new start before this, after those
     slips: int = 0  # times the charger soon went back to a current of its own
+    kept: float | None = None  # the charger does not go higher than this
+    kept_until: float = float("-inf")  # and is not asked to before this
     original_amps: float | None = None
     plug_changed: datetime | None = None
     gap: bool = False  # the plug or the location went missing a moment ago
@@ -759,7 +761,7 @@ class Car:
             self.tries = self.stopping = self.reset_tries = 0
             self.reset_pending = False
             if not self.control.ours:
-                self.original_amps = None
+                self.original_amps = self.kept = None
                 self.ordered_amps.clear()
                 self.asked, self.refused, self.slips = False, 0, 0
                 self.again_at = float("-inf")
@@ -805,6 +807,11 @@ class Car:
         shown = readings.number(self.hass, current)
         if current:
             self._arrived(shown, ts)
+            if self.kept is not None:
+                if shown is not None and shown > self.kept:
+                    self.kept = None
+                elif ts < self.kept_until and command.amps > self.kept:
+                    command = replace(command, amps=int(self.kept))
         if not self.state.charging:
             await self._begin(ts, command, shown, context)
             return
@@ -813,12 +820,14 @@ class Car:
             allowed = max(self.sent_amps, command.amps)
             fits = self._fits(shown, allowed) or self._obeys(allowed)
             if ts - self.ordered_at >= (SLOW_CONFIRM_S if fits else CONFIRM_S):
-                await self._not_taken(ts, command, context)
+                await self._not_taken(ts, command, shown, context)
                 return
             if self.sent_amps <= command.amps:  # less is never kept waiting
                 return
         elif same and (not current or (shown is not None and self._our_amps(shown))):
             self.tries, self.problem = 0, None
+            if self.kept is not None:
+                self.problem = f"The charger does not go above {self.kept:g} A"
             if ts - self.ordered_at >= CONFIRM_S:
                 self.refused = self.slips = 0
             return
@@ -827,7 +836,7 @@ class Car:
             soon = ts - self.ordered_at < CONFIRM_S
             self.slips = self.slips + 1 if soon else 0
             if self.slips > 1:
-                await self._not_taken(ts, command, context)
+                await self._not_taken(ts, command, shown, context)
                 return
         await self._send(ts, command, context, start=False)
 
@@ -844,7 +853,7 @@ class Car:
         if waiting and not fits and command.amps >= self.sent_amps:
             self.control.ours = False
             if ts - self.ordered_at >= CONFIRM_S:
-                await self._not_taken(ts, command, context)
+                await self._not_taken(ts, command, shown, context)
             return
         if not fits and ts < self.again_at:
             self.control.ours = False
@@ -891,9 +900,21 @@ class Car:
                 return
 
     async def _not_taken(
-        self, ts: float, command: CarCommand, context: Context | None
+        self,
+        ts: float,
+        command: CarCommand,
+        shown: float | None,
+        context: Context | None,
     ) -> None:
         """The charger had its time, and does not show what was ordered."""
+        ordered = self.ordered_amps[-1] if self.ordered_amps else self.applied_amps
+        lower = shown is not None and ordered is not None and shown < ordered
+        if shown is not None and lower and self._fits(shown, command.amps):
+            # A lower limit of its own is safe. Go on with it, and ask again later.
+            self.kept, self.kept_until = shown, ts + RESET_AGAIN_S
+            self.applied_amps, self.sent_amps = shown, int(shown)
+            self.ordered_amps.clear()
+            return
         _failed(self, "Could not reach the charger", HomeAssistantError(UNCONFIRMED))
         self.refused += 1
         soon = self.refused < MAX_TRIES
@@ -1011,11 +1032,13 @@ class Car:
             actual = readings.number(self.hass, current)
             if actual is None:
                 return  # unknown is not changed, so look again later
+            if self.kept is not None:
+                original = min(original, self.kept)
             # Anything but our own value is the owner's: it is back, or was changed.
             # But the owner's may still be shown after ours was sent.
             ours = self._our_amps(actual) or (ordered and actual == original)
             back = actual == original and self.reset_tries
-            if ours and not back:
+            if ours and not back and actual != self.kept:
                 if self.reset_tries and ts < self.reset_at:
                     return
                 error: Exception | None = None
