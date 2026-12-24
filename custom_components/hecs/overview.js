@@ -781,6 +781,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         source: key.split("_")[1],
         target: key.split("_")[2],
       }));
+      // A flow this home has but the card lacks was turned off. No total holds it.
+      const absent = Object.keys(flowNames).filter(
+        (k) =>
+          !this.ids[k] &&
+          ["solar", "battery"].every((part) => !k.includes(part) || this.cfg[part]),
+      );
       const hint = el("small", "hint");
       this.onData(() => {
         const readings = keys.map((k) => {
@@ -790,8 +796,15 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
             ];
           return v !== null && factor ? v * factor : null;
         });
-        hint.textContent = readings.includes(null)
-          ? "Partial data. Check all flow readings."
+        const unread = readings.includes(null);
+        hint.textContent = unread || absent.length
+          ? "Partial data." +
+            (unread ? " Check all flow readings." : "") +
+            (absent.length
+              ? " Not counted, perhaps turned off: " +
+                absent.map((k) => flowNames[k]).join(", ") +
+                "."
+              : "")
           : readings.some((v) => v > 0.05)
             ? "Flows above 50 W. Select a destination for its history."
             : "No flow above 50 W.";

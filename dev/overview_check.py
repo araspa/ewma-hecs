@@ -387,7 +387,101 @@ async def cardsplan_05(page: Page) -> None:
     await heading("no times", [{"start": "soon"}], "The plan ahead")
 
 
-CHECKS = (cardsplan_02, cardshome_03, cardsplan_03, cardsplan_05)
+FLOWS = {
+    "flow_solar_house": "0.40",
+    "flow_solar_battery": "0.71",
+    "flow_solar_grid": "1.02",
+    "flow_battery_house": "0.0",
+    "flow_battery_grid": "0.0",
+    "flow_grid_house": "0.0",
+    "flow_grid_battery": "0.0",
+}
+
+
+def flowing(
+    *, solar: bool = True, battery: bool = True, off: tuple[str, ...] = (), **kw: str
+) -> tuple[Any, States]:
+    """A home and its flows in kW. It has the flows of what it owns, less those off."""
+    absent = [name for name, has in (("solar", solar), ("battery", battery)) if not has]
+    states = running()
+    config = energy(states, battery=battery)
+    config["solar"] = solar
+    for key, power in {**FLOWS, **kw}.items():
+        if key in off or any(name in key for name in absent):
+            continue
+        config["entities"][key] = f"sensor.example_{key}"
+        states[f"sensor.example_{key}"] = (power, {"unit_of_measurement": "kW"})
+    return config, states
+
+
+async def cardsplan_06(page: Page) -> None:
+    """A total that misses a flow says so, and names the flow.
+
+    The sun gives 0.40 + 0.71 + 1.02 = 2.13 kW. Without the 0.71 it reads 1.42 kW.
+    """
+    whole = "Flows above 50 W. Select a destination for its history."
+    left_out = "Partial data. Not counted, perhaps turned off: "
+    sun = "flow_solar_battery"
+    grid = "flow_grid_battery"
+    for name, home, total, hint in (
+        ("all flows", {}, ["Solar 2.13 kW"], whole),
+        (
+            "one turned off",
+            {"off": (sun,)},
+            ["Solar 1.42 kW"],
+            left_out + "Solar to battery.",
+        ),
+        (
+            "two turned off",
+            {"off": (sun, grid)},
+            ["Solar 1.42 kW"],
+            left_out + "Solar to battery, Grid to battery.",
+        ),
+        (
+            "one off, one with no reading",
+            {"off": (grid,), sun: "unavailable"},
+            ["Solar 1.42 kW"],
+            "Partial data. Check all flow readings. "
+            "Not counted, perhaps turned off: Grid to battery.",
+        ),
+        (
+            "one with no reading",
+            {sun: "unavailable"},
+            ["Solar 1.42 kW"],
+            "Partial data. Check all flow readings.",
+        ),
+        (
+            "quiet home, one off",
+            {
+                "off": (sun,),
+                "flow_solar_house": "0.0",
+                "flow_solar_grid": "0.0",
+            },
+            [],
+            left_out + "Solar to battery.",
+        ),
+        # A home is never told about flows it cannot have.
+        ("no battery", {"battery": False}, ["Solar 1.42 kW"], whole),
+        (
+            "no panels",
+            {"solar": False, "flow_battery_house": "0.30"},
+            ["Battery 0.3 kW"],
+            whole,
+        ),
+        (
+            "only the grid",
+            {"solar": False, "battery": False, "flow_grid_house": "0.60"},
+            ["Grid 0.6 kW"],
+            whole,
+        ),
+    ):
+        config, states = flowing(**home)  # type: ignore[arg-type]
+        await mount(page, config, states)
+        check(f"cardsplan-06 {name}, total", await shown(page, ".origin"), total)
+        check(f"cardsplan-06 {name}, hint", await shown(page, "small.hint"), [hint])
+
+
+CHECKS = (cardsplan_02, cardshome_03, cardsplan_03, cardsplan_05, cardsplan_06)
 
 
 async def run(name: str, engine: Any) -> None:
