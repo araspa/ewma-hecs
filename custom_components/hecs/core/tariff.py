@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from itertools import pairwise
 
 DAY_GROUPS: dict[str, frozenset[int]] = {
@@ -146,19 +146,30 @@ class Tariff:
         start: datetime,
         end: datetime,
     ) -> float:
+        zone = start.tzinfo
+        edges = []
+        offset = start.utcoffset()
+        if offset is not None:
+            if end.utcoffset() != offset:
+                # The clocks change in between, and any minute can be a new price.
+                first = start.astimezone(UTC).replace(second=0, microsecond=0)
+                count = int((end.astimezone(UTC) - first) / timedelta(minutes=1))
+                edges = [first + timedelta(minutes=n) for n in range(1, count + 1)]
+            # Times in one zone are subtracted as the clock shows them, which is wrong
+            # by an hour when the clocks change. A fixed offset counts real time.
+            fixed = timezone(offset)
+            start, end = start.astimezone(fixed), end.astimezone(fixed)
         # Fixed windows change price on the local clock, and so can the day itself.
         minutes = {0, *(m for window in windows for m in (window.start, window.end))}
         day = datetime.combine(start.date(), time(), start.tzinfo)
-        edges = []
         while day < end:
             edges += [day + timedelta(minutes=m) for m in minutes]
             day += timedelta(days=1)
         edges += [edge for table in tables for row in table for edge in row[:2]]
         cuts = sorted({start, *(edge for edge in edges if start < edge < end)})
         if len(cuts) == 1:
-            return rate(start)
+            return rate(start if zone is None else start.astimezone(zone))
         cuts.append(end)
-        zone = start.tzinfo
         paid = sum(
             # Live price edges may be in UTC; the windows must read the local clock.
             rate(a if zone is None else a.astimezone(zone)) * (b - a).total_seconds()
@@ -181,9 +192,13 @@ class Tariff:
     def next_change(self, when: datetime, limit_hours: int = 36) -> datetime | None:
         """Next time the import price changes, to the minute."""
         now_rate = self.import_rate(when)
+        zone = when.tzinfo
         probe = when.replace(second=0, microsecond=0)
+        if zone is not None:  # step in real minutes, also when the clocks change
+            probe = probe.astimezone(UTC)
         for _ in range(limit_hours * 60):
             probe += timedelta(minutes=1)
-            if self.import_rate(probe) != now_rate:
-                return probe
+            here = probe if zone is None else probe.astimezone(zone)
+            if self.import_rate(here) != now_rate:
+                return here
         return None
