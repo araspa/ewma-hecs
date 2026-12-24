@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: behaviour that other tests only looked up in the program text."""
+"""Audit: learned house use, and devices that do not answer or lose their car."""
 
 from __future__ import annotations
 
@@ -11,9 +11,10 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import readings
 
-from .common import FLAT, House, at, part
+from .common import FLAT, TICK, House, at, part
 from .test_audit_clearn_a import WATTS, each_report, learned_at_11
-from .test_loads import CLIMATE, INDOOR
+from .test_audit_ctl_b import PLUG_AWAY, PUMP_OFF, complaints, lost
+from .test_loads import CLIMATE, INDOOR, PUMP, add_pump, pump
 
 HEATER = "input_boolean.test_hot_water"
 METER = "sensor.test_unit_power"
@@ -74,3 +75,37 @@ async def test_lead_73_an_indoor_temperature_counts_for_one_hour(
     assert readings.average_temperature(hass, both) == pytest.approx(20.0)
     assert readings.average_temperature(hass, [INDOOR]) is None
     assert house.calls == []
+
+
+# ------------------------------------------- lead-58: a plug that stays away
+
+
+async def test_lead_58_a_plug_that_stays_away_is_told(
+    house: House, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The owner reads which plug HECS could not switch, for as long as it is so."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.soc, house.pv = 100, 5.0
+    await house.start(parts=[pump()])
+    await house.control()
+    while not house.hass.states.is_state(PUMP, "on"):
+        await house.tick()
+    house.calls.clear()
+    house.hass.services.async_register("input_boolean", "turn_off", lost)
+    house.pv = 0.0
+    asked = []
+    for index in range(1, 61 * 60 // TICK):
+        before = len(house.sent())
+        await house.tick()
+        if len(house.sent()) > before:
+            asked.append(index * TICK // 60)
+    # By hand: a pump runs for at least 15 minutes, and HECS waits as long again
+    # before it repeats a stop.
+    assert asked == [15, 30, 45, 60]
+    assert house.sent() == [PUMP_OFF] * 4
+    assert complaints(caplog) == [PLUG_AWAY] * 4
+    assert house.state("sensor", "health") == PLUG_AWAY[1]
+    notes = house.hass.data["persistent_notification"]
+    assert [n["message"] for n in notes.values()] == [f"- {PLUG_AWAY[1]}"]
+    caplog.clear()

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 from typing import Any
 
 import pytest
@@ -222,9 +223,28 @@ async def lost(_call: ServiceCall) -> None:
     raise ConnectionError("The plug is away")
 
 
+def complaints(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    """What HECS wrote in the log that is more than information."""
+    return [
+        (r.levelname, r.getMessage())
+        for r in caplog.records
+        if r.levelno >= logging.WARNING and "hecs" in r.name
+    ]
+
+
+# One line for the one order that was sent. It is a warning, not an error: a lost
+# connection is an expected failure since 44897dd "Treat any error from a charger or
+# load as a failed command". Before that, coordinator._send logged it as an error.
+PLUG_AWAY = ("WARNING", "Test pump: Could not switch it: The plug is away")
+PUMP_OFF = ("input_boolean.turn_off", {"entity_id": PUMP})
+
+
 @pytest.mark.parametrize("answers", [True, False])
 async def test_lead_09_deleting_hecs_deletes_its_files_whatever_happens(
-    house: House, hass_storage: dict[str, Any], answers: bool
+    house: House,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    answers: bool,
 ) -> None:
     """What HECS learned is deleted with it, also when a plug does not answer."""
     await running_pump(house)
@@ -233,14 +253,18 @@ async def test_lead_09_deleting_hecs_deletes_its_files_whatever_happens(
     assert house.entry is not None
     await house.hub.async_save()
     assert [k for k in hass_storage if k.startswith("hecs.")]
+    house.calls.clear()
     await house.hass.config_entries.async_remove(house.entry.entry_id)
     await settle(house.hass)
     assert [k for k in hass_storage if k.startswith("hecs.")] == []
+    assert house.sent() == [PUMP_OFF]
+    assert complaints(caplog) == ([] if answers else [PLUG_AWAY])
+    caplog.clear()
 
 
 @pytest.mark.parametrize("answers", [True, False])
 async def test_lead_09_disabling_hecs_gives_the_battery_back_whatever_happens(
-    house: House, answers: bool
+    house: House, caplog: pytest.LogCaptureFixture, answers: bool
 ) -> None:
     """A plug that does not answer never keeps the battery charging from the grid."""
     plugs = {"input_boolean": {"test_pump": {}}}
@@ -252,6 +276,7 @@ async def test_lead_09_disabling_hecs_gives_the_battery_back_whatever_happens(
     if not answers:
         house.hass.services.async_register("input_boolean", "turn_off", lost)
     assert house.entry is not None
+    house.calls.clear()
     with contextlib.suppress(Exception):
         await house.hass.config_entries.async_set_disabled_by(
             house.entry.entry_id, ConfigEntryDisabler.USER
@@ -259,6 +284,11 @@ async def test_lead_09_disabling_hecs_gives_the_battery_back_whatever_happens(
     await settle(house.hass)
     assert house.mode == NORMAL
     assert house.entry.state is ConfigEntryState.NOT_LOADED
+    # The battery first, then the pump, each asked once.
+    normal = {"entity_id": MODE, "option": NORMAL}
+    assert house.sent() == [("input_select.select_option", normal), PUMP_OFF]
+    assert complaints(caplog) == ([] if answers else [PLUG_AWAY])
+    caplog.clear()
 
 
 # ------------------------------------------------- control-11: not a real number
