@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,7 +15,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from .common import FLAT, SOC, House, part
+from .common import FLAT, FRONIUS, SOC, House, part
 from .test_cars import CAR, LEVEL, TRACKER
 from .test_home import request
 
@@ -103,4 +106,73 @@ async def test_cards_07_no_tracker_without_the_car_status(
     # The meter stays, for the raw reading. The other car keeps its location.
     assert car["power"] == CAR["power"]
     assert ("status" in other, other["tracker"]) == (True, TRACKER)
+    assert house.sent() == []
+
+
+# --------------------------- cardshome-11: the page that the browser check opens
+
+# dev/home_check.py has no Home Assistant. It opens the pages saved in this file.
+PAGES = Path(__file__).parents[2] / "dev" / "home_layouts.json"
+AIR = {
+    "name": "Cooling",
+    "kind": "ac",
+    "entity": "climate.test_air",
+    "power": "sensor.test_cooling",
+}
+TANK = {"name": "Tank", "kind": "hot_water", "entity": "switch.test_tank", "kw": 4}
+DRYER = {"name": "Dryer", "power": "sensor.test_dryer"}
+NOTHING = {"has_solar": False, "has_battery": False, "plan": FLAT}
+HOMES: dict[str, tuple[dict[str, Any], list[Any]]] = {
+    "everything": (
+        {**FRONIUS, "indoor_temp": ["sensor.test_room"]},
+        [
+            part("car", "car", "Test car", CAR),
+            part("car", "other", "Second car", {"name": "Second car"}),
+            part("load", "cool", "Cooling", AIR),
+            part("load", "tank", "Tank", TANK),
+            part("appliance", "dry", "Dryer", DRYER),
+        ],
+    ),
+    "meter_only": (NOTHING, []),
+    "watch_only": ({"watch_only": True}, [part("car", "car", "Test car", CAR)]),
+}
+
+
+def plain(value: Any) -> Any:
+    """Leave the help texts out, so that a change of words needs no new file."""
+    if isinstance(value, list):
+        return [plain(item) for item in value]
+    if isinstance(value, dict):
+        text = value.get("type") == "markdown"
+        return {
+            k: "Help" if text and k == "content" else plain(v) for k, v in value.items()
+        }
+    return value
+
+
+@pytest.mark.parametrize("name", HOMES)
+async def test_cardshome_11_the_browser_check_opens_the_page_hecs_makes(
+    house: House, hass_ws_client: WebSocketGenerator, name: str
+) -> None:
+    """The saved page of each example home is what HECS sends to the browser today.
+
+    After a wanted change of the page, save it again and run the browser check:
+
+        HECS_SAVE_PAGES=dev/home_layouts.json pytest tests/ha/test_audit_dash3_b.py
+        python dev/home_check.py
+    """
+    assert await async_setup_component(house.hass, "websocket_api", {})
+    await house.start(*HOMES[name])
+    reply = await request(await hass_ws_client(house.hass), type="hecs/home")
+    assert reply["success"], reply
+    page = plain(reply["result"])
+    # The browser check makes the Energy page in the same way.
+    assert page.pop("energy") == {**page["compact"], "page": "energy"}
+    if where := os.environ.get("HECS_SAVE_PAGES"):
+        file = Path(where)
+        saved = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+        saved = {key: saved[key] for key in HOMES if key in saved} | {name: page}
+        file.write_text(json.dumps(saved, indent=1) + "\n", encoding="utf-8")
+    saved = json.loads(PAGES.read_text(encoding="utf-8"))
+    assert page == saved[name], "The page changed. See above how to save it again."
     assert house.sent() == []

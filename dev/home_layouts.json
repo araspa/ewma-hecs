@@ -1,0 +1,2457 @@
+{
+ "everything": {
+  "power": {
+   "type": "custom:hecs-power-flow",
+   "entities": {
+    "house_power": "sensor.hecs_house_usage_now",
+    "flow_solar_house": "sensor.hecs_sun_to_house",
+    "flow_solar_battery": "sensor.hecs_sun_to_battery",
+    "flow_solar_grid": "sensor.hecs_sun_to_grid",
+    "flow_battery_house": "sensor.hecs_battery_to_house",
+    "flow_battery_grid": "sensor.hecs_battery_to_grid",
+    "flow_grid_house": "sensor.hecs_grid_to_house",
+    "flow_grid_battery": "sensor.hecs_grid_to_battery",
+    "level": "sensor.test_battery_level"
+   },
+   "solar": true,
+   "battery": true,
+   "devices": [
+    {
+     "key": "car",
+     "name": "Test car",
+     "kind": "car",
+     "power": "sensor.test_charger_power",
+     "soc": "sensor.test_car_level",
+     "plugged": "binary_sensor.test_plug",
+     "tracker": "device_tracker.parked",
+     "status": "sensor.test_car_status"
+    },
+    {
+     "key": "other",
+     "name": "Second car",
+     "kind": "car",
+     "status": "sensor.second_car_status"
+    },
+    {
+     "key": "cool",
+     "name": "Cooling",
+     "kind": "hvac",
+     "power": "sensor.test_cooling",
+     "temperature": "sensor.test_room",
+     "climate": "climate.test_air",
+     "status": "sensor.cooling_status"
+    },
+    {
+     "key": "tank",
+     "name": "Tank",
+     "kind": "water",
+     "status": "sensor.tank_status"
+    },
+    {
+     "key": "dry",
+     "name": "Dryer",
+     "kind": "appliance",
+     "power": "sensor.test_dryer",
+     "status": "binary_sensor.dryer_running"
+    }
+   ]
+  },
+  "compact": {
+   "type": "custom:hecs-overview",
+   "page": "control",
+   "entities": {
+    "cheap_power": "binary_sensor.hecs_power_is_cheap_now",
+    "battery_runs_low": "binary_sensor.hecs_battery_will_run_low",
+    "problem": "binary_sensor.hecs_problem",
+    "solar_limited": "binary_sensor.hecs_solar_held_back",
+    "stepped_aside": "binary_sensor.hecs_stepped_aside",
+    "dry_running": "binary_sensor.dryer_running",
+    "back_to_auto": "button.hecs_back_to_automatic",
+    "charge_battery": "button.hecs_charge_battery_now",
+    "replan": "button.hecs_plan_again",
+    "test_control": "button.hecs_test_the_battery_control",
+    "stop_test": "button.hecs_stop_the_battery_test",
+    "take_back": "button.hecs_take_control_back",
+    "try_control": "button.hecs_try_control_for_24_hours",
+    "end_trial": "button.hecs_end_the_trial_now",
+    "send_test_alert": "button.hecs_send_a_test_alert",
+    "car_charge_now": "button.test_car_charge_now",
+    "cool_run_now": "button.cooling_run_now",
+    "tank_run_now": "button.tank_run_now",
+    "plan": "image.hecs_plan",
+    "reserve": "number.hecs_battery_reserve",
+    "battery_goal": "number.hecs_battery_goal",
+    "car_car_target": "number.test_car_charge_up_to",
+    "car_grid_limit": "number.test_car_grid_limit",
+    "other_car_target": "number.second_car_charge_up_to",
+    "household": "select.hecs_household",
+    "car_car_mode": "select.test_car_charging_mode",
+    "cool_load_mode": "select.cooling_run_mode",
+    "tank_load_mode": "select.tank_run_mode",
+    "why": "sensor.hecs_plan_and_reason",
+    "stage": "sensor.hecs_mode",
+    "flow_solar_house": "sensor.hecs_sun_to_house",
+    "flow_solar_battery": "sensor.hecs_sun_to_battery",
+    "flow_solar_grid": "sensor.hecs_sun_to_grid",
+    "flow_battery_house": "sensor.hecs_battery_to_house",
+    "flow_battery_grid": "sensor.hecs_battery_to_grid",
+    "flow_grid_house": "sensor.hecs_grid_to_house",
+    "flow_grid_battery": "sensor.hecs_grid_to_battery",
+    "battery_spare": "sensor.hecs_battery_surplus_forecast_over_the_next_12_hours",
+    "battery_action": "sensor.hecs_battery_command",
+    "runs_low_at": "sensor.hecs_battery_runs_low_at",
+    "plan_cost": "sensor.hecs_cost_of_the_plan_ahead",
+    "price": "sensor.hecs_buy_price",
+    "sell_price": "sensor.hecs_sell_price",
+    "price_period": "sensor.hecs_price_period",
+    "next_price_change": "sensor.hecs_next_price_change",
+    "solar_today": "sensor.hecs_solar_forecast_today",
+    "solar_left": "sensor.hecs_solar_left_today",
+    "solar_tomorrow": "sensor.hecs_solar_forecast_tomorrow",
+    "load_tomorrow": "sensor.hecs_house_usage_tomorrow",
+    "house_power": "sensor.hecs_house_usage_now",
+    "spare_power": "sensor.hecs_spare_sun_now",
+    "cost_today": "sensor.hecs_cost_today",
+    "saved_today": "sensor.hecs_estimated_solar_and_battery_saving_today",
+    "cost_month": "sensor.hecs_cost_this_month",
+    "saved_month": "sensor.hecs_estimated_solar_and_battery_saving_this_month",
+    "cost_gap": "sensor.hecs_missed_this_month",
+    "backup_time": "sensor.hecs_backup_time_left",
+    "capacity": "sensor.hecs_battery_size_estimate",
+    "round_trip": "sensor.hecs_battery_efficiency",
+    "margin": "sensor.hecs_safety_margin",
+    "trust": "sensor.hecs_forecast_confidence_score",
+    "solar_error": "sensor.hecs_solar_forecast_error",
+    "load_error": "sensor.hecs_house_forecast_error",
+    "house_holds": "sensor.hecs_holds_its_temperature",
+    "coast_time": "sensor.hecs_stays_comfortable_for",
+    "health": "sensor.hecs_health",
+    "missed_saving": "sensor.hecs_missed_on_last_scored_day",
+    "plan_score": "sensor.hecs_latest_plan_score",
+    "review": "sensor.hecs_latest_review",
+    "control_test": "sensor.hecs_battery_control_test",
+    "trial_ends": "sensor.hecs_trial_of_control_ends",
+    "always_on": "sensor.hecs_always_on_use",
+    "top_saving": "sensor.hecs_top_saving",
+    "field_comparison": "sensor.hecs_five_minute_comparison",
+    "room_forecasts": "sensor.hecs_room_forecasts",
+    "test_run_saving": "sensor.hecs_test_run_saving_estimate",
+    "replay_saving": "sensor.hecs_replay_saving_with_hindsight",
+    "charge_slowdown": "sensor.hecs_charging_slows_from",
+    "battery_goal_status": "sensor.hecs_battery_goal_status",
+    "stored_value": "sensor.hecs_value_of_a_stored_kwh",
+    "sun_lost_today": "sensor.hecs_forecast_solar_curtailment_remaining_today",
+    "solar_caution": "sensor.hecs_solar_forecast_hit_rate",
+    "car_home_charge_power": "sensor.test_car_home_charging_power",
+    "car_car_status": "sensor.test_car_status",
+    "car_next_start": "sensor.test_car_next_start",
+    "car_last_charge": "sensor.test_car_last_charge",
+    "other_car_status": "sensor.second_car_status",
+    "other_next_start": "sensor.second_car_next_start",
+    "other_last_charge": "sensor.second_car_last_charge",
+    "cool_load_status": "sensor.cooling_status",
+    "cool_minutes_today": "sensor.cooling_time_run_today",
+    "cool_comfort_advice": "sensor.cooling_comfort_advice",
+    "tank_load_status": "sensor.tank_status",
+    "tank_minutes_today": "sensor.tank_time_run_today",
+    "tank_next_start": "sensor.tank_next_start",
+    "dry_last_run_cost": "sensor.dryer_last_run_cost",
+    "dry_last_run_energy": "sensor.dryer_last_run_energy",
+    "dry_usual_run_energy": "sensor.dryer_usual_run_energy",
+    "control": "switch.hecs_control",
+    "grid_charging": "switch.hecs_charge_from_the_grid",
+    "protect_peak": "switch.hecs_protect_against_peak_prices",
+    "battery_export": "switch.hecs_sell_from_the_battery",
+    "car_morning_solar": "switch.test_car_top_up_before_morning_solar",
+    "car_evening_solar": "switch.test_car_evening_battery_top_up",
+    "car_ready_by": "time.test_car_ready_by",
+    "battery_goal_by": "time.hecs_battery_goal_by",
+    "level": "sensor.test_battery_level",
+    "car_soc": "sensor.test_car_level",
+    "car_power": "sensor.test_car_home_charging_power"
+   },
+   "groups": [
+    {
+     "title": "Plan",
+     "icon": "mdi:brain",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Now",
+     "icon": "mdi:home-lightning-bolt",
+     "items": [
+      {
+       "key": "stage"
+      },
+      {
+       "key": "control",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state_not": [
+          "watching"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "battery_action",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "price"
+      },
+      {
+       "key": "next_price_change",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_next_price_change",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "cheap_power"
+      },
+      {
+       "key": "house_power"
+      },
+      {
+       "key": "spare_power"
+      },
+      {
+       "key": "battery_spare"
+      },
+      {
+       "key": "backup_time",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_backup_time_left",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "solar_left"
+      },
+      {
+       "key": "solar_tomorrow"
+      },
+      {
+       "key": "runs_low_at",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_battery_runs_low_at",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "sun_lost_today",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_forecast_solar_curtailment_remaining_today",
+         "above": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Where the power is going",
+     "icon": "mdi:transit-connection",
+     "items": [
+      {
+       "key": "flow_solar_house",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_sun_to_house",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_solar_battery",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_sun_to_battery",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_solar_grid",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_sun_to_grid",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_battery_house",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_battery_to_house",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_battery_grid",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_battery_to_grid",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_grid_house",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_grid_to_house",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_grid_battery",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_grid_to_battery",
+         "above": 0.05
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Metered vs modelled",
+     "icon": "mdi:scale-balance",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Room forecasts",
+     "icon": "mdi:home-thermometer-outline",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Money",
+     "icon": "mdi:piggy-bank",
+     "items": [
+      {
+       "key": "cost_today"
+      },
+      {
+       "key": "saved_today"
+      },
+      {
+       "key": "cost_month"
+      },
+      {
+       "key": "saved_month"
+      },
+      {
+       "key": "cost_gap",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_missed_this_month",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "stored_value",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_value_of_a_stored_kwh",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "top_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_top_saving",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "test_run_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_test_run_saving_estimate",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "replay_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_replay_saving_with_hindsight",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "type": "markdown",
+       "content": "Help",
+       "visibility": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_test_run_saving_estimate",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "type": "markdown",
+       "content": "Help",
+       "visibility": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_replay_saving_with_hindsight",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Choices",
+     "icon": "mdi:tune",
+     "items": [
+      {
+       "key": "household"
+      },
+      {
+       "key": "grid_charging"
+      },
+      {
+       "key": "protect_peak"
+      },
+      {
+       "key": "battery_export"
+      },
+      {
+       "key": "reserve"
+      },
+      {
+       "key": "battery_goal"
+      },
+      {
+       "key": "battery_goal_by"
+      },
+      {
+       "key": "battery_goal_status"
+      },
+      {
+       "key": "charge_battery",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "back_to_auto",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Safety",
+     "icon": "mdi:shield-check",
+     "items": [
+      {
+       "key": "stepped_aside",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "binary_sensor.hecs_stepped_aside",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "take_back",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "binary_sensor.hecs_stepped_aside",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "control_test"
+      },
+      {
+       "key": "test_control",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_battery_control_test",
+         "state": [
+          "not_run",
+          "passed",
+          "failed",
+          "unclear"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "stop_test",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_battery_control_test",
+         "state": "running"
+        }
+       ]
+      },
+      {
+       "key": "try_control",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_battery_control_test",
+         "state": [
+          "not_run",
+          "passed",
+          "failed",
+          "unclear"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "off"
+        }
+       ]
+      },
+      {
+       "key": "trial_ends",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_trial_of_control_ends",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "end_trial",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_trial_of_control_ends",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "send_test_alert"
+      }
+     ]
+    },
+    {
+     "title": "Test car",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "key": "car_car_status"
+      },
+      {
+       "key": "car_car_mode",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "car_car_target"
+      },
+      {
+       "key": "car_grid_limit"
+      },
+      {
+       "key": "car_ready_by"
+      },
+      {
+       "key": "car_morning_solar"
+      },
+      {
+       "key": "car_evening_solar"
+      },
+      {
+       "key": "car_charge_now",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "car_last_charge",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.test_car_last_charge",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Second car",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "key": "other_car_status"
+      },
+      {
+       "key": "other_car_target"
+      },
+      {
+       "key": "other_last_charge",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.second_car_last_charge",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Cooling",
+     "icon": "mdi:power-plug",
+     "items": [
+      {
+       "key": "cool_load_status"
+      },
+      {
+       "key": "cool_load_mode"
+      },
+      {
+       "key": "cool_minutes_today"
+      },
+      {
+       "key": "cool_run_now",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "cool_comfort_advice"
+      }
+     ]
+    },
+    {
+     "title": "Tank",
+     "icon": "mdi:power-plug",
+     "items": [
+      {
+       "key": "tank_load_status"
+      },
+      {
+       "key": "tank_load_mode"
+      },
+      {
+       "key": "tank_minutes_today"
+      },
+      {
+       "key": "tank_run_now",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "on"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Dryer",
+     "icon": "mdi:washing-machine",
+     "items": [
+      {
+       "key": "dry_running"
+      },
+      {
+       "key": "dry_last_run_cost",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.dryer_last_run_cost",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "dry_last_run_energy",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.dryer_last_run_energy",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "How well it knows the house",
+     "icon": "mdi:school",
+     "items": [
+      {
+       "key": "trust"
+      },
+      {
+       "key": "health"
+      },
+      {
+       "key": "solar_error",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_solar_forecast_error",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "load_error",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_house_forecast_error",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "capacity"
+      },
+      {
+       "key": "round_trip",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_battery_efficiency",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "charge_slowdown",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_charging_slows_from",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "solar_caution",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_solar_forecast_hit_rate",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "always_on",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_always_on_use",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "house_holds",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_holds_its_temperature",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "plan_score",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_latest_plan_score",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "missed_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_missed_on_last_scored_day",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "review",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_latest_review",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "cars": [
+    "car",
+    "other"
+   ],
+   "battery": true,
+   "solar": true
+  },
+  "cars": {
+   "type": "custom:hecs-overview",
+   "page": "cars",
+   "entities": {
+    "cheap_power": "binary_sensor.hecs_power_is_cheap_now",
+    "battery_runs_low": "binary_sensor.hecs_battery_will_run_low",
+    "problem": "binary_sensor.hecs_problem",
+    "solar_limited": "binary_sensor.hecs_solar_held_back",
+    "stepped_aside": "binary_sensor.hecs_stepped_aside",
+    "dry_running": "binary_sensor.dryer_running",
+    "back_to_auto": "button.hecs_back_to_automatic",
+    "charge_battery": "button.hecs_charge_battery_now",
+    "replan": "button.hecs_plan_again",
+    "test_control": "button.hecs_test_the_battery_control",
+    "stop_test": "button.hecs_stop_the_battery_test",
+    "take_back": "button.hecs_take_control_back",
+    "try_control": "button.hecs_try_control_for_24_hours",
+    "end_trial": "button.hecs_end_the_trial_now",
+    "send_test_alert": "button.hecs_send_a_test_alert",
+    "car_charge_now": "button.test_car_charge_now",
+    "cool_run_now": "button.cooling_run_now",
+    "tank_run_now": "button.tank_run_now",
+    "plan": "image.hecs_plan",
+    "reserve": "number.hecs_battery_reserve",
+    "battery_goal": "number.hecs_battery_goal",
+    "car_car_target": "number.test_car_charge_up_to",
+    "car_grid_limit": "number.test_car_grid_limit",
+    "other_car_target": "number.second_car_charge_up_to",
+    "household": "select.hecs_household",
+    "car_car_mode": "select.test_car_charging_mode",
+    "cool_load_mode": "select.cooling_run_mode",
+    "tank_load_mode": "select.tank_run_mode",
+    "why": "sensor.hecs_plan_and_reason",
+    "stage": "sensor.hecs_mode",
+    "flow_solar_house": "sensor.hecs_sun_to_house",
+    "flow_solar_battery": "sensor.hecs_sun_to_battery",
+    "flow_solar_grid": "sensor.hecs_sun_to_grid",
+    "flow_battery_house": "sensor.hecs_battery_to_house",
+    "flow_battery_grid": "sensor.hecs_battery_to_grid",
+    "flow_grid_house": "sensor.hecs_grid_to_house",
+    "flow_grid_battery": "sensor.hecs_grid_to_battery",
+    "battery_spare": "sensor.hecs_battery_surplus_forecast_over_the_next_12_hours",
+    "battery_action": "sensor.hecs_battery_command",
+    "runs_low_at": "sensor.hecs_battery_runs_low_at",
+    "plan_cost": "sensor.hecs_cost_of_the_plan_ahead",
+    "price": "sensor.hecs_buy_price",
+    "sell_price": "sensor.hecs_sell_price",
+    "price_period": "sensor.hecs_price_period",
+    "next_price_change": "sensor.hecs_next_price_change",
+    "solar_today": "sensor.hecs_solar_forecast_today",
+    "solar_left": "sensor.hecs_solar_left_today",
+    "solar_tomorrow": "sensor.hecs_solar_forecast_tomorrow",
+    "load_tomorrow": "sensor.hecs_house_usage_tomorrow",
+    "house_power": "sensor.hecs_house_usage_now",
+    "spare_power": "sensor.hecs_spare_sun_now",
+    "cost_today": "sensor.hecs_cost_today",
+    "saved_today": "sensor.hecs_estimated_solar_and_battery_saving_today",
+    "cost_month": "sensor.hecs_cost_this_month",
+    "saved_month": "sensor.hecs_estimated_solar_and_battery_saving_this_month",
+    "cost_gap": "sensor.hecs_missed_this_month",
+    "backup_time": "sensor.hecs_backup_time_left",
+    "capacity": "sensor.hecs_battery_size_estimate",
+    "round_trip": "sensor.hecs_battery_efficiency",
+    "margin": "sensor.hecs_safety_margin",
+    "trust": "sensor.hecs_forecast_confidence_score",
+    "solar_error": "sensor.hecs_solar_forecast_error",
+    "load_error": "sensor.hecs_house_forecast_error",
+    "house_holds": "sensor.hecs_holds_its_temperature",
+    "coast_time": "sensor.hecs_stays_comfortable_for",
+    "health": "sensor.hecs_health",
+    "missed_saving": "sensor.hecs_missed_on_last_scored_day",
+    "plan_score": "sensor.hecs_latest_plan_score",
+    "review": "sensor.hecs_latest_review",
+    "control_test": "sensor.hecs_battery_control_test",
+    "trial_ends": "sensor.hecs_trial_of_control_ends",
+    "always_on": "sensor.hecs_always_on_use",
+    "top_saving": "sensor.hecs_top_saving",
+    "field_comparison": "sensor.hecs_five_minute_comparison",
+    "room_forecasts": "sensor.hecs_room_forecasts",
+    "test_run_saving": "sensor.hecs_test_run_saving_estimate",
+    "replay_saving": "sensor.hecs_replay_saving_with_hindsight",
+    "charge_slowdown": "sensor.hecs_charging_slows_from",
+    "battery_goal_status": "sensor.hecs_battery_goal_status",
+    "stored_value": "sensor.hecs_value_of_a_stored_kwh",
+    "sun_lost_today": "sensor.hecs_forecast_solar_curtailment_remaining_today",
+    "solar_caution": "sensor.hecs_solar_forecast_hit_rate",
+    "car_home_charge_power": "sensor.test_car_home_charging_power",
+    "car_car_status": "sensor.test_car_status",
+    "car_next_start": "sensor.test_car_next_start",
+    "car_last_charge": "sensor.test_car_last_charge",
+    "other_car_status": "sensor.second_car_status",
+    "other_next_start": "sensor.second_car_next_start",
+    "other_last_charge": "sensor.second_car_last_charge",
+    "cool_load_status": "sensor.cooling_status",
+    "cool_minutes_today": "sensor.cooling_time_run_today",
+    "cool_comfort_advice": "sensor.cooling_comfort_advice",
+    "tank_load_status": "sensor.tank_status",
+    "tank_minutes_today": "sensor.tank_time_run_today",
+    "tank_next_start": "sensor.tank_next_start",
+    "dry_last_run_cost": "sensor.dryer_last_run_cost",
+    "dry_last_run_energy": "sensor.dryer_last_run_energy",
+    "dry_usual_run_energy": "sensor.dryer_usual_run_energy",
+    "control": "switch.hecs_control",
+    "grid_charging": "switch.hecs_charge_from_the_grid",
+    "protect_peak": "switch.hecs_protect_against_peak_prices",
+    "battery_export": "switch.hecs_sell_from_the_battery",
+    "car_morning_solar": "switch.test_car_top_up_before_morning_solar",
+    "car_evening_solar": "switch.test_car_evening_battery_top_up",
+    "car_ready_by": "time.test_car_ready_by",
+    "battery_goal_by": "time.hecs_battery_goal_by",
+    "level": "sensor.test_battery_level",
+    "car_soc": "sensor.test_car_level",
+    "car_power": "sensor.test_car_home_charging_power"
+   },
+   "groups": [
+    {
+     "title": "Test car",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "key": "car_car_status"
+      },
+      {
+       "type": "tile",
+       "entity": "select.test_car_charging_mode",
+       "name": {
+        "type": "entity"
+       },
+       "visibility": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       },
+       "features": [
+        {
+         "type": "select-options"
+        }
+       ]
+      },
+      {
+       "type": "tile",
+       "entity": "number.test_car_charge_up_to",
+       "name": {
+        "type": "entity"
+       },
+       "features": [
+        {
+         "type": "numeric-input",
+         "style": "slider"
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "key": "car_grid_limit"
+      },
+      {
+       "key": "car_ready_by"
+      },
+      {
+       "key": "car_morning_solar"
+      },
+      {
+       "key": "car_evening_solar"
+      },
+      {
+       "key": "car_charge_now",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "car_last_charge",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.test_car_last_charge",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "type": "history-graph",
+       "title": "Last 12 hours",
+       "hours_to_show": 12,
+       "entities": [
+        {
+         "entity": "sensor.test_car_level"
+        },
+        {
+         "entity": "sensor.test_car_home_charging_power"
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Second car",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "key": "other_car_status"
+      },
+      {
+       "type": "tile",
+       "entity": "number.second_car_charge_up_to",
+       "name": {
+        "type": "entity"
+       },
+       "features": [
+        {
+         "type": "numeric-input",
+         "style": "slider"
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "key": "other_last_charge",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.second_car_last_charge",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Cars",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    }
+   ],
+   "cars": [
+    "car",
+    "other"
+   ],
+   "battery": true,
+   "solar": true
+  }
+ },
+ "meter_only": {
+  "power": {
+   "type": "custom:hecs-power-flow",
+   "entities": {
+    "house_power": "sensor.hecs_house_usage_now",
+    "flow_grid_house": "sensor.hecs_grid_to_house"
+   },
+   "solar": false,
+   "battery": false,
+   "devices": []
+  },
+  "compact": {
+   "type": "custom:hecs-overview",
+   "page": "control",
+   "entities": {
+    "cheap_power": "binary_sensor.hecs_power_is_cheap_now",
+    "problem": "binary_sensor.hecs_problem",
+    "back_to_auto": "button.hecs_back_to_automatic",
+    "replan": "button.hecs_plan_again",
+    "send_test_alert": "button.hecs_send_a_test_alert",
+    "plan": "image.hecs_plan",
+    "household": "select.hecs_household",
+    "why": "sensor.hecs_plan_and_reason",
+    "stage": "sensor.hecs_mode",
+    "flow_grid_house": "sensor.hecs_grid_to_house",
+    "plan_cost": "sensor.hecs_cost_of_the_plan_ahead",
+    "price": "sensor.hecs_buy_price",
+    "price_period": "sensor.hecs_price_period",
+    "next_price_change": "sensor.hecs_next_price_change",
+    "load_tomorrow": "sensor.hecs_house_usage_tomorrow",
+    "house_power": "sensor.hecs_house_usage_now",
+    "cost_today": "sensor.hecs_cost_today",
+    "cost_month": "sensor.hecs_cost_this_month",
+    "cost_gap": "sensor.hecs_missed_this_month",
+    "trust": "sensor.hecs_forecast_confidence_score",
+    "load_error": "sensor.hecs_house_forecast_error",
+    "health": "sensor.hecs_health",
+    "always_on": "sensor.hecs_always_on_use",
+    "top_saving": "sensor.hecs_top_saving",
+    "control": "switch.hecs_control"
+   },
+   "groups": [
+    {
+     "title": "Plan",
+     "icon": "mdi:brain",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Now",
+     "icon": "mdi:home-lightning-bolt",
+     "items": [
+      {
+       "key": "stage"
+      },
+      {
+       "key": "control",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state_not": [
+          "watching"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "price"
+      },
+      {
+       "key": "next_price_change",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_next_price_change",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "cheap_power"
+      },
+      {
+       "key": "house_power"
+      }
+     ]
+    },
+    {
+     "title": "Where the power is going",
+     "icon": "mdi:transit-connection",
+     "items": [
+      {
+       "key": "flow_grid_house",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_grid_to_house",
+         "above": 0.05
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Money",
+     "icon": "mdi:piggy-bank",
+     "items": [
+      {
+       "key": "cost_today"
+      },
+      {
+       "key": "cost_month"
+      },
+      {
+       "key": "cost_gap",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_missed_this_month",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "top_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_top_saving",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Choices",
+     "icon": "mdi:tune",
+     "items": [
+      {
+       "key": "household"
+      },
+      {
+       "key": "back_to_auto",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Safety",
+     "icon": "mdi:shield-check",
+     "items": [
+      {
+       "key": "send_test_alert"
+      }
+     ]
+    },
+    {
+     "title": "How well it knows the house",
+     "icon": "mdi:school",
+     "items": [
+      {
+       "key": "trust"
+      },
+      {
+       "key": "health"
+      },
+      {
+       "key": "load_error",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_house_forecast_error",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "always_on",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_always_on_use",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "cars": [],
+   "battery": false,
+   "solar": false
+  },
+  "cars": null
+ },
+ "watch_only": {
+  "power": {
+   "type": "custom:hecs-power-flow",
+   "entities": {
+    "house_power": "sensor.hecs_house_usage_now",
+    "flow_solar_house": "sensor.hecs_sun_to_house",
+    "flow_solar_battery": "sensor.hecs_sun_to_battery",
+    "flow_solar_grid": "sensor.hecs_sun_to_grid",
+    "flow_battery_house": "sensor.hecs_battery_to_house",
+    "flow_battery_grid": "sensor.hecs_battery_to_grid",
+    "flow_grid_house": "sensor.hecs_grid_to_house",
+    "flow_grid_battery": "sensor.hecs_grid_to_battery",
+    "level": "sensor.test_battery_level"
+   },
+   "solar": true,
+   "battery": true,
+   "devices": [
+    {
+     "key": "car",
+     "name": "Test car",
+     "kind": "car",
+     "power": "sensor.test_charger_power",
+     "soc": "sensor.test_car_level",
+     "plugged": "binary_sensor.test_plug",
+     "tracker": "device_tracker.parked",
+     "status": "sensor.test_car_status"
+    }
+   ]
+  },
+  "compact": {
+   "type": "custom:hecs-overview",
+   "page": "control",
+   "entities": {
+    "plan": "image.hecs_plan",
+    "grid_charging": "switch.hecs_charge_from_the_grid",
+    "protect_peak": "switch.hecs_protect_against_peak_prices",
+    "car_morning_solar": "switch.test_car_top_up_before_morning_solar",
+    "car_evening_solar": "switch.test_car_evening_battery_top_up",
+    "car_ready_by": "time.test_car_ready_by",
+    "battery_goal_by": "time.hecs_battery_goal_by",
+    "cheap_power": "binary_sensor.hecs_power_is_cheap_now",
+    "battery_runs_low": "binary_sensor.hecs_battery_will_run_low",
+    "problem": "binary_sensor.hecs_problem",
+    "solar_limited": "binary_sensor.hecs_solar_held_back",
+    "stepped_aside": "binary_sensor.hecs_stepped_aside",
+    "send_test_alert": "button.hecs_send_a_test_alert",
+    "reserve": "number.hecs_battery_reserve",
+    "battery_goal": "number.hecs_battery_goal",
+    "car_car_target": "number.test_car_charge_up_to",
+    "car_grid_limit": "number.test_car_grid_limit",
+    "household": "select.hecs_household",
+    "why": "sensor.hecs_plan_and_reason",
+    "stage": "sensor.hecs_mode",
+    "flow_solar_house": "sensor.hecs_sun_to_house",
+    "flow_solar_battery": "sensor.hecs_sun_to_battery",
+    "flow_solar_grid": "sensor.hecs_sun_to_grid",
+    "flow_battery_house": "sensor.hecs_battery_to_house",
+    "flow_battery_grid": "sensor.hecs_battery_to_grid",
+    "flow_grid_house": "sensor.hecs_grid_to_house",
+    "flow_grid_battery": "sensor.hecs_grid_to_battery",
+    "battery_spare": "sensor.hecs_battery_surplus_forecast_over_the_next_12_hours",
+    "runs_low_at": "sensor.hecs_battery_runs_low_at",
+    "plan_cost": "sensor.hecs_cost_of_the_plan_ahead",
+    "price": "sensor.hecs_buy_price",
+    "sell_price": "sensor.hecs_sell_price",
+    "price_period": "sensor.hecs_price_period",
+    "next_price_change": "sensor.hecs_next_price_change",
+    "solar_today": "sensor.hecs_solar_forecast_today",
+    "solar_left": "sensor.hecs_solar_left_today",
+    "solar_tomorrow": "sensor.hecs_solar_forecast_tomorrow",
+    "load_tomorrow": "sensor.hecs_house_usage_tomorrow",
+    "house_power": "sensor.hecs_house_usage_now",
+    "spare_power": "sensor.hecs_spare_sun_now",
+    "cost_today": "sensor.hecs_cost_today",
+    "saved_today": "sensor.hecs_estimated_solar_and_battery_saving_today",
+    "cost_month": "sensor.hecs_cost_this_month",
+    "saved_month": "sensor.hecs_estimated_solar_and_battery_saving_this_month",
+    "cost_gap": "sensor.hecs_missed_this_month",
+    "backup_time": "sensor.hecs_backup_time_left",
+    "capacity": "sensor.hecs_battery_size_estimate",
+    "round_trip": "sensor.hecs_battery_efficiency",
+    "margin": "sensor.hecs_safety_margin",
+    "trust": "sensor.hecs_forecast_confidence_score",
+    "solar_error": "sensor.hecs_solar_forecast_error",
+    "load_error": "sensor.hecs_house_forecast_error",
+    "health": "sensor.hecs_health",
+    "missed_saving": "sensor.hecs_missed_on_last_scored_day",
+    "plan_score": "sensor.hecs_latest_plan_score",
+    "review": "sensor.hecs_latest_review",
+    "trial_ends": "sensor.hecs_trial_of_control_ends",
+    "always_on": "sensor.hecs_always_on_use",
+    "top_saving": "sensor.hecs_top_saving",
+    "field_comparison": "sensor.hecs_five_minute_comparison",
+    "test_run_saving": "sensor.hecs_test_run_saving_estimate",
+    "replay_saving": "sensor.hecs_replay_saving_with_hindsight",
+    "charge_slowdown": "sensor.hecs_charging_slows_from",
+    "battery_goal_status": "sensor.hecs_battery_goal_status",
+    "stored_value": "sensor.hecs_value_of_a_stored_kwh",
+    "sun_lost_today": "sensor.hecs_forecast_solar_curtailment_remaining_today",
+    "solar_caution": "sensor.hecs_solar_forecast_hit_rate",
+    "car_home_charge_power": "sensor.test_car_home_charging_power",
+    "car_car_status": "sensor.test_car_status",
+    "car_next_start": "sensor.test_car_next_start",
+    "car_last_charge": "sensor.test_car_last_charge",
+    "level": "sensor.test_battery_level",
+    "car_soc": "sensor.test_car_level",
+    "car_power": "sensor.test_car_home_charging_power"
+   },
+   "groups": [
+    {
+     "title": "Plan",
+     "icon": "mdi:brain",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Now",
+     "icon": "mdi:home-lightning-bolt",
+     "items": [
+      {
+       "key": "stage"
+      },
+      {
+       "key": "price"
+      },
+      {
+       "key": "next_price_change",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_next_price_change",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "cheap_power"
+      },
+      {
+       "key": "house_power"
+      },
+      {
+       "key": "spare_power"
+      },
+      {
+       "key": "battery_spare"
+      },
+      {
+       "key": "backup_time",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_backup_time_left",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "solar_left"
+      },
+      {
+       "key": "solar_tomorrow"
+      },
+      {
+       "key": "runs_low_at",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_battery_runs_low_at",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "sun_lost_today",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_forecast_solar_curtailment_remaining_today",
+         "above": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Where the power is going",
+     "icon": "mdi:transit-connection",
+     "items": [
+      {
+       "key": "flow_solar_house",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_sun_to_house",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_solar_battery",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_sun_to_battery",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_solar_grid",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_sun_to_grid",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_battery_house",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_battery_to_house",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_battery_grid",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_battery_to_grid",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_grid_house",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_grid_to_house",
+         "above": 0.05
+        }
+       ]
+      },
+      {
+       "key": "flow_grid_battery",
+       "when": [
+        {
+         "condition": "numeric_state",
+         "entity": "sensor.hecs_grid_to_battery",
+         "above": 0.05
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Metered vs modelled",
+     "icon": "mdi:scale-balance",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Money",
+     "icon": "mdi:piggy-bank",
+     "items": [
+      {
+       "key": "cost_today"
+      },
+      {
+       "key": "saved_today"
+      },
+      {
+       "key": "cost_month"
+      },
+      {
+       "key": "saved_month"
+      },
+      {
+       "key": "cost_gap",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_missed_this_month",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "stored_value",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_value_of_a_stored_kwh",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "top_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_top_saving",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "test_run_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_test_run_saving_estimate",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "replay_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_replay_saving_with_hindsight",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "type": "markdown",
+       "content": "Help",
+       "visibility": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_test_run_saving_estimate",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "type": "markdown",
+       "content": "Help",
+       "visibility": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_replay_saving_with_hindsight",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Planning settings",
+     "icon": "mdi:tune",
+     "items": [
+      {
+       "key": "household"
+      },
+      {
+       "key": "grid_charging"
+      },
+      {
+       "key": "protect_peak"
+      },
+      {
+       "key": "reserve"
+      },
+      {
+       "key": "battery_goal"
+      },
+      {
+       "key": "battery_goal_by"
+      },
+      {
+       "key": "battery_goal_status"
+      }
+     ]
+    },
+    {
+     "title": "Safety",
+     "icon": "mdi:shield-check",
+     "items": [
+      {
+       "key": "stepped_aside",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "binary_sensor.hecs_stepped_aside",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "trial_ends",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_trial_of_control_ends",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "send_test_alert"
+      }
+     ]
+    },
+    {
+     "title": "Test car",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "key": "car_car_status"
+      },
+      {
+       "key": "car_car_target"
+      },
+      {
+       "key": "car_grid_limit"
+      },
+      {
+       "key": "car_ready_by"
+      },
+      {
+       "key": "car_morning_solar"
+      },
+      {
+       "key": "car_evening_solar"
+      },
+      {
+       "key": "car_last_charge",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.test_car_last_charge",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "How well it knows the house",
+     "icon": "mdi:school",
+     "items": [
+      {
+       "key": "trust"
+      },
+      {
+       "key": "health"
+      },
+      {
+       "key": "solar_error",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_solar_forecast_error",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "load_error",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_house_forecast_error",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "capacity"
+      },
+      {
+       "key": "round_trip",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_battery_efficiency",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "charge_slowdown",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_charging_slows_from",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "solar_caution",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_solar_forecast_hit_rate",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "always_on",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_always_on_use",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "plan_score",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_latest_plan_score",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "missed_saving",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_missed_on_last_scored_day",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "review",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_latest_review",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "cars": [
+    "car"
+   ],
+   "battery": true,
+   "solar": true
+  },
+  "cars": {
+   "type": "custom:hecs-overview",
+   "page": "cars",
+   "entities": {
+    "plan": "image.hecs_plan",
+    "grid_charging": "switch.hecs_charge_from_the_grid",
+    "protect_peak": "switch.hecs_protect_against_peak_prices",
+    "car_morning_solar": "switch.test_car_top_up_before_morning_solar",
+    "car_evening_solar": "switch.test_car_evening_battery_top_up",
+    "car_ready_by": "time.test_car_ready_by",
+    "battery_goal_by": "time.hecs_battery_goal_by",
+    "cheap_power": "binary_sensor.hecs_power_is_cheap_now",
+    "battery_runs_low": "binary_sensor.hecs_battery_will_run_low",
+    "problem": "binary_sensor.hecs_problem",
+    "solar_limited": "binary_sensor.hecs_solar_held_back",
+    "stepped_aside": "binary_sensor.hecs_stepped_aside",
+    "send_test_alert": "button.hecs_send_a_test_alert",
+    "reserve": "number.hecs_battery_reserve",
+    "battery_goal": "number.hecs_battery_goal",
+    "car_car_target": "number.test_car_charge_up_to",
+    "car_grid_limit": "number.test_car_grid_limit",
+    "household": "select.hecs_household",
+    "why": "sensor.hecs_plan_and_reason",
+    "stage": "sensor.hecs_mode",
+    "flow_solar_house": "sensor.hecs_sun_to_house",
+    "flow_solar_battery": "sensor.hecs_sun_to_battery",
+    "flow_solar_grid": "sensor.hecs_sun_to_grid",
+    "flow_battery_house": "sensor.hecs_battery_to_house",
+    "flow_battery_grid": "sensor.hecs_battery_to_grid",
+    "flow_grid_house": "sensor.hecs_grid_to_house",
+    "flow_grid_battery": "sensor.hecs_grid_to_battery",
+    "battery_spare": "sensor.hecs_battery_surplus_forecast_over_the_next_12_hours",
+    "runs_low_at": "sensor.hecs_battery_runs_low_at",
+    "plan_cost": "sensor.hecs_cost_of_the_plan_ahead",
+    "price": "sensor.hecs_buy_price",
+    "sell_price": "sensor.hecs_sell_price",
+    "price_period": "sensor.hecs_price_period",
+    "next_price_change": "sensor.hecs_next_price_change",
+    "solar_today": "sensor.hecs_solar_forecast_today",
+    "solar_left": "sensor.hecs_solar_left_today",
+    "solar_tomorrow": "sensor.hecs_solar_forecast_tomorrow",
+    "load_tomorrow": "sensor.hecs_house_usage_tomorrow",
+    "house_power": "sensor.hecs_house_usage_now",
+    "spare_power": "sensor.hecs_spare_sun_now",
+    "cost_today": "sensor.hecs_cost_today",
+    "saved_today": "sensor.hecs_estimated_solar_and_battery_saving_today",
+    "cost_month": "sensor.hecs_cost_this_month",
+    "saved_month": "sensor.hecs_estimated_solar_and_battery_saving_this_month",
+    "cost_gap": "sensor.hecs_missed_this_month",
+    "backup_time": "sensor.hecs_backup_time_left",
+    "capacity": "sensor.hecs_battery_size_estimate",
+    "round_trip": "sensor.hecs_battery_efficiency",
+    "margin": "sensor.hecs_safety_margin",
+    "trust": "sensor.hecs_forecast_confidence_score",
+    "solar_error": "sensor.hecs_solar_forecast_error",
+    "load_error": "sensor.hecs_house_forecast_error",
+    "health": "sensor.hecs_health",
+    "missed_saving": "sensor.hecs_missed_on_last_scored_day",
+    "plan_score": "sensor.hecs_latest_plan_score",
+    "review": "sensor.hecs_latest_review",
+    "trial_ends": "sensor.hecs_trial_of_control_ends",
+    "always_on": "sensor.hecs_always_on_use",
+    "top_saving": "sensor.hecs_top_saving",
+    "field_comparison": "sensor.hecs_five_minute_comparison",
+    "test_run_saving": "sensor.hecs_test_run_saving_estimate",
+    "replay_saving": "sensor.hecs_replay_saving_with_hindsight",
+    "charge_slowdown": "sensor.hecs_charging_slows_from",
+    "battery_goal_status": "sensor.hecs_battery_goal_status",
+    "stored_value": "sensor.hecs_value_of_a_stored_kwh",
+    "sun_lost_today": "sensor.hecs_forecast_solar_curtailment_remaining_today",
+    "solar_caution": "sensor.hecs_solar_forecast_hit_rate",
+    "car_home_charge_power": "sensor.test_car_home_charging_power",
+    "car_car_status": "sensor.test_car_status",
+    "car_next_start": "sensor.test_car_next_start",
+    "car_last_charge": "sensor.test_car_last_charge",
+    "level": "sensor.test_battery_level",
+    "car_soc": "sensor.test_car_level",
+    "car_power": "sensor.test_car_home_charging_power"
+   },
+   "groups": [
+    {
+     "title": "Test car",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "key": "car_car_status"
+      },
+      {
+       "type": "tile",
+       "entity": "number.test_car_charge_up_to",
+       "name": {
+        "type": "entity"
+       },
+       "features": [
+        {
+         "type": "numeric-input",
+         "style": "slider"
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "key": "car_grid_limit"
+      },
+      {
+       "key": "car_ready_by"
+      },
+      {
+       "key": "car_morning_solar"
+      },
+      {
+       "key": "car_evening_solar"
+      },
+      {
+       "key": "car_last_charge",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.test_car_last_charge",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "type": "history-graph",
+       "title": "Last 12 hours",
+       "hours_to_show": 12,
+       "entities": [
+        {
+         "entity": "sensor.test_car_level"
+        },
+        {
+         "entity": "sensor.test_car_home_charging_power"
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    },
+    {
+     "title": "Cars",
+     "icon": "mdi:car-electric",
+     "items": [
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      },
+      {
+       "type": "markdown",
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       }
+      }
+     ]
+    }
+   ],
+   "cars": [
+    "car"
+   ],
+   "battery": true,
+   "solar": true
+  }
+ }
+}

@@ -9,10 +9,12 @@ Uses Playwright, fake Home Assistant state and a local, deferred WebSocket stub.
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from typing import Any
 
-from playwright.async_api import Browser, Page, async_playwright, expect
-from power_flow_check import MODULE, fixture, require
+from playwright.async_api import Browser, Locator, Page, async_playwright, expect
+from power_flow_check import MODULE, ROOT, fixture, require
 
 
 def sample() -> dict[str, Any]:
@@ -84,14 +86,33 @@ def sample() -> dict[str, Any]:
 
 
 CARDS = ("power-flow.js", "overview.js")
+BLANK = (
+    '<!doctype html><html lang="en"><meta charset="utf-8">'
+    "<style>body{margin:0}</style><body></body></html>"
+)
+PAGES = ROOT / "dev/home_layouts.json"
+# The readings of fixture() in power_flow_check.py, on the pages that HECS made.
+SHOWN = {
+    "everything": (
+        "Solar 4.9 kW",
+        "Grid Export 820 W",
+        "Home 2.85 kW",
+        "Battery 67% \u2193 1.23 kW",
+        "Test car 53% 1.42 kW",
+        "Second car Location unknown",
+        "Cooling 23°C 610 W",
+        "Tank No meter",
+        "Dryer 100 W",
+    ),
+    "meter_only": ("Grid Import 2.85 kW", "Home 2.85 kW"),
+    "watch_only": ("Solar 4.9 kW", "Home 2.85 kW", "Test car 53% 1.42 kW"),
+}
+ZERO = re.compile(r"(?<![\d.,])0(?:\.0+)? ?(?:k?Wh?|%)|[$]0(?:\.0+)?(?![\d.])")
 
 
 async def prepare(page: Page, cards: tuple[str, ...] = CARDS) -> None:
     """Start the app before the nested card modules have registered."""
-    await page.set_content(
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
-        "<style>body{margin:0}</style><body></body></html>"
-    )
+    await page.set_content(BLANK)
     await page.evaluate(
         """({ha, layout, extras}) => {
           window.loadCardHelpers = async () => ({});
@@ -453,6 +474,134 @@ async def half_loaded(browser: Browser) -> None:
     print("A missing HECS file asks for a refresh")
 
 
+def example(name: str, page: dict[str, Any]) -> dict[str, Any]:
+    """Give the entities of a page that HECS made the readings of the fixture."""
+    power = page["power"]
+    kinds = [device["kind"] for device in power["devices"]]
+    data = fixture(*kinds, solar=power["solar"], battery=power["battery"])
+    known, ha = data["hass"]["states"], data["hass"]
+    states: dict[str, Any] = {}
+
+    def read(target: str, source: str) -> None:
+        states[target] = {**known[source], "entity_id": target}
+
+    for key, source in data["config"]["entities"].items():
+        if target := power["entities"].get(key):
+            read(target, source)
+    for device, old in zip(power["devices"], data["config"]["devices"], strict=True):
+        for field in ("power", "soc", "plugged", "status", "tracker", "temperature"):
+            if field in device and field in old:
+                read(device[field], old[field])
+    ha["states"] = states
+    ha["user"] = {"id": name}
+    return ha
+
+
+async def visible_words(app: Locator) -> str:
+    """Every visible word, also inside the cards."""
+    return await app.evaluate("""app => {
+        const read = node => node.nodeType === Node.TEXT_NODE ? node.data.trim()
+            : node.nodeName === "STYLE" ||
+                (node instanceof Element && !node.checkVisibility()) ? ""
+            : [...(node.shadowRoot || node).childNodes].map(read)
+                .filter(Boolean).join(" ");
+        return read(app);
+    }""")
+
+
+async def made_by_hecs(browser: Browser) -> None:
+    """Open the pages that dashboard.py made, without and then with readings.
+
+    tests/ha/test_audit_dash3_b.py fails when the saved pages are not what HECS
+    makes today, and says how to save them again.
+    """
+    pages = json.loads(PAGES.read_text(encoding="utf-8"))
+    for name, parts in SHOWN.items():
+        saved = pages[name]
+        page = await browser.new_page(offline=True, service_workers="block")
+        page.set_default_timeout(5000)
+        errors: list[str] = []
+        page.on("pageerror", lambda err, found=errors: found.append(str(err)))
+        await page.set_content(BLANK)
+        # Home Assistant's own cards are empty boxes here.
+        await page.evaluate("""() => {
+            const createCardElement = () => document.createElement("div");
+            window.loadCardHelpers = async () => ({createCardElement});
+        }""")
+        for module in ("home.js", *CARDS):
+            await script(page, module)
+        await page.evaluate(
+            """({ha, layout}) => {
+                window.missing = new Set();
+                const watch = card => ({...card, entities: new Proxy(card.entities, {
+                    get: (all, key) => {
+                        if (typeof key === "string" && !(key in all) && key !== "toJSON")
+                            missing.add(key);
+                        return all[key];
+                    }})});
+                const made = {power: watch(layout.power),
+                    compact: watch(layout.compact),
+                    energy: watch({...layout.compact, page:"energy"}),
+                    cars: layout.cars && watch(layout.cars)};
+                window.readings = ha.states;
+                const ids = JSON.stringify(layout).match(/"[a-z_]+\\.[a-z0-9_]+"/g);
+                const unknown = Object.fromEntries(ids.map(JSON.parse).map(id =>
+                    [id, {entity_id:id, state:"unknown", attributes:{}}]));
+                window.ha = {...ha, states:unknown, formatEntityState: s => s.state,
+                    callWS: async () => made};
+                window.app = document.createElement("hecs-home");
+                app.setConfig({type:"custom:hecs-home"});
+                document.body.append(app);
+                app.hass = window.ha;
+            }""",
+            {"ha": example(name, saved), "layout": saved},
+        )
+        app = page.locator("hecs-home")
+        flow = app.locator("hecs-power-flow")
+        tabs = app.get_by_role("tab")
+        await expect(tabs).to_have_text(
+            ["Overview", "Energy", *(["Cars"] if saved["cars"] else [])]
+        )
+        for known in (False, True):
+            if known:
+                await page.evaluate("""() => {
+                    ha = {...ha, states:{...ha.states, ...readings}};
+                    app.hass = ha;
+                }""")
+            for tab in await tabs.all():
+                await tab.click()
+                views = app.locator("hecs-overview nav button")
+                for number in range(await views.count()):
+                    await views.nth(number).click()
+                    text = await visible_words(app)
+                    where = f"{name}, {await tab.text_content()}, view {number}"
+                    require("could not load" not in text, f"Did not load: {where}")
+                    if not known and (zero := ZERO.search(text)):
+                        raise RuntimeError(f"Unknown shown as {zero[0]!r}: {where}")
+            await tabs.first.click()
+        shown = await visible_words(flow)
+        for part in parts:
+            require(part in shown, f"{part!r} is not on the diagram of {name}: {shown}")
+        if name == "everything":
+            # Every name that a card asks for is one that HECS gives. The second car
+            # has no readings, and nobody chose an AI task in this example home.
+            absent = {
+                key
+                for key in await page.evaluate("[...missing]")
+                if key != "second_opinion" and not key.startswith("other_")
+            }
+            # The overview finds the groups of a page by their icons.
+            source = MODULE.with_name("overview.js").read_text(encoding="utf-8")
+            absent |= set(re.findall(r'(?:mdi:|group\(")([a-z][a-z-]+)', source)) - {
+                group["icon"].removeprefix("mdi:")
+                for group in saved["compact"]["groups"]
+            }
+            require(not absent, f"HECS does not make what the cards read: {absent}")
+        require(not errors, f"Browser errors: {errors}")
+        await page.close()
+    print("The cards open the pages that HECS makes")
+
+
 async def main() -> None:
     """Run without HA or network access."""
     async with async_playwright() as pw:
@@ -473,6 +622,7 @@ async def main() -> None:
             await options(page)
             require(not errors, f"Browser errors: {errors}")
             await half_loaded(browser)
+            await made_by_hecs(browser)
         finally:
             await browser.close()
     print("HECS home passed in offline Chromium")
