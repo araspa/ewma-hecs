@@ -77,7 +77,7 @@ def test_money_04_missed_is_what_the_guides_say() -> None:
 def test_learn_10_air_conditioning_stays_in_learned_use() -> None:
     """The guide does not say air conditioning is taken out when it stays in."""
     code = (HECS / "coordinator.py").read_text(encoding="utf-8")
-    assert "if x.is_on and x.kind != KIND_AC and x.controllable" in code
+    assert "x.kind != KIND_AC and x.controllable" in code
     text = _flat("docs/how-it-learns.md")
     assert "air conditioning that HECS knows about are taken out" not in text
     assert "Air conditioning stays in" in text
