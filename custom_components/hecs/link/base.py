@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from ..core.planner import SELF_USE
+from ..core.planner import CHARGE, EXPORT, SELF_USE
 
 if TYPE_CHECKING:
     from .modbus import ModbusClient
@@ -145,6 +145,14 @@ class ModbusLink(Link):
     async def take(self) -> Reading:
         """Read the values."""
 
+    async def limits(self) -> tuple[float | None, float | None]:
+        """Say how fast the battery may charge and discharge, in kW.
+
+        Most makers give one size that stays the same. A driver whose inverter gives the
+        limit of the moment asks again.
+        """
+        return self.found.max_charge, self.found.max_discharge
+
     async def order(
         self, mode: str, watts: int, soc_target: float, soc_min: float, minutes: float
     ) -> None:
@@ -181,13 +189,15 @@ class ModbusLink(Link):
         """Give an order."""
         if not self.can(mode):
             raise LinkError("This inverter can not be told to do this")
-        most = {"charge": self.found.max_charge, "export": self.found.max_discharge}
-        kw = min(max(kw, 0.0), most.get(mode) or MOST_KW)
         if mode != SELF_USE and minutes <= 0:
             raise LinkError("An order needs a time it lasts")
 
         async def work() -> None:
-            await self.order(mode, round(kw * 1000), soc_target, soc_min, minutes)
+            most = None
+            if mode in {CHARGE, EXPORT}:
+                most = (await self.limits())[mode == EXPORT]
+            watts = round(min(max(kw, 0.0), most or MOST_KW) * 1000)
+            await self.order(mode, watts, soc_target, soc_min, minutes)
 
         await self._twice(work)
 

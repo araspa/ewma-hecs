@@ -186,6 +186,15 @@ class SolaxLink(ModbusLink):
             some(volts / 10 * regs[0x25] / 10 / 1000),
         )
 
+    async def limits(self) -> tuple[float | None, float | None]:
+        """Ask again: a cold, full or sleeping battery allows less for a while."""
+        try:
+            regs = await self.client.read(self.config.unit, 0x00, 0x28, INPUT)
+        except RefusedError:
+            return await super().limits()
+        charge, discharge = self._limits(regs)
+        return charge or self.found.max_charge, discharge or self.found.max_discharge
+
     async def take(self) -> Reading:
         """Read the values."""
         unit, kind = self.config.unit, self.kind

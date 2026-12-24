@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from custom_components.hecs.core.planner import CHARGE, HOLD, SELF_USE
+from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from custom_components.hecs.link import LinkError
 
 from . import brands
@@ -104,4 +104,56 @@ async def test_hardware_06_fronius_needs_no_rating_to_go_back(
     with pytest.raises(LinkError, match="how fast"):
         await say(link, HOLD)
     assert fake.orders == []
+    await link.close()
+
+
+# ---- hardware-07: a limit of one moment must not last ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("first", "later", "asked", "sent"),
+    [
+        (20, 250, 4.0, 4000),  # 200 V x 2 A = 0.4 kW, later 200 V x 25 A = 5 kW
+        (250, 20, 4.0, 400),  # the other way around: now it may only do 0.4 kW
+        (250, 250, 9.0, 5000),  # control: no change, never more than 5 kW
+        (250, 0, 4.0, 4000),  # control: no value now, so the known 5 kW stays
+    ],
+)
+async def test_hardware_07_solax_uses_the_limit_of_now(
+    start: Start, first: int, later: int, asked: float, sent: int
+) -> None:
+    """The battery of a SolaX says what it can take now, and that changes all day."""
+    fake = brands.solax()
+    fake.units[1].input.put(0x24, first)
+    await start(fake)
+    link = await connect(fake)
+    fake.units[1].input.put(0x24, later)
+    await say(link, CHARGE, asked)
+    [(_, values)] = fake.orders
+    assert values[-2:] == wide(-sent, low_first=True)
+    await link.close()
+
+
+@pytest.mark.parametrize(
+    ("mode", "limit", "power"), [(CHARGE, 37046, 47247), (EXPORT, 37048, 47249)]
+)
+@pytest.mark.parametrize(
+    ("first", "later", "sent"),
+    [
+        (600, 5000, 3000),
+        (5000, 600, 600),
+        (2000, 2000, 2000),  # control
+    ],
+)
+async def test_hardware_07_huawei_uses_the_limit_of_now(
+    start: Start, mode: str, limit: int, power: int, first: int, later: int, sent: int
+) -> None:
+    """A cold battery in the morning must not slow down the whole day."""
+    fake = brands.huawei()
+    fake.units[1].holding.put(limit, wide(first))
+    await start(fake)
+    link = await connect(fake)
+    fake.units[1].holding.put(limit, wide(later))
+    await say(link, mode, 3)
+    assert dict(fake.orders)[power] == wide(sent)
     await link.close()

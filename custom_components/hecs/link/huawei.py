@@ -180,6 +180,12 @@ class HuaweiLink(ModbusLink):
         except RefusedError:
             return None
 
+    async def limits(self) -> tuple[float | None, float | None]:
+        """Ask again: a cold, full or sleeping battery allows less for a while."""
+        charge = some(_div(await self._two(37046)))
+        discharge = some(_div(await self._two(37048)))
+        return charge or self.found.max_charge, discharge or self.found.max_discharge
+
     async def take(self) -> Reading:
         """Read the values."""
         unit = self.config.unit
