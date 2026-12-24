@@ -1510,7 +1510,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             text = action or (state.state if state else "")
             if text.startswith("cool"):
                 modes.add("cool")
-            elif text.startswith("heat"):
+            elif text in ("heat", "heating"):  # `heat_cool` may be doing either
                 modes.add("heat")
             elif text == "idle":
                 modes.add("off")

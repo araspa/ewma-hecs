@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: corrections that were counted twice in the plan."""
+"""Audit: corrections counted twice, and learners that no test had ever run."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from math import exp
+from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.planner import Slot
 
-from .common import FLAT, House, at
+from .common import FLAT, House, at, part
+from .conftest import Sky
 from .test_learning import saved_day
 from .test_second_opinion import proven
 
@@ -226,3 +230,147 @@ async def test_ai_04_sun_the_ai_foresaw_is_not_taken_off_again(
     hub.replan()
     await house.tick()
     assert hub.data.solar_left == pytest.approx(shown, abs=0.1)  # one minute less sun
+
+
+# --------------------------------------------- tests-11: learning from running air-con
+
+UNIT = "climate.test_air"
+OTHER = "climate.test_other"
+ROOM = "sensor.test_room"
+
+
+def air(key: str, entity: str) -> Any:
+    """An air conditioner."""
+    data = {"name": key, "kind": "ac", "entity": entity, "kw": 2.0}
+    return part("load", key, key, data)
+
+
+@pytest.mark.parametrize(
+    ("units", "outside", "start", "speed", "learned"),
+    [
+        # Inside goes from 26 to 25 in half an hour, 30 outside. A house that leaks
+        # 1/40 of the gap an hour warms by 4 / 40 = 0.1 an hour on its own, and
+        # 1 degree in half an hour is 2.0126 an hour at the start: 2.0126 + 0.1.
+        ([("cool", "cooling")], 30.0, 26.0, -2.0, ("cool", 2.1126)),
+        ([("cool", None)], 30.0, 26.0, -2.0, ("cool", 2.1126)),
+        # From 20 to 21 with 10 outside: it loses 10 / 40 = 0.25 an hour.
+        ([("heat", "heating")], 10.0, 20.0, 2.0, ("heat", 2.2626)),
+        ([("heat_cool", "heating")], 10.0, 20.0, 2.0, ("heat", 2.2626)),
+        # A unit that waits, or is off, leaves the house to itself.
+        ([("heat", "idle")], 10.0, 20.0, -0.5, ("idle", None)),
+        ([("off", "off")], 10.0, 20.0, -0.5, ("idle", None)),
+        # Nobody can tell what these do, so nothing is learned. Set to `heat_cool`, a
+        # unit can heat, cool or wait. Here it waits while a hot night warms the
+        # house by 0.4 in half an hour, which is not a heater of 0.6 an hour.
+        ([("heat_cool", None)], 30.0, 22.0, 0.8, None),
+        ([("heat_cool", None)], 30.0, 26.0, -2.0, None),
+        ([("auto", None)], 30.0, 26.0, -2.0, None),
+        ([("heat", "defrosting")], 10.0, 20.0, 2.0, None),
+        ([("unavailable", None)], 10.0, 20.0, 2.0, None),
+        ([("heat", "heating"), ("heat", "idle")], 10.0, 20.0, 2.0, None),
+    ],
+)
+async def test_tests_11_the_air_con_teaches_only_what_it_was_seen_doing(
+    hass: HomeAssistant,
+    house: House,
+    sky: Sky,
+    units: list[tuple[str, str | None]],
+    outside: float,
+    start: float,
+    speed: float,
+    learned: tuple[str, float | None] | None,
+) -> None:
+    """Half an hour of cooling, heating or rest goes to its own learner, or to none."""
+    sky.warm = outside + 5  # the pretend night is 5 degrees under this
+    began = dt_util.utcnow().timestamp()
+    names = [UNIT, OTHER][: len(units)]
+
+    def rooms() -> float:
+        hours = (dt_util.utcnow().timestamp() - began) / 3600
+        unit = {"unit_of_measurement": "°C", "device_class": "temperature"}
+        put = hass.states.async_set
+        put(ROOM, f"{start + speed * hours:.4f}", unit, force_update=True)
+        for name, (state, action) in zip(names, units, strict=True):
+            put(name, state, {"hvac_action": action} if action else {})
+        return 0.0
+
+    house.extra = rooms
+    parts = [air(name.partition(".")[2], name) for name in names]
+    await house.start({"indoor_temp": [ROOM]}, parts)
+    thermal = house.hub.thermal
+    await house.minutes(32)
+    seen = {
+        "cool": thermal.cool_rate.n,
+        "heat": thermal.heat_rate.n,
+        "idle": thermal.n,
+    }
+    want = {"cool": 0, "heat": 0, "idle": 0}
+    if learned is None:
+        assert seen == want
+        return
+    kind, rate = learned
+    assert seen == {**want, kind: 1}
+    if rate is not None:
+        value = (thermal.cool_rate if kind == "cool" else thermal.heat_rate).value
+        assert value == pytest.approx(rate, abs=0.005)
+    assert house.sent() == []
+
+
+# --------------------------------------- tests-11: sun without a forecast from anybody
+
+
+async def no_forecast(house: House) -> None:
+    """Panels, but nobody who forecasts them. It is one in the morning."""
+    await house.start({"plan": FLAT, "open_meteo": False, "arrays": []})
+    assert house.hub.forecasts.solar == {}
+
+
+async def test_tests_11_without_a_forecast_the_last_week_is_the_forecast(
+    house: House,
+) -> None:
+    """The same hours of the last seven days stand in for a forecast."""
+    await no_forecast(house)
+    hub = house.hub
+
+    def keep(back: int, hour: int, pv: float, seconds: float = 3600.0) -> None:
+        when = at(f"{DAY - timedelta(days=back)}T{hour:02}:00")
+        ts = int(when.timestamp())
+        hub.ledger.rows[ts] = HourRow(ts=ts, pv=pv, load=0.5, seconds=seconds)
+
+    for back in range(1, 8):
+        # Noon: 3 kWh on four days and 1 kWh on three is (4 x 3 + 3 x 1) / 7 = 2.1429.
+        keep(back, 12, 3.0 if back <= 4 else 1.0)
+        # Ten o'clock was only measured in full on one day, and 2 kWh was made then.
+        keep(back, 10, 2.0 if back == 3 else 0.2, 3600.0 if back == 3 else 600.0)
+    keep(8, 12, 9.0)  # more than a week ago
+    pattern = hub.solar_by_provider()
+    assert list(pattern) == ["history"]
+    table = pattern["history"]
+    for when, kwh in {
+        "2026-06-10T12:00": 2.1429 / 2,
+        "2026-06-10T12:30": 2.1429 / 2,
+        "2026-06-10T10:30": 1.0,
+        "2026-06-11T12:30": 2.1429 / 2,
+    }.items():
+        assert table[int(at(when).timestamp())] == pytest.approx(kwh, abs=0.0001)
+    # Nobody measured two in the afternoon. That is not the same as no sun.
+    assert int(at("2026-06-10T14:00").timestamp()) not in table
+    slots = hub.build_slots(dt_util.utcnow().timestamp())
+    noon = next(s for s in slots if s.start == at("2026-06-10T12:00"))
+    assert noon.pv == pytest.approx(2.1429 / 2, abs=0.0001)
+
+
+async def test_tests_11_without_any_history_nothing_is_made_up(house: House) -> None:
+    """No forecast and no history is no forecast."""
+    await no_forecast(house)
+    house.hub.ledger.rows.clear()
+    assert house.hub.solar_by_provider() == {}
+
+
+async def test_tests_11_control_a_real_forecast_goes_first(house: House) -> None:
+    """The last week is only used when nobody forecasts the sun."""
+    await house.start()
+    for row in saved_day(DAY - timedelta(days=1), pv=1.0):
+        house.hub.ledger.rows[row.ts] = row
+    assert "history" not in house.hub.solar_by_provider()
+    assert house.hub.solar_by_provider()
