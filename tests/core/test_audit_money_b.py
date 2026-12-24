@@ -93,6 +93,19 @@ def test_money_05_the_guard_does_not_let_go_on_an_unknown_reading(
     assert tracker.guard is held
 
 
+# On 5 April 2026 the clock on Lord Howe goes back from 02:00 to 01:30, so
+# 01:30 to 02:00 happens twice: 14:30 to 15:00 UTC, then 15:00 to 15:30 UTC.
+@pytest.mark.parametrize("zone", ["Australia/Lord_Howe", "Australia/Sydney"])
+def test_money_15_a_repeated_half_hour_is_two_half_hours(zone: str) -> None:
+    """A steady 4 kW has a peak of 4 kW on the night the clocks go back too."""
+    tracker = DemandTracker(DemandSpec(rate=0.35, start=0, end=1440))
+    begin = datetime(2026, 4, 4, 13, 0, tzinfo=UTC)
+    for minute in range(5 * 60):
+        now = begin + timedelta(minutes=minute)
+        tracker.update(now.timestamp(), now.astimezone(ZoneInfo(zone)), 4.0)
+    assert tracker.peak == pytest.approx(4.0)
+
+
 # ------------------------------------------------------------ prices on a bill
 
 

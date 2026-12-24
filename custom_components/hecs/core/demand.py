@@ -91,6 +91,8 @@ def _floor(spec: DemandSpec, local: datetime) -> tuple[datetime, float]:
     minute = local.hour * 60 + local.minute
     back = minute % spec.block_min
     start = local.replace(second=0, microsecond=0) - timedelta(minutes=back)
+    # Taking minutes off forgets which of two equal clock times this is.
+    start = start.replace(fold=local.fold)
     into = back * 60 + local.second + local.microsecond / 1e6
     return start, into
 
