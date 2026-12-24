@@ -76,8 +76,8 @@ def test_money_04_missed_is_what_the_guides_say() -> None:
 # ---- learn-10
 def test_learn_10_air_conditioning_stays_in_learned_use() -> None:
     """The guide does not say air conditioning is taken out when it stays in."""
-    code = (HECS / "coordinator.py").read_text(encoding="utf-8")
-    assert "x.kind != KIND_AC and x.controllable" in code
+    # That it does stay in is proved by running a house, in test_audit_testq3_a.py:
+    # test_lead_73_air_conditioning_stays_in_learned_use.
     text = _flat("docs/how-it-learns.md")
     assert "air conditioning that HECS knows about are taken out" not in text
     assert "Air conditioning stays in" in text
@@ -207,8 +207,8 @@ def test_inventory_09_the_energy_guide_names_no_old_release() -> None:
 # ---- release-06
 def test_release_06_guides_give_the_real_age_limits() -> None:
     """The guides give the age at which HECS stops using each reading."""
-    code = (HECS / "readings.py").read_text(encoding="utf-8")
-    assert "temperature(hass, e, 3600) for e in entity_ids" in code
+    # The hour itself is proved in test_audit_testq3_a.py:
+    # test_lead_73_an_indoor_temperature_counts_for_one_hour.
     safety = _doc("docs/safety.md")
     assert "A reading does not change for 15 minutes" not in safety
     assert "An indoor temperature has not been reported for one hour" in safety
