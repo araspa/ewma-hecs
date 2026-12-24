@@ -9,12 +9,45 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.alerts import Alerts
 
-from .common import House, at
+from .common import House, at, part
 from .test_push import PHONE, Mobile, chosen, notes, settle
 
 PLUG = "sensor.test_washer"
 WATTS = {"unit_of_measurement": "W"}
 GONE = "notify.mobile_app_old_phone"
+
+# ------------------------------------------- lead-51: a plug that falls silent
+
+
+async def washing(house: House) -> None:
+    """A washer that has been drawing 800 W for two minutes."""
+    house.hass.states.async_set(PLUG, "1", WATTS)
+    await house.start(parts=[part("appliance", "wash", "Test washer", {"power": PLUG})])
+    for _ in range(4):
+        house.hass.states.async_set(PLUG, "800", WATTS, force_update=True)
+        await house.tick()
+    assert house.state("binary_sensor", "wash_running") == "on"
+
+
+@pytest.mark.parametrize(("lost", "minutes"), [("unavailable", 2), (None, 17)])
+async def test_lead_51_a_silent_plug_leaves_running_unknown(
+    house: House, lost: str | None, minutes: int
+) -> None:
+    """With no reading from the plug, whether the appliance runs is not known."""
+    await washing(house)
+    if lost:
+        house.hass.states.async_set(PLUG, lost)
+    await house.minutes(minutes)  # with None, the last report grows old
+    assert house.state("binary_sensor", "wash_running") == "unknown"
+
+
+async def test_lead_51_control_a_quiet_plug_still_says_off(house: House) -> None:
+    """A plug at rest may stay silent: the appliance is known not to run."""
+    await washing(house)
+    house.hass.states.async_set(PLUG, "1", WATTS)
+    await house.minutes(20)
+    assert house.state("binary_sensor", "wash_running") == "off"
+
 
 # ----------------------------------------- lead-56: a test alert nobody can get
 

@@ -145,6 +145,8 @@ class Running(HecsEntity, BinarySensorEntity):
         self.tracker = hub.appliances[part][2]
 
     @property
-    def is_on(self) -> bool:
-        """Running now."""
+    def is_on(self) -> bool | None:
+        """Running now. Unknown while the plug gives no reading."""
+        if self.tracker.last is None:
+            return None
         return self.tracker.running_since is not None
