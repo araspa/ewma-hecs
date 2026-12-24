@@ -851,7 +851,8 @@ def build_cars(hub: HecsCoordinator) -> Card:
     ]
     if hub.watch_only:
         guide = "Targets and limits help HECS plan."
-    elif modes:
+    elif any(car.controllable for car in hub.cars.values()):
+        # A mode entity that is turned off does not take the charger away.
         guide = CAR_WORDS
     else:
         guide = "HECS has no charger switches here. Targets and limits help it plan."
