@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Exercise HECS in Home Assistant with a simulated installation.
 
-python dev/smoke.py          everything, about an hour
+python dev/smoke.py          everything, about an hour and three quarters
 python dev/smoke.py battery  only the checks whose name contains "battery"
 
 It starts its own Home Assistant on port 8198 with the simulated house. Run it when
@@ -427,6 +427,17 @@ async def check_loads_follow_sun(s: Smoke) -> None:
     await s.until("the spare sun is used", running, 12)
     for name in ("pool_pump", "hot_water"):
         print(f"    {name} is {await s.state(f'switch.sim_{name}')}")
+    # Spare sun, not bought power: the car check's limit, after the same wait. HECS
+    # does not run the dishwasher, so what that takes is allowed on top.
+    await asyncio.sleep(150)
+    for _ in range(10):
+        grid = await s.number("sensor.sim_grid_power")
+        battery = await s.number("sensor.sim_battery_power")
+        limit = 600 + await s.number("sensor.sim_dishwasher_power")
+        assert grid < limit and battery > -limit, (
+            f"not on spare sun: grid {grid} W, battery {battery} W"
+        )
+        await asyncio.sleep(6)
     await s.act("switch.turn_off", entity_id="switch.sim_pool_pump")
     await asyncio.sleep(90)
     assert await s.state("switch.sim_pool_pump") == "off", "it fought a person"
@@ -438,6 +449,22 @@ async def check_loads_follow_sun(s: Smoke) -> None:
 
     await s.until("the air conditioner runs when asked", cooling, 2)
     await s.act("hecs.back_to_auto")
+
+    async def pumping() -> bool:
+        return await s.state("switch.sim_pool_pump") == "on"
+
+    # Back to automatic forgets the hand, so the pump returns after its 120 s.
+    await s.until("the pool pump is back on the spare sun", pumping, 5)
+    await s.api.login()
+    await s.sim(cloud=1, dark=True)
+
+    async def off() -> bool:
+        pool = await s.state("switch.sim_pool_pump")
+        return pool == await s.state("switch.sim_hot_water") == "off"
+
+    # A pump that has just started stays on for at least 15 minutes (min_on in
+    # dev/hecs_settings.json), longer than core/loads.py STOP_HOLD_S. Two to spare.
+    await s.until("the loads stop when the sun goes", off, 17)
 
 
 async def check_battery_free_power(s: Smoke) -> None:

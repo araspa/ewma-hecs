@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.hecs.core.loads import SOLAR, LoadController, LoadSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -162,3 +163,122 @@ async def test_sim_02_watch_only_gives_the_battery_level_back(
     # HECS doubts a jump of more than 15 points for 5 minutes, so each change of
     # level is followed by a restart, also when the check has failed.
     assert house.restarts == [96, 60]
+
+
+# --- sim-03 and sim-04: loads -----------------------------------------------
+
+# The loads of dev/hecs_settings.json: kW, minutes a day, at least on, at least off.
+POOL = LoadSpec("pool", "Pool pump", 1.1, 240, 15 * 60, 10 * 60)
+WATER = LoadSpec("water", "Hot water", 2.4, 150, 15 * 60, 10 * 60)
+
+
+def _sunny(smoke: ModuleType, clock: Clock, hecs: str, *, night: bool = False) -> Any:
+    """A house with 6.5 kW of sun and a HECS made of its own load rules.
+
+    `hecs` names what is wrong with it. The rest of the house takes 0.6 kW, and the
+    battery takes or gives up to 5 kW before the grid does.
+    """
+
+    class Sunny(smoke.Smoke):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            self.loads = {
+                "switch.sim_pool_pump": LoadController(POOL),
+                "switch.sim_hot_water": LoadController(WATER),
+            }
+            self.on = dict.fromkeys(self.loads, False)
+            self.dark = night
+            self.ac = "off"
+            self.api = SimpleNamespace(login=self.login)
+            self.logged_in = clock.now
+
+        async def login(self) -> None:
+            self.logged_in = clock.now
+
+        def meters(self) -> dict[str, float]:
+            load = 0.6 + sum(c.spec.kw for n, c in self.loads.items() if self.on[n])
+            sun = 0.0 if self.dark or night else 6.5
+            battery = min(max(sun - load, -5.0), 5.0)
+            return {
+                "sensor.sim_grid_power": (load + battery - sun) * 1000,
+                "sensor.sim_battery_power": battery * 1000,
+                "sensor.sim_dishwasher_power": 0.0,
+            }
+
+        def second(self) -> None:
+            if clock.now % 30:  # HECS looks every half minute
+                return
+            if hecs == "switches them on and never off":
+                if clock.now == 30:
+                    self.on = dict.fromkeys(self.on, True)
+                return
+            spare = (0.0 if self.dark else 6.5) - 0.6
+            for name, control in self.loads.items():
+                if hecs == "fights a person":
+                    control.hands_off = False
+                control.observe(clock.now, self.on[name])
+                command = control.decide(SOLAR, clock.now, self.on[name], spare)
+                kept = hecs == "never stops the pump" and control.spec is POOL
+                if command.on or (command.on is False and not kept):
+                    self.on[name] = command.on
+                if command.on or (self.on[name] and control.ours):
+                    spare -= control.spec.kw
+
+        async def state(self, name: str) -> str:
+            if clock.now - self.logged_in > 30 * 60:
+                raise RuntimeError("the login ran out")  # it lasts half an hour
+            if name == "why":
+                return ""
+            if name == "climate.sim_air_conditioner":
+                return self.ac
+            if name in self.on:
+                return "on" if self.on[name] else "off"
+            return str(self.meters()[name])
+
+        async def sim(self, **data: Any) -> None:
+            self.dark = data.get("dark", self.dark)
+
+        async def act(self, action: str, **data: Any) -> None:
+            if action == "switch.turn_off":
+                self.on[data["entity_id"]] = False
+            elif action == "hecs.run_load":
+                self.ac = "cool"
+            else:
+                assert action == "hecs.back_to_auto"
+                self.ac = "off"
+                for control in self.loads.values():
+                    control.hands_off = False
+
+    house = Sunny()
+    house.devices = dict.fromkeys(smoke.PARTS.values(), "device")
+    clock.every_second = house.second
+    return house
+
+
+@pytest.mark.parametrize(
+    ("night", "found"),
+    [(True, "not on spare sun"), (False, "the loads stop when the sun goes")],
+)
+async def test_sim_03_loads_that_ignore_the_sun_fail(
+    smoke: ModuleType, clock: Clock, night: bool, found: str
+) -> None:
+    """Loads must run on sun that is not bought, and stop when the sun goes."""
+    house = _sunny(smoke, clock, "switches them on and never off", night=night)
+    with pytest.raises(AssertionError, match=found):
+        await smoke.check_loads_follow_sun(house)
+
+
+async def test_sim_03_a_pump_that_never_stops_fails(
+    smoke: ModuleType, clock: Clock
+) -> None:
+    """One load left running in the dark is enough to fail."""
+    house = _sunny(smoke, clock, "never stops the pump")
+    with pytest.raises(AssertionError, match="the loads stop when the sun goes"):
+        await smoke.check_loads_follow_sun(house)
+
+
+async def test_sim_03_04_control_hecs_own_load_rules_pass(
+    smoke: ModuleType, clock: Clock
+) -> None:
+    """A HECS that follows its own minimum times and holds passes the check."""
+    house = _sunny(smoke, clock, "nothing")
+    await smoke.check_loads_follow_sun(house)

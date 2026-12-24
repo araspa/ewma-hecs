@@ -48,11 +48,13 @@ Actions** and watch what HECS does about it.
 | `meters` | `false` | Every meter goes dead, as when an inverter drops off the Wi-Fi. |
 
 `sim_house.seed_history` writes made-up history for the number of days you ask for.
+`sim_house.writes` answers with every write to the house's devices since Home Assistant
+started, with its time.
 
 ## Check a real start, stop and crash
 
 ```bash
-python dev/smoke.py            # everything, about an hour
+python dev/smoke.py            # everything, about an hour and three quarters
 python dev/smoke.py battery    # only the checks with "battery" in their name
 python dev/smoke.py loads car  # several at once
 ```
