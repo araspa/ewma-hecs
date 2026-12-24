@@ -127,3 +127,85 @@ def test_money_08_a_price_for_every_hour_does_not_hide_the_timed_ones() -> None:
     assert plan.import_rate(MONDAY) == 0.30
     assert plan.import_rate(MONDAY.replace(hour=16)) == 0.55
     assert plan.export_price(MONDAY) == 0.05
+
+
+# ------------------------------------------------------------- published plans
+
+
+def published(
+    selling: list[dict[str, Any]] | None = None, **prices: Any
+) -> dict[str, Any]:
+    """A made-up plan in the published shape, 0.20 before GST unless told otherwise."""
+    period = {
+        "startDate": "01-01",
+        "endDate": "12-31",
+        "dailySupplyCharge": "1.0",
+        "singleRate": {"rates": [{"unitPrice": "0.2"}]},
+        **prices,
+    }
+    contract: dict[str, Any] = {"timeZone": "LOCAL", "tariffPeriod": [period]}
+    if selling is not None:
+        contract["solarFeedInTariff"] = [
+            {"tariffUType": "timeVaryingTariffs", "timeVaryingTariffs": selling}
+        ]
+    return {"data": {"displayName": "Test plan", "electricityContract": contract}}
+
+
+def timed(price: str, *spans: tuple[str, str], key: str, kind: str = "") -> Any:
+    """One price and the times it is for, every day."""
+    times = [{"days": WEEK, "startTime": a, "endTime": b} for a, b in spans]
+    return {"type": kind, "rates": [{"unitPrice": price}], key: times}
+
+
+def parsed(plan: dict[str, Any]) -> Parsed:
+    return to_plan(plan, on=date(2026, 6, 15))
+
+
+def test_money_10_solar_earns_nothing_at_hours_without_a_selling_price() -> None:
+    """A selling price for the evening is not a price for the middle of the day."""
+    evening_only = [timed("0.10", ("16:00", "20:59"), key="timeVariations")]
+    found = parsed(published(evening_only))
+    plan = build_tariff(found.options)
+    assert plan.export_price(MONDAY.replace(hour=12)) == 0
+    assert plan.export_price(MONDAY.replace(hour=18)) == 0.10
+    assert found.notes == (
+        "This plan gives no selling price for some hours; HECS uses 0 then.",
+    )
+
+
+def test_money_10_two_selling_prices_with_a_gap_are_both_kept() -> None:
+    """Each published price stays at its own hours and the gap earns nothing."""
+    two = [
+        timed("0.10", ("16:00", "20:59"), key="timeVariations"),
+        timed("0.03", ("09:00", "15:59"), key="timeVariations"),
+    ]
+    plan = build_tariff(parsed(published(two)).options)
+    paid = [plan.export_price(MONDAY.replace(hour=h)) for h in (8, 9, 15, 16, 20, 21)]
+    assert paid == [0, 0.03, 0.03, 0.10, 0.10, 0]
+
+
+def test_money_10_selling_prices_for_the_whole_day_need_no_note() -> None:
+    """Control: two prices that fill the day between them leave nothing to assume."""
+    two = [
+        timed("0.10", ("16:00", "20:44"), key="timeVariations"),
+        timed("0.03", ("20:45", "15:59"), key="timeVariations"),
+    ]
+    found = parsed(published(two))
+    assert found.notes == ()
+    plan = build_tariff(found.options)
+    paid = [plan.export_price(MONDAY.replace(hour=h)) for h in (8, 16, 20, 21)]
+    assert paid == [0.03, 0.10, 0.10, 0.03]
+
+
+@pytest.mark.parametrize(("until", "gap"), [("06:59", False), ("05:59", True)])
+def test_money_10_hours_without_a_buying_price_are_named(until: str, gap: bool) -> None:
+    """HECS says so when it had to pick a price for hours the plan leaves out."""
+    prices = [
+        timed("0.40", ("07:00", "21:59"), key="timeOfUse", kind="PEAK"),
+        timed("0.10", ("22:00", until), key="timeOfUse", kind="OFF_PEAK"),
+    ]
+    found = parsed(published(rateBlockUType="timeOfUseRates", timeOfUseRates=prices))
+    note = (
+        "This plan gives no buying price for some hours; HECS uses 0.11 per kWh then."
+    )
+    assert found.notes == ((note,) if gap else ())

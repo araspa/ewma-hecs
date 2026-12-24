@@ -392,6 +392,11 @@ class _Reader:
             self.note(
                 "HECS could not read the times of a price in this plan and left it out."
             )
+        if base.pieces and not _whole_week(rates):
+            self.note(
+                "This plan gives no buying price for some hours; "
+                f"HECS uses {_shown(_buy(base.price))} per kWh then."
+            )
         return base.price, timed
 
     def selling(self) -> tuple[float, list[_Rate]]:
@@ -426,6 +431,11 @@ class _Reader:
             return all_day, timed
         if not timed:
             return 0.0, []
+        if any(r.pieces for r in timed) and not _whole_week(timed):
+            self.note(
+                "This plan gives no selling price for some hours; HECS uses 0 then."
+            )
+            return 0.0, timed
         widest = max(timed, key=lambda r: r.weekly)
         return widest.price, [r for r in timed if r is not widest]
 
@@ -585,6 +595,20 @@ def to_plan(detail: Mapping[str, Any], *, on: date) -> Parsed:
 
 
 # ---------------------------------------------------------------- helpers
+
+
+def _whole_week(rates: list[_Rate]) -> bool:
+    """Whether every hour of the week has a price, give or take a minute at the edges."""
+    return all(
+        any(
+            (minute - piece.start) % DAY < piece.span
+            for rate in rates
+            for piece in rate.pieces
+            if day in GROUPS[piece.days]
+        )
+        for day in GROUPS["all"]
+        for minute in range(2, DAY, 5)
+    )
 
 
 def _windows(rates: list[_Rate], direction: str) -> list[dict[str, Any]]:
