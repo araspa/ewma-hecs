@@ -194,7 +194,12 @@ async def async_get_config_entry_diagnostics(
         "action": data.action,
         "why": _without_warning(data.why),
         "plan": [
-            [s.start.strftime("%H:%M"), s.action, round(s.soc, 1), round(s.buy, 4)]
+            [
+                s.start.strftime("%H:%M"),
+                s.action,
+                None if hub._planned_blind else round(s.soc, 1),  # a guessed level
+                round(s.buy, 4),
+            ]
             for s in data.plan.slots
         ],
         "problems": list(data.problems),

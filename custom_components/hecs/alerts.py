@@ -229,6 +229,8 @@ class Alerts:
     # v2 X2: sun the selling limit will throw away today.
     def _sun_lost(self, now: datetime, data: Data) -> None:
         """Say once a day, early enough to move something into those hours."""
+        if self.hub._planned_blind:
+            return  # room in the battery is a guess, so the loss is too
         lost = Foresight.sun_lost(data.plan, now.timestamp())
         first = lost["first"]
         # The day it was last sent is saved with the messages, so a restart

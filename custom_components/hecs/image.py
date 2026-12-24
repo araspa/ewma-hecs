@@ -41,7 +41,8 @@ class PlanImage(HecsEntity, ImageEntity):
     def _draw(self) -> None:
         drawn = draw(
             self.hub.data.plan.slots,
-            has_battery=self.hub.has_battery,
+            # A guessed battery level is not drawn as a forecast of it.
+            has_battery=self.hub.has_battery and not self.hub._planned_blind,
             current_soc=self.hub.data.meters.soc,
             currency=self.hub.hass.config.currency,
         ).encode()

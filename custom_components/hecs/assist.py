@@ -125,7 +125,10 @@ def coming_up(hub: HecsCoordinator) -> dict[str, Any]:
                 "from": _clock(slot.start),
                 "planned_battery_action": DOING.get(slot.action, slot.action),
                 "price_to_buy": round(slot.buy, 4),
-                "battery_percent_at_slot_end": round(slot.soc),
+                # A plan made without a level started from a guess of it.
+                "battery_percent_at_slot_end": None
+                if hub._planned_blind
+                else round(slot.soc),
                 "slot_end": _clock(_end(slot.start, slot.hours)),
             }
         )
@@ -136,11 +139,12 @@ def coming_up(hub: HecsCoordinator) -> dict[str, Any]:
         "house_use_tomorrow_kwh": _round(hub.data.load_tomorrow),
     }
     if slots:
-        low = min(slots, key=lambda s: s.soc)
-        answer["battery_lowest"] = {
-            "percent": round(low.soc),
-            "at": _clock(_end(low.start, low.hours)),
-        }
+        if not hub._planned_blind:
+            low = min(slots, key=lambda s: s.soc)
+            answer["battery_lowest"] = {
+                "percent": round(low.soc),
+                "at": _clock(_end(low.start, low.hours)),
+            }
         answer["note"] = "This is a forecast, not a record of what the battery did."
         if (
             not hub.control

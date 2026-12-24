@@ -140,15 +140,18 @@ def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     }
 
 
-def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+def _plan(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    # A plan made without a battery level started from a guess: its levels and
+    # the money that follows from them are not known.
+    blind = hub._planned_blind
     return {
         "action": data.action,
         "planned_action": data.plan.action,
         "weather_risk": data.weather_risk,
-        "energy_cost": round(data.plan.energy_cost, 4),
-        "wear_cost": round(data.plan.wear_cost, 4),
-        "discharged_kwh": round(data.plan.discharged_kwh, 3),
-        "target_soc": data.plan.target_soc,
+        "energy_cost": None if blind else round(data.plan.energy_cost, 4),
+        "wear_cost": None if blind else round(data.plan.wear_cost, 4),
+        "discharged_kwh": None if blind else round(data.plan.discharged_kwh, 3),
+        "target_soc": None if blind else data.plan.target_soc,
         "peak_protection": (
             {
                 "target_soc": round(target.target_soc, 1),
@@ -180,7 +183,7 @@ def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
                     timespec="minutes"
                 ),
                 "action": s.action,
-                "battery": round(s.soc),
+                "battery": None if blind else round(s.soc),
                 "solar": round(s.pv / s.hours, 2),
                 "house": round(s.load / s.hours, 2),
                 "cars_and_loads": round(s.flex / s.hours, 2),
@@ -505,7 +508,9 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="plan_cost",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.plan.cost if d.plan.slots else None,
+        value=lambda h, d: (
+            d.plan.cost if d.plan.slots and not h._planned_blind else None
+        ),
     ),
     HecsSensor(
         key="price",
@@ -940,8 +945,10 @@ def _goal(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     }
 
 
-def _sun_lost(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+def _sun_lost(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     """Tomorrow's lost sun, and when today's starts and ends."""
+    if hub._planned_blind:  # room in the battery is a guess, so the loss is too
+        return {"tomorrow_kwh": None, "from": None, "until": None}
     lost = Foresight.sun_lost(data.plan, _now())
     return {
         "tomorrow_kwh": lost["tomorrow"],
@@ -998,7 +1005,9 @@ X2_SENSORS: tuple[HecsSensor, ...] = (
         key="stored_value",
         native_unit_of_measurement=PRICE,
         suggested_display_precision=3,
-        value=lambda _h, d: d.plan.stored_value if d.plan.slots else None,
+        value=lambda h, d: (
+            d.plan.stored_value if d.plan.slots and not h._planned_blind else None
+        ),
         when=_battery,
     ),
     HecsSensor(
@@ -1006,8 +1015,10 @@ X2_SENSORS: tuple[HecsSensor, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
-        value=lambda _h, d: (
-            Foresight.sun_lost(d.plan, _now())["today"] if d.plan.slots else None
+        value=lambda h, d: (
+            Foresight.sun_lost(d.plan, _now())["today"]
+            if d.plan.slots and not h._planned_blind
+            else None
         ),
         attrs=_sun_lost,
         when=_both,
