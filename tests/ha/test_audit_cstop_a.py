@@ -14,7 +14,8 @@ from homeassistant.util import dt as dt_util
 from custom_components.hecs import coordinator
 
 from .common import CHARGING, HOLDING, MODE, NORMAL, House, at
-from .test_audit_cctl_a import ALWAYS, step_aside
+from .insight_helpers import notes
+from .test_audit_cctl_a import ALWAYS, NOTE, step_aside
 from .test_audit_coord_life import (
     FIRST,
     OFF,
@@ -265,3 +266,19 @@ async def test_lead_40_a_charge_of_the_owner_after_a_hold_is_left_alone(
     await start_again(house)
     await house.minutes(5)
     assert house.sent() == []
+
+
+# --------------------------------------------------------------- control-01
+
+
+async def test_control_01_the_note_goes_when_the_stop_gave_the_battery_back(
+    house: House, sky: Any
+) -> None:
+    """Nobody is told to look at a battery that is back to normal."""
+    inverter, _ = await step_aside(house, sky, ALWAYS)
+    await house.minutes(10)
+    assert NOTE in notes(house.hass)
+    inverter.misses = 0
+    await stop(house)
+    assert house.mode == NORMAL
+    assert NOTE not in notes(house.hass)

@@ -787,6 +787,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             now = dt_util.utcnow().timestamp()
             self.battery.owned = going and self.guard.aside(now) is None
             self.battery.mode = SELF_USE
+            persistent_notification.async_dismiss(self.hass, HAND_BACK)
             return
         _LOGGER.warning("Could not hand the battery back: %s", problem)
         persistent_notification.async_create(
