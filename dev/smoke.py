@@ -544,6 +544,62 @@ async def _power_flow_answer(s: Smoke) -> None:
     demand = float(house["state"]) + power["grid_out"] + power["battery_in"]
     assert abs(supply - demand) < 0.01, (supply, demand)
 
+    # That balance holds by construction, as HECS works the house use out of these
+    # same figures. So hold each one against the simulated meters too: by day, and
+    # at night with the car started by hand, so power is bought and the battery used.
+    await _flows_match(s, ("solar",))
+    await s.sim(dark=True, car_on=True, car_amps=32, plugged=True, car_soc=50)
+    try:
+        await _flows_match(s, ("grid_in", "battery_out"))
+    finally:
+        await s.sim(dark=False, car_on=False, car_amps=16)
+
+
+def flow_mismatch(hecs: dict[str, float], meters: dict[str, float]) -> list[str]:
+    """HECS's power figures, in kW, that are not what the simulated meters say, in W."""
+    grid, battery = meters["grid"] / 1000, meters["battery"] / 1000
+    true = {
+        "solar": meters["solar"] / 1000,
+        "house": meters["house"] / 1000,
+        "grid_in": max(grid, 0.0),
+        "grid_out": max(-grid, 0.0),
+        "battery_in": max(battery, 0.0),  # the meter is positive while charging
+        "battery_out": max(-battery, 0.0),
+    }
+    return [
+        f"{name}: HECS {hecs[name]:.2f} kW, meter {kw:.2f} kW"
+        for name, kw in true.items()
+        if abs(hecs[name] - kw) > 0.15
+    ]
+
+
+async def _flows_match(s: Smoke, busy: tuple[str, ...]) -> None:
+    """Wait for HECS's figures to be the meters', with the `busy` flows running."""
+    wrong: list[str] = []
+
+    async def same() -> bool:
+        house = await s.api.call("GET", f"/api/states/{s.ids['house_power']}")
+        attrs = house["attributes"]
+        meters = {
+            name: await s.number(f"sensor.sim_{name}_power")
+            for name in ("solar", "house", "grid", "battery")
+        }
+        if not attrs.get("flow_power_valid"):
+            wrong[:] = ["HECS has no power figures"]
+            return False
+        found = {**attrs["flow_power_kw"], "house": float(house["state"])}
+        wrong[:] = flow_mismatch(found, meters)
+        # A flow that is not running says nothing about which way round it is read.
+        wrong.extend(f"{name} is not running" for name in busy if found[name] <= 0.5)
+        return not wrong
+
+    # HECS looks every half minute and the house's own use steps every five
+    # minutes (dev/custom_components/sim_house/model.py), so 3 minutes is ample.
+    try:
+        await s.until("the power figures match the meters", same, 3)
+    except AssertionError as err:
+        raise AssertionError(f"{err}; {'; '.join(wrong)}") from err
+
 
 async def check_answers(s: Smoke) -> None:
     """Everything that answers a question."""

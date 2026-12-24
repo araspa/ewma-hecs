@@ -11,6 +11,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 
 from custom_components.hecs.core.loads import SOLAR, LoadController, LoadSpec
 
@@ -293,3 +294,168 @@ async def test_sim_03_04_control_hecs_own_load_rules_pass(
     """A HECS that follows its own minimum times and holds passes the check."""
     house = _sunny(smoke, clock, "nothing")
     await smoke.check_loads_follow_sun(house)
+
+
+# --- gapdev-08: the power flow figures -------------------------------------
+
+
+def _card_house(smoke: ModuleType, clock: Clock, hecs: str) -> Any:
+    """Simulated meters, and a HECS that reads them, rightly or not."""
+    flows = [
+        "solar_house",
+        "solar_battery",
+        "solar_grid",
+        "battery_house",
+        "battery_grid",
+        "grid_house",
+        "grid_battery",
+    ]
+    ids = {f"flow_{name}": f"sensor.hecs_flow_{name}" for name in flows}
+    ids["house_power"] = "sensor.hecs_house_power"
+    devices = []
+    for key, kind, meter, status, extra in (
+        (
+            smoke.PARTS["car"],
+            "car",
+            "car",
+            "car_status",
+            {
+                "soc": "sensor.sim_car_level",
+                "plugged": "binary_sensor.sim_car_plugged",
+            },
+        ),
+        (smoke.PARTS["pool"], "pool", "pool", "load_status", {}),
+        (smoke.PARTS["water"], "water", "hot_water", "load_status", {}),
+        (
+            smoke.PARTS["ac"],
+            "hvac",
+            "ac",
+            "load_status",
+            {
+                "climate": "climate.sim_air_conditioner",
+                "temperature": "sensor.sim_indoor",
+            },
+        ),
+        ("demo04", "appliance", "dishwasher", "running", {}),
+    ):
+        ids[f"{key}_{status}"] = f"sensor.hecs_{key}_{status}"
+        devices.append(
+            {
+                "key": key,
+                "kind": kind,
+                "name": key,
+                "power": f"sensor.sim_{meter}_power",
+                "status": ids[f"{key}_{status}"],
+                **extra,
+            }
+        )
+    card = {
+        "type": "custom:hecs-power-flow",
+        "solar": True,
+        "battery": True,
+        "entities": {
+            **{k: v for k, v in ids.items() if k.startswith("flow_")},
+            "house_power": ids["house_power"],
+            "level": "sensor.sim_battery_level",
+        },
+        "devices": devices,
+    }
+
+    class Cards(smoke.Smoke):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            self.ids = ids
+            self.dark = self.car_on = False
+            self.api = SimpleNamespace(call=self.house_state)
+            self.sample = self.read()
+
+        def meters(self) -> dict[str, float]:
+            """The simulated meters, in W."""
+            load = 600.0 + (7360.0 if self.car_on else 0.0)
+            sun = 0.0 if self.dark else 6500.0
+            battery = min(max(sun - load, -5000.0), 5000.0)
+            return {
+                "sensor.sim_solar_power": sun,
+                "sensor.sim_house_power": load,
+                "sensor.sim_battery_power": battery,
+                "sensor.sim_grid_power": load + battery - sun,
+            }
+
+        def read(self) -> tuple[dict[str, float], float]:
+            """What HECS makes of them, in kW, and the house use it works out."""
+            meters = {k: v / 1000 for k, v in self.meters().items()}
+            grid = meters["sensor.sim_grid_power"]
+            battery = meters["sensor.sim_battery_power"]
+            if hecs == "grid sign flipped":
+                grid = -grid
+            if hecs == "battery sign flipped":
+                battery = -battery
+            power = {
+                "solar": meters["sensor.sim_solar_power"],
+                "grid_in": max(grid, 0.0),
+                "grid_out": max(-grid, 0.0),
+                "battery_in": max(battery, 0.0),
+                "battery_out": max(-battery, 0.0),
+            }
+            if hecs == "bought power lost":
+                power["grid_in"] = 0.0
+            if hecs == "solar counted twice":
+                power["solar"] *= 2
+            supply = power["solar"] + power["grid_in"] + power["battery_out"]
+            return power, supply - power["grid_out"] - power["battery_in"]
+
+        def second(self) -> None:
+            if not clock.now % 30:
+                self.sample = self.read()
+
+        async def house_state(self, method: str, path: str) -> dict[str, Any]:
+            assert (method, path) == ("GET", "/api/states/sensor.hecs_house_power")
+            power, house = self.sample
+            attrs = {
+                "flow_power_valid": house >= 0,
+                "flow_power_kw": power if house >= 0 else {},
+                "flow_sample_time": "2030-01-02T03:04:05",
+            }
+            return {"state": str(house), "attributes": attrs}
+
+        async def state(self, name: str) -> str:
+            return "" if name == "why" else str(self.meters()[name])
+
+        async def sim(self, **data: Any) -> None:
+            self.dark = data.get("dark", self.dark)
+            self.car_on = data.get("car_on", self.car_on)
+
+        async def ask(self, action: str, **data: Any) -> Any:
+            assert action == "get_power_flow_card"
+            return {"yaml": yaml.safe_dump(card)}
+
+    house = Cards()
+    clock.every_second = house.second
+    return house
+
+
+@pytest.mark.parametrize(
+    "hecs",
+    [
+        "grid sign flipped",
+        "battery sign flipped",
+        "bought power lost",
+        "solar counted twice",
+    ],
+)
+async def test_gapdev_08_power_figures_that_differ_from_the_meters_fail(
+    smoke: ModuleType, clock: Clock, hecs: str
+) -> None:
+    """HECS's power figures are held against the meters, not only against itself."""
+    house = _card_house(smoke, clock, hecs)
+    with pytest.raises(AssertionError):
+        await smoke._power_flow_answer(house)
+
+
+async def test_gapdev_08_control_figures_that_match_the_meters_pass(
+    smoke: ModuleType, clock: Clock
+) -> None:
+    """A HECS that reads the meters rightly passes, and the sim is put back."""
+    house = _card_house(smoke, clock, "nothing")
+    await smoke._power_flow_answer(house)
+    assert house.dark is False
+    assert house.car_on is False
