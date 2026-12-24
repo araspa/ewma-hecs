@@ -130,6 +130,17 @@ def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
     return hub.tariff.name
 
 
+def _own_plan_note(hub: HecsCoordinator, data: Data) -> str | None:
+    """Why the house's own plan has no cost, when a demand charge is the reason."""
+    name = hub.tariff.name
+    if [c for n, c in data.plans if n == name] != [None]:
+        return None
+    foresight = hub.foresight
+    if not (foresight.demand_problem or (foresight.demand and not hub.tariff.live)):
+        return None  # with live prices, a missing price can be the reason too
+    return "The demand charge of your own plan is not known for all of these days"
+
+
 def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     attrs = hub.guard.test_attrs()
     return {
@@ -654,6 +665,7 @@ SENSORS: tuple[HecsSensor, ...] = (
             "last_30_days": {
                 n: "not comparable" if c is None else round(c, 2) for n, c in d.plans
             },
+            "own_plan_note": _own_plan_note(h, d),
             "battery_retimed_best_case": {
                 n: round(c, 2) for n, c in d.plans_retimed.items() if c is not None
             },

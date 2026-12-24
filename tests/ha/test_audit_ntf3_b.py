@@ -223,6 +223,35 @@ async def test_cardshome_06_a_saving_matches_the_costs_shown_beside_it(
     assert house.state("sensor", "replay_saving") == saving
 
 
+# ------------------------------- money-02: why the own plan cannot be compared
+
+DEMAND = {**FLAT, "demand_rate": 0.35, "demand_start": "16:00", "demand_end": "21:00"}
+OFFER = part("plan", "offer", "Offer", {**FLAT, "plan_name": "Offer"})
+
+
+@pytest.mark.parametrize(
+    ("plan", "own", "reason"),
+    [
+        (
+            DEMAND,
+            None,
+            "The demand charge of your own plan is not known for all of these days",
+        ),
+        pytest.param(DEMAND, 160.0, None, id="control-priced"),
+        pytest.param(FLAT, None, None, id="control-no-demand-charge"),
+    ],
+)
+async def test_money_02_the_comparison_says_why_the_own_plan_is_left_out(
+    house: House, plan: dict, own: float | None, reason: str | None
+) -> None:
+    """When a demand charge is why the own plan has no cost, the sensor says so."""
+    await house.start({"plan": plan}, [OFFER])
+    house.hub.data.plans = [("Offer", 150.0), ("Test plan", own)]
+    await shown(house)
+    attrs = house.attributes("sensor", "cheapest_plan")
+    assert attrs.get("own_plan_note") == reason
+
+
 # ---------------------------------- cardsplan-03: the plan cost holds wear
 
 
