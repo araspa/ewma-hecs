@@ -100,7 +100,7 @@ A small battery backup for the Home Assistant computer and the router is a good 
 
 ## Turning it on for the first time
 
-1. Leave it in learning mode for a few days. Read the **What is happening and why** sentence now
+1. Leave it in learning mode for a few days. Read the **Plan and reason** sentence now
    and then. Does it make sense? The **Mode** sensor says *Ready for control* after 7 learned days
    and 3 days of watching, with nothing wrong. That is advice. You decide.
 2. Check that the battery meter goes the right way: charging must show as charging.

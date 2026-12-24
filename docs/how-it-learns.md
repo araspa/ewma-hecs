@@ -92,7 +92,7 @@ the day someone works from home. So HECS keeps a pattern for each day of the wee
 A pattern seen once means little. Until a day has been seen a few times, HECS mixes it with the
 pattern for all work days or all weekends. After one Saturday, Saturday has a fifth of the say.
 After four, half. After a few months it is nearly all Saturday. A public holiday on a weekday
-counts as a Sunday. The **Trust in the forecasts** sensor shows `days_by_weekday`, Monday first.
+counts as a Sunday. The **Forecast confidence score** sensor shows `days_by_weekday`, Monday first.
 
 ### Today so far
 
@@ -103,12 +103,12 @@ real homes found that as likely to hurt as to help, so HECS does not just switch
 Every evening it tries the idea on the day that just ended: would scaling the afternoon by the
 morning have been closer? Only once that has won on your house, over at least a week, does HECS
 use it. Even then it halves the difference, keeps it within reason and lets it fade over the
-evening. The **Trust in the forecasts** sensor shows `today_so_far_on` and `today_so_far_ratio`.
+evening. The **Forecast confidence score** sensor shows `today_so_far_on` and `today_so_far_ratio`.
 
 ### Is it better than a simple guess?
 
 A forecast should beat "the same as last Monday", or it is not earning its keep. HECS scores
-both every day. `load_vs_simple_guess` on the **Trust in the forecasts** sensor says how much of
+both every day. `load_vs_simple_guess` on the **Forecast confidence score** sensor says how much of
 the simple guess's error HECS removes: 0.3 means 30 % better. Below zero means the simple guess is
 winning, and that is worth an issue.
 
@@ -125,7 +125,7 @@ direction separately.
 
 The label says 10 kWh. The truth is often less, and falls with age. HECS counts the energy that
 comes out while the level falls by at least a fifth. After seven deep, steady discharges that
-agree, it trusts its own number and uses it. Until then it uses the label. The **Battery size used** sensor
+agree, it trusts its own number and uses it. Until then it uses the label. The **Battery size estimate** sensor
 says which.
 
 ### How charging slows near full
@@ -260,8 +260,8 @@ tonight gets corrected many times before tonight comes.
 
 | Sensor | What it tells you |
 | --- | --- |
-| **Trust in the forecasts** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. |
-| **Saved today**, **Saved this month** | What the same house would have paid without solar and battery, minus what you paid |
+| **Forecast confidence score** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. |
+| **Estimated solar and battery saving today**, **Estimated solar and battery saving this month** | What the same house would have paid without solar and battery, minus what you paid |
 | **Missed this month** | What you paid above the cheapest price of each day. It counts all power you bought, also use that cannot move, so few homes reach zero on a plan with changing prices. On a plan with one price it is always zero. |
 | **Solar forecast error**, **House forecast error** | How far off a normal day is |
 

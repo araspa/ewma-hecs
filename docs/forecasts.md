@@ -70,7 +70,7 @@ If your grid connection has a selling limit, a sunny day can make more than the 
 battery and the grid can take. The rest is lost. The plan knows this, so it keeps room in the
 battery for that sun and counts it as free.
 
-**Sun lost to the selling limit today** shows the kWh the plan expects to lose today. Its
+**Forecast solar curtailment remaining today** shows the kWh the plan expects to lose today. Its
 attributes give tomorrow's figure and the hours when it happens. It needs solar and a battery.
 
 ## If there is no forecast

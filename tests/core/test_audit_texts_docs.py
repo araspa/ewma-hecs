@@ -134,3 +134,26 @@ def test_setup_11_removal_names_the_dashboard_that_stays() -> None:
     """The removal steps tell the owner to delete the HECS tab or dashboard."""
     steps = " ".join(_doc("docs/install.md").split("## Remove")[1].split())
     assert "delete the **HECS** tab" in steps
+
+
+# ---- inventory-03
+def test_inventory_03_guides_use_the_sensor_names_on_screen() -> None:
+    """No guide calls a sensor by a name that is no longer on the screen."""
+    old = (
+        "What is happening and why",
+        "Trust in the forecasts",
+        "Saved today",
+        "Saved this month",
+        "Battery size used",
+        "Cheapest plan**",
+        "Sun lost to the selling limit today",
+        "in the battery** reading",
+    )
+    guides = [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]
+    found = [
+        f"{guide.name}: {name}"
+        for guide in guides
+        for name in old
+        if name in " ".join(guide.read_text(encoding="utf-8").split())
+    ]
+    assert found == []

@@ -8,13 +8,13 @@ its `problems` attribute has one line for each problem.
 | Look at | What it means |
 | --- | --- |
 | **Mode** says *Learning* or *Ready for control* | HECS is in learning mode. It watches, learns and advises. Turn on **Control** when you are ready. |
-| **What is happening and why** ends with *(advice only: learning mode, control is off)* | Turn on **Control** |
+| **Plan and reason** ends with *(advice only: learning mode, control is off)* | Turn on **Control** |
 | It ends with *(advice only: no inverter control)* | You chose **Just watch** for the battery. Pick a way to control it under **Configure**. Cars and loads still run. |
 | A car or load says *Learning: control is off* | Turn on **Control** |
 | A car says *Watching: no charger control* | The car has nothing HECS can switch. Add a switch, a number or actions to it. |
 | A car or load status starts with *Watching only*, or the reason ends with *(advice only: watching only)* | **Watch only** is on, so HECS never controls anything. Turn it off under *Your house* if HECS should run the house. |
 | A load says *Spare sun can run it for free now* or *Power is cheap now*, and nothing happens | That load only has an energy meter. HECS tells you. You switch it on. See [loads](loads.md#only-an-energy-meter). |
-| **What is happening and why** says *waiting a moment after the start* | HECS waits for your meters after a restart. Give it a few minutes. |
+| **Plan and reason** says *waiting a moment after the start* | HECS waits for your meters after a restart. Give it a few minutes. |
 | **Battery command** is *self-use* all day | This is often right. With one price all day, or a lot of sun, there is nothing better to do. |
 | It never charges from the grid | Is **Charge from the grid** on? Is the gap between your prices bigger than the battery's losses? [Power plans](power-plans.md) explains this. |
 | It never sells | **Sell from the battery** is off until you turn it on. It is missing when HECS cannot make your inverter sell. |
@@ -214,7 +214,7 @@ applies, so that odd days do not teach it the wrong thing.
 fees, tiers, demand charges. Check that your prices include tax. Compare a whole month, not one
 day.
 
-**Saved today is negative.** On a day when HECS buys power for tomorrow, the cost is today and the
+**Estimated solar and battery saving today is negative.** On a day when HECS buys power for tomorrow, the cost is today and the
 saving is tomorrow. Look at the month.
 
 **Battery size is smaller than the label.** That is normal. HECS measures what you can really use.
@@ -224,7 +224,7 @@ while power is at its cheapest does not count, because then the plan buys cheap 
 
 ## It does strange things
 
-**It buys at night although tomorrow is sunny.** It checked that too. Look at **What is happening and why**. Usually
+**It buys at night although tomorrow is sunny.** It checked that too. Look at **Plan and reason**. Usually
 tomorrow's sun comes after the expensive morning.
 
 **It holds the battery while power is cheap.** It saves the battery for a more expensive hour.

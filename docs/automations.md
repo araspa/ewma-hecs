@@ -452,7 +452,7 @@ did before.
 
 ## Good to know
 
-- The **What is happening and why** sensor has the whole plan in its attributes: `plan` is a list
+- The **Plan and reason** sensor has the whole plan in its attributes: `plan` is a list
   with the time, the action, the battery level, solar, house, cars and loads, grid and price for
   each half hour. Use it for your own cards.
 - Do not write an automation that moves the battery while **Control** is on. Ask HECS with

@@ -66,7 +66,7 @@ It works on the first day with reasonable guesses. Give it one to three weeks to
 your habits, and a year to see every season.
 
 **How much will I save?**
-That depends on your prices, battery and sun, and nobody can promise a number. **Saved today**
+That depends on your prices, battery and sun, and nobody can promise a number. **Estimated solar and battery saving today**
 compares with the same house without solar or a battery. **Missed this month** shows what you paid above
 the cheapest price of each day. Part of that is use that cannot move, so it is not money you could
 have saved in full.
