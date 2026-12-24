@@ -1804,6 +1804,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     grid_out,
                     slot.buy,
                     slot.sell,
+                    max(net - grid_out, 0.0),
                 )
             )
         return plan
