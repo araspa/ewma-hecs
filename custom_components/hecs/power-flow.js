@@ -599,6 +599,10 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
             {
               cooling: "Cooling",
               heating: "Heating",
+              preheating: "Preheating",
+              defrosting: "Defrosting",
+              drying: "Drying",
+              auto: "Auto",
               heat_cool: "Auto",
               heat: "Heat mode",
               cool: "Cool mode",

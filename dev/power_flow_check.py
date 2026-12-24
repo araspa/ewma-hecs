@@ -735,6 +735,57 @@ async def opened_reading(page: Page) -> None:
     print("Opened readings passed")
 
 
+async def climate_words(page: Page) -> None:
+    """Every mode and activity Home Assistant defines is named without a meter."""
+    # The words are typed from Home Assistant's own lists. An activity comes first.
+    for mode, action, seen in (
+        ("off", None, "Off"),
+        ("heat", None, "Heat mode"),
+        ("cool", None, "Cool mode"),
+        ("heat_cool", None, "Auto"),
+        ("dry", None, "Dry"),
+        ("fan_only", None, "Fan"),
+        ("cool", "cooling", "Cooling"),
+        ("heat", "heating", "Heating"),
+        ("cool", "fan", "Fan"),
+        ("auto", "idle", "Idle"),
+        ("heat", "off", "Off"),
+        ("unknown", None, "Unavailable"),
+        ("own word", None, "Climate"),
+        ("auto", None, "Auto"),
+        ("dry", "drying", "Drying"),
+        ("heat", "preheating", "Preheating"),
+        ("heat", "defrosting", "Defrosting"),
+    ):
+        sample = fixture("hvac")
+        device = sample["config"]["devices"][0]
+        del device["power"]
+        device["climate"] = "climate.example"
+        sample["hass"]["states"]["climate.example"] = {
+            "state": mode,
+            "attributes": {"hvac_action": action} if action else {},
+        }
+        card = await mount(page, sample)
+        lines = (await node(card, "hvac").inner_text()).split("\n")
+        require(
+            lines == ["Cooling", "23°C", seen], f"Climate {mode}, {action}: {lines}"
+        )
+        if seen in ("Preheating", "Defrosting"):
+            await page.set_viewport_size({"width": WIDTHS[0], "height": 1400})
+            await check_layout(
+                card,
+                WIDTHS[0],
+                {
+                    "home": "Home",
+                    "grid": "Grid",
+                    "solar": "Solar",
+                    "battery": "Battery",
+                    "hvac": seen,
+                },
+            )
+    print("Climate words passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -928,6 +979,7 @@ async def main() -> None:
             await below_zero(page)
             await no_unit(page)
             await opened_reading(page)
+            await climate_words(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})
