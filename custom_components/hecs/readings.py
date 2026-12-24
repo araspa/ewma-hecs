@@ -29,6 +29,7 @@ NOT_PLUGGED = {
     "available",
     "away",
     "disconnected",
+    "ev_disconnected",
     "ev_not_connected",
     "no_vehicle",
     "not_connected",
@@ -41,7 +42,6 @@ NOT_PLUGGED = {
     "a2",
     "nocar",
     "no_car",
-    "no car",
 }
 CHARGING = {"charging", "c", "c1", "c2", "evcharging", "ev_charging", "charge"}
 GONE = {STATE_UNAVAILABLE, STATE_UNKNOWN, "", "none"}
@@ -171,6 +171,11 @@ def on(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     return raw.lower() not in (STATE_OFF, "false", "0", "not_home", "idle", "closed")
 
 
+def _word(raw: str) -> str:
+    """A status text in one spelling: EV Charging and ev-charging are ev_charging."""
+    return raw.strip().lower().replace("-", "_").replace(" ", "_")
+
+
 def plugged(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     """Whether the car is plugged in, from a binary sensor or a status text."""
     raw = text(hass, entity_id)
@@ -178,7 +183,7 @@ def plugged(hass: HomeAssistant, entity_id: str | None) -> bool | None:
         return None
     if raw.lower() in (STATE_ON, STATE_OFF):
         return raw.lower() == STATE_ON
-    return raw.strip().lower().replace("-", "_") not in NOT_PLUGGED
+    return _word(raw) not in NOT_PLUGGED
 
 
 def is_charging(hass: HomeAssistant, entity_id: str | None) -> bool | None:
@@ -186,7 +191,7 @@ def is_charging(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     raw = text(hass, entity_id)
     if raw is None or raw.lower() in (STATE_ON, STATE_OFF):
         return None
-    return raw.strip().lower() in CHARGING
+    return _word(raw) in CHARGING
 
 
 def age(
