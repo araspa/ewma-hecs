@@ -216,3 +216,13 @@ def test_release_06_guides_give_the_real_age_limits() -> None:
     assert "has not changed for six hours, so HECS does not act" not in trouble
     assert "an indoor temperature that has not been reported for one hour" in trouble
     assert "or has not changed for 15 minutes" not in trouble
+
+
+# ---- lead-15
+def test_lead_15_victoria_owners_are_told_which_hours_to_change() -> None:
+    """The free midday guide tells Victorian owners what differs from the template."""
+    part = _doc("docs/power-plans.md").split("free midday power\n")[1]
+    part = " ".join(part.split("\n## ")[0].split())
+    assert "change the hours for South Australia" in part
+    assert "14:00 to 16:00" in part
+    assert "start the peak at 16:00" in part

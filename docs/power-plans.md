@@ -100,6 +100,8 @@ ask for it. Victoria has its own version, the **Midday Power Saver**, from 1 Oct
 A controlled load tariff (a separately metered hot water system) is not free in those hours.
 
 Use the **Free midday power** template and change the hours for South Australia.
+In Victoria, also add a period from 14:00 to 16:00 with its own price, and start the peak at 16:00,
+not 15:00.
 
 **The free power has a daily limit of 24 kWh. HECS does not know about limits.** It plans as if
 everything in those hours is free. A big battery and a car together can go past the limit. If
