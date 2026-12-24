@@ -442,9 +442,12 @@ class Car:
         """Measure the car's battery and check its power against the house meters."""
         state = self.state
         # The car's own reading, not a carried one, or it would learn from itself.
-        self.pack.update(
-            ts, self.raw_soc, state.home_kw, bool(state.home_kw and state.charging)
-        )
+        # Nor power worked out from the current setting: a car that takes less than
+        # the setting would seem to have a far bigger battery.
+        if self.data.get(CONF_POWER):
+            self.pack.update(
+                ts, self.raw_soc, state.home_kw, bool(state.home_kw and state.charging)
+            )
         # A missing or remote vehicle has no confirmed idle reading. Estimated
         # power from a requested current cannot independently check the meter.
         valid = (
@@ -567,7 +570,8 @@ class Car:
         """Retain ownership only for an uninterrupted, unchanged home charge."""
         if not isinstance(data, dict):
             return
-        self.pack.load(data.get("pack"))
+        if self.data.get(CONF_POWER):  # else it was learnt from estimates
+            self.pack.load(data.get("pack"))
         self.match.load(data.get("match"))
         self.carry.load(data.get("carry"))
         self.depart.load(data.get("depart"))

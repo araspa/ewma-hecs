@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A car over a full restart, and a ready-by time for each day."""
+"""A car over a full restart, a ready-by time per day, and a measured battery size."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.coordinator import HecsCoordinator
+from custom_components.hecs.core.ev import PackLearner
 from custom_components.hecs.devices import Car
 
 from .common import TOU, House, at
@@ -257,3 +259,65 @@ async def test_ev_05_the_next_ready_time_goes_day_by_day(
     )
     assert moment == at(ready)
     assert car.ready_by_used(at(here)) == ready[-5:]
+
+
+# ------------------------------------------------------------------------- ev-09
+
+
+async def charges(house: House, data: dict[str, Any]) -> Car:
+    """Three charges of a real 60 kWh car that takes 16 A from a 32 A charger.
+
+    16 A at 230 V is 3.68 kW. A tenth is lost, so five minutes put 0.276 kWh in,
+    and that is 0.46 points of 60 kWh. 66 of those lift the level by 30.36 points.
+    """
+    car, put = Car(house.hass, "car", data), house.hass.states.async_set
+    put(AMPS, "32")
+
+    def look(level: float, on: bool) -> None:
+        put(PLACE, "home")
+        put(PLUG, "on")
+        put(SWITCH, "on" if on else "off")
+        put(POWER, "3680" if on else "0", {"unit_of_measurement": "W"})
+        put(LEVEL, f"{level:.2f}", {"unit_of_measurement": "%"})
+        ts = dt_util.utcnow().timestamp()
+        car.read(ts)
+        assert car.state.charging is on
+        car.learn(ts, None)
+        house.freezer.tick(300)
+
+    for _ in range(3):
+        look(50, on=False)
+        for step in range(67):
+            look(50 + 0.46 * step, on=True)
+        look(80.36, on=False)
+    return car
+
+
+async def test_ev_09_only_a_power_sensor_measures_the_car_battery(house: House) -> None:
+    """Without a power sensor the size the owner typed stays in use."""
+    guessed = {k: v for k, v in CAR.items() if k != "power"}
+    car = await charges(house, guessed)
+    assert car.pack_kwh == 60  # as typed; the 32 A setting would make it 120
+    assert car.pack.estimate(60) == (60, False)
+
+
+async def test_ev_09_a_power_sensor_still_measures_it(house: House) -> None:
+    """With a power sensor the size is measured: 60 kWh, whatever was typed."""
+    car = await charges(house, {**CAR, "car_kwh": 75})
+    assert car.pack_kwh == pytest.approx(60, rel=0.01)
+
+
+async def test_ev_09_a_size_learnt_from_estimates_is_dropped(
+    hass: HomeAssistant,
+) -> None:
+    """A size saved for a car without a power sensor never came from a meter."""
+    learner = PackLearner()
+    for _ in range(3):
+        learner.size.update(120.0)
+    assert learner.estimate(60) == (120, True)
+    guessed = {k: v for k, v in CAR.items() if k != "power"}
+    without, metered = Car(hass, "a", guessed), Car(hass, "b", CAR)
+    for car in (without, metered):
+        car.restore({"pack": learner.dump()})
+    assert without.pack_kwh == 60
+    assert metered.pack_kwh == 120
