@@ -2,12 +2,18 @@
 
 HECS makes its own forecast and battery plan locally. You can ask another model for tomorrow's solar production and household demand, then compare both forecasts with your meters. No AI service is required.
 
+## Is it worth connecting?
+
+**Skip and use local forecasts** is selected on a new installation. Forecasts, charging rules and local planning all work without a provider. A second forecast can help when weather or a change in routine makes recent days a poor guide. It can also repeat the local estimate or make it worse. A paid request can cost more than a small improvement is worth.
+
+There is no reliable percentage for a new installation. HECS reports the change it measures for your own solar and base demand forecasts separately. To try it without changing a schedule, choose **Compare only** by leaving forecast adjustments off.
+
 ## Choose a task
 
 Open **Settings → Devices & services → EWMA + HECS → Configure → AI second opinion**. New installations offer this step after phone alerts. Existing installations without a provider get one invitation in Home Assistant. Dismiss it to stay local.
 
-1. Select **Continue without AI** to skip, or choose an existing Home Assistant [AI Task](https://www.home-assistant.io/integrations/ai_task/). The list shows available data tasks. A conversation agent or an image generator alone won't work.
-2. To add a task, set up its integration in Home Assistant. Then choose **Check again for AI tasks**. Keep credentials with the provider integration. HECS has no API key field.
+1. Select **Skip and use local forecasts** to skip, or choose an existing Home Assistant [AI Task](https://www.home-assistant.io/integrations/ai_task/). The list shows available data tasks. A conversation agent or an image generator alone won't work.
+2. If you need a task, choose **Set up Ollama**, **Set up OpenAI**, **Set up Anthropic** or **Set up Google Gemini**. The guide explains what you need. Open its Home Assistant link in another tab. Go to **Settings → Devices & services → Add integration** and follow the provider prompts. Use the local server address or the provider key there. HECS has no API key field. Enable a task that can generate data, then choose **Return and check for AI tasks** in HECS and select it. You can skip from the guide.
 3. Optional **Test the selected task before setup** sends one fictional forecast to the chosen provider. A successful response confirms the provider returned the expected fields. It tells you nothing about its accuracy.
 4. Read **AI permissions and limits**. Explicitly allow recurring requests to start a comparison. Leave forecast adjustments, reviews and calendar access off for a forecast-only comparison.
 5. To stop further scheduled requests, return to **AI second opinion** and choose **Turn off AI**. Requests already sent may have incurred charges.
@@ -34,6 +40,12 @@ Open **Energy → Control → Learning and accuracy** after choosing a task.
 *Simulated example. The four bars show mean absolute errors over paired days, in kWh. Shorter is better. Select a bar for the sensor and open **Cost model and requests** for the allowance and assumptions.*
 
 At or after 20:30 local time, HECS freezes its own estimates before asking for tomorrow. The next day has to finish before either forecast can be scored. The sensor reports paired days and comparable cost days for the last 30 completed days. These counts can differ. Missing hours, uncertain prices or a missing battery plan can leave the cost comparison blank.
+
+### What the percentages mean
+
+HECS compares average absolute errors on the same complete days. It subtracts the AI error from the local error, then divides by the local error and multiplies by 100. A positive result means lower AI error. The display says which way it changed.
+
+For example, a local error of 5 kWh and an AI error of 4 kWh gives **20% lower forecast error**. A rise from 5 to 6 kWh gives **20% higher error**. Both are illustrative. Neither tells you how much money you saved. With no paired days or a zero local error, a percentage is unavailable. You can still compare the absolute errors. Read the day count before relying on a short run.
 
 **Forecast accuracy** uses your metered solar and base demand, excluding separately tracked EVs and flexible loads. The learning score gives recent days more weight. A forecast can win on total error yet lose on solar or demand. HECS checks those two components separately. When at least three earlier matching weekdays are available, a change of at least 25% and 2 kWh in base demand is flagged for review. Check meters and changes in routine before changing a target.
 

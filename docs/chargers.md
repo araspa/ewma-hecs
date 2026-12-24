@@ -173,7 +173,7 @@ HECS compares a steady charge with the house reading before it started.
 After six qualifying starts, the car status shows `house_meters_see` in percent.
 Below 50% or above 180% gives a **Health** message. A delay, another load or a
 meter boundary can affect the result. The comparison cannot calibrate a meter.
-Version 2.1.9 archives the old diagnostic score and starts a fresh count.
+Version 2.1.10 archives the old diagnostic score and starts a fresh count.
 See [troubleshooting](troubleshooting.md).
 
 ### Manners

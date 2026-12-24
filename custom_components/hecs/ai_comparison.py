@@ -301,6 +301,16 @@ class Comparison:
         def mean(k: str) -> float | None:
             return round(sum(r[k] for r in rows) / len(rows), 3) if rows else None
 
+        def reduction(key: str) -> float | None:
+            # Compare paired totals before rounding. An exact local prediction
+            # has no percentage denominator, even if both were perfect.
+            local = sum(r[key] for r in rows)
+            other = sum(r[f"ai_{key}"] for r in rows)
+            if local <= 0:
+                return None
+            percent = (local - other) / local * 100
+            return round(percent, 1) if isfinite(percent) else None
+
         advice = ""
         if len(rows) >= MIN_DAYS:
             pv = sum(r["pv"] - r["ai_pv"] for r in rows)
@@ -323,6 +333,8 @@ class Comparison:
             else "Compare only",
             "forecast_hold": self.suspension(),
             "comparison_days": len(rows),
+            "solar_error_change_pct": reduction("pv"),
+            "load_error_change_pct": reduction("base"),
             "demand_pattern": self.trend(),
             "local_solar_preferred": not self.channels()[0],
             "local_demand_preferred": not self.channels()[1],

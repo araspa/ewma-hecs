@@ -2,11 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
-## 2.1.9
+## 2.1.10
 
 ### Compare AI forecasts before relying on them
 
-- Choose **Continue without AI** to keep forecasts local. To compare a second
+- Setup explains how to connect a provider, what it can add and how to
+  stay local. Provider links use Home Assistant translation placeholders.
+- Setup and the dashboard compare the percentage change in solar and demand
+  forecast errors on the same completed days. These are accuracy figures.
+  The cost estimate has its own coverage and accounts for known fees.
+- Choose **Skip and use local forecasts** to keep forecasts local. To compare a second
   forecast, choose a Home Assistant AI Task and explicitly allow recurring
   requests. You can try a fictional example first. Existing installations
   without a task get one invitation inside Home Assistant.
@@ -33,7 +38,12 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
 - Load forecasts account for days with clock changes. Incomplete days no
   longer count towards the AI comparison.
 
-[Setup and limits](https://github.com/araspa/ewma-hecs/blob/v2.1.9/docs/ai-comparison.md)
+[Setup and limits](https://github.com/araspa/ewma-hecs/blob/v2.1.10/docs/ai-comparison.md)
+
+## 2.1.9
+
+The release check rejected links in the setup translations. No installable
+release was published. Version 2.1.10 includes the changes and the fix.
 
 ## 2.1.8
 

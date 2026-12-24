@@ -282,7 +282,14 @@ still decides. See [automations](automations.md#messages) for how messages are s
 
 ## 13. AI second opinion (optional)
 
-Choose **Continue without AI**, or select an available Home Assistant AI Task.
+**Skip and use local forecasts** is the default. HECS can run the full local
+plan without an AI account. An extra forecast might catch an unusual day.
+The setup screen shows how measured solar and demand errors have changed
+when enough data is available. A lower error may leave the bill unchanged.
+
+Select an available Home Assistant AI Task or a provider setup guide. Follow
+the link in a separate tab, set up the integration in Home Assistant and choose
+**Return and check for AI tasks**. You can skip from the guide.
 Testing the task sends a fictional example and may incur a fee. Allow recurring
 forecasts only after reviewing the data and request limits. Calendar access,
 nightly reviews and forecast adjustments each have their own settings.

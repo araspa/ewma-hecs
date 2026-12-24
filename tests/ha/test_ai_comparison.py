@@ -60,6 +60,8 @@ async def test_scores_survive_reload_only_for_the_same_source(house: House) -> N
         25.0,
     )
     state = hub.comparison.status()
+    assert state["solar_error_change_pct"] == 50
+    assert state["load_error_change_pct"] == 40
     assert state["local_solar_mae_kwh"] == 2
     assert state["ai_solar_mae_kwh"] == 1
     assert state["local_load_mae_kwh"] == 5
@@ -283,3 +285,33 @@ async def test_old_wins_do_not_qualify_a_sparse_window(house: House) -> None:
     hub.ai["day"] = dt_util.now().date().isoformat()
     assert hub.ai_vote() == (0, 1, 1)
     assert hub.comparison.status()["comparison_days"] == 9
+
+
+async def test_forecast_percentages_use_matched_totals(house: House) -> None:
+    await house.start(AI)
+    hub = house.hub
+    today = dt_util.now().date()
+    assert hub.comparison.status()["solar_error_change_pct"] is None
+    # Local solar error is zero, local demand error is 1 and AI misses by 3.
+    hub.record_ai_result(
+        (today - timedelta(days=2)).isoformat(),
+        {"solar": 8, "own_solar": 10, "load": 13, "own_load": 11},
+        10,
+        10,
+    )
+    state = hub.comparison.status()
+    assert state["solar_error_change_pct"] is None
+    assert state["load_error_change_pct"] == -200.0
+    hub.record_ai_result(
+        (today - timedelta(days=1)).isoformat(),
+        {"solar": 10, "own_solar": 8, "load": 11, "own_load": 15},
+        10,
+        10,
+    )
+    # The ratios of the sums are 2/2 and 4/6. Averaging daily percentages
+    # would give a misleading answer and omit the day with a zero baseline.
+    state = hub.comparison.status()
+    assert state["solar_error_change_pct"] == 0
+    assert state["load_error_change_pct"] == 33.3
+    assert state["estimated_net_saving"] is None
+    assert hub.ai_vote() == (0, 1, 1)

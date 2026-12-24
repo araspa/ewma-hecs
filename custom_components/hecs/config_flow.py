@@ -7,6 +7,7 @@ import asyncio
 import logging
 from collections.abc import Mapping
 from dataclasses import replace
+from math import isfinite
 from typing import Any, Literal, cast, override
 
 import probatio as vol
@@ -379,6 +380,64 @@ def _boost_without_thermostat(data: Mapping[str, Any]) -> bool:
     entity = str(data.get(CONF_ENTITY) or "")
     return bool(data.get(CONF_BOOST)) and not entity.startswith(
         ("water_heater.", "climate.")
+    )
+
+
+_AI_HELP = "https://www.home-assistant.io/integrations/"
+_AI_SKIP = "Skip and use local forecasts"
+_AI_GUIDES = {
+    "ollama": (
+        "Ollama",
+        "Run Ollama on a computer at home, install a model and note your server URL. Choose a local model to keep requests on your network.",
+    ),
+    "openai_conversation": (
+        "OpenAI",
+        "Create a paid API key on the OpenAI platform and check your billing limits. A ChatGPT subscription does not cover API charges.",
+    ),
+    "anthropic": (
+        "Anthropic",
+        "Set up API billing in the Anthropic Console and create an API key for Claude. Check the spending limits before using it.",
+    ),
+    "google_generative_ai_conversation": (
+        "Google Gemini",
+        "Check Google's [Gemini API terms](https://ai.google.dev/gemini-api/terms) for developer eligibility, region and billing. If eligible, create a key in Google AI Studio. Keep personal data out of unpaid services.",
+    ),
+}
+
+
+def _ai_comparison(status: Mapping[str, Any]) -> str:
+    """Report matched forecast errors separately, without making a bill claim."""
+    days = status.get("comparison_days")
+    parts: list[str] = []
+    if isinstance(days, int) and not isinstance(days, bool) and days > 0:
+        for label, key in (
+            ("Solar", "solar_error_change_pct"),
+            ("House use", "load_error_change_pct"),
+        ):
+            value = status.get(key)
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not isfinite(value)
+            ):
+                continue
+            change = round(value, 1)
+            if change:
+                direction = "lower" if change > 0 else "higher"
+                parts.append(f"{label} error was {abs(change):g}% {direction}.")
+            else:
+                parts.append(f"{label} error was unchanged (0%).")
+        if parts:
+            unit = "day" if days == 1 else "days"
+            stage = "Early results" if days < 10 else "Your results"
+            return (
+                f"**{stage} · AI compared with local forecasts over {days} matched {unit}**\n\n"
+                + " ".join(parts)
+            )
+    return (
+        "No reliable percentage for your home yet. "
+        "**Example only** — if the local forecast misses by 5 kWh and AI misses by 4 kWh, "
+        "the forecast error is 20% lower. Your bill could stay the same."
     )
 
 
@@ -1947,24 +2006,26 @@ class HouseSteps(PlanSteps):
         choices = (
             {"keep": f"Keep current settings ({current})", "off": "Turn off AI"}
             if current
-            else {"skip": "Continue without AI"}
+            else {"skip": _AI_SKIP}
         )
         choices.update(tasks)
+        choices.update({key: f"Set up {name}" for key, (name, _) in _AI_GUIDES.items()})
         choices["refresh"] = "Check again for AI tasks"
         errors: dict[str, str] = {}
         choice = default
         if user_input is not None:
             choice = user_input["ai_choice"]
             test = user_input.get("ai_test", False)
-            if test and choice not in tasks:
-                errors["ai_choice"] = "ai_test_task"
-            elif choice in (default, "off"):
+            if choice in (default, "off"):
                 if choice == "off":
                     for key in _AI_KEYS:
                         self.options.pop(key, None)
                 self.options[CONF_AI_SEEN] = True
                 return await self._next()
-            elif choice in tasks:
+            if choice in _AI_GUIDES:
+                self._ai_guide = choice
+                return await self.async_step_ai_guide()
+            if choice in tasks:
                 if not test or await second_opinion.async_test_ai_task(
                     self.hass, choice
                 ):
@@ -1981,8 +2042,49 @@ class HouseSteps(PlanSteps):
             fields[vol.Optional("ai_test", default=False)] = YES
         # Failed tests never retry or commit changes on the next submit.
         shown = {"ai_choice": choice} if errors and choice in tasks else {}
+        hub = (
+            getattr(self.config_entry, "runtime_data", None)
+            if isinstance(self, OptionsFlow)
+            else None
+        )
+        comparison = getattr(hub, "comparison", None)
         return self._form(
-            "ai", vol.Schema(fields), shown, errors, count=str(len(tasks))
+            "ai",
+            vol.Schema(fields),
+            shown,
+            errors,
+            count=str(len(tasks)),
+            task_url=f"{_AI_HELP}ai_task/",
+            comparison=_ai_comparison(comparison.status() if comparison else {}),
+        )
+
+    _ai_guide: str
+
+    async def async_step_ai_guide(self, user_input: Input = None) -> Any:
+        """Guide setup outside HECS, then refresh tasks without making a request."""
+        if user_input is not None:
+            if user_input["ai_return"] == "skip":
+                self.options[CONF_AI_SEEN] = True
+                return await self._next()
+            return await self.async_step_ai()
+        provider, prepare = _AI_GUIDES[self._ai_guide]
+        skip = "Keep current settings" if self.options.get(CONF_AI_TASK) else _AI_SKIP
+        fields = {
+            vol.Required("ai_return", default="refresh"): _labelled(
+                {
+                    "refresh": "Return and check for AI tasks",
+                    "skip": skip,
+                }
+            )
+        }
+        return self._form(
+            "ai_guide",
+            vol.Schema(fields),
+            {},
+            {},
+            provider=provider,
+            prepare=prepare,
+            provider_url=f"{_AI_HELP}{self._ai_guide}/",
         )
 
     async def async_step_ai_settings(self, user_input: Input = None) -> Any:

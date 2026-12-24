@@ -132,6 +132,7 @@ async def ai_comparison(page: Page) -> None:
         comparison_mode:"Compare only", days_scored:10,comparison_days:10,cost_days:9,
         local_solar_mae_kwh:1.6,ai_solar_mae_kwh:1.1,
         local_load_mae_kwh:2.4,ai_load_mae_kwh:1.3,
+        solar_error_change_pct:31.25,load_error_change_pct:45.833,
         gross_modelled_saving:1.25,estimated_net_saving:1.05,
         comparison_advice:"Check the tariff.",say_in_the_forecast:0
       };
@@ -148,7 +149,14 @@ async def ai_comparison(page: Page) -> None:
     box = card.locator(".forecast-test")
     await expect(box).to_contain_text("Compare only")
     await expect(box).to_contain_text("1.05 AUD less")
+    await expect(box).to_contain_text("10 paired days")
+    await expect(box).to_contain_text("AI solar error 31.3% lower than local")
+    await expect(box).to_contain_text("AI demand error 45.8% lower than local")
     await expect(box.locator(".bar")).to_have_count(4)
+    require(
+        await box.evaluate("e=>e.scrollWidth<=e.clientWidth+1"),
+        "AI forecast errors overflow",
+    )
     await box.locator("summary").first.click()
     await expect(box).to_contain_text("10 of 31")
     await page.evaluate(
@@ -158,10 +166,21 @@ async def ai_comparison(page: Page) -> None:
     await expect(box.locator("img")).to_have_count(0)
     await page.evaluate("score({estimated_net_saving:null})")
     await expect(box).to_contain_text("before fees")
+    await page.evaluate("""score({comparison_days:1,cost_days:1,
+        ai_solar_mae_kwh:1.8,solar_error_change_pct:-12.5,
+        ai_load_mae_kwh:2.4,load_error_change_pct:0})""")
+    await expect(box).to_contain_text("1 paired day · 1 cost day")
+    await expect(box).to_contain_text("Inconclusive until 10 paired days")
+    await expect(box.locator("progress")).to_have_js_property("value", 1)
+    await expect(box).to_contain_text("AI solar error 12.5% higher than local")
+    await expect(box).to_contain_text("AI demand error matches local to 0.1%")
+    await page.evaluate("score({local_solar_mae_kwh:0,solar_error_change_pct:null})")
+    await expect(box).to_contain_text("AI solar error · percentage unavailable")
     await page.evaluate(
         "score({comparison_days:0,cost_days:0,days_scored:0,estimated_net_saving:null,gross_modelled_saving:null})"
     )
     await expect(box).to_contain_text("No complete cost comparison yet")
+    await expect(box.locator(".forecast-errors")).to_be_hidden()
     await expect(box.locator("progress")).to_be_visible()
     require(
         await box.evaluate("e=>e.scrollWidth<=e.clientWidth+1"),
@@ -169,6 +188,7 @@ async def ai_comparison(page: Page) -> None:
     )
     await page.evaluate("score({}, 'unavailable')")
     await expect(box).to_contain_text("Waiting for comparison data")
+    await expect(box.locator(".forecast-errors")).to_be_hidden()
     await expect(box.locator("details")).to_be_hidden()
 
 

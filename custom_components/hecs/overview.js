@@ -38,6 +38,7 @@ header,nav,.line,.metric,.barlabel,.readout,.meter{display:flex;align-items:cent
 .forecast-test .line{flex-wrap:wrap;gap:4px 10px}
 .forecast-test progress{accent-color:var(--sea);width:100%;height:10px}
 .forecast-test details p{margin-bottom:8px}
+.forecast-errors strong{display:block;margin-top:10px;font-weight:600}
 header{flex-wrap:wrap;gap:8px 16px;margin-block-end:14px}
 nav{flex-wrap:wrap;justify-content:start;gap:4px;background:var(--paper);border:1px solid var(--rule);padding:4px;border-radius:13px}
 nav button{padding:5px 18px;text-align:center;border-radius:9px;font-size:.95rem;font-weight:550;flex:auto}
@@ -1094,10 +1095,13 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         ["local_load_mae_kwh", "Local demand", "sea"],
         ["ai_load_mae_kwh", "AI demand", "cell"],
       ].map(([field, label, colour]) => ({ field, bar: this.bar(key, label, colour) }));
+      const solarChange = el("strong");
+      const demandChange = el("strong");
       const figure = div(
         "forecast-errors",
-        el("small", "", "Mean daily error in kWh · shorter is better"),
-        ...errors.map((e) => e.bar.n),
+        el("small", "", "Mean absolute daily forecast error · shorter is better"),
+        solarChange, errors[0].bar.n, errors[1].bar.n,
+        demandChange, errors[2].bar.n, errors[3].bar.n,
       );
       const more = fold(
         "Cost model and requests",
@@ -1120,7 +1124,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const amount = (x) => this.fmt(x, 4) + " " + this.ha.config.currency;
         const usage = a.usage;
         mode.textContent = a.comparison_mode;
-        const days = a.days_scored || 0;
+        const days = Number.isInteger(a.comparison_days) && a.comparison_days > 0
+          ? a.comparison_days : 0;
         progress.value = Math.min(days, 10);
         progress.hidden = days >= 10;
         const net = a.estimated_net_saving;
@@ -1131,10 +1136,19 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           : (value === 0 ? "Same modelled cost" : amount(Math.abs(value)) +
             (value > 0 ? " less" : " more") + " in the AI model") +
             (Number.isFinite(net) ? " after estimated fees" : " before fees");
-        coverage.textContent = (days < 10 ? days + " of 10 forecast days scored · " : "") +
-          (a.comparison_days ?? 0) + " paired days · " + (a.cost_days ?? 0) + " cost days in the last 30";
+        coverage.textContent = days + (days === 1 ? " paired day" : " paired days") +
+          " · " + (a.cost_days ?? 0) + (a.cost_days === 1 ? " cost day" : " cost days") +
+          " in the last 30" + (days < 10 ? ". Inconclusive until 10 paired days." : "");
         const max = Math.max(0, ...errors.map(({field}) => number(a[field]) ?? 0));
-        figure.hidden = !a.comparison_days;
+        figure.hidden = !days;
+        const change = (label, pct) => {
+          if (!Number.isFinite(pct)) return label + " · percentage unavailable";
+          if (Math.abs(pct) < 0.05) return label + " matches local to 0.1%";
+          return label + " " + this.fmt(Math.abs(pct), 1) +
+            (pct > 0 ? "% lower than local" : "% higher than local");
+        };
+        solarChange.textContent = change("AI solar error", a.solar_error_change_pct);
+        demandChange.textContent = change("AI demand error", a.load_error_change_pct);
         for (const {field, bar} of errors) {
           const v = number(a[field]);
           bar.show(v, max, this.fmt(v, 2) + " kWh");

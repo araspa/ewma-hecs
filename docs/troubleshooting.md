@@ -111,7 +111,7 @@ distort this estimate. Do not infer phase count or change wiring from this score
 
 HECS waits for stable power, skips uncertain starts and requires a sustained
 idle period before counting again. The diagnostic starts fresh on upgrading
-to 2.1.9 and needs six qualifying observations. It sends no control commands.
+to 2.1.10 and needs six qualifying observations. It sends no control commands.
 
 ### The outside temperature has not been reported for ... hours
 
