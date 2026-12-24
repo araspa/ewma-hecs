@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -18,7 +19,9 @@ from .test_config_flow import (  # noqa: F401
     EN,
     _do_not_start,
     part,
+    settings,
 )
+from .test_links import SAVED
 
 
 def _made(hass: HomeAssistant, **options: Any) -> MockConfigEntry:
@@ -48,3 +51,49 @@ async def test_money_03_the_form_says_how_a_repeated_plan_name_is_shown(
     for step in ("plan_live", "plan_rates"):
         words = EN["config_subentries"]["plan"]["step"][step]
         assert "My plan (2)" in words["data_description"].get("plan_name", "")
+
+
+# ------------------------------------------------------------------- hardware-08
+
+BIG = SAVED  # a battery of 10 kWh, 5 kW each way
+SILENT = {**SAVED, "host": "10.0.0.21", "capacity": None}
+ROOF = {**SILENT, "modes": [], "reads": ["pv"], "max_charge": None}
+
+
+@pytest.mark.parametrize(
+    ("links", "saved", "filled"),
+    [
+        pytest.param([BIG, SILENT], None, None, id="one_size_unknown"),
+        pytest.param(
+            [BIG, {**SILENT, "modes": []}], None, None, id="read_only_size_unknown"
+        ),
+        pytest.param(
+            [BIG, {**BIG, "host": "10.0.0.22"}], None, 20.0, id="control_both"
+        ),
+        pytest.param([BIG, ROOF], None, 10.0, id="control_no_second_battery"),
+        pytest.param([BIG, SILENT], 25.0, 25.0, id="control_typed_before"),
+    ],
+)
+async def test_hardware_08_half_a_battery_size_is_not_filled_in(
+    hass: HomeAssistant,
+    place: str,
+    links: list[dict[str, Any]],
+    saved: float | None,
+    filled: float | None,
+) -> None:
+    """The size of some batteries is not offered as the size of all of them."""
+    more = {} if saved is None else {"capacity": saved}
+    options = {key: value for key, value in BASE.items() if key != "capacity"}
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="HECS", options={**options, "links": links, **more}
+    )
+    entry.add_to_hass(hass)
+    walk = await (await settings(hass, entry)).choose("init", "battery")
+    assert walk.offered().get("capacity") == filled
+
+
+def test_hardware_08_the_size_field_says_it_is_for_all_batteries() -> None:
+    """An owner with several batteries is told to type their size together."""
+    for flow in ("config", "options"):
+        words = EN[flow]["step"]["battery"]["data_description"]
+        assert "all of them together" in words["capacity"]

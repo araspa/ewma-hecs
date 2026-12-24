@@ -1559,7 +1559,15 @@ class HouseSteps(PlanSteps):
                 self._keep(schema.schema, data)
                 return await self._next()
         if user_input is None:
-            shown = {**self.found, **limits(self.options), **self.options}
+            sizes_read = limits(self.options)
+            # The sizes of only some batteries are not the size of all of them.
+            if any(
+                not saved.get("capacity")
+                and (saved.get("modes") or "soc" in saved["reads"])
+                for saved in self.options.get(CONF_LINKS) or ()
+            ):
+                sizes_read.pop(CONF_CAPACITY, None)
+            shown = {**self.found, **sizes_read, **self.options}
             shown[CONF_WEAR] = round(float(shown.get(CONF_WEAR) or 0) * 100, 4)
             return self._form("battery", schema, shown, errors)
         return self._form("battery", schema, user_input, errors)
