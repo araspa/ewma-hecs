@@ -143,6 +143,19 @@ def fresh_folder(folder: Path) -> None:
     claim_folder(folder)
 
 
+def kept_city(config: Path) -> str | None:
+    """The city a demo house already stands in. Its history belongs to that place."""
+    try:
+        written = (config / "configuration.yaml").read_text()
+    except FileNotFoundError:
+        return None
+    lines = {line.strip() for line in written.splitlines()}
+    return next(
+        (name for name, place in CITIES.items() if f"time_zone: {place[2]}" in lines),
+        None,
+    )
+
+
 def prepare(config: Path, city: str) -> None:
     """Write the settings and copy both integrations in."""
     latitude, longitude, zone = CITIES[city]
@@ -324,7 +337,7 @@ async def main() -> None:
     """Prepare, start, seed, and stay up."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "dev" / ".demo")
-    parser.add_argument("--city", choices=CITIES, default=sunniest())
+    parser.add_argument("--city", choices=CITIES)
     parser.add_argument("--port", type=int, default=8199)
     parser.add_argument("--days", type=int, default=60)
     parser.add_argument("--fresh", action="store_true")
@@ -334,7 +347,7 @@ async def main() -> None:
         fresh_folder(args.config)
     else:
         claim_folder(args.config)
-    prepare(args.config, args.city)
+    prepare(args.config, args.city or kept_city(args.config) or sunniest())
     process = await start(args.config, args.port)
     try:
         async with aiohttp.ClientSession() as session:

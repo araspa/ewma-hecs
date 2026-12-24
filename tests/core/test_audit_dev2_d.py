@@ -47,6 +47,11 @@ async def _run(demo: ModuleType, monkeypatch: pytest.MonkeyPatch, *args: str) ->
     return "ended"
 
 
+def _zone(folder: Path) -> str:
+    lines = (folder / "configuration.yaml").read_text().splitlines()
+    return next(x.split()[1] for x in lines if x.strip().startswith("time_zone:"))
+
+
 # --- gapdev-11: somebody else's folder --------------------------------------
 
 
@@ -86,3 +91,33 @@ async def test_gapdev_11_the_demo_uses_a_new_folder_and_its_own_again(
     assert not (house / "home-assistant.log").exists()
     new = tmp_path / "new"
     assert await _run(demo, monkeypatch, "--config", str(new), "--fresh") == "started"
+
+
+# --- sim-11: a restart stays where it was ------------------------------------
+
+
+async def test_sim_11_a_restart_keeps_the_house_in_its_city(
+    demo: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Starting the demo again without --fresh or --city does not move the house."""
+    house = ["--config", str(tmp_path / "house")]
+    await _run(demo, monkeypatch, *house, "--city", "lima")
+    # Hours later it is closest to eleven in the morning somewhere else.
+    monkeypatch.setattr(demo, "sunniest", lambda: "canberra")
+
+    await _run(demo, monkeypatch, *house)
+    assert _zone(tmp_path / "house") == "America/Lima"
+
+
+async def test_sim_11_a_new_house_and_a_named_city_still_move(
+    demo: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A new or fresh house goes where the sun is, and --city is obeyed."""
+    house = ["--config", str(tmp_path / "house")]
+    monkeypatch.setattr(demo, "sunniest", lambda: "canberra")
+    await _run(demo, monkeypatch, *house)
+    assert _zone(tmp_path / "house") == "Australia/Sydney"
+    await _run(demo, monkeypatch, *house, "--city", "honolulu")
+    assert _zone(tmp_path / "house") == "Pacific/Honolulu"
+    await _run(demo, monkeypatch, *house, "--fresh")
+    assert _zone(tmp_path / "house") == "Australia/Sydney"

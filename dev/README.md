@@ -24,7 +24,7 @@ minutes, because Home Assistant installs what it needs. Press Ctrl+C to stop.
 | --- | --- |
 | `--ready` | Sets HECS up as well. Without it, you add HECS in the browser, as a new user would. |
 | `--fresh` | Forgets everything and starts again. |
-| `--city` | `canberra`, `new_delhi`, `pretoria`, `brasilia`, `lima` or `honolulu`. Without it, you get the one where it is closest to eleven in the morning, so there is always sun to work with. |
+| `--city` | `canberra`, `new_delhi`, `pretoria`, `brasilia`, `lima` or `honolulu`. Without it, a new house goes where it is closest to eleven in the morning, so there is always sun to work with. A house you start again without `--fresh` stays where it was. |
 | `--port` | Another port than 8199. |
 | `--days` | How much history to make up. The default is 60 days. |
 | `--config` | Another folder than `dev/.demo`. |
