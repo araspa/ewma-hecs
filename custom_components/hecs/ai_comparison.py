@@ -332,7 +332,8 @@ class Comparison:
             if local <= 0:
                 return None
             percent = (local - other) / local * 100
-            return round(percent, 1) if isfinite(percent) else None
+            # A difference that rounds to zero must not keep a minus sign.
+            return round(percent, 1) + 0.0 if isfinite(percent) else None
 
         advice = ""
         if len(rows) >= MIN_DAYS:
@@ -366,8 +367,8 @@ class Comparison:
             "ai_solar_mae_kwh": mean("ai_pv"),
             "local_load_mae_kwh": mean("base"),
             "ai_load_mae_kwh": mean("ai_base"),
-            "gross_modelled_saving": None if gross is None else round(gross, 4),
-            "estimated_net_saving": None if net is None else round(net, 4),
+            "gross_modelled_saving": None if gross is None else round(gross, 4) + 0.0,
+            "estimated_net_saving": None if net is None else round(net, 4) + 0.0,
             "comparison_advice": advice,
             "usage": usage,
         }
