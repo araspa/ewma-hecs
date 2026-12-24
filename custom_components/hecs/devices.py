@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from math import floor, isclose, isfinite
 from typing import Any
@@ -263,6 +263,7 @@ class Car:
     applied_amps: float | None = None
     original_amps: float | None = None
     plug_changed: datetime | None = None
+    gap: bool = False  # the plug or the location went missing a moment ago
     reset_pending: bool = False
     problem: str | None = None
     before: str | None = None  # the mode to go back to after "charge now"
@@ -503,6 +504,13 @@ class Car:
                 kw = spec.kw(estimate) if charging else 0.0
         self.raw_soc = soc = self._level(since)
         ready = kw is not None and (not data.get(CONF_SOC) or soc is not None)
+        # Without a plug report, no power still shows that our charge has ended.
+        ended = plugged is None and self.control.seen_charging
+        if kw is not None:
+            ended = ended and kw < CHARGING_KW
+        else:
+            ended = ended and switch_id.startswith(("switch.", "input_boolean."))
+            ended = ended and readings.on(hass, switch_id) is False
         if kw is None or plugged is not True:
             kw = 0.0
             charging = False if plugged is False else None
@@ -510,10 +518,18 @@ class Car:
             self._resume(ts, home, charging)
         connection = hass.states.get(plug) if plug else None
         changed = connection.last_changed if connection else None
+        # A plug report that goes missing or comes back is no change of the plug.
+        lost = plugged is None or self.state.plugged is None
         continuing = (
             changed is not None
-            and changed == self.plug_changed
-            and (not current or (amps is not None and amps == self.applied_amps))
+            and self.plug_changed is not None
+            and (changed == self.plug_changed or lost)
+            and not ended
+            and (
+                not current
+                or (plugged is None and amps is None)
+                or (amps is not None and amps == self.applied_amps)
+            )
         )
         self.plug_changed = changed
         if ts is not None:
@@ -540,6 +556,7 @@ class Car:
             continuing=continuing,
             grid_soc=self.grid_soc,
         )
+        self.gap = ts is not None and self.control.gap(self.state, ts)
         return self.state
 
     def charge_now(self) -> None:
@@ -556,8 +573,11 @@ class Car:
             self.before, self.mode = self.mode, NOW
 
     def end_now(self) -> None:
-        """Go back to the mode from before "charge now"."""
-        if self.mode == NOW and self.before:
+        """Go back to the mode from before "charge now".
+
+        Not for a report that went missing a moment ago. Nobody took the ask back.
+        """
+        if self.mode == NOW and self.before and not self.gap:
             self.mode, self.before = self.before, None
 
     def _session(self) -> dict[str, float] | None:
@@ -699,6 +719,9 @@ class Car:
     async def apply(self, ts: float, context: Context | None) -> None:
         """Carry out the last command, and try again if the car did not react."""
         if not self._connected():
+            if self._plug_gap(ts):
+                self._hold()
+                return
             self.tries = self.stopping = 0
             self.reset_pending = False
             if not self.control.ours:
@@ -765,6 +788,24 @@ class Car:
             and _plugged(self.hass, self.data.get(CONF_PLUGGED), self._arrival())
             is True
         )
+
+    def _plug_gap(self, ts: float) -> bool:
+        """Whether the plug report is missing right now, and only for a moment."""
+        since = self._arrival()
+        if _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is not None:
+            return False
+        home = tracker_home(self.hass, self.tracker)
+        return self.control.gap(replace(self.state, plugged=None, home=home), ts)
+
+    def _hold(self) -> None:
+        """Send nothing during a plug gap, but remember what is still to do."""
+        power = self._power(self._arrival())
+        if self.command.on is False:  # could not be sent, so ask after the gap
+            self.stopping, self.reset_pending = 2, True
+        elif power is not None and power < CHARGING_KW:
+            self.stopping = 0  # the last stop has worked
+        if self.command.on and not self.tries and not self.state.charging:
+            self.control.ours = False  # never asked to start
 
     def _stop_confirmed(self) -> bool:
         """A command acknowledgement is not evidence that current has stopped."""

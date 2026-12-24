@@ -355,16 +355,32 @@ class CarController:
     power_fault: bool = False
 
     def _continuous(self, car: CarState, ts: float) -> bool:
-        """Only a short location dropout can be bridged, never a departure."""
+        """Only a short dropout can be bridged, never a departure."""
         return (
             self.ours
             and self.amps > 0
             and self.last_home_ts is not None
             and 0 <= ts - self.last_home_ts <= OUTSIDE_STOP_S
             and car.plugged is True
-            and car.charging is True
+            # A charge that was only just asked for may still have to begin.
+            and (car.charging is True or not self.seen_charging)
             and car.continuing
             and car.ready
+        )
+
+    def gap(self, car: CarState, ts: float) -> bool:
+        """Whether the plug or the location went missing only a moment ago.
+
+        That is no unplugged car, so the charge keeps its owner. After two
+        minutes it could be another car or another charge.
+        """
+        if car.plugged is not None:
+            return car.home is None and self._continuous(car, ts)
+        return (
+            car.home is not False
+            and self.last_home_ts is not None
+            and 0 <= ts - self.last_home_ts <= OUTSIDE_STOP_S
+            and (car.continuing or not self.ours)
         )
 
     @staticmethod
@@ -415,14 +431,18 @@ class CarController:
         """
         # Even releasing control can issue a stop. Never stop a charge elsewhere.
         if not car.location_ok:
-            if car.home is None and self._continuous(car, site.ts):
+            if self.gap(car, site.ts):
                 # No writes here. Keep a pending deadline only while the same
                 # confirmed home session keeps drawing its expected current.
-                self.interrupted = True
+                self.interrupted = self.ours
             else:
                 self._reset()
             reason = "Car is away" if car.home is False else "Car location is unknown"
             return CarCommand(None, 0, reason)
+        if self.gap(car, site.ts):
+            # No writes here either, and nothing to forget: it was not unplugged.
+            self.interrupted = self.ours
+            return CarCommand(None, 0, "Plug status is unknown")
         if self.interrupted and not self._continuous(car, site.ts):
             self._reset()
         self.interrupted = False

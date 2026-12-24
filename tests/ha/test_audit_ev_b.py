@@ -10,6 +10,7 @@ import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.hecs.core.ev import CarCommand
 from custom_components.hecs.devices import Car
 
 from .common import TOU, House, at, part
@@ -62,6 +63,116 @@ async def cheap_night(house: House, box: Wallbox, soc: float = 75) -> None:
     await house.minutes(3)
     assert box.said() == [("amps", 32.0), ("on", None)]
     house.calls.clear()
+
+
+# ------------------------------------------------------------------------- ev-02
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        (),  # control: nothing goes missing
+        (PLUG,),
+        (PLUG, POWER, AMPS),  # the charger drops off the network
+        (PLUG, POWER, PLACE, LEVEL),  # the car's own integration does
+    ],
+)
+async def test_ev_02_a_missing_plug_report_does_not_lose_our_charge(
+    house: House, box: Wallbox, missing: tuple[str, ...]
+) -> None:
+    """A charge HECS started ends at the target, also after a short gap.
+
+    From 75 % to 80 % is 3 kWh, or 3.33 kWh with a tenth lost: 27 minutes at
+    7.36 kW. Left alone for an hour the car would reach 86 %.
+    """
+    await cheap_night(house, box)
+    box.missing = missing
+    await house.tick()
+    assert box.said() == []  # nothing is sent while the plug is unknown
+    box.missing = ()
+    await house.minutes(60)
+    assert box.said() == [("off", None), ("amps", 32.0)]
+    assert box.soc == pytest.approx(80, abs=0.3)
+
+
+@pytest.mark.parametrize("case", ["too_long", "current", "unplugged"])
+async def test_ev_02_a_gap_never_claims_another_charge(
+    house: House, box: Wallbox, case: str
+) -> None:
+    """After a longer gap, or with other settings, the charge is left alone."""
+    await cheap_night(house, box, soc=60)
+    box.missing = (PLUG,)
+    if case == "current":
+        house.hass.states.async_set(AMPS, "20", {"min": 5, "max": 32, "step": 1})
+    if case == "unplugged":
+        box.plugged = False  # the meter still shows that no power flows
+    await house.minutes(3 if case == "too_long" else 1)
+    box.missing, box.plugged = (), True
+    house.hass.states.async_set(SWITCH, "on")
+    await house.tick()
+    assert not house.hub.cars["car"].control.ours
+    await choose(house, "solar")  # with no sun, HECS would stop a charge of its own
+    await house.minutes(10)
+    assert box.said() == []
+    assert box.on
+
+
+async def test_ev_02_a_stop_is_repeated_after_a_plug_gap(
+    house: House, box: Wallbox
+) -> None:
+    """A stop the charger did not carry out is asked for again after the gap."""
+    refuse = True
+
+    async def turn_off(call: ServiceCall) -> None:
+        if refuse:
+            raise HomeAssistantError("No answer")
+        house.hass.states.async_set(SWITCH, "off")
+
+    await cheap_night(house, box)
+    house.hass.services.async_register("input_boolean", "turn_off", turn_off)
+    await choose(house, "off")
+    await house.tick()
+    assert box.said() == [("off", None)]
+    refuse = False
+    box.missing = (PLUG,)
+    await house.tick()
+    assert box.said() == [("off", None)]
+    box.missing = ()
+    await house.minutes(2)
+    assert box.said() == [("off", None), ("off", None), ("amps", 32.0)]
+    assert not box.on
+
+
+async def test_ev_02_a_stop_due_as_the_plug_goes_missing_is_sent_later(
+    house: House, box: Wallbox
+) -> None:
+    """A stop that could not be sent for want of a plug report is not forgotten."""
+    await cheap_night(house, box)
+    vehicle = house.hub.cars["car"]
+    vehicle.mode, vehicle.control.ours = "off", False
+    vehicle.command = CarCommand(False, 0, "Charged to 80%")
+    house.hass.states.async_set(PLUG, "unavailable")
+    await vehicle.apply(house.freezer().timestamp(), None)
+    assert box.said() == []
+    await house.minutes(2)
+    assert box.said() == [("off", None), ("amps", 32.0)]
+
+
+@pytest.mark.parametrize("missing", [PLUG, PLACE])
+async def test_ev_02_a_gap_does_not_end_charge_now(
+    house: House, box: Wallbox, missing: str
+) -> None:
+    """Charge now is the owner's own ask, and one missing report does not cancel it."""
+    await begin(house, "2026-06-10T20:00")
+    await house.call("button.press", house.entity("button", "car_charge_now"))
+    await house.minutes(2)
+    assert box.on
+    box.missing = (missing,)
+    await house.tick()
+    box.missing = ()
+    await house.minutes(10)
+    assert house.state("select", "car_car_mode") == "now"
+    assert box.on
 
 
 # ------------------------------------------------------------------------- ev-08
