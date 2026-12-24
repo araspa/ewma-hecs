@@ -793,7 +793,14 @@ async def check_storm_watch(s: Smoke) -> None:
         return await s.state("storm_watch") == "on"
 
     await s.until("the storm watch is on", watching, 2)
-    await s.mode_is("charge_from_grid", 8)
+    # HECS's own rules set how long a right fill may take. A jump in the level is
+    # doubted for 300 s and nothing is bought meanwhile (core/hygiene.py, JumpGuard
+    # hold_s). The plan is worked out every 300 s (const.py PLAN_EVERY_S). The
+    # battery's mode changes at most every 300 s (core/battery_control.py
+    # MIN_DWELL_S), and a release just before the plan asks to fill starts that
+    # again. HECS looks every 30 s (const.py TICK_S). Together: 16 minutes.
+    await s.api.login()  # a login lasts half an hour
+    await s.mode_is("charge_from_grid", 17)
     why = await s.state("why")
     assert "Storm reserve" in why, why
     await s.act("input_text.set_value", entity_id=WARNINGS_TEXT, value="none")
