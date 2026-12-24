@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The AI is not judged on, or told, use that nobody knows."""
+"""The AI is not judged on, or told, use that nobody knows, and a stop is explained."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.second_opinion import build_question
 
@@ -18,6 +19,7 @@ from .test_learning import saved_day
 
 TASK = "ai_task.test"
 AI = {"ai_task": TASK}
+TEN_DAYS = "Forecast adjustments need ten paired days in the last 30 days."
 
 
 class Provider:
@@ -134,3 +136,83 @@ async def test_learn_04_the_review_does_not_call_a_charge_house_use(
     assert line.startswith(split if seen else whole)
     # The hours around it are known either way.
     assert "\n21: sun 0.0, house 0.5, car 0.0, bought 0.5, sold 0.0" in text
+
+
+# ------------------------------------------------- ai-08: an AI task that is not there
+
+
+@pytest.mark.parametrize(
+    ("gone", "asked"),
+    [
+        pytest.param("ready", 1, id="control"),
+        ("removed", 0),
+        ("unavailable", 0),
+        ("no_data_tasks", 0),
+    ],
+)
+async def test_ai_08_a_task_that_cannot_be_used_is_named(
+    house: House, provider: Provider, gone: str, asked: int
+) -> None:
+    """When the chosen AI task cannot be asked, the comparison says that it is why."""
+    house.freezer.move_to(at("2026-06-10T20:29"))
+    await house.start(AI)
+    states = house.hass.states
+    if gone == "removed":
+        states.async_remove(TASK)
+    elif gone == "unavailable":
+        states.async_set(TASK, "unavailable", {"supported_features": 1})
+    elif gone == "no_data_tasks":
+        states.async_set(TASK, "unknown", {"supported_features": 0})
+    await house.minutes(3)
+    assert len(provider.asked) == asked
+    said = house.attributes("sensor", "second_opinion")
+    if gone == "ready":
+        assert said["usage"]["blocked_reason"] is None
+    else:
+        assert "AI task" in (said["usage"]["blocked_reason"] or "")
+        # Back again, it goes away by itself and the question is asked.
+        states.async_set(TASK, "unknown", {"supported_features": 1})
+        await house.minutes(2)
+        assert len(provider.asked) == 1
+        said = house.attributes("sensor", "second_opinion")
+        assert said["usage"]["blocked_reason"] is None
+    # It stops new questions. It takes nothing away from an answer already given.
+    assert said["forecast_hold"] == TEN_DAYS
+
+
+async def test_ai_08_a_missing_task_does_not_withdraw_an_earned_adjustment(
+    house: House, provider: Provider
+) -> None:
+    """An AI task that goes away leaves tonight's scored answer in the plan."""
+    await house.start({**AI, "ai_vote": True})
+    hub = house.hub
+    hub.ai = {
+        "day": dt_util.now().date().isoformat(),
+        "own_solar": 10.0,
+        "own_load": 10.0,
+        "solar": 10.0,
+        "load": 11.0,
+    }
+    hub.ai_error.value, hub.ai_error.n = 0.05, 10
+    hub.own_error.value, hub.own_error.n = 0.30, 10
+    for day in range(1, 10):
+        hub.comparison.results[f"2026-06-0{day}"] = {
+            "pv": 1.0,
+            "base": 2.0,
+            "ai_pv": 1.0,
+            "ai_base": 1.0,
+            "actual_pv": 10.0,
+            "actual_base": 10.0,
+        }
+    hub.comparison.results["2026-05-31"] = hub.comparison.results["2026-06-01"]
+    before = hub.ai_vote()
+    assert before[0] == 0.5
+    house.hass.states.async_remove(TASK)
+    assert hub.comparison.suspension() is None
+    assert hub.ai_vote() == before
+
+
+async def test_ai_08_without_an_ai_there_is_nothing_to_miss(house: House) -> None:
+    """A house that never chose an AI is not told that one is missing."""
+    await house.start()
+    assert house.hub.comparison.status()["usage"]["blocked_reason"] is None

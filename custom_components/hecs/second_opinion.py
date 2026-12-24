@@ -305,6 +305,25 @@ def build_question(hub: HecsCoordinator) -> str:
     )
 
 
+def task_ready(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether the chosen AI task is there, switched on and able to give data."""
+    state = hass.states.get(entity_id)
+    if (
+        state is None
+        or state.state == STATE_UNAVAILABLE
+        or state.attributes.get("restored")
+    ):
+        return False
+    flags = state.attributes.get(ATTR_SUPPORTED_FEATURES)
+    row = er.async_get(hass).async_get(entity_id)
+    return (
+        isinstance(flags, int)
+        and not isinstance(flags, bool)
+        and bool(flags & AITaskEntityFeature.GENERATE_DATA)
+        and not (row and row.disabled)
+    )
+
+
 class SecondOpinion:
     """Asks, remembers and scores."""
 
@@ -339,7 +358,7 @@ class SecondOpinion:
         from .ai_comparison import model_id  # noqa: PLC0415
 
         hub = self.hub
-        if not (
+        return (
             not self._closed
             and not hub._closing
             and not hub.hass.is_stopping
@@ -349,22 +368,7 @@ class SecondOpinion:
             and valid_entity_id(self.entity_id)
             and self.entity_id.startswith("ai_task.")
             and (job == "forecast" or hub.options.get(CONF_AI_REVIEW) is True)
-        ):
-            return False
-        state = hub.hass.states.get(self.entity_id)
-        if (
-            state is None
-            or state.state == STATE_UNAVAILABLE
-            or state.attributes.get("restored")
-        ):
-            return False
-        flags = state.attributes.get(ATTR_SUPPORTED_FEATURES)
-        row = er.async_get(hub.hass).async_get(self.entity_id)
-        return (
-            isinstance(flags, int)
-            and not isinstance(flags, bool)
-            and bool(flags & AITaskEntityFeature.GENERATE_DATA)
-            and not (row and row.disabled)
+            and task_ready(hub.hass, self.entity_id)
             and source in (None, model_id(hub))
         )
 

@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_AI_VOTE
 from .core import forecast_trial
 from .core.opinion import MIN_DAYS
-from .second_opinion import supports_day
+from .second_opinion import supports_day, task_ready
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -313,6 +313,11 @@ class Comparison:
         """Provide the same comparison to dashboards and sensor users."""
         hub = self.hub
         usage = hub.ai_usage.status(dt_util.now().date(), hub.options)
+        if hub.ai_entity and not task_ready(hub.hass, hub.ai_entity):
+            usage["blocked_reason"] = usage["blocked_reason"] or (
+                "The chosen AI task cannot be used now. Check it in Home Assistant "
+                "or choose another one."
+            )
         days, gross, net = self.outcome()
         rows = self._recent()
 
