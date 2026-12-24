@@ -8,14 +8,15 @@ from typing import Any
 import aiohttp
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
-from .common import CHARGING, FLAT, HOLDING, NORMAL, SELLING, TOU, House
+from .common import CHARGING, FLAT, GRID, HOLDING, NORMAL, SELLING, TOU, House
 from .test_audit_cbatt_a import modes, tell_level, watch
 from .test_car_timer import END, START, TIMER
 from .test_cars import Charger, begin, choose
+from .test_curtail import limits, prices, sunny
 from .test_storm_watch import WEATHER, Forecast
 from .test_trial import press
 
@@ -201,3 +202,43 @@ async def test_life_06_a_lost_wind_forecast_does_not_stop_hecs(
             "Reading the wind forecast went wrong"
         }
         caplog.clear()
+
+
+# ---------------------------------------------------------------- export limit
+
+
+@pytest.mark.parametrize("away", [True, False])
+async def test_lead_71_a_lost_grid_meter_is_not_a_failed_export_limit(
+    hass: HomeAssistant, house: House, away: bool
+) -> None:
+    """A grid meter without a reading does not end the check of the export limit."""
+    await sunny(hass, house)
+    if not away:
+        house.extra = None  # an inverter that does not obey, and a meter that shows it
+    await house.control()
+    for _ in range(10):
+        if limits(house):
+            break
+        await house.tick()
+    assert limits(house) == [0.0]
+    house.silent = away
+    if away:
+        hass.states.async_set(GRID, "unavailable")
+    await house.minutes(4)
+    note = house.attributes("binary_sensor", "selling_stopped")["note"]
+    if not away:
+        assert limits(house) == [0.0, 5000.0]
+        assert note.startswith("The export limit did not stop the selling")
+        return
+    assert limits(house) == [0.0]
+    assert note == "Checking on the meter that selling has stopped"
+    assert "curtail" not in house.hub.data.problems
+    # The meter is back, and shows that nothing is sold.
+    house.silent = False
+    await house.minutes(2)
+    assert limits(house) == [0.0]
+    note = house.attributes("binary_sensor", "selling_stopped")["note"]
+    assert note == "Not selling while the price is below zero"
+    prices(house, "0.05")
+    await house.minutes(3)
+    assert limits(house) == [0.0, 5000.0]

@@ -106,6 +106,7 @@ class Curtail:
     written_at: float = float("-inf")
     last_write: float = float("-inf")
     quiet: int = 0
+    unread_since: float | None = None  # the meter is away during the check
 
     @property
     def active(self) -> bool:
@@ -217,6 +218,7 @@ class Curtail:
     def _write_zero(self, ts: float) -> Write:
         self.written_at = self.last_write = ts
         self.quiet = 0
+        self.unread_since = None
         return Write(0.0, START_REASON)
 
     def _hold(
@@ -292,7 +294,16 @@ class Curtail:
         return self._write_zero(ts)
 
     def _test(self, ts: float, grid_out: float | None) -> Write | None:
-        if grid_out is not None and grid_out <= STOPPED_KW:
+        if grid_out is None:
+            # Nobody can tell now, so this time does not count for the two minutes.
+            self.quiet = 0
+            if self.unread_since is None:
+                self.unread_since = ts
+            return None
+        if self.unread_since is not None:
+            self.written_at += ts - self.unread_since
+            self.unread_since = None
+        if grid_out <= STOPPED_KW:
             self.quiet += 1
         else:
             self.quiet = 0
@@ -300,10 +311,8 @@ class Curtail:
             self._state = ON
             return None
         if not isfinite(self.written_at):
-            # A restart broke off the check. The two minutes start again, once the
-            # meter is back: until then nobody can tell.
-            if grid_out is not None:
-                self.written_at = ts
+            # A restart broke off the check. The two minutes start again.
+            self.written_at = ts
             return None
         if ts - self.written_at >= TEST_S:
             return self._give_back(ts, FAILED, BACK_REASON, FAILED_NOTE)
