@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from math import trunc
 from typing import Any
 
-import probatio as vol
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -625,8 +624,8 @@ class Inverter:
             await work
         except InverterError:
             raise
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
-            raise InverterError(str(err)) from err
+        except Exception as err:  # an integration can let its library's errors through
+            raise InverterError(str(err) or type(err).__name__) from err
 
     async def _run_custom(self, request: Request, context: Context | None) -> None:
         sequence = self.actions.get(request.mode)

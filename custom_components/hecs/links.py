@@ -220,6 +220,10 @@ class Links:
                 failed = failed or err
             except (TimeoutError, OSError) as err:
                 failed = failed or LinkError(str(err) or "it took too long")
+            except Exception as err:  # the other batteries still need their order
+                failed = failed or LinkError(
+                    f"The inverter gave an unexpected answer ({type(err).__name__})"
+                )
         if failed:
             raise failed
 
