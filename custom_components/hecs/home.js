@@ -35,6 +35,8 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
     return node;
   }
 
+  const defined = (name) => !!customElements.get(name);
+
   function withExtras(power, extras) {
     const devices = [...(power.devices || [])];
     const reserved = ["grid", "home", "battery", "solar"];
@@ -105,7 +107,9 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.message.setAttribute("role", "status");
       this.retry = element("button", "Try again");
       this.retry.type = "button";
-      this.retry.addEventListener("click", () => this.load());
+      this.retry.addEventListener("click", () =>
+        this.partial ? location.reload() : this.load(),
+      );
       this.notice.append(this.message, this.retry);
       this.status("Waiting for Home Assistant…");
       this.shadowRoot.append(
@@ -187,12 +191,20 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.failed = false;
       this.nav.hidden = true;
     }
-    fail() {
+    fail(late = false) {
       this.cancel();
       this.clear();
       this.failed = true;
+      // The page fetches each HECS file once. When one is missing, only a
+      // refresh fetches it again, and asking the integration would not help.
+      this.partial =
+        late && !["hecs-power-flow", "hecs-overview"].every(defined);
+      this.retry.textContent = this.partial ? "Refresh" : "Try again";
       this.status(
-        "HECS could not load. Check the integration and try again.",
+        this.partial
+          ? "HECS could not load all its parts. Refresh this page. " +
+              "In the phone app, close the app and open it again."
+          : "HECS could not load. Check the integration and try again.",
         true,
       );
       // After a restart HECS starts later than the connection. Ask again after
@@ -213,7 +225,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.failed = false;
       if (!quiet) this.status(this.layout ? "" : "Loading HECS…");
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.fail(), 15000);
+      this.timer = setTimeout(() => this.fail(true), 15000);
       try {
         const [layout] = await Promise.all([
           this.ha.callWS({ type: "hecs/home" }),

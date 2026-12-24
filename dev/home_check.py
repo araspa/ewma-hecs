@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from playwright.async_api import Page, async_playwright, expect
+from playwright.async_api import Browser, Page, async_playwright, expect
 from power_flow_check import MODULE, fixture, require
 
 
@@ -83,7 +83,10 @@ def sample() -> dict[str, Any]:
     }
 
 
-async def prepare(page: Page) -> None:
+CARDS = ("power-flow.js", "overview.js")
+
+
+async def prepare(page: Page, cards: tuple[str, ...] = CARDS) -> None:
     """Start the app before the nested card modules have registered."""
     await page.set_content(
         '<!doctype html><html lang="en"><meta charset="utf-8">'
@@ -124,8 +127,8 @@ async def prepare(page: Page) -> None:
         update();
         responses.shift().resolve(layout);
     }""")
-    await script(page, "power-flow.js")
-    await script(page, "overview.js")
+    for name in cards:
+        await script(page, name)
 
 
 async def script(page: Page, name: str) -> None:
@@ -409,6 +412,47 @@ async def options(page: Page) -> None:
     print("An open tab follows a change of the HECS options")
 
 
+async def half_loaded(browser: Browser) -> None:
+    """A missing HECS file needs a refresh. Asking the integration cannot help."""
+    for cards in (CARDS, ("power-flow.js",), ("overview.js",)):
+        page = await browser.new_page(offline=True, service_workers="block")
+        page.set_default_timeout(5000)
+        await page.clock.install()
+        await prepare(page, cards)
+        app = page.locator("hecs-home")
+        words = app.get_by_role("status")
+        whole = cards == CARDS
+        if whole:
+            # The control: every file is there, and HECS itself does not answer.
+            await page.evaluate("""() => {
+                update({connected:false});
+                update({user:{id:"next"}, connected:true});
+            }""")
+        await page.clock.run_for(15_100)
+        await expect(words).to_have_text(
+            "HECS could not load. Check the integration and try again."
+            if whole
+            else "HECS could not load all its parts. Refresh this page. "
+            "In the phone app, close the app and open it again."
+        )
+        await expect(app.get_by_role("button")).to_have_text(
+            "Try again" if whole else "Refresh"
+        )
+        if cards == ("overview.js",):
+            # A file that was only slow still completes the tab by itself.
+            await script(page, "power-flow.js")
+            await page.clock.run_for(5100)
+            await page.evaluate("responses.shift().resolve(layout)")
+            await expect(app.get_by_role("tab")).to_have_count(3)
+            await expect(words).to_be_hidden()
+        elif not whole:
+            await page.evaluate("window.before = true")
+            await app.get_by_role("button", name="Refresh").click()
+            await page.wait_for_function("() => !window.before")
+        await page.close()
+    print("A missing HECS file asks for a refresh")
+
+
 async def main() -> None:
     """Run without HA or network access."""
     async with async_playwright() as pw:
@@ -428,6 +472,7 @@ async def main() -> None:
             await restart(page)
             await options(page)
             require(not errors, f"Browser errors: {errors}")
+            await half_loaded(browser)
         finally:
             await browser.close()
     print("HECS home passed in offline Chromium")
