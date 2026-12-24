@@ -150,6 +150,14 @@ def plain(value: Any) -> Any:
     return value
 
 
+def save(file: Path, name: str, page: dict[str, Any]) -> None:
+    """Put one page in the file and keep the others. Sorted, for a small difference."""
+    saved = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    saved = {key: saved[key] for key in HOMES if key in saved} | {name: page}
+    text = json.dumps(saved, indent=1, sort_keys=True)
+    file.write_text(text + "\n", encoding="utf-8")
+
+
 @pytest.mark.parametrize("name", HOMES)
 async def test_cardshome_11_the_browser_check_opens_the_page_hecs_makes(
     house: House, hass_ws_client: WebSocketGenerator, name: str
@@ -169,11 +177,7 @@ async def test_cardshome_11_the_browser_check_opens_the_page_hecs_makes(
     # The browser check makes the Energy page in the same way.
     assert page.pop("energy") == {**page["compact"], "page": "energy"}
     if where := os.environ.get("HECS_SAVE_PAGES"):
-        file = Path(where)
-        saved = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
-        saved = {key: saved[key] for key in HOMES if key in saved} | {name: page}
-        text = json.dumps(saved, indent=1, sort_keys=True)
-        file.write_text(text + "\n", encoding="utf-8")
+        save(Path(where), name, page)
     saved = json.loads(PAGES.read_text(encoding="utf-8"))
     assert page == saved[name], "The page changed. See above how to save it again."
     assert house.sent() == []
