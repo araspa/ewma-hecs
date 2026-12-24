@@ -30,6 +30,76 @@ def _model(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return _load(monkeypatch, "sim_model_e", path)
 
 
+def _race(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    # The tool puts its own two folders on the path; take them off afterwards.
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    return _load(monkeypatch, "race_under_test", ROOT / "dev" / "race.py")
+
+
+def _verdict(
+    monkeypatch: pytest.MonkeyPatch, **everything: float
+) -> tuple[ModuleType, int]:
+    """The race's exit code when the third house came to the given month."""
+    race = _race(monkeypatch)
+    # Four weeks: 4 hours of pool a day is 112 hours.
+    timers = {"cost": 100.0, "car": 260.0, "pool_hours": 112.0, "water": 170.0}
+    scores = []
+    for month in (timers, timers, {**timers, "cost": 50.0, **everything}):
+        score = race.Score()
+        for key, value in month.items():
+            setattr(score, key, value)
+        scores.append(score)
+
+    class Pool:
+        def __enter__(self) -> Pool:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def map(self, *_work: Any) -> list[Any]:
+            return scores
+
+    monkeypatch.setattr(race, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(sys, "argv", ["race.py"])
+    return race, race.main()
+
+
+@pytest.mark.parametrize(
+    "left_undone",
+    [
+        {"car": 0.0, "pool_hours": 0.0},
+        {"car": 0.0},
+        {"pool_hours": 0.0},
+        {"water": 0.0},
+    ],
+)
+def test_gapdev_07_a_race_won_by_not_doing_the_work_fails(
+    monkeypatch: pytest.MonkeyPatch, left_undone: dict[str, float]
+) -> None:
+    """A cheap month counts only when the car, pool and water got their share."""
+    assert _verdict(monkeypatch, **left_undone)[1] == 1
+
+
+def test_gapdev_07_a_race_that_did_the_work_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A car one day's driving short, and less hot water, is still the work done."""
+    # One day of driving is 14% of 60 kWh, 9.3 kWh from the wall.
+    assert _verdict(monkeypatch, car=250.7, pool_hours=112.0, water=130.0)[1] == 0
+
+
+def test_gapdev_07_the_race_counts_the_hot_water(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An hour of a 2.4 kW heater is 2.4 kWh of hot water in the score."""
+    race = _race(monkeypatch)
+    one = race.Racer("x", battery=False, things=False)
+    one.house.water = 2.4
+    one.count(NOON, 1.0)
+    assert one.score.water == pytest.approx(2.4)
+
+
 def _hot_water_kwh(monkeypatch: pytest.MonkeyPatch, tank: float) -> float:
     house = _model(monkeypatch).House(-35.31, 149.12)
     house.tank = tank

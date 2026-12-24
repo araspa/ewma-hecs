@@ -90,6 +90,7 @@ class Score:
     sold: float = 0.0
     car: float = 0.0
     pool_hours: float = 0.0
+    water: float = 0.0
     lowest_car: float = 100.0
 
 
@@ -270,6 +271,7 @@ class Racer:
         score.sold += sold
         score.car += house.car * hours
         score.pool_hours += hours if house.pool else 0
+        score.water += house.water * hours
         if (now.hour, now.minute) == (7, 0):
             score.lowest_car = min(score.lowest_car, house.car_soc)
 
@@ -294,6 +296,23 @@ def run(racer: tuple[str, bool, bool], start: datetime, days: int) -> Score:
     return one.score
 
 
+def left_undone(timers: Score, everything: Score) -> list[str]:
+    """What the third house did not get that the timers gave the first.
+
+    A cheap month proves nothing if the work was not done (dev/README.md, "Race a
+    month in a few minutes": the same car energy and pool hours in all three). The
+    car and the pool pump get a tenth of slack, as a run can end with the car a
+    day's driving short. The tank only gets half: it holds 5 kWh and loses 6 a day,
+    so what heating it takes depends on the time of day it is heated.
+    """
+    shares = (("car", "car", 0.9), ("pool pump", "pool_hours", 0.9))
+    return [
+        name
+        for name, key, share in (*shares, ("hot water", "water", 0.5))
+        if getattr(everything, key) < getattr(timers, key) * share
+    ]
+
+
 def main() -> int:
     """Run the race and print the table."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -313,6 +332,9 @@ def main() -> int:
             f"{name:28}{x.cost:8.2f}{x.bought:9.0f}{x.sold:7.0f}{x.car:7.0f}"
             f"{x.pool_hours:6.0f}h{x.lowest_car:9.0f}%   {x.cost - first:+.2f}"
         )
+    if short := left_undone(scores[0], scores[2]):
+        print(f"HECS ran everything, but came up short on: {', '.join(short)}")
+        return 1
     # In summer a battery on its own is already close to perfect, so a tie is fine.
     return 0 if scores[1].cost < first * 1.01 and scores[2].cost < first * 0.8 else 1
 

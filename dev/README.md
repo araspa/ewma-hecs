@@ -107,7 +107,9 @@ fifth. Cost of 28 days, without the daily supply charge:
 | HECS runs the battery only | $147.62 | $297.30 |
 | HECS runs the battery, the car, the pool pump and the hot water | $52.13 | $175.35 |
 
-The car got the same energy and the pool pump ran for the same hours in all three. On
+The car got the same energy and the pool pump ran for the same hours in all three. The
+race fails when HECS gives the car or the pool pump clearly less than the timers do, or
+the hot water less than half. On
 these prices, a battery in summer already does well by itself, and moving the big loads
 into the sun is what saves money. This is one made-up house on one made-up plan, so use
 the race to compare two versions of the code, not to predict a bill.
