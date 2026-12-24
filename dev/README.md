@@ -32,6 +32,10 @@ minutes, because Home Assistant installs what it needs. Press Ctrl+C to stop.
 Your code is copied into the demo when it starts. Stop it and start it again without
 `--fresh` to try a change.
 
+The demo replaces files in its folder, and `--fresh` empties it. So it only takes a new
+or empty folder, or one that carries the `.hecs-dev-folder` mark it wrote before.
+Delete a `dev/.demo` without the mark yourself.
+
 The set-up that `--ready` uses is in `hecs_settings.json`.
 
 ## Bend reality

@@ -122,8 +122,8 @@ def sunniest() -> str:
 MARKER = ".hecs-dev-folder"
 
 
-def fresh_folder(folder: Path) -> None:
-    """Empty a folder for a new house. Somebody else's folder is left alone."""
+def claim_folder(folder: Path) -> None:
+    """Take a new or empty folder, or one of these tools' own, and mark it so."""
     ours = not folder.exists() or (
         folder.is_dir() and ((folder / MARKER).is_file() or not any(folder.iterdir()))
     )
@@ -132,9 +132,15 @@ def fresh_folder(folder: Path) -> None:
             f"Nothing in {folder} was touched, because it holds files that this tool "
             "did not make: name a new or empty folder, or delete this one yourself."
         )
-    shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / MARKER).write_text("Made by the HECS developer tools. Safe to delete.\n")
+
+
+def fresh_folder(folder: Path) -> None:
+    """Empty a folder for a new house. Somebody else's folder is left alone."""
+    claim_folder(folder)
+    shutil.rmtree(folder, ignore_errors=True)
+    claim_folder(folder)
 
 
 def prepare(config: Path, city: str) -> None:
@@ -325,7 +331,9 @@ async def main() -> None:
     parser.add_argument("--ready", action="store_true", help="set HECS up as well")
     args = parser.parse_args()
     if args.fresh:
-        shutil.rmtree(args.config, ignore_errors=True)
+        fresh_folder(args.config)
+    else:
+        claim_folder(args.config)
     prepare(args.config, args.city)
     process = await start(args.config, args.port)
     try:
