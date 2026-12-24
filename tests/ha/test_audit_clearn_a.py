@@ -15,6 +15,7 @@ from custom_components.hecs.core.ledger import HourRow
 from .common import FLAT, House, at, part
 from .test_car_timer import TIMER
 from .test_cars import CAR, Charger
+from .test_curtail import LIMIT, prices, sunny
 from .test_learning import saved_day
 
 DAY = date(2026, 6, 10)
@@ -240,3 +241,65 @@ async def test_lead_02_a_silent_string_does_not_accuse_the_others(
     await house.tick(62, seconds=120)  # over the 90 minutes that make a dead string
     assert house.state("binary_sensor", "panel_fault") == "off"
     assert "panels" not in house.hub.data.problems
+
+
+# ------------------------------------------------- lead-08: sun that HECS holds back
+
+
+def held_by_the_limit(hass: HomeAssistant, house: House) -> None:
+    """A full battery and no way out: the panels make only what the house uses."""
+
+    def panels() -> float:
+        state = hass.states.get(LIMIT)
+        stopped = state is not None and float(state.state) == 0
+        house.pv = house.load if stopped else 3.0
+        return 0.0
+
+    house.extra = panels
+
+
+def bent(house: House, now: float) -> float:
+    """What is left of the forecast of the next hours after the live correction."""
+    solar = house.hub.solar
+    plain = {int(now) + 1800: 1.5, int(now) + 3600: 1.5}
+    return sum(solar.live(now, plain).values()) / sum(plain.values())
+
+
+async def test_lead_08_stopped_selling_does_not_bend_the_forecast(
+    hass: HomeAssistant, house: House
+) -> None:
+    """While HECS holds the panels back, today's forecast stays what it was."""
+    await sunny(hass, house)
+    held_by_the_limit(hass, house)
+    await house.control()
+    for _ in range(6):
+        prices(house, "-0.05")
+        await house.minutes(5)
+    assert house.hub.guard.curtail.active
+    assert house.pv == 0.5
+    # The sun would give 3 kW. Not one of the held back 0.5 kW readings may count.
+    assert [made for _, made, _ in house.hub.solar.recent if made < 2.9] == []
+
+
+async def test_lead_08_a_limit_that_is_not_back_yet_still_holds_the_sun(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Until the owner's limit is really back, little power is not little sun."""
+    await sunny(hass, house)
+    held_by_the_limit(hass, house)
+    await house.control()
+    await house.minutes(5)
+    assert house.hub.guard.curtail.active
+
+    async def refused(_entity_id: str, _value: float) -> None:
+        return None
+
+    house.hub.guard._write = refused  # type: ignore[method-assign]
+    await house.control(on=False)
+    await house.minutes(40)
+    assert house.hub.guard.curtail.pending == 5000.0
+    assert float(hass.states.get(LIMIT).state) == 0
+    assert house.pv == 0.5
+    now = at("2026-06-10T12:45").timestamp()
+    assert [made for _, made, _ in house.hub.solar.recent if made < 2.9] == []
+    assert bent(house, now) > 0.6  # with 0.5 of about 4 kW seen it falls far lower

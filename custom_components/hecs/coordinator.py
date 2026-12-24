@@ -815,8 +815,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         limited = o.get(CONF_EXPORT_LIMIT) is not None or o.get(
             CONF_EXPORT_LIMIT_ENTITY
         )
-        # HECS itself holds the panels back while it has stopped selling at a loss.
-        stopped = self.guard.curtail.active
+        # HECS itself holds the panels back while it has stopped selling at a loss,
+        # and until the owner's limit is really back.
+        curtail = self.guard.curtail
+        stopped = curtail.active or curtail.pending is not None
         if not self.has_solar or not (limited or stopped):
             return False
         if m.pv is None or m.pv < 0.1:
