@@ -160,7 +160,8 @@ class SunspecLink(ModbusLink):
 
     async def _find_meter(self) -> None:
         meters = (201, 202, 203, 204, 211, 212, 213, 214)
-        self._meter, self._meter_unit = {}, None
+        if self._meter_unit is None:  # one that was found before is only silent now
+            self._meter = {}
         if self._first(self._models, meters):
             self._meter, self._meter_unit = self._models, self.config.unit
             return

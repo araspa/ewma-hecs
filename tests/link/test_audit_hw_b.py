@@ -12,7 +12,7 @@ from custom_components.hecs.link import LinkError
 
 from . import brands
 from .conftest import Start
-from .fake import Fake, near, wide
+from .fake import Fake, near, wide, words
 from .helpers import connect, say
 
 NO_VALUE = 0xFFFF  # how makers mark a value that is not there
@@ -315,4 +315,58 @@ async def test_hardware_10_fronius_keeps_what_the_owner_allows(start: Start) -> 
     await say(link, SELF_USE)
     assert (at + 17, [0]) not in fake.orders
     assert fake.units[1].holding[at + 17] == 1
+    await link.close()
+
+
+# ---- hardware-11: another inverter at the same address --------------------------------
+
+
+async def test_hardware_11_another_inverter_gets_no_order(start: Start) -> None:
+    """After a lost connection an order only goes to the inverter that was set up."""
+    ours = await start(brands.sungrow())
+    link = await connect(ours, serial="TEST000003")
+    port = ours.port
+    await ours.stop()
+    other = brands.sungrow()
+    other.units[1].input.put(4989, words("OTHER00099", 10))
+    await start(other, port=port)
+    for _ in range(2):
+        with pytest.raises(LinkError, match="Another inverter"):
+            await say(link, CHARGE, 3)
+        with pytest.raises(LinkError, match="Another inverter"):
+            await link.read()
+    assert other.orders == []
+    await other.stop()
+    # Control: when ours is back, it takes orders again.
+    again = await start(brands.sungrow(), port=port)
+    await say(link, CHARGE, 3)
+    assert (13050, [0xAA]) in again.orders
+    await link.close()
+
+
+async def test_hardware_11_something_else_gets_no_order(start: Start) -> None:
+    """A device that is no inverter of this kind gets no order either."""
+    ours = await start(brands.sungrow())
+    link = await connect(ours, serial="TEST000003")
+    port = ours.port
+    await ours.stop()
+    other = await start(brands.goodwe(), port=port)
+    other.units[1] = other.units[247]  # it answers to every unit number
+    with pytest.raises(LinkError):
+        await say(link, CHARGE, 3)
+    assert other.orders == []
+    await link.close()
+
+
+async def test_hardware_11_a_quiet_meter_is_not_forgotten(start: Start) -> None:
+    """Asking again who is there must not lose the meter that was found before."""
+    fake = await start(brands.fronius())
+    link = await connect(fake)
+    assert (await link.read()).grid == 0.3
+    meter = fake.units.pop(200)
+    fake.hang_up()
+    with pytest.raises(LinkError):  # not known, and never taken for "no grid power"
+        await link.read()
+    fake.units[200] = meter
+    assert (await link.read()).grid == 0.3
     await link.close()

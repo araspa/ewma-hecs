@@ -18,6 +18,11 @@ if TYPE_CHECKING:
 MOST_KW = 200.0
 MOST_KWH = 2000.0
 
+ANOTHER = (
+    "Another inverter answered at this address. Give each one a fixed address "
+    "in your router and set it up again"
+)
+
 
 class LinkError(Exception):
     """The inverter did not answer, or refused. The text is shown to the owner."""
@@ -222,7 +227,7 @@ class ModbusLink(Link):
             for last in (False, True):
                 try:
                     if not self.client.connected:
-                        await self.start()
+                        await self._again()
                     return await work()
                 except (LostError, SilentError):
                     self.client.drop()
@@ -232,6 +237,27 @@ class ModbusLink(Link):
                     self.client.drop()
                     raise
         raise AssertionError  # pragma: no cover - the last round returns or raises
+
+    async def _again(self) -> None:
+        """Connect again, and make sure that it is still the same inverter.
+
+        A router may have given the address to another one while the connection was lost.
+        """
+        same = False
+        try:
+            await self.start()
+            found = await self.identify()
+            if found is None:
+                raise LinkError("The inverter at this address does not say what it is")
+            if self.config.serial and found.config.serial not in {
+                "",
+                self.config.serial,
+            }:
+                raise LinkError(ANOTHER)
+            same = True
+        finally:
+            if not same:
+                self.client.drop()
 
     async def close(self) -> None:
         """Let go."""
