@@ -806,6 +806,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             # A charge or a sale shows on the meters. So the next start looks, and
             # only sends this again when the battery took it but did not stop.
             going = self.battery.mode in (CHARGE, EXPORT) or self.battery.forced
+            m = self.data.meters
+            if None in (m.batt_in, m.batt_out, m.grid_in, m.grid_out):
+                # Still owed from before, and without meters nobody saw it work.
+                going = going or self.battery.mode == SELF_USE
             now = dt_util.utcnow().timestamp()
             self.battery.owned = going and self.guard.aside(now) is None
             self.battery.mode = SELF_USE
@@ -1999,11 +2003,20 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
 
     async def _release(self, now: float, data: Data) -> None:
-        """Put the battery back to normal without looking at the meters."""
-        if self.battery.mode == SELF_USE:
-            self.battery.check(now, 0.0, 0.0, None)
-        if self.battery.owned:
+        """Put the battery back to normal, also when the meters cannot be read."""
+        battery, m = self.battery, data.meters
+        unsent = battery.unsent
+        if battery.mode == SELF_USE:
+            if None not in (m.batt_in, m.batt_out, m.grid_in, m.grid_out):
+                battery.check(now, 0.0, 0.0, None)
+            elif not self.control and not unsent and battery.tries >= RELEASE_TRIES:
+                # Nobody can see whether it worked. Control is off, so the owner may
+                # steer the battery now. The meters tell once they are back.
+                return
+        if battery.owned:
             await self._battery(now, data, SELF_USE, 0.0, 100.0, "")
+            if unsent and not battery.unsent:
+                battery.problem = None  # it arrived this time
 
     def _cancel_requests(self) -> None:
         """Forget what people asked for, so that nothing keeps running."""

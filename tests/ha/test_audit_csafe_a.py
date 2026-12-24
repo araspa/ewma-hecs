@@ -10,11 +10,22 @@ from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.hecs import coordinator
+from custom_components.hecs.inverters import InverterError
 
-from .common import House
-from .test_audit_coord_life import OFF, ON, disable, wrap
+from .common import BATTERY, CHARGING, GRID, MODE, NORMAL, House
+from .test_audit_coord_life import (
+    OFF,
+    ON,
+    charging,
+    disable,
+    start_again,
+    stop,
+    wrap,
+)
+from .test_audit_cstop_a import ignores
 from .test_cars import SWITCH, Charger, begin
 from .test_loads import PUMP
+from .test_outside import orders
 from .test_safety_net import running_pump
 
 
@@ -130,3 +141,124 @@ async def test_lead_62_a_car_started_by_hand_after_the_stop_is_left_charging(
     await delete(house)
     assert house.sent() == []
     assert car.on
+
+
+# ----------------------------------------------------------------- lead-63
+
+
+def blind(house: House) -> list[bool]:
+    """The grid and battery meters stop answering, until the first item is False."""
+    real, lost = house.report, [True]
+
+    def report(seconds: float = 0.0) -> None:
+        real(seconds)
+        if lost[0]:
+            for meter in (GRID, BATTERY):
+                house.hass.states.async_set(meter, "unavailable")
+
+    house.report = report  # type: ignore[method-assign]
+    return lost
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["meters_control", "no_meters"])
+async def test_lead_63_no_meters_after_a_restart_are_no_good_news(
+    house: House, dark: bool
+) -> None:
+    """The battery still charges from the grid, and HECS still owes it the way back."""
+    await charging(house)
+    ignores(house, 1)
+    house.calls.clear()
+    await stop(house)
+    assert (orders(house), house.mode) == ([NORMAL], CHARGING)
+    lost = blind(house)
+    lost[0] = dark
+    house.calls.clear()
+    await start_again(house)
+    await house.minutes(12)
+    assert house.mode == NORMAL
+    # The inverter shows normal, so it is not told the same again. But nobody saw it on
+    # the meters, so HECS does not call it done.
+    assert orders(house) == [NORMAL]
+    assert house.hub.battery.owned is dark
+    # The meters are back and show a battery at rest. Now it is seen, and done.
+    lost[0] = False
+    await house.minutes(20)
+    assert orders(house) == [NORMAL]
+    assert not house.hub.battery.owned
+
+
+async def test_lead_63_a_release_without_meters_is_sent_again(house: House) -> None:
+    """Without a restart too: an order that nobody saw work is repeated."""
+    await charging(house)
+    ignores(house, 1)
+    blind(house)
+    house.calls.clear()
+    await house.minutes(8)
+    assert orders(house)[:2] == [NORMAL, NORMAL]
+    assert house.mode == NORMAL
+
+
+async def test_lead_63_a_second_stop_without_meters_does_not_forget_it(
+    house: House,
+) -> None:
+    """Two restarts in a row, the first with no meters. The third start can see."""
+    await charging(house)
+    ignores(house, 2)
+    await stop(house)
+    lost = blind(house)
+    await start_again(house)
+    await house.minutes(2)
+    house.calls.clear()
+    await stop(house)
+    assert (orders(house), house.mode) == ([NORMAL], CHARGING)
+    lost[0] = False
+    await start_again(house)
+    await house.minutes(5)
+    assert house.mode == NORMAL
+    assert orders(house) == [NORMAL, NORMAL]
+
+
+async def test_lead_63_control_off_leaves_the_battery_to_the_owner(
+    house: House,
+) -> None:
+    """With control off and no meters HECS tries three times, then keeps quiet."""
+    await charging(house)
+    blind(house)
+    await house.tick()
+    house.calls.clear()
+    await house.control(on=False)
+    await house.minutes(10)
+    assert orders(house) == [NORMAL]
+    assert (house.hub.battery.tries, house.hub.battery.owned) == (3, True)
+    old = house.hass.states.get(MODE)
+    assert old
+    house.hass.states.async_set(MODE, CHARGING, old.attributes)  # by the owner
+    await house.minutes(30)
+    assert orders(house) == [NORMAL]
+    assert house.mode == CHARGING
+
+
+async def test_lead_63_an_order_that_arrived_is_no_problem_any_more(
+    house: House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first order is refused and the second one taken: no old problem stays."""
+    await charging(house)
+    real, tries = house.hub.inverter.send, 0
+
+    async def shaky(*args: Any) -> None:
+        nonlocal tries
+        tries += 1
+        if tries == 1:
+            raise InverterError("busy")
+        await real(*args)
+
+    monkeypatch.setattr(house.hub.inverter, "send", shaky)
+    blind(house)
+    for _ in range(14):
+        await house.tick()
+        if tries:
+            break
+    assert house.hub.battery.problem == "busy"
+    await house.minutes(2)
+    assert house.mode == NORMAL
+    assert house.hub.battery.problem is None
