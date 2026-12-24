@@ -827,6 +827,27 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._cancel_requests()
         self._morning_active = None
         care = self.care
+
+        def restarted(device: Car | Load, entity_id: str | None, asked: float) -> bool:
+            """Whether it is on by a change that came after HECS last switched it."""
+            state = self.hass.states.get(entity_id) if entity_id else None
+            return (
+                state is not None
+                and readings.on(self.hass, entity_id) is True
+                and device.problem is None
+                and state.last_changed.timestamp() > asked
+            )
+
+        # Deleted some time after it was disabled: a start since then is not HECS's.
+        for car in self.cars.values():
+            if restarted(car, car.data.get(CONF_SWITCH), car.sent_at):
+                car.stopping = 0
+        for load in self.loads.values():
+            asked = load.control.switched_at
+            if load.command.on is False and restarted(
+                load, load.data.get(CONF_ENTITY), asked
+            ):
+                load.control.ours = False
         # All at once, each with its own time limit: one that hangs delays no other.
         await asyncio.gather(
             *(care._let_go(c.name, care._stop_car(now, c)) for c in self.cars.values()),
@@ -836,6 +857,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ),
         )
         await self._last_step(care.act(now, local(now), stopping=True))
+        for load in self.loads.values():
+            load.read()
+            if load.command.on is False and load.is_on is False:
+                # Off as HECS asked, so a later start is somebody else's.
+                load.control.ours = False
         await self._last_step(self.async_save())  # with what was just stopped
 
     # --------------------------------------------------------------- reading
