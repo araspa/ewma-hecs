@@ -940,8 +940,9 @@ class Guard:
     def _negative_price(self, here: datetime, data: Data) -> None:
         """Tell once when buying power starts to cost less than nothing."""
         push, price = self.hub.push, data.price
-        if price is None:
-            return  # an unread price is neither above nor below zero
+        if price is None or "price" in data.problems:
+            # Nobody knows the price now. The fallback is neither above nor below zero.
+            return
         if price < 0:
             if not self.negative:
                 push.news(

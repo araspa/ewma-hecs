@@ -132,3 +132,53 @@ async def test_lead_33_a_renamed_setting_still_gets_its_value(
     await house.minutes(2)
     # The new name shows the zero that HECS wrote, so 5000 is owed there.
     assert [w for w in writes(house) if w[0] == RENAMED] == [(RENAMED, 5000.0)]
+
+
+# --------------------------------------------------------- a price below zero
+
+
+@pytest.fixture
+def phone(hass: HomeAssistant) -> Mobile:
+    """A phone."""
+    return Mobile(hass)
+
+
+async def live(house: House, price: str, base: float) -> None:
+    """A live plan at 12:25. A price without its own times lasts until 12:30."""
+    house.freezer.move_to(at("2026-06-10T12:25:10"))
+    house.hass.states.async_set(PRICE, price)
+    house.hass.states.async_set(FEED, "0.05")
+    await house.start({"plan": {**LIVE, "base_rate": base}, **chosen("money")})
+    await house.minutes(2)
+
+
+async def feed_is_gone(house: House) -> None:
+    """The live price stops, and only the fallback is left."""
+    house.hass.states.async_set(PRICE, "unavailable")
+    await house.jump(at("2026-06-10T12:31"))
+    await house.minutes(2)
+    assert "price" in house.hub.data.problems
+
+
+async def test_lead_19_a_lost_price_does_not_end_the_message(
+    house: House, phone: Mobile
+) -> None:
+    """The message about a price below zero stays while nobody knows the price."""
+    await live(house, "-0.05", base=0.30)
+    assert len(told(phone, PUSH_NEGATIVE_PRICE)) == 1
+    await feed_is_gone(house)
+    # The fallback of 0.30 is what the owner typed in, not a price anybody read.
+    assert phone.cleared == []
+    # The feed is back and says the price is above zero: now it is over.
+    house.hass.states.async_set(PRICE, "0.10")
+    await house.minutes(1)
+    assert phone.cleared == ["hecs_negative_price"]
+
+
+async def test_lead_19_a_fallback_below_zero_is_no_news(
+    house: House, phone: Mobile
+) -> None:
+    """A fallback price below zero is not told as the price of now."""
+    await live(house, "0.10", base=-0.02)
+    await feed_is_gone(house)
+    assert told(phone, PUSH_NEGATIVE_PRICE) == []
