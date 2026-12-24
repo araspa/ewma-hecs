@@ -7,6 +7,8 @@ import json
 import re
 from pathlib import Path
 
+from custom_components.hecs.core.bill import rate_lines
+
 ROOT = Path(__file__).parents[2]
 HECS = ROOT / "custom_components/hecs"
 STRINGS = json.loads((HECS / "translations/en.json").read_text(encoding="utf-8"))
@@ -88,3 +90,22 @@ def test_security_05_the_voice_list_says_whether_each_car_is_home() -> None:
     voice = _between("docs/privacy.md", "**Questions by voice", "**Messages,")
     assert "at home" in voice
     assert "plugged in" in voice
+
+
+# ---- release-03
+def test_release_03_bill_lines_are_named_as_text_the_ai_gets() -> None:
+    """No page promises numbers only while a bill line can carry a name."""
+    # Made-up lines: a name, and an address with no street word, each by a price.
+    bill = (
+        "Samantha Sample 28.5 c/kWh peak 07:00 - 22:00\n"
+        "Unit 4 Example Towers, 1.10 per day"
+    )
+    assert rate_lines(bill) == bill
+    readme = _between("README.md", "### Privacy", "## What it will not do")
+    assert "gets only numbers" not in readme
+    assert "bill" in readme
+    assert "name or an address" in readme
+    privacy = _flat("docs/privacy.md")
+    assert "Apart from the calendar, there are no names" not in privacy
+    assert "Apart from the calendar and a pasted bill," in privacy
+    assert "no street word" in privacy

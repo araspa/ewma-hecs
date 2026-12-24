@@ -42,9 +42,9 @@ everything that can be sent:
 | Each night, **only if you enable reviews** | The finished day, hour by hour: solar energy, energy used by the house and the cars, energy bought and sold, the battery level and the price. What the day cost, the least it could have cost, what it would have cost with no planning, how much of the gap came from running short and how much from buying or keeping too much, and how far the forecasts were off. |
 | Each evening, **only if you picked a calendar** | The names and times of tomorrow's events from that one calendar. Event names can say a lot: pick a calendar you are happy to share, or leave the field empty. |
 | When you choose the connection test | A fixed, fictional question. The provider may charge for it. |
-| When you paste a bill | Only the lines that talk about prices and times. A filter then throws away lines that look personal: an account, a payment, a web address, a street, a postcode, a phone number, or any number of eight digits or more. It works on words and patterns, so it cannot know a name: a name that sits on a price line can get through. At most 60 lines go out. Read what you paste, and delete what you do not want to send. |
+| When you paste a bill | Only the lines that talk about prices and times. A filter then throws away lines that look personal: an account, a payment, a web address, a street, a postcode, a phone number, or any number of eight digits or more. It works on words and patterns, so it cannot know a name, or an address with no street word such as a unit and building name. Either can get through if it sits on a price line. At most 60 lines go out. Read what you paste, and delete what you do not want to send. |
 
-Apart from the calendar, there are no names, addresses or entity names in any of it. The AI's
+Apart from the calendar and a pasted bill, there are no names, addresses or entity names in any of it. The AI's
 guess can move tomorrow's forecast only if you turned that on, and it never controls the battery.
 
 **Questions by voice, only if you use them.** When you ask Assist about your energy, the answer
