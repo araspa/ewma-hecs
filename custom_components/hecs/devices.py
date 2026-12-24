@@ -89,6 +89,7 @@ CHARGING_KW = 0.3
 CARRY_KW = 1.0  # with no word from the car, less than this may be it heating itself
 RESEND_S = 90.0
 MAX_TRIES = 3
+RESET_AGAIN_S = 600.0  # after those, to put the owner's own current back
 # After a restart a charge is taken back only this soon after it was last saved.
 # Later than that somebody may have unplugged the car and started it again.
 RESUME_WITHIN_S = 1800.0
@@ -284,6 +285,8 @@ class Car:
     plug_changed: datetime | None = None
     gap: bool = False  # the plug or the location went missing a moment ago
     reset_pending: bool = False
+    reset_tries: int = 0  # writes of the owner's own current that failed
+    reset_at: float = float("-inf")  # not again before this
     problem: str | None = None
     before: str | None = None  # the mode to go back to after "charge now"
     pack: PackLearner = field(default_factory=PackLearner)
@@ -742,7 +745,7 @@ class Car:
             if self._plug_gap(ts):
                 self._hold()
                 return
-            self.tries = self.stopping = 0
+            self.tries = self.stopping = self.reset_tries = 0
             self.reset_pending = False
             if not self.control.ours:
                 self.original_amps = None
@@ -757,8 +760,7 @@ class Car:
             if charging is False:
                 self.stopping = 0
                 if self.reset_pending and self._stop_confirmed():
-                    self.reset_pending = False
-                    await self._reset_current(context)
+                    await self._reset_current(ts, context)
             elif charging and self.stopping and ts - self.sent_at >= RESEND_S / 2:
                 self.stopping -= 1
                 await self._send(
@@ -773,7 +775,7 @@ class Car:
                 if not charging:
                     self.control.ours = False
                 return
-            self.stopping = 0
+            self.stopping = self.reset_tries = 0
             self.reset_pending = False
             current = self.data.get(CONF_CURRENT)
             actual = readings.number(self.hass, current)
@@ -884,19 +886,31 @@ class Car:
             or readings.is_charging(self.hass, source) is False
         )
 
-    async def _reset_current(self, context: Context | None) -> None:
-        """Only restore our own setting after a verified stop."""
-        current = self.data.get(CONF_CURRENT)
-        original, self.original_amps = self.original_amps, None
-        if not current or self.applied_amps is None or original is None:
-            return
-        if readings.number(self.hass, current) != self.applied_amps:
-            return  # someone changed it
-        try:
-            await self._set_amps(original, context)
-            self.problem = None
-        except Exception as err:
-            _failed(self, "Could not reset the charger current", err)
+    async def _reset_current(self, ts: float, context: Context | None) -> None:
+        """Put the owner's own current back after a verified stop, until it is there."""
+        current, original = self.data.get(CONF_CURRENT), self.original_amps
+        if current and self.applied_amps is not None and original is not None:
+            actual = readings.number(self.hass, current)
+            if actual is None:
+                return  # unknown is not changed, so look again later
+            # Anything but our own value is the owner's: it is back, or was changed.
+            ours = actual == self.applied_amps
+            if ours and not (self.reset_tries and actual == original):
+                if self.reset_tries and ts < self.reset_at:
+                    return
+                try:
+                    await self._set_amps(original, context)
+                    self.problem = None
+                except Exception as err:
+                    _failed(self, "Could not reset the charger current", err)
+                    self.reset_tries += 1
+                    soon = self.reset_tries < MAX_TRIES
+                    self.reset_at = ts + (RESEND_S if soon else RESET_AGAIN_S)
+                    return
+            elif self.reset_tries:
+                self.problem = None
+        self.original_amps = None
+        self.reset_pending, self.reset_tries = False, 0
 
     async def _send(
         self, ts: float, command: CarCommand, context: Context | None, *, start: bool

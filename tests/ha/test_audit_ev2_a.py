@@ -211,7 +211,7 @@ async def test_life_06_a_current_that_cannot_be_put_back_is_told(
     await slow_night(house, box)
     broken(house, "input_number.set_value", AMPS, error)
     await choose(house, "off")
-    await house.tick(4)
+    await house.tick(3)  # one try so far, the next is 90 seconds after it
     lines = [r.getMessage() for r in caplog.records if r.name == LOGGER]
     caplog.clear()
     assert house.hub.last_update_success
@@ -402,3 +402,148 @@ async def test_lead_48_a_pump_that_never_started_is_not_claimed(
     await house.minutes(20)
     assert house.sent() == []
     assert house.hass.states.is_state(PUMP, "on")
+
+
+# ----------------------------------------------------------------------- lead-49
+
+
+class Setting:
+    """The current setting of a charger that can refuse, or show a value late."""
+
+    def __init__(self, house: House) -> None:
+        """Take over the action that sets it."""
+        self.house = house
+        self.refusals = 0
+        self.late: float | None = None
+        self.show_late = False
+        house.hass.services.async_register("input_number", "set_value", self._set)
+
+    async def _set(self, call: ServiceCall) -> None:
+        if self.refusals:
+            self.refusals -= 1
+            raise HomeAssistantError("Busy")
+        if self.show_late:
+            self.late = call.data["value"]
+        else:
+            self.put(call.data["value"])
+
+    def put(self, amps: float) -> None:
+        """Show this setting."""
+        limits = {"min": 5, "max": 32, "step": 1}
+        self.house.hass.states.async_set(AMPS, str(float(amps)), limits)
+
+
+@pytest.mark.parametrize("refusals", [0, 1])
+async def test_lead_49_a_failed_put_back_is_tried_again(
+    house: House, box: Wallbox, refusals: int
+) -> None:
+    """The charger gets the owner's 32 A back, also when the first write fails."""
+    await slow_night(house, box)
+    setting = Setting(house)
+    setting.refusals = refusals
+    await choose(house, "off")
+    await house.minutes(12)
+    assert box.amps == 32
+    assert box.said() == [("off", None)] + [("amps", 32.0)] * (refusals + 1)
+    assert house.hub.cars["car"].problem is None
+
+
+async def test_lead_49_the_owner_is_told_until_it_works(
+    house: House, box: Wallbox
+) -> None:
+    """Three tries 90 seconds apart, then one every ten minutes, and a message.
+
+    Tries at 0, 1.5 and 3 minutes, then at 13 and 23: five in the first 25 minutes.
+    """
+    await slow_night(house, box)
+    setting = Setting(house)
+    setting.refusals = 5
+    await choose(house, "off")
+    await house.minutes(25)
+    problem = "Test car: Could not reset the charger current: Busy"
+    assert house.hub.data.problems["car_car"] == problem
+    assert box.said() == [("off", None)] + [("amps", 32.0)] * 5
+    assert box.amps == 10
+    await house.minutes(10)
+    assert box.amps == 32
+    assert box.said() == [("off", None)] + [("amps", 32.0)] * 6
+    assert "car_car" not in house.hub.data.problems
+
+
+async def test_lead_49_a_new_charge_keeps_the_owners_own_current(
+    house: House, box: Wallbox
+) -> None:
+    """The 10 A that HECS set is never taken for the owner's own setting."""
+    await slow_night(house, box)
+    setting = Setting(house)
+    setting.refusals = 1
+    await choose(house, "off")
+    await house.tick(3)  # one try so far, the next is 90 seconds after it
+    assert box.said() == [("off", None), ("amps", 32.0)]
+    await choose(house, "now")
+    await house.minutes(3)
+    assert box.on
+    await choose(house, "off")
+    await house.minutes(3)
+    assert not box.on
+    assert box.amps == 32
+
+
+async def test_lead_49_a_value_shown_late_is_not_sent_again(
+    house: House, box: Wallbox
+) -> None:
+    """A charger that shows its new current a little later has done what was asked."""
+    await slow_night(house, box)
+    setting = Setting(house)
+    setting.show_late = True
+    await choose(house, "off")
+    await house.tick(3)  # one try so far, the next is 90 seconds after it
+    assert setting.late == 32
+    setting.put(32)
+    await house.minutes(5)
+    assert box.said() == [("off", None), ("amps", 32.0)]
+    assert house.hub.cars["car"].problem is None
+
+
+async def test_lead_49_a_persons_own_current_is_left_alone(
+    house: House, box: Wallbox
+) -> None:
+    """Somebody who sets 20 A after a failed write keeps 20 A."""
+    await slow_night(house, box)
+    setting = Setting(house)
+    setting.refusals = 1
+    await choose(house, "off")
+    await house.tick(3)  # one try so far, the next is 90 seconds after it
+    setting.put(20)
+    await house.minutes(12)
+    assert box.amps == 20
+    assert box.said() == [("off", None), ("amps", 32.0)]
+    assert house.hub.cars["car"].problem is None
+
+
+async def test_lead_49_an_unknown_current_is_not_a_changed_one(
+    house: House, box: Wallbox
+) -> None:
+    """A setting that cannot be read for a moment is waited for, not given up."""
+    await slow_night(house, box)
+    await choose(house, "off")
+    box.missing = (AMPS,)
+    await house.minutes(2)
+    box.missing = ()
+    await house.minutes(3)
+    assert box.amps == 32
+    assert box.said() == [("off", None), ("amps", 32.0)]
+
+
+async def test_lead_49_nothing_is_sent_after_the_cable_came_out(
+    house: House, box: Wallbox
+) -> None:
+    """A charger without the car is not told anything more."""
+    await slow_night(house, box)
+    setting = Setting(house)
+    setting.refusals = 5
+    await choose(house, "off")
+    await house.tick(3)  # one try so far, the next is 90 seconds after it
+    box.plugged = False
+    await house.minutes(5)
+    assert box.said() == [("off", None), ("amps", 32.0)]
