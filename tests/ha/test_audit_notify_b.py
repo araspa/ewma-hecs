@@ -161,3 +161,32 @@ async def test_entities_13_a_battery_house_has_an_energy_sold_total(
     await house.tick(3)
     # The inverter reads 0.5 kW going out to the grid.
     assert float(house.state("sensor", "grid_energy_out")) > 0
+
+
+@pytest.mark.parametrize("lost", [True, False])
+async def test_entities_09_runs_low_is_unknown_without_the_level(
+    hass: HomeAssistant, house: House, lost: bool
+) -> None:
+    """Without the battery level, 'will run low' is unknown, not no."""
+    real = house.report
+
+    def no_level(seconds: float = 0) -> None:
+        real(seconds)
+        hass.states.async_set(SOC, "unavailable")
+
+    if lost:
+        house.report = no_level
+    house.soc = 100
+    await house.start({"plan": FLAT})
+    state = house.state("binary_sensor", "battery_runs_low")
+    assert state in (("unknown",) if lost else ("on", "off"))
+
+
+async def test_entities_09_runs_low_is_unknown_without_a_plan(house: House) -> None:
+    """With no plan at all, 'will run low' is unknown, not no."""
+    await house.start({"plan": FLAT})
+    assert house.state("binary_sensor", "battery_runs_low") in ("on", "off")
+    house.hub.data.plan = Plan()
+    house.hub.data.runs_low_at = None
+    house.hub.async_update_listeners()
+    assert house.state("binary_sensor", "battery_runs_low") == "unknown"

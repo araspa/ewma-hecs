@@ -354,7 +354,7 @@ async def test_a_plan_made_without_the_battery_level_is_made_again(
     assert house.state("sensor", "why") == "Waiting for battery charge level"
     # A guessed level says nothing about tonight.
     assert hub.data.runs_low_at is None
-    assert house.state("binary_sensor", "battery_runs_low") == "off"
+    assert house.state("binary_sensor", "battery_runs_low") == "unknown"
     house.report = real
     await house.tick()
     assert hub.data.plan.slots[0].soc > 60
