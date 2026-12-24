@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""The second forecast is judged on fair days, for the model that made it."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.hecs.second_opinion import SecondOpinion, build_question
+
+from .common import House, at
+from .test_learning import saved_day
+
+TASK = "ai_task.test"
+AI = {"ai_task": TASK}
+
+
+class Provider:
+    """A pretend AI service with a model that its owner can change."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Register the task the way a real provider does."""
+        self.hass = hass
+        self.asked: list[str] = []
+        self.answer: Any = {"solar_kwh": 8, "load_kwh": 90, "note": "Rain"}
+        self.change_during: str | None = None
+        self.entry = MockConfigEntry(domain="fake_ai", options={"chat_model": "one"})
+        self.entry.add_to_hass(hass)
+        row = er.async_get(hass).async_get_or_create(
+            "ai_task",
+            "fake_ai",
+            "task",
+            suggested_object_id="test",
+            config_entry=self.entry,
+        )
+        assert row.entity_id == TASK
+        hass.states.async_set(TASK, "unknown", {"supported_features": 1})
+
+    def use_model(self, name: str) -> None:
+        """Pick another model in the provider's own settings."""
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={"chat_model": name}
+        )
+
+    async def __call__(self, _hass: HomeAssistant, **question: Any) -> Any:
+        """Answer, or fail."""
+        self.asked.append(question["task_name"])
+        if self.change_during:
+            self.use_model(self.change_during)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return SimpleNamespace(data=self.answer)
+
+
+@pytest.fixture
+def provider(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> Provider:
+    """Replace the AI Task integration's own action."""
+    ai = Provider(hass)
+    monkeypatch.setattr("homeassistant.components.ai_task.async_generate_data", ai)
+    return ai
+
+
+# ------------------------------------------------- ai-01: panels that were held back
+
+
+@pytest.mark.parametrize(
+    ("held_s", "pairs", "vote"),
+    [
+        # Half way from 30 to 15 kWh is a factor of 0.75, held to the limit of 0.8.
+        # Half an hour is the most that still counts, as for the local forecast.
+        (0.0, 12, (0.5, 0.8, 1.0)),
+        (1800.0, 12, (0.5, 0.8, 1.0)),
+        # Longer than that, 15 kWh is only a minimum. Nobody knows who was right.
+        (1802.0, 0, (0.0, 1.0, 1.0)),
+        (7200.0, 0, (0.0, 1.0, 1.0)),
+    ],
+)
+async def test_ai_01_held_back_days_do_not_judge_a_forecast(
+    house: House,
+    provider: Provider,
+    held_s: float,
+    pairs: int,
+    vote: tuple[float, float, float],
+) -> None:
+    """A day with the panels held back never earns the AI a say."""
+    house.freezer.move_to(at("2026-06-08T00:01"))
+    await house.start({**AI, "ai_vote": True})
+    hub = house.hub
+    opinion = SecondOpinion(hub, TASK)
+    said = {"own_solar": 30.0, "own_load": 24.0, "solar": 15.0, "load": 24.0}
+    for back in range(12, 0, -1):
+        day = date(2026, 6, 20) - timedelta(days=back)
+        rows = saved_day(day, load=1.0, pv=0.625)  # 24 x 0.625 is 15 kWh
+        # Spread over two hours, so neither hour alone passes the limit.
+        rows[11].throttled_s = rows[12].throttled_s = held_s / 2
+        for row in rows:
+            hub.ledger.rows[row.ts] = row
+        house.freezer.move_to(
+            dt_util.start_of_local_day(day + timedelta(days=1)) + timedelta(minutes=1)
+        )
+        hub.ai_pending[day.isoformat()] = dict(said)
+        opinion.score()
+    hub.ai = {"day": "2026-06-20", **said}
+    assert hub.ai_vote() == vote
+    assert hub.comparison.status()["comparison_days"] == pairs
+    assert hub.ai_error.n == pairs
+    assert hub.own_error.n == pairs
+    assert not hub.ai_pending
+
+
+async def test_ai_01_the_ai_is_told_that_a_held_back_day_is_a_minimum(
+    house: House, provider: Provider
+) -> None:
+    """The question never shows the output of held-back panels as all there was."""
+    house.freezer.move_to(at("2026-06-10T12:00"))
+    await house.start(AI)
+    for day, held_s in ((8, 3600.0), (9, 0.0)):
+        rows = saved_day(date(2026, 6, day), load=1.0, pv=0.5)
+        rows[12].throttled_s = held_s
+        for row in rows:
+            house.hub.ledger.rows[row.ts] = row
+    text = build_question(house.hub)
+    assert "Tuesday: solar 12.0 kWh, house 24.0 kWh" in text
+    assert "Monday: solar at least 12.0 kWh, house 24.0 kWh" in text

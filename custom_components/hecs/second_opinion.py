@@ -67,6 +67,7 @@ REVIEW = vol.Schema(
 MOST_EVENTS = 12
 CALENDAR_WAIT_S = 20
 PROVIDER_WAIT_S = 45
+HELD_BACK_S = 1800
 
 
 def build_review(hub: HecsCoordinator) -> str | None:
@@ -243,6 +244,15 @@ def _full_day(ledger: Ledger, day: date) -> list[HourRow]:
     return rows
 
 
+def _held_back(rows: list[HourRow]) -> bool:
+    """Whether the panels were held back too long for the day's sun to be known.
+
+    What the meter shows is then only a minimum. The local forecast learns by the
+    same half hour.
+    """
+    return sum(r.throttled_s for r in rows) > HELD_BACK_S
+
+
 def build_question(hub: HecsCoordinator) -> str:
     """Only send numbers. Without weather or history, skip the request."""
     now = dt_util.now()
@@ -256,8 +266,9 @@ def build_question(hub: HecsCoordinator) -> str:
             r.t_out for r in good if r.t_out is not None and -150 <= r.t_out <= 150
         ]
         warm = f", warmest hour {max(temps):.0f} C" if temps else ""
+        least = "at least " if _held_back(good) else ""
         lines.append(
-            f"{day:%A}: solar {sum(r.pv for r in good):.1f} kWh, "
+            f"{day:%A}: solar {least}{sum(r.pv for r in good):.1f} kWh, "
             f"house {sum(r.base_load for r in good):.1f} kWh{warm}"
         )
     hours = _day_hours(now.date() + timedelta(days=1))
@@ -512,7 +523,7 @@ class SecondOpinion:
             return
         hub.save_soon()
         rows = _full_day(hub.ledger, yesterday)
-        if not rows:
+        if not rows or _held_back(rows):
             return
         pv, used = sum(r.pv for r in rows), sum(r.base_load for r in rows)
         scale = max(pv + used, 1.0)
