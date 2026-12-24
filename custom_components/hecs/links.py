@@ -88,6 +88,11 @@ def controllable(options: Mapping[str, Any]) -> bool:
     return any(saved.get("modes") for saved in options.get(CONF_LINKS) or ())
 
 
+def has_battery(saved: Mapping[str, Any]) -> bool:
+    """Whether this inverter had a battery when it was connected."""
+    return bool(saved.get("modes")) or not {"battery", "soc"}.isdisjoint(saved["reads"])
+
+
 def limits(options: Mapping[str, Any]) -> dict[str, float]:
     """Battery size and power as the inverters report them, added up."""
     sums: dict[str, float] = {}
@@ -106,11 +111,7 @@ def battery_sizes(options: Mapping[str, Any]) -> list[float | None]:
     """
     saved = options.get(CONF_LINKS) or ()
     sizes = [float(s["capacity"]) if s.get("capacity") else None for s in saved]
-    silent = [
-        i
-        for i, s in enumerate(saved)
-        if sizes[i] is None and (s.get("modes") or "soc" in s["reads"])
-    ]
+    silent = [i for i, s in enumerate(saved) if sizes[i] is None and has_battery(s)]
     known = sum(size for size in sizes if size is not None)
     rest = float(options.get(CONF_CAPACITY) or 0) - known
     if len(silent) == 1 and rest >= SMALLEST_KWH:
@@ -188,6 +189,8 @@ class Links:
             link = await open_link(LinkConfig.from_dict(self.saved[index]))
             link.restore(self._kept.get(self._place(index), {}))
             link.set_up_kw = self.saved[index].get("max_discharge")
+            link.had_battery = has_battery(self.saved[index])
+            link.had_modes = bool(self.saved[index].get("modes"))
             self.links[index] = link
         return link
 

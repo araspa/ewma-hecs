@@ -117,7 +117,7 @@ class SigenergyLink(ModbusLink):
         other = kw(await self._maybe(30194))
         load = kw(await self._maybe(30284))
         pv = self.whole("pv", solar, other)
-        if load is None and None not in {pv, grid, battery}:
+        if load is None and not self.battery_silent and None not in {pv, grid, battery}:
             load = total(pv, grid, -(battery or 0.0))
         return Reading(
             pv=pv,

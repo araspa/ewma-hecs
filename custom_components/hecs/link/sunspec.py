@@ -119,9 +119,9 @@ class SunspecLink(ModbusLink):
         models = await self._walk(self.config.unit)
         if not models or 1 not in models:
             return None
-        self._models = models
         if self._first(models, (101, 102, 103, 111, 112, 113)) is None:
             return None  # a meter or a battery on its own
+        self._models = models
         regs = await self._model(1, 66)
         self._make = text(regs[2:18])
         model = text(regs[18:34])
@@ -205,8 +205,9 @@ class SunspecLink(ModbusLink):
         regs = await self._model(124, 26)
         most = kw(scaled(u16(regs, WCHAMAX), s16(regs, 18)))
         level = scaled(u16(regs, CHASTATE), s16(regs, 22))
-        self._revert = u16(regs, REVERT) is not None
         there = bool(most) and level is not None
+        if there:  # a silent battery does not say whether orders have a time limit
+            self._revert = u16(regs, REVERT) is not None
         size = None
         if there and 120 in self._models:
             rating = await self._model(120, 28)
@@ -217,7 +218,7 @@ class SunspecLink(ModbusLink):
         """Read the values."""
         output, direct = await self._inverter()
         grid = await self._grid()
-        pv, battery, soc = direct, None, None
+        pv, battery, soc = output if direct is None else direct, None, None
         if self._is("solaredge") and self.found.has_battery:
             regs = await self.client.read(self.config.unit, 0xE174, 18)
             battery = kw(f32(regs, 0, low_first=True))
@@ -227,8 +228,13 @@ class SunspecLink(ModbusLink):
             pv, battery = await self._strings()
             regs = await self._model(124, 26)
             soc = scaled(u16(regs, CHASTATE), s16(regs, 22))
-        if pv is None and not self.found.has_battery:
-            pv = output
+        elif self.battery_silent and self._is("solaredge"):
+            pv = None  # its solar value is what the battery left over
+        elif self.battery_silent or (self._is("fronius") and 124 in self._models):
+            # The direct current also holds what a battery gives without a word.
+            solar, flow = await self._strings()
+            if self.battery_silent or flow:
+                pv = solar
         return Reading(
             pv=pv,
             grid=grid,

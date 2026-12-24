@@ -7,6 +7,7 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
+from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from ..core.planner import CHARGE, EXPORT, SELF_USE
@@ -18,10 +19,13 @@ if TYPE_CHECKING:
 MOST_KW = 200.0
 MOST_KWH = 2000.0
 
+ASK_AGAIN_S = 60.0  # how often to look for a battery that did not answer
+
 ANOTHER = (
     "Another inverter answered at this address. Give each one a fixed address "
     "in your router and set it up again"
 )
+CANNOT = "This inverter can not be told to do this"
 
 
 class LinkError(Exception):
@@ -101,6 +105,8 @@ class Link(ABC):
     config: LinkConfig
     found: Found
     set_up_kw: float | None = None  # the most the battery could give at set-up
+    had_battery = False  # whether there was a battery at set-up
+    had_modes = False  # whether it could be controlled at set-up
 
     @abstractmethod
     async def read(self) -> Reading:
@@ -141,6 +147,7 @@ class ModbusLink(Link):
         self.found = Found(config, "")
         self._seen: dict[str, set[int]] = {}  # which parts of a sum ever had a value
         self._busy = asyncio.Lock()
+        self._asked = monotonic()  # when it last said what it is
 
     def kept(self) -> dict[str, int]:
         """Say what differs from a fresh start. A zero is a value, so it stays in."""
@@ -186,6 +193,37 @@ class ModbusLink(Link):
         seen |= known
         return total(*parts) if seen == known else None
 
+    @property
+    def battery_silent(self) -> bool:
+        """Whether the battery of the set-up did not answer yet on this connection."""
+        return self.had_battery and not self.found.has_battery
+
+    def _lacks(self) -> bool:
+        """Whether something is missing that was there at set-up."""
+        return self.battery_silent or (self.had_modes and not self.found.modes)
+
+    def _learn(self, found: Found) -> None:
+        """Take over what was missing. What is known already stays as it is."""
+        if self._lacks():
+            self.found = replace(found, config=self.config)
+
+    async def _look_again(self, after: float = 0.0) -> None:
+        """Ask once more what it is when the battery was silent at the last look."""
+        # Imported late: the client needs the errors of this module.
+        from .modbus import LostError  # noqa: PLC0415
+
+        if not self._lacks() or monotonic() < self._asked + after:
+            return
+        self._asked = monotonic()
+        try:
+            found = await self.identify()
+        except LostError:
+            raise
+        except LinkError:
+            return  # the rest of the inverter can still be read
+        if found is not None:
+            self._learn(found)
+
     async def limits(self) -> tuple[float | None, float | None]:
         """Say how fast the battery may charge and discharge, in kW.
 
@@ -222,18 +260,26 @@ class ModbusLink(Link):
 
     async def read(self) -> Reading:
         """One reading."""
-        return tidy(await self._twice(self.take))
+
+        async def work() -> Reading:
+            await self._look_again(ASK_AGAIN_S)
+            return await self.take()
+
+        return tidy(await self._twice(work))
 
     async def send(
         self, mode: str, kw: float, soc_target: float, soc_min: float, minutes: float
     ) -> None:
         """Give an order."""
-        if not self.can(mode):
-            raise LinkError("This inverter can not be told to do this")
+        if not self.can(mode) and not self._lacks():
+            raise LinkError(CANNOT)
         if mode != SELF_USE and minutes <= 0:
             raise LinkError("An order needs a time it lasts")
 
         async def work() -> None:
+            await self._look_again()
+            if not self.can(mode):
+                raise LinkError(CANNOT)
             most = None
             if mode in {CHARGE, EXPORT}:
                 most = (await self.limits())[mode == EXPORT]
@@ -279,6 +325,8 @@ class ModbusLink(Link):
             }:
                 raise LinkError(ANOTHER)
             same = True
+            self._asked = monotonic()
+            self._learn(found)
         finally:
             if not same:
                 self.client.drop()

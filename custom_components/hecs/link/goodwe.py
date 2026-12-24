@@ -83,7 +83,7 @@ class GoodweLink(ModbusLink):
             soc = u16(level) if level else None
         load = None
         if None not in {pv, grid} and (
-            battery is not None or not self.found.has_battery
+            battery is not None or not (self.found.has_battery or self.battery_silent)
         ):
             load = total(pv, grid, -(battery or 0.0))
         return Reading(pv=pv, grid=grid, battery=battery, soc=soc, load=load)
