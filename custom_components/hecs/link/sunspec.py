@@ -68,6 +68,7 @@ def scaled(value: int | None, scale: int | None) -> float | None:
 class SunspecLink(ModbusLink):
     """One inverter that follows the standard."""
 
+    keeps = ("_opened",)
     _models: Models
     _meter_unit: int | None = None
     _meter: Models

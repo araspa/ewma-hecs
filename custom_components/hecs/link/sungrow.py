@@ -73,6 +73,7 @@ LEAST = 1  # 10 W, the smallest limit it takes
 class SungrowLink(ModbusLink):
     """One Sungrow hybrid inverter."""
 
+    keeps = ("_before",)
     _before: int | None = None  # the discharge limit to go back to
 
     async def identify(self) -> Found | None:

@@ -152,15 +152,41 @@ class Links:
         self.links: list[Link | None] = [None] * len(self.saved)
         self.reading: Reading | None = None
         self.problem = ""
+        self._kept: dict[str, dict[str, Any]] = {}
 
     def __bool__(self) -> bool:
         """Whether there is a direct connection."""
         return bool(self.saved)
 
+    def _place(self, index: int) -> str:
+        # With the make, because each one counts its limits in its own steps.
+        place = ("driver", "host", "port", "unit")
+        return ":".join(str(self.saved[index].get(key)) for key in place)
+
+    def kept(self) -> dict[str, dict[str, Any]]:
+        """What the owner had set before an order changed it. To save with the rest.
+
+        Without it a hold that is cut off by a crash could not be undone: the inverter
+        only shows what the order wrote.
+        """
+        for i, link in enumerate(self.links):
+            if link is not None:
+                self._kept[self._place(i)] = link.kept()
+        return {place: dict(values) for place, values in self._kept.items() if values}
+
+    def restore(self, saved: Any) -> None:
+        """Take over what was kept before a restart, before the first connection."""
+        if not isinstance(saved, Mapping):
+            return
+        for i in range(len(self.saved)):
+            if isinstance(values := saved.get(self._place(i)), Mapping):
+                self._kept[self._place(i)] = dict(values)
+
     async def _link(self, index: int) -> Link:
         link = self.links[index]
         if link is None:
             link = await open_link(LinkConfig.from_dict(self.saved[index]))
+            link.restore(self._kept.get(self._place(index), {}))
             self.links[index] = link
         return link
 
@@ -276,6 +302,7 @@ class Links:
 
     async def async_close(self) -> None:
         """Let go of every inverter, so other programs can connect."""
+        self.kept()  # what is still to be given back is saved after this
         for i, link in enumerate(self.links):
             self.links[i] = None
             if link is not None:

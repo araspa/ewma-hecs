@@ -115,6 +115,13 @@ class Link(ABC):
     ) -> None:
         """Give an order. It runs out by itself where the inverter allows that."""
 
+    def kept(self) -> dict[str, int]:
+        """Say what an order changed, for the way back after a restart."""
+        return {}
+
+    def restore(self, kept: Mapping[str, Any]) -> None:
+        """Take over what an earlier connection kept."""
+
     @abstractmethod
     async def close(self) -> None:
         """Let go."""
@@ -124,6 +131,7 @@ class ModbusLink(Link):
     """A connection that comes back by itself when it was lost."""
 
     settle: ClassVar[float] = 0.0  # what the maker needs after connecting
+    keeps: ClassVar[tuple[str, ...]] = ()  # what the way back to normal needs
 
     def __init__(self, client: ModbusClient, config: LinkConfig) -> None:
         """Nothing is sent yet."""
@@ -132,6 +140,21 @@ class ModbusLink(Link):
         self.found = Found(config, "")
         self._seen: dict[str, set[int]] = {}  # which parts of a sum ever had a value
         self._busy = asyncio.Lock()
+
+    def kept(self) -> dict[str, int]:
+        """Say what differs from a fresh start. A zero is a value, so it stays in."""
+        now = {name: getattr(self, name) for name in self.keeps}
+        return {
+            name: value
+            for name, value in now.items()
+            if value is not False and value != getattr(type(self), name)
+        }
+
+    def restore(self, kept: Mapping[str, Any]) -> None:
+        """Take over what an earlier connection kept."""
+        for name in self.keeps:
+            if isinstance(value := kept.get(name), int):
+                setattr(self, name, value)
 
     async def start(self) -> None:
         """Connect, and log in where that is needed."""

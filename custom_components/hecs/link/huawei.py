@@ -102,6 +102,7 @@ class HuaweiLink(ModbusLink):
     """One Huawei or iStore inverter."""
 
     settle = 1.5  # it ignores what is sent sooner
+    keeps = ("_before",)
 
     _logged_in = False
     _before: int | None = None  # the discharge limit to go back to

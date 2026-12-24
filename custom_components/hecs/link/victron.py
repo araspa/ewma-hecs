@@ -25,10 +25,11 @@ battery takes up the changes until the order is given again.
 
 from __future__ import annotations
 
-import contextlib
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
+from typing import Any
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import Driver, Found, LinkError, ModbusLink, Reading, kw
@@ -44,10 +45,18 @@ NO_LIMIT = 0xFFFF  # any power below zero means that there is no limit
 class VictronLink(ModbusLink):
     """One Victron system."""
 
+    keeps = ("_before", "_sent", "_limit", "_power", "_blocked")
     _before: int | None = None  # the meter value to go back to
+    _sent: int | None = None  # the meter value of the order that is on
     _limit = 100  # the discharge limit to go back to, in percent
     _power = NO_LIMIT  # the inverter power limit to go back to, as it was read
     _blocked: bool | None = None  # whether a hold set that limit to zero, if we know
+    _been_away = False  # whether the owner had time to change things without us
+
+    def restore(self, kept: Mapping[str, Any]) -> None:
+        """Take over what an earlier connection kept."""
+        super().restore(kept)
+        self._been_away = True
 
     async def _get(self, address: int, count: int) -> list[int] | None:
         try:
@@ -111,6 +120,9 @@ class VictronLink(ModbusLink):
         now = s16(regs) or 0
         if 0 < regs[2] <= 100:  # nothing means that the battery is held
             self._limit = regs[2]
+        if self._been_away and now != self._sent and abs(now) <= FAR_OFF:
+            self._before = None  # somebody set the meter value while we were away
+        self._been_away = False
         if mode == SELF_USE:
             await self.release(
                 partial(self._free_meter, now),
@@ -138,25 +150,30 @@ class VictronLink(ModbusLink):
             self._before = now
         await self._free_power()
         await client.write(unit, MOST_DISCHARGE, self._limit)
-        await client.write(unit, SETPOINT, min(max(wanted, -32000), 32000))
+        self._sent = min(max(wanted, -32000), 32000)
+        await client.write(unit, SETPOINT, self._sent)
 
     async def _free_meter(self, now: int) -> None:
         """Give back the meter value that an order changed."""
         if self._before is not None or abs(now) > FAR_OFF:
             back = USUAL_SETPOINT if self._before is None else self._before
             await self.client.write(self.config.unit, SETPOINT, back)
-            self._before = None
+            self._before = self._sent = None
 
     async def _block_power(self) -> None:
         """Stop the inverter feeding the house from the battery, also with DVCC on."""
-        if self._blocked:
-            return
         now = await self._get(MOST_POWER, 1)
         if now is None:
             return  # an older GX device without this register
-        with contextlib.suppress(RefusedError):
+        if self._blocked and now[0] == 0:
+            return
+        # Noted before the write: its answer may get lost.
+        earlier = self._blocked, self._power
+        self._blocked, self._power = True, now[0] or self._power
+        try:
             await self.client.write(self.config.unit, MOST_POWER, 0)
-            self._blocked, self._power = True, now[0] or NO_LIMIT
+        except RefusedError:
+            self._blocked, self._power = earlier
 
     async def _free_power(self) -> None:
         """Give back the inverter power limit that a hold took away.
