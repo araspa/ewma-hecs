@@ -1,19 +1,70 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""When the message about a price below zero names the end of it."""
+"""Selling after a power cut in the export limit check, and when a low price ends."""
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.hecs.const import PUSH_NEGATIVE_PRICE
+from custom_components.hecs.const import DOMAIN, PUSH_NEGATIVE_PRICE
 
 from .common import House, at, hours
-from .test_curtail import FEED, LIVE, PRICE
+from .test_curtail import FEED, LIMIT, LIVE, PRICE, limits, sunny
 from .test_push import Mobile, chosen
 from .test_push_wiring import told
+
+# ----------------------------------------------- a power cut during the check
+
+
+@pytest.mark.parametrize(
+    ("obeys", "written", "note"),
+    [
+        # 3 kW of sun, 0.5 kW used, a full battery: 2.5 kW still goes out.
+        (False, [5000.0], "The export limit did not stop the selling"),
+        (True, [], "Not selling while the price is below zero"),
+    ],
+)
+async def test_gapcoord_04_a_power_cut_in_the_check_claims_nothing(
+    hass: HomeAssistant,
+    house: House,
+    hass_storage: dict[str, Any],
+    obeys: bool,
+    written: list[float],
+    note: str,
+) -> None:
+    """After a power cut HECS looks at the meter again before it says it worked."""
+    await sunny(hass, house)
+    inverter, house.extra = house.extra, None
+    await house.control()
+    for _ in range(10):
+        if limits(house):
+            break
+        await house.tick()
+    assert limits(house) == [0.0]
+    await house.tick()  # the save comes 5 seconds after the write
+    entry = house.entry
+    assert entry is not None
+    key = f"{DOMAIN}.{entry.entry_id}"
+    disk = deepcopy(hass_storage[key])
+    assert disk["data"]["guard"]["curtail"]["state"] == "testing"
+    # The power goes: nothing is put back, and the disk stays as it was.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hass_storage[key] = disk
+    await house.call("input_number.set_value", LIMIT, value=0)
+    house.calls.clear()
+    if obeys:
+        house.extra = inverter
+    house.report()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await house.minutes(4)
+    assert limits(house) == written
+    said = house.attributes("binary_sensor", "selling_stopped")["note"]
+    assert said.startswith(note)
+
 
 # ------------------------------------------------ the end of a price below zero
 

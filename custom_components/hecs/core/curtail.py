@@ -299,6 +299,12 @@ class Curtail:
         if self.quiet >= STOPPED_READS:
             self._state = ON
             return None
+        if not isfinite(self.written_at):
+            # A restart broke off the check. The two minutes start again, once the
+            # meter is back: until then nobody can tell.
+            if grid_out is not None:
+                self.written_at = ts
+            return None
         if ts - self.written_at >= TEST_S:
             return self._give_back(ts, FAILED, BACK_REASON, FAILED_NOTE)
         return None
@@ -365,7 +371,7 @@ class Curtail:
         }
 
     def load(self, data: Any) -> None:
-        """Restore. A hold that was running carries on as on, so it is ended well."""
+        """Restore. A hold carries on, and a check that was broken off starts again."""
         if not isinstance(data, dict):
             return
         saved = saved_number(data.get("saved"), float("nan"))
@@ -375,7 +381,7 @@ class Curtail:
         self.pending = pending if pending > 0 else None
         lost = state in (TESTING, ON) and self.saved is None
         if state in (TESTING, ON):
-            self._state = ON if self.saved is not None else OFF
+            self._state = state if self.saved is not None else OFF
         elif state == FAILED:
             self._state = FAILED
         else:
