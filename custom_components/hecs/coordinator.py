@@ -734,11 +734,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         limited = o.get(CONF_EXPORT_LIMIT) is not None or o.get(
             CONF_EXPORT_LIMIT_ENTITY
         )
-        if not self.has_solar or not limited or m.pv is None or m.pv < 0.1:
+        # HECS itself holds the panels back while it has stopped selling at a loss.
+        stopped = self.guard.curtail.active
+        if not self.has_solar or not (limited or stopped):
+            return False
+        if m.pv is None or m.pv < 0.1:
             return False
         full = m.soc is None or m.soc >= 97
         most = o.get(CONF_MAX_CHARGE)
         full = full or (m.batt_in or 0) >= 0.95 * float(1e9 if most is None else most)
+        if stopped:
+            return full
         # The limit now: a flexible-export sensor can lower it through the day.
         return full and (m.grid_out or 0.0) >= self.export_limit - 0.2
 

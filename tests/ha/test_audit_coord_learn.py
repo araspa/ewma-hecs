@@ -8,11 +8,13 @@ from datetime import date
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.core.ledger import HourRow
 
 from .common import House, at
+from .test_curtail import LIMIT, limits, prices, sunny
 from .test_learning import saved_day
 
 DAY = date(2026, 6, 10)
@@ -118,6 +120,70 @@ async def test_sun_hours_that_start_at_half_past(house: House) -> None:
     for gone, whole in {5: True, 6: False, 16: False, 17: True}.items():
         some = [r for r in rows if hour_of(r) != gone]
         assert house.hub.sun_measured(DAY, some) is whole, gone
+
+
+# ------------------------------------------------- learn-02: selling stopped by HECS
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({}, id="curtail"),
+        pytest.param({"export_limit": 0.0}, id="control-limit-set"),
+    ],
+)
+async def test_learn_02_sun_held_back_by_hecs_is_not_weak_sun(
+    hass: HomeAssistant, house: House, options: dict[str, Any]
+) -> None:
+    """An hour in which HECS itself held the panels back says nothing about the sun."""
+    await sunny(hass, house, options)
+
+    def panels() -> float:
+        # A full battery and no way out: the panels make only what the house uses.
+        state = hass.states.get(LIMIT)
+        stopped = state is not None and float(state.state) == 0
+        house.pv = house.load if stopped else 3.0
+        return 0.0
+
+    house.extra = panels
+    await house.control()
+    for _ in range(13):
+        prices(house, "-0.05")
+        await house.minutes(5)
+    assert limits(house) == [0.0]
+    assert house.state("binary_sensor", "selling_stopped") == "on"
+    hub = house.hub
+    noon = at("2026-06-10T12:00").timestamp()
+    real = [r for r in hub.ledger.between(noon, noon + 3600) if r.complete]
+    assert len(real) == 1
+    # 3 kW for the first minutes, then 0.5 kW for the rest of the hour.
+    assert 0.4 < real[0].pv < 1.0
+    morning(house, 3.0)
+    hub.solar.skill("test").score_day(30.0, 30.0, throttled=False)
+    rows = [real[0] if r.ts == int(noon) else r for r in sun_day(3.0)]
+    hub.learn_day(DAY, rows)
+    assert hub.solar.skill("test").multiplier == pytest.approx(1.0)
+    assert hub.solar.day_error.get(0.0) == pytest.approx(0.0)
+
+
+async def test_learn_02_the_owner_sees_the_panels_are_held_back(
+    hass: HomeAssistant, house: House
+) -> None:
+    """While HECS holds the panels back, the sensor for that says so."""
+    await sunny(hass, house)
+
+    def panels() -> float:
+        state = hass.states.get(LIMIT)
+        stopped = state is not None and float(state.state) == 0
+        house.pv = house.load if stopped else 3.0
+        return 0.0
+
+    house.extra = panels
+    await house.control()
+    assert house.state("binary_sensor", "solar_limited") == "off"
+    await house.minutes(5)
+    assert house.state("binary_sensor", "selling_stopped") == "on"
+    assert house.state("binary_sensor", "solar_limited") == "on"
 
 
 def test_audit_helpers() -> None:
