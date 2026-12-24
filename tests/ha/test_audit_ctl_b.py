@@ -3,18 +3,20 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from . import test_load_boost as boost
-from .common import House, at
+from .common import NORMAL, House, at
 from .test_cars import CAR, SWITCH, Charger, begin
-from .test_loads import PUMP, pump
+from .test_loads import PUMP, device, pump
+from .test_safety_net import charging, running_pump
 
 OTHER = "input_boolean.other_plug"
 LEFT_ON = "hecs_left_on"
@@ -208,3 +210,50 @@ async def test_control_09_a_load_that_does_not_answer_is_told(house: House) -> N
     notes = house.hass.data["persistent_notification"]
     assert LEFT_ON in notes
     assert "Test pump" in notes[LEFT_ON]["message"]
+
+
+# ------------------------------------------- lead-09: a device that does not answer
+
+
+async def lost(_call: ServiceCall) -> None:
+    """The way a lost network shows when an integration does not catch it."""
+    raise ConnectionError("The plug is away")
+
+
+@pytest.mark.parametrize("answers", [True, False])
+async def test_lead_09_deleting_hecs_deletes_its_files_whatever_happens(
+    house: House, hass_storage: dict[str, Any], answers: bool
+) -> None:
+    """What HECS learned is deleted with it, also when a plug does not answer."""
+    await running_pump(house)
+    if not answers:
+        house.hass.services.async_register("input_boolean", "turn_off", lost)
+    assert house.entry is not None
+    await house.hub.async_save()
+    assert [k for k in hass_storage if k.startswith("hecs.")]
+    await house.hass.config_entries.async_remove(house.entry.entry_id)
+    await settle(house.hass)
+    assert [k for k in hass_storage if k.startswith("hecs.")] == []
+
+
+@pytest.mark.parametrize("answers", [True, False])
+async def test_lead_09_disabling_hecs_gives_the_battery_back_whatever_happens(
+    house: House, answers: bool
+) -> None:
+    """A plug that does not answer never keeps the battery charging from the grid."""
+    plugs = {"input_boolean": {"test_pump": {}}}
+    assert await async_setup_component(house.hass, "input_boolean", plugs)
+    await charging(house, [pump()])
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=300)
+    await house.tick(2)
+    assert house.hass.states.is_state(PUMP, "on")
+    if not answers:
+        house.hass.services.async_register("input_boolean", "turn_off", lost)
+    assert house.entry is not None
+    with contextlib.suppress(Exception):
+        await house.hass.config_entries.async_set_disabled_by(
+            house.entry.entry_id, ConfigEntryDisabler.USER
+        )
+    await settle(house.hass)
+    assert house.mode == NORMAL
+    assert house.entry.state is ConfigEntryState.NOT_LOADED

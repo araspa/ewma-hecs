@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from homeassistant.components import persistent_notification
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
@@ -21,6 +23,8 @@ from .const import DOMAIN
 from .coordinator import HAND_BACK, HecsConfigEntry, HecsCoordinator
 from .second_opinion import SecondOpinion
 from .services import async_register
+
+_LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -90,13 +94,21 @@ async def _reload(hass: HomeAssistant, entry: HecsConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
 
+async def _stop_devices(coordinator: HecsCoordinator) -> None:
+    """Stop the cars and loads. A device that fails never holds up the rest."""
+    try:
+        await coordinator.async_stop_devices()
+    except Exception as err:
+        _LOGGER.warning("Could not stop every car and load: %s", err)
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool:
     """Stop, and hand the battery back to the inverter."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     coordinator = entry.runtime_data
     if entry.disabled_by:
-        await coordinator.async_stop_devices()
+        await _stop_devices(coordinator)
     await coordinator.async_close()
     hass.data.setdefault(STOPPED, {})[entry.entry_id] = coordinator
     return True
@@ -105,7 +117,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> boo
 async def async_remove_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> None:
     """Stop what is still running, and delete everything that was learned."""
     if coordinator := hass.data.get(STOPPED, {}).pop(entry.entry_id, None):
-        await coordinator.async_stop_devices()
+        await _stop_devices(coordinator)
     await dashboard.async_resources(hass, None)
     if nav := hass.data.get(home.NAV):
         await nav.store.async_remove()
