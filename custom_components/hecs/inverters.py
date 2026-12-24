@@ -15,13 +15,19 @@ from dataclasses import dataclass, field
 from math import trunc
 from typing import Any
 
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
+from homeassistant.const import (
+    ATTR_ASSUMED_STATE,
+    ATTR_ENTITY_ID,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.script import Script, async_validate_actions_config
 from homeassistant.helpers.trace import StopReason, script_execution_cv
+from homeassistant.util import dt as dt_util
 
+from . import readings
 from .const import DOMAIN
 from .core.ewma import clamp
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
@@ -553,8 +559,11 @@ class Inverter:
             self.preset = Preset(DIRECT, "Direct connection", "", (), {})
         self.roles = dict(roles or {})
         self.actions = {k: list(v) for k, v in (actions or {}).items() if v}
-        # What each switch and option was last told, or None when that may have failed.
+        # What each switch, option and battery level was last told, or None when that
+        # may have failed.
         self._told: dict[str, str | None] = {}
+        # When one of them was last told something new. Only later reports are proof.
+        self._changed_at = dt_util.utcnow()
         self._lock = asyncio.Lock()
 
     def can(self, mode: str) -> bool:
@@ -731,6 +740,7 @@ class Inverter:
         domain = entity_id.partition(".")[0]
         data: dict[str, Any] = {ATTR_ENTITY_ID: entity_id}
         wanted: str | None = None
+        level: float | None = None
         if step.value is PRESS or step.value == PRESS:
             service = "press"
         elif isinstance(step.value, bool):
@@ -752,15 +762,36 @@ class Inverter:
             data["value"] = fit_number(
                 state.attributes, value, kind, request, token=step.value
             )
+            if kind == "soc":
+                level = data["value"]
+                wanted = str(level)
         # The state can still be the one from before the last order. It only proves
         # that there is nothing to do when that order asked for the same.
-        if state.state == wanted and self._told.get(entity_id, wanted) == wanted:
+        if level is None:
+            done = state.state == wanted and self._told.get(entity_id, wanted) == wanted
+        else:
+            # Inverters keep a battery level for good, in memory that wears out. A
+            # power belongs to a mode that can run out, so that is always repeated.
+            done = request.mode != SELF_USE and self._holds(state, level)
+        if done:
             return
+        new = self._told.get(entity_id) != wanted
         self._told[entity_id] = None
         await self.hass.services.async_call(
             domain, service, data, blocking=True, context=context
         )
         self._told[entity_id] = wanted
+        if new:
+            self._changed_at = dt_util.utcnow()
+
+    def _holds(self, state: State, level: float) -> bool:
+        """Whether the inverter itself has reported the level it was told."""
+        return (
+            self._told.get(state.entity_id) == str(level)
+            and readings.number(self.hass, state.entity_id) == level
+            and not state.attributes.get(ATTR_ASSUMED_STATE)
+            and state.last_reported > self._changed_at
+        )
 
 
 def match_option(options: Sequence[str], wanted: Sequence[str]) -> str | None:
