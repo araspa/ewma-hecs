@@ -817,6 +817,18 @@ def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
         return (
             f"Selling at {first.sell:.3f} per kWh down to {plan.target_soc or 0:.0f}%"
         )
+    if first.action == HOLD and first.soc <= limits.storm_soc:
+        if max(s.soc for s in plan.slots) >= limits.storm_soc - 1:
+            return "Keeping the battery charge for the storm reserve"
+        return (
+            f"Keeping the battery charge. The storm reserve of {limits.storm_soc:.0f}% "
+            "is out of reach"
+            + (
+                " in this plan"
+                if limits.allow_grid_charge
+                else ", because the battery may not charge from the grid"
+            )
+        )
     grid_kw = first.grid_in / first.hours if first.hours else 0.0
     if grid_kw > limits.import_kw + 0.05:
         return (

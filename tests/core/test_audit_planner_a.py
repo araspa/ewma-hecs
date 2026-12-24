@@ -212,3 +212,35 @@ def test_planner_03_an_import_limit_that_cannot_be_kept_is_said() -> None:
     assert "limit of 5 kW" in plan.reason
     inside = plan_battery(slots, 10, SPEC, Limits(import_kw=10))
     assert "limit" not in inside.reason
+
+
+# ------------------------------------------------------------------ planner-09
+
+
+def test_planner_09_a_storm_reserve_out_of_reach_is_said() -> None:
+    """When nothing can fill the battery to the storm reserve, the reason says so."""
+    slots = half_hours((24, 0, 1, 0.30))
+    limits = Limits(allow_grid_charge=False, storm_soc=90)
+    plan = plan_battery(slots, 40, SPEC, limits)
+    assert plan.action == HOLD
+    assert max(s.soc for s in plan.slots) == 40
+    assert "storm reserve" in plan.reason  # the words the storm watch looks for
+    assert "90%" in plan.reason
+    assert "out of reach" in plan.reason
+
+
+def test_planner_09_a_battery_held_at_the_storm_reserve_says_why() -> None:
+    """A battery that is held only for the storm names the storm reserve."""
+    slots = half_hours((24, 0, 1, 0.30))
+    plan = plan_battery(slots, 90, SPEC, Limits(storm_soc=90))
+    assert plan.action == HOLD
+    assert "storm reserve" in plan.reason
+    assert "out of reach" not in plan.reason
+
+
+def test_planner_09_other_reasons_to_hold_stay_as_they_were() -> None:
+    """Without a storm the words about the price stay."""
+    slots = half_hours((4, 0, 1, 0.10), (8, 0, 2, 0.60))
+    plan = plan_battery(slots, 60, SPEC, SWITCHED_OFF)
+    assert plan.action == HOLD
+    assert plan.reason.startswith("Power is 0.100 per kWh now")
