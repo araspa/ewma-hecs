@@ -148,3 +148,16 @@ async def test_lead_04_no_cheaper_plan_without_our_own_cost(
     house.hub.forget_bills()
     await house.tick()
     assert house.state("sensor", "cheapest_plan") == state
+
+
+@pytest.mark.parametrize("solar", [False, True])
+async def test_entities_13_a_battery_house_has_an_energy_sold_total(
+    house: House,
+    inverter: Pretend,  # noqa: F811
+    solar: bool,
+) -> None:
+    """A house with a battery can sell, so it has an Energy sold total."""
+    await house.start(direct(has_solar=solar))
+    await house.tick(3)
+    # The inverter reads 0.5 kW going out to the grid.
+    assert float(house.state("sensor", "grid_energy_out")) > 0

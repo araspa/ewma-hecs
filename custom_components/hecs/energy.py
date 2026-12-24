@@ -85,7 +85,8 @@ POWERS = (
 TOTALS = (
     _energy("solar_energy", lambda m: m.pv, "has_solar"),
     _energy("grid_energy_in", lambda m: m.grid_in),
-    _energy("grid_energy_out", lambda m: m.grid_out, "has_solar"),
+    # Not only solar sells: a battery can too.
+    _energy("grid_energy_out", lambda m: m.grid_out),
     _energy("battery_energy_in", lambda m: m.batt_in, "has_battery"),
     _energy("battery_energy_out", lambda m: m.batt_out, "has_battery"),
 )
