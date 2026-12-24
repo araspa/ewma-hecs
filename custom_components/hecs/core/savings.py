@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -14,6 +15,8 @@ from .planner import SELF_USE, Limits, Slot, plan_battery, step
 from .tariff import Tariff
 
 Clock = Callable[[int], datetime]  # UTC timestamp to local time
+
+MIN_PRICED_KWH = 0.05  # less than this is too little to read a price from
 
 
 def hour_rates(tariff: Tariff, when: datetime) -> tuple[float, float]:
@@ -27,6 +30,76 @@ def row_rates(row: HourRow, tariff: Tariff, clock: Clock) -> tuple[float, float]
     if row.price_in is not None and row.price_out is not None:
         return row.price_in, row.price_out
     return hour_rates(tariff, clock(row.ts))
+
+
+def rates_in_force(
+    rows: Sequence[HourRow], tariff: Tariff, clock: Clock
+) -> list[tuple[float, float, bool]]:
+    """(buy, sell, buy price edited since) of each hour, as it was at the time.
+
+    An hour on a fixed plan does not keep its price, only what was paid. When that
+    does not fit the plan as it reads now, the plan was edited since. The hour then
+    keeps the price that was paid. An hour that bought or sold nothing takes it from
+    the nearest hour that the plan of now prices the same.
+    """
+    now = [row_rates(row, tariff, clock) for row in rows]
+    buys = [buy for buy, _ in now]
+    sells = [sell for _, sell in now]
+    bought = [(row.cost, row.grid_in) for row in rows]
+    sold = [(row.credit, row.grid_out) for row in rows]
+    old_buys = _as_paid(rows, buys, bought, tariff.import_rate, clock)
+    old_sells = _as_paid(rows, sells, sold, tariff.export_price, clock)
+    return [
+        (old, sell, old != buy)
+        for old, sell, buy in zip(old_buys, old_sells, buys, strict=True)
+    ]
+
+
+def _edited(
+    money: float, kwh: float, rate_at: Callable[[datetime], float], when: datetime
+) -> bool:
+    """Whether the plan of now cannot have given this hour's bill."""
+    rate = money / kwh
+    slack = 1e-4 * (1 + abs(rate)) / kwh  # saved hours are rounded
+    if abs(rate - rate_at(when)) <= slack:
+        return False
+    # With a price step inside the hour, any price between the two fits.
+    inside = [rate_at(when + timedelta(minutes=m)) for m in (0, 15, 30, 45, 59)]
+    return not min(inside) - slack <= rate <= max(inside) + slack
+
+
+def _as_paid(
+    rows: Sequence[HourRow],
+    now: list[float],
+    paid: list[tuple[float, float]],
+    rate_at: Callable[[datetime], float],
+    clock: Clock,
+) -> list[float]:
+    """One direction of `rates_in_force`, from the (money, kWh) of each hour."""
+    found = list(now)
+    seen: dict[float, list[tuple[int, float]]] = {}
+    unseen = []
+    for index, (row, (money, kwh)) in enumerate(zip(rows, paid, strict=True)):
+        if row.price_in is not None and row.price_out is not None:
+            continue  # the hour kept its own price
+        if kwh < MIN_PRICED_KWH:
+            unseen.append(index)
+            continue
+        if _edited(money, kwh, rate_at, clock(row.ts)):
+            found[index] = money / kwh
+        seen.setdefault(round(now[index], 6), []).append((row.ts, found[index]))
+    if found == now:
+        return now
+    for known in seen.values():
+        known.sort()
+    for index in unseen:
+        ts = rows[index].ts
+        known = seen.get(round(now[index], 6), [])
+        at = bisect_left(known, (ts,))
+        near = known[max(at - 1, 0) : at + 1]
+        if near:
+            found[index] = min(near, key=lambda hour: abs(hour[0] - ts))[1]
+    return found
 
 
 @dataclass(frozen=True)
@@ -54,9 +127,9 @@ def bill(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> Bill:
     """Compare the real cost with the same house without its battery or solar."""
     actual = no_battery = no_solar = 0.0
     days = set()
-    for row in rows:
+    rates = rates_in_force(rows, tariff, clock)
+    for row, (buy, sell, _) in zip(rows, rates, strict=True):
         days.add(clock(row.ts).date())
-        buy, sell = row_rates(row, tariff, clock)
         actual += row.cost - row.credit
         net = row.load - row.pv
         no_battery += max(net, 0.0) * buy - max(-net, 0.0) * sell
@@ -75,13 +148,29 @@ def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
     by_day: dict[date, list[HourRow]] = {}
     for row in rows:
         by_day.setdefault(clock(row.ts).date(), []).append(row)
+    old: dict[date, list[float]] = {}
+    edited = set()  # days whose prices the plan of now does not know
+    if any(
+        row.price_in is None
+        and row.grid_in >= MIN_PRICED_KWH
+        and _edited(row.cost, row.grid_in, tariff.import_rate, clock(row.ts))
+        for row in rows
+    ):
+        rates = rates_in_force(rows, tariff, clock)
+        for row, (buy, _, changed) in zip(rows, rates, strict=True):
+            day = clock(row.ts).date()
+            old.setdefault(day, []).append(buy)
+            if changed:
+                edited.add(day)
     gap = 0.0
-    for day_rows in by_day.values():
+    for day, day_rows in by_day.items():
         midnight = clock(day_rows[0].ts).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
         known = [r.price_in for r in day_rows if r.price_in is not None]
-        if not (tariff.live and known):  # live prices are only in the history
+        if day in edited:
+            known = old[day]
+        elif not (tariff.live and known):  # live prices are only in the history
             known += [
                 tariff.import_rate(midnight + timedelta(minutes=30 * i))
                 for i in range(48)
