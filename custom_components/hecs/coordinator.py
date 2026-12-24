@@ -3565,10 +3565,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def priced_rows(self, days: int) -> list[HourRow]:
         """Complete hours whose real price can still be told."""
         now = dt_util.utcnow().timestamp()
+        rows = [r for r in self.ledger.between(now - days * DAY_S, now) if r.complete]
+        if not self.tariff.live:
+            return rows
+        # The special price of an earlier fixed plan is also kept, but it was no
+        # live price: then fewer seconds are live than were kept.
+        kept, live = self.ledger.kept_s, self.ledger.live_s
         return [
             r
-            for r in self.ledger.between(now - days * DAY_S, now)
-            if r.complete and not (self.tariff.live and r.price_in is None)
+            for r in rows
+            if r.price_in is not None and live.get(r.ts, 0.0) + 1 >= kept.get(r.ts, 0.0)
         ]
 
     @property
@@ -3597,8 +3603,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         now = dt_util.utcnow().timestamp()
         rows = self.priced_rows(days)
         if len(rows) < 24:  # too few live prices: compare the other plans
+            known = {r.ts for r in rows}
             rows = [
-                r for r in self.ledger.between(now - days * DAY_S, now) if r.complete
+                r if r.ts in known else replace(r, price_in=None)
+                for r in self.ledger.between(now - days * DAY_S, now)
+                if r.complete
             ]
         own = replace(self.tariff, events=[], dynamic_import=[], dynamic_export=[])
         plans = [own, *self.other_plans, *self.company_plans]

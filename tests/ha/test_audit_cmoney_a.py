@@ -3,17 +3,87 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
 
-from .common import FLAT, House, part
-from .test_prices import remember
+from custom_components.hecs.core.ledger import Ledger, Snapshot
+
+from .common import FLAT, House, at, part
+from .test_prices import LIVE, PRICE, remember
+
+BARE = {"has_battery": False, "has_solar": False}
 
 
 def offer(name: str, rate: float) -> Any:
     """A flat plan to compare with."""
     return part("plan", name, name, {**FLAT, "plan_name": name, "base_rate": rate})
+
+
+async def compared(house: House, days: int) -> dict[str, dict[str, Any]]:
+    """The answer of the action, by plan."""
+    answer = await house.call("hecs.compare_plans", days=days)
+    assert answer
+    return {p["plan"]: p for p in answer["plans"]}
+
+
+def measured(
+    house: House,
+    start: datetime,
+    hours: int,
+    price: float,
+    *,
+    kw: float = 1.0,
+    kept: bool = False,
+    live: bool = False,
+) -> None:
+    """Hours of buying, read minute by minute as the ledger does it."""
+    ledger = Ledger()
+    for minute in range(hours * 60 + 1):
+        ledger.add(
+            Snapshot(
+                ts=start.timestamp() + minute * 60,
+                pv=0.0,
+                load=kw,
+                grid_in=kw,
+                grid_out=0.0,
+                price_in=price,
+                keep_price=kept,
+                live_price=live,
+            )
+        )
+    house.hub.ledger.rows.update(ledger.rows)
+    house.hub.ledger.kept_s.update(ledger.kept_s)
+    house.hub.ledger.live_s.update(ledger.live_s)
+
+
+# Hours before the switch: a special price of 0.00 on the old fixed plan.
+# Hours after it: a live price of 0.10. 30 hours carry 2 daily charges, 24 one.
+@pytest.mark.parametrize(
+    ("special", "live", "cost"),
+    [
+        (0, 30, 5.0),  # control: 30 x 0.10 + 2.00
+        (30, 0, None),  # no live price was ever seen
+        (30, 24, 3.4),  # 24 x 0.10 + 1.00: only the live hours
+    ],
+)
+async def test_lead_18_a_live_plan_is_priced_from_live_hours_only(
+    hass: HomeAssistant, house: House, special: int, live: int, cost: float | None
+) -> None:
+    """An hour with a special price on the plan before is not a live price."""
+    hass.states.async_set(PRICE, "0.12")
+    await house.start({**BARE, "plan": LIVE}, [offer("Offer", 0.25)])
+    if special:
+        measured(house, at("2026-06-07T12:00"), special, 0.0, kept=True)
+    if live:
+        measured(house, at("2026-06-08T18:00"), live, 0.10, kept=True, live=True)
+    shown = await compared(house, 7)
+    assert shown["Offer"]["comparable"] is True
+    assert shown["Live plan"]["comparable"] is (cost is not None)
+    if cost is not None:
+        assert shown["Live plan"]["cost"] == pytest.approx(cost)
 
 
 # Ten days of 1 kW are 240 kWh, and each plan has 1.00 a day: 82.00 at 0.30,
