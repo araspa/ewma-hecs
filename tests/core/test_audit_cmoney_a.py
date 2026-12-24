@@ -8,9 +8,14 @@ from datetime import UTC, datetime
 import pytest
 
 from custom_components.hecs.core.battery import BatterySpec
+from custom_components.hecs.core.demand import DemandSpec
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.planner import Limits
-from custom_components.hecs.core.savings import compare_plans, retimed_costs
+from custom_components.hecs.core.savings import (
+    compare_plans,
+    demand_charge,
+    retimed_costs,
+)
 from custom_components.hecs.core.tariff import Tariff
 
 START = int(datetime(2026, 5, 11, tzinfo=UTC).timestamp())
@@ -77,6 +82,30 @@ def test_money_11_one_free_hour_does_not_make_the_battery_free() -> None:
     battery = BatterySpec(10, 5, 5, min_soc=0, round_trip=1.0)
     best = retimed_costs(rows, [own], battery, Limits(), clock, own, {START})
     assert best["My plan"] == pytest.approx(6.9)
-    # Control: nothing was free, so 24 x 0.30.
+    # Nothing was free here, so 24 x 0.30.
     best = retimed_costs(rows, [own], battery, Limits(), clock, own)
     assert best["My plan"] == pytest.approx(7.2)
+
+
+# Hours of 1 kW from midnight on 11 May 2026, a window from 16:00 to 21:00 and
+# 0.35 per kW per day. A peak of 5 kW costs 1.75 a day.
+@pytest.mark.parametrize(
+    ("hours", "peak", "charge"),
+    [
+        (48, 5.0, 3.5),
+        (48, 1.0, 0.7),  # the peak is as high as the hours: 2 x 0.35
+        (48, 0.8, None),  # an hour of 1 kW cannot fit under a peak of 0.8 kW
+        (48, 0.0, None),
+        (48, None, None),
+        (10, 0.0, None),  # the window has not been on yet
+        (10, 5.0, 1.75),  # a peak from earlier in the month
+    ],
+)
+def test_money_02_a_demand_charge_needs_a_known_peak(
+    hours: int, peak: float | None, charge: float | None
+) -> None:
+    """A month without a trustworthy peak has no demand charge that can be told."""
+    rows = [bought(h, 0.20) for h in range(hours)]
+    spec = DemandSpec(rate=0.35, start=16 * 60, end=21 * 60)
+    found = demand_charge(rows, spec, {"2026-05": peak, "2026-04": 9.0}, clock)
+    assert found == (None if charge is None else pytest.approx(charge))

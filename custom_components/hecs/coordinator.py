@@ -149,6 +149,7 @@ from .core.savings import (
     bill,
     compare_plans,
     cost_gap,
+    demand_charge,
     retimed_costs,
     row_rates,
 )
@@ -3616,10 +3617,24 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         special = {
             r.ts for r in rows if not own.live and r.ts in kept and not live.get(r.ts)
         }
-        costs = compare_plans(rows, plans, local, own, special)
+        demand: float | None = None if self.foresight.demand_problem else 0.0
+        if tracker := self.foresight.demand:
+            this, last = tracker.dump(), self.foresight.last_month
+            peaks = {this["month"]: this["peak"]}
+            if last:
+                peaks[last["month"]] = last["kw"]
+            demand = demand_charge(rows, tracker.spec, peaks, local)
+        costs = compare_plans(rows, plans, local, own, special, demand)
         best = (
             retimed_costs(
-                rows, plans, self.battery_spec(), self.limits(), local, own, special
+                rows,
+                plans,
+                self.battery_spec(),
+                self.limits(),
+                local,
+                own,
+                special,
+                demand=demand is None or tracker is not None,
             )
             if self.has_battery
             else {}

@@ -4,12 +4,13 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from math import ceil
 
 from .battery import BatterySpec
+from .demand import DemandSpec
 from .ewma import clamp
 from .ledger import HourRow
 from .planner import SELF_USE, Limits, Slot, plan_battery, step
@@ -18,6 +19,7 @@ from .tariff import Tariff
 Clock = Callable[[int], datetime]  # UTC timestamp to local time
 
 MIN_PRICED_KWH = 0.05  # less than this is too little to read a price from
+PEAK_SLACK = 1.05  # an hour this far above the month's peak was not in that peak
 
 
 def hour_rates(tariff: Tariff, when: datetime) -> tuple[float, float]:
@@ -221,6 +223,38 @@ def supply_days(rows: Sequence[HourRow], clock: Clock) -> int:
     return min(span, len({clock(ts).date() for ts in stamps}))
 
 
+def demand_charge(
+    rows: Sequence[HourRow],
+    spec: DemandSpec,
+    peaks: Mapping[str, float | None],
+    clock: Clock,
+) -> float | None:
+    """The demand charge of the days that carry a supply charge in these hours.
+
+    `peaks` holds the highest half hour in kW of each month measured, by "2026-06".
+    The answer is None when the peak of a month is not known: nobody measured that
+    month, its window has not been on yet, or an hour in the window was higher than
+    the peak, so the peak itself was missed.
+    """
+    highest: dict[str, float] = {}  # average kW of the highest hour in the window
+    for row in rows[:-1]:  # the last hour may hold a half hour that still runs
+        start = clock(row.ts)
+        if spec.on(start) and spec.on(start + timedelta(minutes=59)):
+            month = f"{start:%Y-%m}"
+            highest[month] = max(highest.get(month, 0.0), row.grid_in)
+    days = sorted({clock(row.ts).date() for row in rows}, reverse=True)
+    total = 0.0
+    for day in days[: supply_days(rows, clock)]:
+        month = f"{day:%Y-%m}"
+        peak, hour = peaks.get(month), highest.get(month)
+        if peak is None or (hour is None and peak <= 0):
+            return None
+        if hour is not None and hour > PEAK_SLACK * peak + MIN_PRICED_KWH:
+            return None
+        total += spec.rate * peak
+    return total
+
+
 def _names(plans: Sequence[Tariff], own: Tariff | None) -> list[str]:
     """One name for each plan: "Name (2)" when another plan already has the name.
 
@@ -247,6 +281,7 @@ def compare_plans(
     clock: Clock,
     own: Tariff | None = None,
     special: Collection[int] = (),
+    demand: float | None = 0.0,
 ) -> list[tuple[str, float | None]]:
     """Cost of the same measured grid use on each plan, cheapest first.
 
@@ -258,10 +293,17 @@ def compare_plans(
 
     `special` holds the start of each hour with a special price on a fixed `own`
     plan, such as a free session. There the own plan costs what was paid.
+
+    `demand` is the demand charge of the `own` plan for these hours. When it is
+    None, the plan has one that is not known, and so its cost is None too.
     """
     results: list[tuple[str, float | None]] = []
     days = supply_days(rows, clock)
     for tariff, name in zip(plans, _names(plans, own), strict=True):
+        extra = demand if tariff is own else 0.0
+        if extra is None:
+            results.append((name, None))
+            continue
         if tariff.live and (
             tariff is not own or not rows or any(r.price_in is None for r in rows)
         ):
@@ -274,7 +316,7 @@ def compare_plans(
                 continue
             buy, sell = hour_rates(tariff, clock(row.ts))
             total += row.grid_in * buy - row.grid_out * sell
-        results.append((name, total + tariff.supply_per_day * days))
+        results.append((name, total + tariff.supply_per_day * days + extra))
     return sorted(results, key=lambda item: (item[1] is None, item[1] or 0.0))
 
 
@@ -286,6 +328,8 @@ def retimed_costs(
     clock: Clock,
     own: Tariff | None = None,
     special: Collection[int] = (),
+    *,
+    demand: bool = False,
 ) -> dict[str, float | None]:
     """Each plan's cost with the battery run for that plan, at best.
 
@@ -294,12 +338,20 @@ def retimed_costs(
     here; a real year lands between this and the cost as the battery was run. As
     in `compare_plans`, a plan with live prices is only priced when it is `own`, and
     `own` keeps its price in the `special` hours.
+
+    With a `demand` charge the best case of `own` is None. Other battery hours give
+    another highest half hour, and hourly figures cannot tell how high.
     """
     days = supply_days(rows, clock)
     found: dict[str, float | None] = {}
     for tariff, name in zip(plans, _names(plans, own), strict=True):
-        if not rows or (
-            tariff.live and (tariff is not own or any(r.price_in is None for r in rows))
+        if (
+            not rows
+            or (demand and tariff is own)
+            or (
+                tariff.live
+                and (tariff is not own or any(r.price_in is None for r in rows))
+            )
         ):
             found[name] = None
             continue

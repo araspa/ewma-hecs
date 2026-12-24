@@ -15,6 +15,13 @@ from .common import FLAT, House, at, part
 from .test_prices import LIVE, PRICE, remember
 
 BARE = {"has_battery": False, "has_solar": False}
+DEMAND = {
+    **FLAT,
+    "base_rate": 0.20,
+    "demand_rate": 0.35,
+    "demand_start": "16:00",
+    "demand_end": "21:00",
+}
 
 
 def offer(name: str, rate: float) -> Any:
@@ -57,6 +64,68 @@ def measured(
     house.hub.ledger.rows.update(ledger.rows)
     house.hub.ledger.kept_s.update(ledger.kept_s)
     house.hub.ledger.live_s.update(ledger.live_s)
+
+
+# 720 hours of 1 kW up to 10 June carry 30 daily charges: 20 days of May, 10 of June.
+# Own plan: 720 x 0.20 + 30 x 1.00 = 174.00 before the demand charge.
+# Highest half hour 5 kW: 30 x 0.35 x 5 = 52.50, so 226.50.
+# 4 kW in May: 20 x 0.35 x 4 + 10 x 0.35 x 5 = 45.50, so 219.50.
+# The offer has no demand charge: 720 x 0.22 + 30 = 188.40.
+@pytest.mark.parametrize(
+    ("plan", "may", "june", "cost"),
+    [
+        ({**DEMAND, "demand_rate": None}, None, 0.0, 174.0),  # control: no charge
+        (DEMAND, 5.0, 5.0, 226.5),
+        (DEMAND, 4.0, 5.0, 219.5),
+        (DEMAND, None, 5.0, None),  # nobody measured May
+        (DEMAND, 5.0, 0.0, None),  # 1 kW was bought in June's window, yet no peak
+        ({**DEMAND, "demand_keep_under": "lots"}, 5.0, 5.0, None),  # bad settings
+    ],
+)
+async def test_money_02_the_own_plan_carries_its_demand_charge(
+    house: House,
+    plan: dict[str, Any],
+    may: float | None,
+    june: float,
+    cost: float | None,
+) -> None:
+    """The house's own cost holds its demand charge, or is not given at all."""
+    await house.start({**BARE, "plan": plan}, [offer("Offer", 0.22)])
+    foresight = house.hub.foresight
+    if may is not None:
+        foresight.last_month = {"month": "2026-05", "kw": may, "cost": 0.0}
+    if foresight.demand is not None:
+        foresight.demand.load({"month": "2026-06", "peak": june})
+    remember(house, 30, None)
+    shown = await compared(house, 31)
+    assert shown["Offer"]["cost"] == pytest.approx(188.4)
+    if cost is None:
+        assert shown["Test plan"]["cost"] is None
+        assert shown["Test plan"]["comparable"] is False
+    else:
+        assert shown["Test plan"]["cost"] == pytest.approx(cost)
+    house.hub.forget_bills()
+    await house.tick()
+    state = "unknown" if cost is None else "Offer" if cost > 200 else "Test plan"
+    assert house.state("sensor", "cheapest_plan") == state
+
+
+@pytest.mark.parametrize("charged", [False, True])
+async def test_money_02_no_best_case_without_the_demand_charge(
+    house: House, charged: bool
+) -> None:
+    """How high the peak would be with other battery hours is not known."""
+    plan = DEMAND if charged else {**DEMAND, "demand_rate": None}
+    await house.start({"plan": plan}, [offer("Offer", 0.22)])
+    if house.hub.foresight.demand is not None:
+        house.hub.foresight.demand.load({"month": "2026-06", "peak": 5.0})
+    remember(house, 3, None)
+    shown = await compared(house, 7)
+    assert shown["Offer"]["battery_retimed_best_case"] is not None
+    # 72 x 0.20 + 3 x 1.00 = 17.40, and 3 x 0.35 x 5 = 5.25 of demand charge.
+    assert shown["Test plan"]["cost"] == pytest.approx(22.65 if charged else 17.4)
+    best = shown["Test plan"]["battery_retimed_best_case"]
+    assert (best is None) is charged
 
 
 # 9 June: 21 hours of 1 kW at 0.30 are 6.30. Three hours of 5 kW are 15 kWh.
