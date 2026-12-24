@@ -39,6 +39,10 @@ LATE_COST = 0.02
 EARLY_COST = 0.0003
 SLOT_COST = 0.0005
 GOAL_COST = 2.0  # per kWh short of a level the owner asked for by a set time
+# Each kWh over the import limit. Saving charge for such an hour is weighed like a goal.
+# Not using the charge that is there is never worth it, whatever the price.
+OVER_COST = 2.0
+REFUSED = 1000.0
 
 
 @dataclass(frozen=True)
@@ -231,6 +235,11 @@ def _price_step(
         penalty += 1e-4
     elif action == EXPORT:
         penalty += discharged * HURDLE
+    over = grid_in - limits.import_kw * slot.hours
+    if over > 1e-9:
+        kept = spec.capacity * limits.storm_soc / 100  # the storm reserve comes first
+        idle = action in (HOLD, CHARGE) and energy > kept + 1e-9
+        penalty += over * (REFUSED if idle else OVER_COST)
     if limits.storm_soc:
         short = spec.capacity * limits.storm_soc / 100 - after
         penalty += max(short, 0.0) * slot.hours * 2.0
@@ -807,6 +816,12 @@ def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
     if first.action == EXPORT:
         return (
             f"Selling at {first.sell:.3f} per kWh down to {plan.target_soc or 0:.0f}%"
+        )
+    grid_kw = first.grid_in / first.hours if first.hours else 0.0
+    if grid_kw > limits.import_kw + 0.05:
+        return (
+            f"The house needs {grid_kw:.1f} kW from the grid, "
+            f"above the import limit of {limits.import_kw:g} kW"
         )
     if first.action == HOLD:
         if dearest.buy <= first.buy:

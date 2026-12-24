@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import product
 
 import pytest
 
@@ -12,6 +13,7 @@ from custom_components.hecs.core.battery import BatterySpec
 from custom_components.hecs.core.planner import (
     CHARGE,
     HOLD,
+    SELF_USE,
     Limits,
     Plan,
     Slot,
@@ -134,3 +136,79 @@ def test_planner_01_grid_charging_on_may_still_buy_past_the_goal() -> None:
     slots = with_goal(half_hours((12, 0, 0, 0.08), (8, 0, 2, 0.50)), 11, 30)
     plan = plan_battery(slots, 20, SPEC, Limits())
     assert max(s.soc for s in plan.slots) >= 89  # the evening takes 8 kWh
+
+
+# ------------------------------------------------------------------ planner-03
+
+
+def cheapest_within(
+    slots: list[Slot], energy: float, limit_kw: float
+) -> tuple[float, tuple[str, ...]] | None:
+    """The cheapest use or hold schedule that keeps the grid inside the limit.
+
+    Tries every schedule. Counts what is left at the lowest price, as energy-model.md
+    does. The battery is SPEC: 5 kW, 1 kWh kept back, no losses.
+    """
+    keep = min(s.buy for s in slots)
+    best = None
+    for modes in product((SELF_USE, HOLD), repeat=len(slots)):
+        left, cost, ok = energy, 0.0, True
+        for slot, mode in zip(slots, modes, strict=True):
+            out = min(slot.load, 2.5, left - 1.0) if mode == SELF_USE else 0.0
+            left -= out
+            cost += (slot.load - out) * slot.buy
+            ok &= (slot.load - out) / 0.5 <= limit_kw + 1e-9
+        cost -= left * keep
+        if ok and (best is None or cost < best[0]):
+            best = cost, modes
+    return best
+
+
+@pytest.mark.parametrize(
+    ("blocks", "soc"),
+    [
+        # Two heavy half hours at a low price, then a dear and quiet evening.
+        (((2, 0, 7, 0.20), (6, 0, 1, 0.60)), 90),
+        # The heavy half hour comes last, so some charge has to be kept for it.
+        (((4, 0, 2, 0.60), (1, 0, 7, 0.20)), 40),
+        # A price spike later is no reason to go over the limit now.
+        (((2, 0, 7, 0.20), (4, 0, 2, 20.0)), 60),
+    ],
+)
+def test_planner_03_the_battery_keeps_the_grid_inside_the_import_limit(
+    blocks: tuple[tuple[int, float, float, float], ...], soc: float
+) -> None:
+    """While the battery can keep the house inside the import limit, the plan does."""
+    slots = half_hours(*blocks)
+    best = cheapest_within(slots, soc / 10, 5)
+    assert best is not None  # it can be done
+    plan = plan_battery(slots, soc, SPEC, Limits(import_kw=5, allow_grid_charge=False))
+    assert max(s.grid_in / s.hours for s in plan.slots) <= 5 + 1e-6
+    left = plan.slots[-1].soc / 10
+    assert plan.cost - left * min(s.buy for s in slots) <= best[0] + 0.03
+
+
+def test_planner_03_a_house_inside_the_limit_still_saves_the_battery() -> None:
+    """Below the import limit the battery is kept for the dear hours, as before."""
+    slots = half_hours((2, 0, 7, 0.20), (6, 0, 2, 0.60))
+    plan = plan_battery(slots, 60, SPEC, Limits(import_kw=8, allow_grid_charge=False))
+    assert [s.action for s in plan.slots[:2]] == [HOLD, HOLD]
+
+
+def test_planner_03_the_storm_reserve_is_not_spent_on_the_import_limit() -> None:
+    """Charge kept back for a storm stays, also when the house is over the limit."""
+    slots = half_hours((8, 0, 7, 0.20))
+    limits = Limits(import_kw=5, allow_grid_charge=False, storm_soc=80)
+    plan = plan_battery(slots, 80, SPEC, limits)
+    assert [s.soc for s in plan.slots] == [80.0] * 8
+
+
+def test_planner_03_an_import_limit_that_cannot_be_kept_is_said() -> None:
+    """When the house alone is over the import limit, the reason says so."""
+    slots = half_hours((4, 0, 9, 0.30))
+    plan = plan_battery(slots, 10, SPEC, Limits(import_kw=5))
+    assert plan.slots[0].grid_in / 0.5 == pytest.approx(9.0)
+    assert "9.0 kW" in plan.reason
+    assert "limit of 5 kW" in plan.reason
+    inside = plan_battery(slots, 10, SPEC, Limits(import_kw=10))
+    assert "limit" not in inside.reason
