@@ -1653,6 +1653,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         slots = self.build_slots(now)
         self._outlook_numbers(here, data)
         spec, limits = self.battery_spec(), self.limits()
+        if "soc" in self.guard.stale_slow:
+            # An old level does not sell, so nothing is bought for a sale either.
+            limits = replace(limits, allow_export=False)
         soc = meters.soc if meters.soc is not None else self.reserve_soc
         # A poor day, the expected day and a good day, each as likely as the
         # forecasts have been wrong here. Hindsight says how much the poor one counts.
@@ -2250,6 +2253,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         mode, kw, target = plan.action, plan.charge_kw, plan.target_soc or 100.0
         reason = self.guard.storm_note(plan.reason, switch=self.storm_switch)
         uncertain = self.guard.unconfirmed_soc
+        # A level this old cannot say when to stop, so it does not sell.
+        old_level = "soc" in self.guard.stale_slow
+        no_sale = (
+            "The battery level has not reported for hours, "
+            "so HECS does not sell from the battery"
+        )
+        if old_level and self.allow_export:
+            reason = f"{reason}. {no_sale}"
         if self.override and self.override_over(now, m):
             self.override = None
             self._replan = True
@@ -2270,7 +2281,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if uncertain is not None and self.battery.mode == EXPORT:
                 floor = max(floor, self.battery.target_soc)
             target = floor
-            if kw < 0.2:
+            if old_level:
+                mode, reason = SELF_USE, no_sale
+            elif kw < 0.2:
                 mode, reason = SELF_USE, "The sun already fills the export limit"
             elif (m.soc is not None and m.soc <= floor) or (
                 uncertain is not None and uncertain <= floor
