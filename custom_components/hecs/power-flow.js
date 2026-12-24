@@ -18,7 +18,7 @@ function installPowerFlow() {
 article{background:var(--paper);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--rule));
  border-radius:var(--ha-card-border-radius,16px);padding:clamp(10px,3.2cqw,20px);font-variant-numeric:tabular-nums}
 header,.line{display:flex;align-items:center;justify-content:space-between;gap:8px}
-h2{margin:0;font-weight:600;font-size:clamp(1.05rem,4.6cqw,1.35rem);line-height:1.22}
+header{flex-wrap:wrap} h2{flex:1;margin:0;font-weight:600;font-size:clamp(1.05rem,4.6cqw,1.35rem);line-height:1.22}
 small,.stamp{font-size:.82rem;color:var(--muted)}
 .stamp{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} .alert{margin:8px 0 0;font-weight:500}
 button,summary{color:inherit;cursor:pointer;font:inherit;touch-action:manipulation;background:none;border:0;padding:0;

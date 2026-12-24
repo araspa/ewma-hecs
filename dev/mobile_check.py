@@ -115,6 +115,39 @@ async def inspect(page: Page, width: int, *, home: bool) -> None:
     await expect(page.get_by_text(ERROR)).to_have_count(0)
 
 
+async def enlarged(page: Page, width: int) -> None:
+    """Text at 200% may add lines, but the heading may not leave the card or page."""
+    flow = page.locator("hecs-power-flow")
+    for size in ("100%", "200%"):
+        seen = await flow.evaluate(
+            """async (card, [size, width]) => {
+                document.documentElement.style.fontSize = size;
+                await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const edge = card.shadowRoot.querySelector("article").getBoundingClientRect();
+                const [title, stamp] = ["h2", ".stamp"].map(name => {
+                    const part = card.shadowRoot.querySelector(name);
+                    const box = part.getBoundingClientRect();
+                    return {text: part.textContent, top: box.top, bottom: box.bottom,
+                        spill: Math.round(Math.max(box.right - edge.right, edge.left - box.left))};
+                });
+                return {title, stamp, page: document.documentElement.scrollWidth - width};
+            }""",
+            [size, width],
+        )
+        title, stamp = seen["title"], seen["stamp"]
+        require(
+            title["text"]
+            and stamp["text"].startswith("HECS ")
+            and max(title["spill"], stamp["spill"], seen["page"]) <= 0,
+            f"Heading past the edge at {width}px with {size} text: {seen}",
+        )
+        require(
+            size != "100%" or stamp["top"] < title["bottom"],
+            f"Normal text puts the time below the title at {width}px: {seen}",
+        )
+    await page.evaluate("document.documentElement.style.fontSize = ''")
+
+
 async def ai_comparison(page: Page) -> None:
     """Exercise the real comparison with simulated fees, stale data and no controls."""
     await page.evaluate("""() => {
@@ -323,6 +356,7 @@ async def exercise(browser: Browser, *, late: bool) -> None:
         await inspect(page, width, home=False)
         await page.evaluate("mount(true)")
         await inspect(page, width, home=True)
+        await enlarged(page, width)
         await peak_advice(page)
         await ai_comparison(page)
         require(
