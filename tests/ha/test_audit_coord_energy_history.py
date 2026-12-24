@@ -10,7 +10,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .common import FLAT, GRID, House, at, part
+from .common import FLAT, GRID, SOLAR, House, at, part
 from .test_backfill import add_statistics
 
 CAR_POWER = "sensor.test_charger_power"
@@ -108,3 +108,52 @@ async def test_a_car_meter_without_history_does_not_stop_the_learning(
     )
     expected = house.hub.expected_load(at("2026-06-11T02:00"))
     assert expected == pytest.approx(1.5, 0.1)
+
+
+@pytest.mark.parametrize("asleep", [False, True], ids=["control", "asleep"])
+async def test_energy_05_sleeping_inverter_still_teaches(
+    hass: HomeAssistant, house: House, asleep: bool
+) -> None:
+    """Solar with no reading at night counts as zero, also in the history."""
+    await add_statistics(hass, GRID, "kW", past(lambda _: 2.0))
+    night = None if asleep else 0.0
+    await add_statistics(
+        hass, SOLAR, "kW", past(lambda h: 1.0 if 7 <= h < 17 else night)
+    )
+    await house.start(NO_BATTERY)
+    # By hand: 2.0 kW from the grid and no sun is a house of 2.0 kW at 02:00,
+    # so nine nights must not leave that hour unknown.
+    row = house.hub.ledger.rows.get(int(at("2026-06-05T02:00").timestamp()))
+    assert row is not None
+    assert row.load == pytest.approx(2.0)
+    assert house.hub.expected_load(at("2026-06-11T02:00")) == pytest.approx(2.0, 0.1)
+
+
+async def test_a_hole_in_the_sun_by_day_stays_a_hole(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Only the dark counts as no sun. A lost reading at noon is still unknown."""
+    await add_statistics(hass, GRID, "kW", past(lambda _: 2.0))
+    # Awake from 7 to 17, but silent from 11 to 13.
+    await add_statistics(
+        hass,
+        SOLAR,
+        "kW",
+        past(lambda h: 1.0 if h in {7, 8, 9, 10, 13, 14, 15, 16} else None),
+    )
+    await house.start(NO_BATTERY)
+    rows = house.hub.ledger.rows
+    known = {
+        h for h in range(24) if int(at(f"2026-06-05T{h:02}:00").timestamp()) in rows
+    }
+    # By hand: at 20 degrees south in June the sun is up from about 6:40 to 17:45.
+    assert known == set(range(24)) - {6, 11, 12, 17}
+
+
+async def test_a_sun_sensor_without_history_teaches_nothing(
+    hass: HomeAssistant, house: House
+) -> None:
+    """With no past for the panels, HECS does not guess what they made at night."""
+    await add_statistics(hass, GRID, "kW", past(lambda _: 2.0))
+    await house.start(NO_BATTERY)
+    assert int(at("2026-06-05T02:00").timestamp()) not in house.hub.ledger.rows

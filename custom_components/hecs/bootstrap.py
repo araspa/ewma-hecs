@@ -37,11 +37,14 @@ from .core.savings import hour_rates
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from homeassistant.core import HomeAssistant
+
     from .coordinator import HecsCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
 DAYS = 60
+SUN_DOWN = -0.833  # degrees: the top of the sun is just under the horizon
 
 type Means = dict[str, dict[int, float]]
 
@@ -52,6 +55,33 @@ def _total(means: Means, ids: list[str] | None, hour: int) -> float | None:
         return None
     values = [means.get(i, {}).get(hour) for i in ids]
     return None if None in values else sum(v for v in values if v is not None)
+
+
+def _dark(hass: HomeAssistant, hour: int) -> bool:
+    """Whether the sun was down for the whole of a past hour."""
+    # Imported late because only this needs it.
+    from astral import Observer  # noqa: PLC0415
+    from astral.sun import elevation  # noqa: PLC0415
+
+    place = Observer(hass.config.latitude, hass.config.longitude)
+    return all(
+        elevation(place, dt_util.utc_from_timestamp(ts), with_refraction=False)
+        < SUN_DOWN
+        for ts in (hour, hour + 3600)
+    )
+
+
+def fill_nights(hass: HomeAssistant, means: Means, solar: list[str]) -> None:
+    """Many inverters go to sleep after sunset, so solar with no reading is zero then.
+
+    By day a missing reading stays unknown, and so does a sensor with no past at all.
+    """
+    tables = [table for name in solar if (table := means.get(name))]
+    for hour in {h for table in means.values() for h in table}:
+        asleep = [table for table in tables if hour not in table]
+        if asleep and _dark(hass, hour):
+            for table in asleep:
+                table[hour] = 0.0
 
 
 def build_rows(
@@ -218,6 +248,7 @@ async def async_backfill(hub: HecsCoordinator) -> int:
         }
         for name, rows in found.items()
     }
+    fill_nights(hass, means, options.get(CONF_SOLAR_POWER) or [])
     today = dt_util.now().date()
     by_day: dict[Any, list[HourRow]] = {}
     for row in build_rows(means, options, ev_ids, flex_ids):
