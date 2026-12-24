@@ -101,9 +101,9 @@ CHARGE_KEYS = (
     "applied_amps",
     "original_amps",
 )
-# No answer is not a refusal: the device may have done what it was asked.
-NO_ANSWER = (TimeoutError, ClientError)
-CALL_ERRORS = (HomeAssistantError, vol.Invalid, ValueError, TypeError, *NO_ANSWER)
+# Any other error is not a refusal: the device may have done what it was asked.
+REFUSED = (HomeAssistantError, vol.Invalid, ValueError, TypeError)
+NO_ANSWER = (OSError, ClientError)  # a time-out is an OSError too
 # v2 W: the charger still shows no power after every try to start it
 NOT_STARTING = "The car did not start charging when asked"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -237,6 +237,22 @@ async def switch(
     await hass.services.async_call(
         domain, service, {ATTR_ENTITY_ID: entity_id}, blocking=True, context=context
     )
+
+
+def _failed(device: Car | Load, what: str, err: Exception) -> None:
+    """Show a failed command as the problem of its device, and log it.
+
+    An integration can raise anything. An error nobody foresaw may be a mistake in
+    the code, so it goes to the log in full, the first time.
+    """
+    known = isinstance(err, (*REFUSED, *NO_ANSWER))
+    why = str(err) or ("no answer" if known else type(err).__name__)
+    problem = f"{what}: {why}"
+    if known or problem == device.problem:
+        _LOGGER.warning("%s: %s", device.name, problem)
+    else:
+        _LOGGER.error("%s: %s", device.name, problem, exc_info=err)
+    device.problem = problem
 
 
 @dataclass
@@ -827,9 +843,8 @@ class Car:
         self.left_tries += 1
         try:
             await switch(self.hass, self.data[CONF_SWITCH], False, context)
-        except CALL_ERRORS as err:
-            self.problem = f"Could not reach the charger: {str(err) or 'no answer'}"
-            _LOGGER.warning("%s: %s", self.name, self.problem)
+        except Exception as err:
+            _failed(self, "Could not reach the charger", err)
 
     def _plug_gap(self, ts: float) -> bool:
         """Whether the plug report is missing right now, and only for a moment."""
@@ -880,9 +895,8 @@ class Car:
         try:
             await self._set_amps(original, context)
             self.problem = None
-        except CALL_ERRORS as err:
-            why = str(err) or "no answer"
-            self.problem = f"Could not reset the charger current: {why}"
+        except Exception as err:
+            _failed(self, "Could not reset the charger current", err)
 
     async def _send(
         self, ts: float, command: CarCommand, context: Context | None, *, start: bool
@@ -944,10 +958,9 @@ class Car:
                 elif data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], False, context)
                 # Leave the existing limit in place until the meter confirms the stop.
-        except CALL_ERRORS as err:
-            self.problem = f"Could not reach the charger: {str(err) or 'no answer'}"
-            _LOGGER.warning("%s: %s", self.name, self.problem)
-            if start and current_set and isinstance(err, NO_ANSWER):
+        except Exception as err:
+            _failed(self, "Could not reach the charger", err)
+            if start and current_set and not isinstance(err, REFUSED):
                 return  # it may still start, and then the charge is ours to stop
             if start:
                 self.control.ours = False
@@ -1167,9 +1180,8 @@ class Load:
             else:
                 await switch(self.hass, entity_id, on, context)
             self.problem = None
-        except CALL_ERRORS as err:
-            self.problem = f"Could not switch it: {str(err) or 'no answer'}"
-            _LOGGER.warning("%s: %s", self.name, self.problem)
+        except Exception as err:
+            _failed(self, "Could not switch it", err)
 
     def choose_direction(self, t_in: float | None, t_out: float | None) -> None:
         """Pick cooling or heating from what is measured, without a forecast."""
