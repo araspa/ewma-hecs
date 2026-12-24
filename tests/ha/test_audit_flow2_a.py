@@ -19,7 +19,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.hecs.const import DOMAIN
 
-from .common import BASE
+from .common import BASE, FLAT
 from .test_config_flow import Walk, settings
 
 ROOF = {"tilt": 20.0, "azimuth": 0.0}
@@ -138,3 +138,62 @@ async def test_setup_02_clearing_the_first_group_keeps_the_others(
         if walk.result["type"] is FlowResultType.FORM:
             await walk.answer("panels")
     assert [a["kwp"] for a in entry.options["arrays"]] == left
+
+
+async def _rates(
+    hass: HomeAssistant, plan: dict[str, Any], unit: str = "small"
+) -> tuple[Walk, MockConfigEntry]:
+    """The price page for a saved plan."""
+    entry = _made(hass, plan={**plan, "price_unit": "small"})
+    walk = await (await settings(hass, entry)).choose("init", "plan")
+    return await walk.answer("plan", price_unit=unit), entry
+
+
+BUYBACK = {
+    "name": "Buyback",
+    "rate": 0.0099,  # 0.99 cents
+    "start": "17:00",
+    "end": "20:00",
+    "days": "all",
+    "months": [],
+    "direction": "export",
+}
+TINY_SELLING = {
+    **FLAT,
+    "plan_type": "tou",
+    "export_rate": 0.0004,
+    "windows": [BUYBACK],
+}
+
+
+async def test_setup_03_a_tiny_selling_price_hecs_filled_in_can_be_saved(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A price HECS put on the page itself is not refused when left alone."""
+    walk, entry = await _rates(hass, TINY_SELLING)
+    assert walk.offered()["export_rate"] == 0.04  # 0.0004 dollars is 0.04 cents
+    # A typo is still caught, and the retry still knows what HECS first filled in.
+    await walk.answer("plan_rates", export_rate=0.05)
+    assert _errors(walk) == {"export_rate": "price_too_small"}
+    await walk.answer("plan_rates", export_rate=0.04)
+    assert _errors(walk) == {}
+    await walk.answer("plan_window")
+    assert _errors(walk) == {}
+    saved = entry.options["plan"]
+    assert saved["export_rate"] == 0.0004
+    assert saved["windows"][0]["rate"] == 0.0099
+
+
+async def test_setup_03_control_a_typed_tiny_price_is_still_questioned(
+    hass: HomeAssistant, place: str
+) -> None:
+    """Dollars typed into the cents box are still caught."""
+    selling = {**BUYBACK, "rate": 0.10}
+    walk, _ = await _rates(
+        hass, {**TINY_SELLING, "export_rate": 0.05, "windows": [selling]}
+    )
+    await walk.answer("plan_rates", export_rate=0.05)  # meant as 5 cents
+    assert _errors(walk) == {"export_rate": "price_too_small"}
+    await walk.answer("plan_rates", export_rate=5)
+    await walk.answer("plan_window", rate=0.10)  # meant as 10 cents
+    assert _errors(walk) == {"rate": "price_too_small"}

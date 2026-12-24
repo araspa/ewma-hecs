@@ -622,10 +622,14 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     def _stored(self, rate: Any) -> float:
         return round(float(rate or 0) / (100 if self._unit == UNIT_SMALL else 1), 7)
 
-    def _check_rate(self, rate: Any) -> str | None:
-        """Catch dollars typed as cents, and the other way round."""
+    def _check_rate(self, rate: Any, filled: Any = None) -> str | None:
+        """Catch dollars typed as cents, and the other way round.
+
+        `filled` is the stored price HECS put in the box. Left as it was, it was
+        not typed in the wrong unit: some selling prices are far below a cent.
+        """
         value = float(rate or 0)
-        if self.hass.config.currency not in DOLLARS:
+        if self.hass.config.currency not in DOLLARS or value == self._shown(filled):
             return None
         # A small negative price in cents is real: a few hours of paid-to-use power.
         if self._unit == UNIT_SMALL and 0 < value < 1:
@@ -787,7 +791,9 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             data = _clean(user_input)
             if data.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
-            elif problem := self._check_rate(data[CONF_BASE_RATE]):
+            elif problem := self._check_rate(
+                data[CONF_BASE_RATE], self.plan.get(CONF_BASE_RATE)
+            ):
                 errors[CONF_BASE_RATE] = problem
             demand = self._demand_answer(data, errors)  # v2 X2
             if not errors:
@@ -852,7 +858,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 else user_input
             )
             for key in (CONF_BASE_RATE, CONF_EXPORT_RATE):
-                if problem := self._check_rate(rates.get(key)):
+                if problem := self._check_rate(rates.get(key), self.plan.get(key)):
                     errors[key] = problem
             if user_input.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
@@ -902,12 +908,13 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """One price period at a time."""
         errors: dict[str, str] = {}
         extra = not self._drafts  # a period the person is adding
+        draft: dict[str, Any] = self._drafts[0] if self._drafts else {}
         if user_input is not None:
             another = user_input.get("another", False)
             if not user_input.get("remove"):
                 if user_input.get("rate") is None:
                     errors["rate"] = "price_needed"
-                elif problem := self._check_rate(user_input["rate"]):
+                elif problem := self._check_rate(user_input["rate"], draft.get("rate")):
                     errors["rate"] = problem
                 elif (
                     _hhmm(user_input["start"])
@@ -935,7 +942,6 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 if self._drafts or another:
                     return await self.async_step_plan_window()
                 return await self._finish_windows()
-        draft: dict[str, Any] = self._drafts[0] if self._drafts else {}
         # The period's own days and direction are the defaults, not only the
         # suggestions: a client that leaves them out must not turn a buyback
         # period into an import one.
