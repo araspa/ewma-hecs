@@ -2463,6 +2463,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
             new = {k for k in keys if user_input[k] and not self.options.get(k)}
             self.options.update(user_input)
             self._ask_about(new)
+            if new:
+                self._ask_to_sell()
             return cast("ConfigFlowResult", await self._next())
         schema = vol.Schema(
             {vol.Required(k, default=bool(self.options.get(k))): YES for k in keys}
@@ -2489,6 +2491,21 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
             # The check page then shows what the chosen sensors read.
             rest = [s for s in self.queue if s not in (*missing, "check")]
             self.queue = [*missing, "check", *rest]
+        if new:
+            self._ask_to_sell()
+
+    def _ask_to_sell(self) -> None:
+        """Solar or a battery can sell, so the second grid meter is now needed."""
+        saved = self.options.get
+        if (
+            saved(CONF_GRID_LAYOUT) == LAYOUT_SPLIT
+            and saved(CONF_GRID_IMPORT)
+            and not saved(CONF_GRID_EXPORT)
+        ):
+            # The grid page clears the queue when no check follows it.
+            if "check" not in self.queue:
+                self.queue.insert(1, "check")
+            self.queue.insert(0, "grid")
 
     def _lost_meters(self) -> list[str]:
         """Meter pages for readings that a forgotten connection took with it."""
