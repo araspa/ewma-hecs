@@ -840,7 +840,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         ),
       );
       const right = panel(
-        "The next 36 hours",
+        "",
         div(
           "totals",
           this.total("price", "Buy price now"),
@@ -848,6 +848,19 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         ),
         this.plan(),
       );
+      // The plan covers 36 hours, or 48 with peak protection.
+      const heading = right.querySelector("h2");
+      this.onData(() => {
+        const rows = this.attr("why").plan;
+        const hours = Array.isArray(rows)
+          ? Math.floor(
+              (Date.parse(rows.at(-1)?.end) - Date.parse(rows[0]?.start)) /
+                3600000,
+            )
+          : 0;
+        heading.textContent =
+          hours > 1 ? "The next " + hours + " hours" : "The plan ahead";
+      });
       return div("columns", left, right);
     }
     intervals() {

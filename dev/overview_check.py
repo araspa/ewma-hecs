@@ -357,7 +357,37 @@ async def cardsplan_03(page: Page) -> None:
     check("cardsplan-03 no battery", got, plain)
 
 
-CHECKS = (cardsplan_02, cardshome_03, cardsplan_03)
+async def cardsplan_05(page: Page) -> None:
+    """The heading names the length of the plan under it, or no length."""
+
+    async def heading(name: str, plan: object, want: str) -> None:
+        states = running(plan=plan)
+        await mount(page, energy(states), states)
+        heads = await shown(page, "h2")
+        check(f"cardsplan-05 {name}", heads, ["Power now", want])
+
+    def ends(first: str, last: str) -> list[dict[str, str]]:
+        """Only the ends of the plan matter: the first start and the last end."""
+        return [
+            {"start": first, "end": "2031-06-04T10:30+08:00"},
+            {"start": "2031-06-04T10:30+08:00", "end": last},
+        ]
+
+    # 10:06 to 22:30 the next day is 36 hours and 24 minutes.
+    plan = ends("2031-06-04T10:06+08:00", "2031-06-05T22:30+08:00")
+    await heading("36 hours", plan, "The next 36 hours")
+    # 10:06 to 10:30 two days later is 48 hours and 24 minutes.
+    plan = ends("2031-06-04T10:06+08:00", "2031-06-06T10:30+08:00")
+    await heading("48 hours", plan, "The next 48 hours")
+    # The clock goes back one hour in this night: noon to 23:00 is 36 hours.
+    plan = [{"start": "2031-10-25T12:00+02:00", "end": "2031-10-26T23:00+01:00"}]
+    await heading("clock change", plan, "The next 36 hours")
+    await heading("no slots", [], "The plan ahead")
+    await heading("no plan", None, "The plan ahead")
+    await heading("no times", [{"start": "soon"}], "The plan ahead")
+
+
+CHECKS = (cardsplan_02, cardshome_03, cardsplan_03, cardsplan_05)
 
 
 async def run(name: str, engine: Any) -> None:
