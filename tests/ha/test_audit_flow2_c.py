@@ -21,8 +21,12 @@ from .test_config_flow import (  # noqa: F401
     meters,
     part,
     settings,
+    start,
 )
 from .test_links import SAVED
+
+BOUGHT = "sensor.test_bought"
+SOLD = "sensor.test_sold"
 
 
 def _made(hass: HomeAssistant, **options: Any) -> MockConfigEntry:
@@ -150,3 +154,59 @@ async def test_lead_45_a_car_setting_says_what_it_needs(
     words = step["sections"]["charging"]["data_description"][field]
     for need in needs:
         assert need in words, f"{field} does not say it needs a {need}"
+
+
+# ------------------------------------------------- request: cardsflow-02, set-up
+
+
+def _split(export: str | None) -> dict[str, Any]:
+    """Two grid meters on the grid page."""
+    return {
+        "grid_layout": "split",
+        "grid_import": [BOUGHT],
+        "grid_export": [export] if export else [],
+    }
+
+
+def _split_meters(hass: HomeAssistant) -> None:
+    meters(hass)
+    for entity_id, value in ((BOUGHT, "1.2"), (SOLD, "0")):
+        hass.states.async_set(
+            entity_id, value, {"unit_of_measurement": "kW", "device_class": "power"}
+        )
+
+
+@pytest.mark.parametrize(
+    ("solar", "battery", "export", "errors"),
+    [
+        pytest.param(True, False, None, {"grid_export": "meter_needed"}, id="sun"),
+        pytest.param(False, True, None, {"grid_export": "meter_needed"}, id="battery"),
+        pytest.param(True, True, SOLD, {}, id="control_both_sensors"),
+        pytest.param(False, False, None, {}, id="control_cannot_sell"),
+    ],
+)
+async def test_cardsflow_02_a_home_that_can_sell_is_asked_for_the_export_sensor(
+    hass: HomeAssistant,
+    place: str,
+    solar: bool,
+    battery: bool,
+    export: str | None,
+    errors: dict[str, str],
+) -> None:
+    """With solar or a battery, two grid meters means choosing both of them."""
+    _split_meters(hass)
+    walk = await start(hass, solar=solar, battery=battery)
+    if walk.step == "connect":  # a home with neither is not asked about inverters
+        await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    await walk.answer("grid", **_split(export))
+    assert walk.errors == errors
+    assert (walk.step == "grid") == bool(errors)
+
+
+def test_cardsflow_02_the_export_field_says_when_it_is_needed() -> None:
+    """The export field says who needs it and what to do when nothing is sold."""
+    for flow in ("config", "options"):
+        words = EN[flow]["step"]["grid"]["data_description"]["grid_export"]
+        assert "solar or a battery" in words
+        assert "reads 0" in words

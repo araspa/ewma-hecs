@@ -226,7 +226,7 @@ from .links import (
     to_option,
     try_out,
 )
-from .meters import Meters, read_meters
+from .meters import Meters, makes_power, read_meters
 from .plans import TEMPLATES
 from .price_feed import suggest_live
 
@@ -1473,6 +1473,14 @@ class HouseSteps(PlanSteps):
             needed = CONF_GRID_IMPORT if split else CONF_GRID_POWER
             if not user_input.get(needed) and "grid" not in covered(self.options):
                 errors[needed] = "meter_needed"
+            # With solar or a battery, export that no sensor measures is unknown.
+            if (
+                split
+                and user_input.get(CONF_GRID_IMPORT)
+                and not user_input.get(CONF_GRID_EXPORT)
+                and makes_power(self.options)
+            ):
+                errors[CONF_GRID_EXPORT] = "meter_needed"
             errors |= self._needs_number(
                 user_input,
                 CONF_GRID_POWER,

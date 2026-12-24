@@ -94,7 +94,7 @@
           "grid_layout": "One, if a single number goes above and below zero.",
           "grid_power": "Use a single reading that changes sign.",
           "grid_import": "For separate meters, select the import sensor here.",
-          "grid_export": "For separate meters, select the export sensor here.",
+          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If you never sell, use a sensor that reads 0.",
           "load_power": "Optional. HECS can calculate household use from the other meters."
         }
       },
@@ -675,7 +675,7 @@
           "grid_layout": "One, if a single number goes above and below zero.",
           "grid_power": "Use a single reading that changes sign.",
           "grid_import": "For separate meters, select the import sensor here.",
-          "grid_export": "For separate meters, select the export sensor here.",
+          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If you never sell, use a sensor that reads 0.",
           "load_power": "Optional. HECS can calculate household use from the other meters."
         }
       },
