@@ -813,12 +813,48 @@ async def arrow_note(page: Page) -> None:
     print("Battery arrow note passed")
 
 
+async def clock_style(page: Page) -> None:
+    """The time of the reading follows the clock of the user's profile."""
+    # Perth is 8 hours ahead: 10:07 in UTC is 18:07 there, 16:07 is 00:07.
+    sample = fixture()
+    hass = sample["hass"]
+    hass["config"]["time_zone"] = "Australia/Perth"
+    home = hass["states"][sample["config"]["entities"]["house_power"]]
+    for utc, locale, want in (
+        ("10:07", {"language": "en"}, "06:07 PM"),
+        ("10:07", {"language": "en", "time_format": "language"}, "06:07 PM"),
+        ("10:07", {"language": "en", "time_format": "24"}, "18:07"),
+        ("16:07", {"language": "en", "time_format": "24"}, "00:07"),
+        ("10:07", {"language": "en-GB"}, "18:07"),
+        ("10:07", {"language": "en-GB", "time_format": "12"}, "06:07 pm"),
+        ("16:07", {"language": "en-GB", "time_format": "12"}, "12:07 am"),
+        # The browser of this check is American.
+        ("10:07", {"language": "en-GB", "time_format": "system"}, "06:07 pm"),
+    ):
+        stamp = f"2031-06-04T{utc}:00Z"
+        await page.clock.set_fixed_time(datetime.fromisoformat(stamp))
+        home["attributes"]["flow_sample_time"] = stamp
+        hass["locale"] = locale
+        card = await mount(page, sample)
+        # A browser may put a narrow space before PM.
+        text = " ".join((await card.locator(".stamp").inner_text()).split())
+        require(text == f"HECS {want}", f"{utc} UTC with {locale}: {text!r}")
+        await watts(card, "home", 2850)
+    # A change in the profile shows at once, with the same readings.
+    await card.evaluate(
+        "e => {e.hass = {...e.ha, locale: {...e.ha.locale, time_format: '24'}};}"
+    )
+    await expect(card.locator(".stamp")).to_have_text("HECS 18:07")
+    print("Clock style passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
     config, hass = sample["config"], sample["hass"]
     ids, states = config["entities"], hass["states"]
     hass["themes"]["darkMode"] = night
+    hass["locale"]["time_format"] = "24"
     first, pump, climate = config["devices"]
     first["name"] = "Car 1"
     second = {"key": "second", "name": "Car 2", "kind": "car"}
@@ -1008,11 +1044,13 @@ async def main() -> None:
             await opened_reading(page)
             await climate_words(page)
             await arrow_note(page)
+            await clock_style(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})
                 # Keep the synthetic solar example at a reproducible daytime hour.
                 sample = fixture("car", "pool", "hvac", "water")
+                sample["hass"]["locale"]["time_format"] = "24"
                 instant = "2026-06-15T13:24:00Z"
                 await page.clock.set_fixed_time(datetime.fromisoformat(instant))
                 home_id = sample["config"]["entities"]["house_power"]

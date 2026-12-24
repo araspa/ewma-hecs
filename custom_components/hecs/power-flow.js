@@ -232,6 +232,9 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         !old ||
         old.connected !== ha.connected ||
         old.themes?.darkMode !== ha.themes?.darkMode ||
+        ["language", "time_format"].some(
+          (k) => old.locale?.[k] !== ha.locale?.[k],
+        ) ||
         this.refs.some((id) => old.states[id] !== ha.states[id])
       )
         this.update();
@@ -853,13 +856,20 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
                     ? "Estimated paths differ from meter totals."
                     : "";
       this.alert.hidden = !this.alert.textContent;
+      // Without a clock style in the profile the language decides.
+      const { language, time_format: style } = this.ha.locale || {};
       this.stamp.textContent =
         time && Number.isFinite(age) && !invalid
           ? "HECS " +
-            new Intl.DateTimeFormat(this.ha.locale?.language, {
+            new Intl.DateTimeFormat(language, {
               hour: "2-digit",
               minute: "2-digit",
-              hourCycle: "h23",
+              hourCycle:
+                style === "system"
+                  ? new Intl.DateTimeFormat(undefined, {
+                      hour: "numeric",
+                    }).resolvedOptions().hourCycle
+                  : { 12: "h12", 24: "h23" }[style],
               timeZone: this.ha.config?.time_zone,
             }).format(new Date(time))
           : "";
