@@ -68,3 +68,13 @@ def test_ai_09_the_voice_list_names_the_review_note_and_costs() -> None:
     night = _between("docs/privacy.md", "| Each night,", "| Each evening,")
     assert "with no planning" in night
     assert "running short" in night
+
+
+# ---- security-04 and release-02
+def test_security_04_the_security_page_says_what_the_ai_gets_and_changes() -> None:
+    """The security page does not say the AI answer changes nothing when it can."""
+    text = _flat("SECURITY.md")
+    assert "only shown and scored" not in text
+    for words in ("hour by hour", "calendar", "bill", "only if you turn that on"):
+        assert words in text, words
+    assert "(docs/privacy.md)" in text
