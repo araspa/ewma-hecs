@@ -959,7 +959,9 @@ class Guard:
                     blocking=True,
                     context=Context(),
                 )
-        except (HomeAssistantError, TimeoutError, vol.Invalid, ValueError) as err:
+        except Exception as err:
+            # The inverter's own integration may raise anything. When HECS stops, the
+            # links must still be closed and the value owed must still be saved.
             self._log_once("write", "Could not set the export limit: %s", err)
             return
         self._logged.discard("write")

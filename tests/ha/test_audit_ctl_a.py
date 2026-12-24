@@ -3,8 +3,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+
+from custom_components.hecs.const import DOMAIN
 
 from .common import House
 from .test_curtail import LIMIT, limits, sunny
@@ -48,3 +52,35 @@ async def test_planner_02_stopping_leaves_a_hand_change_alone(
     assert house.entry.state is ConfigEntryState.LOADED
     await house.minutes(5)
     assert limits(house) == [0.0, 3000.0]
+
+
+async def test_lead_10_a_lost_inverter_does_not_break_the_stop(
+    hass: HomeAssistant, house: House, hass_storage: dict[str, Any]
+) -> None:
+    """Whatever the export limit raises, HECS still closes its links and saves."""
+    await sunny(hass, house)
+    await house.control()
+    await house.minutes(4)
+    assert limits(house) == [0.0]
+    links = house.hub.links
+    closed: list[bool] = []
+    close = links.async_close
+
+    async def noted() -> None:
+        closed.append(True)
+        await close()
+
+    links.async_close = noted  # type: ignore[method-assign]
+
+    async def lost(_call: ServiceCall) -> None:
+        raise ConnectionError("The inverter is away")
+
+    hass.services.async_register("input_number", "set_value", lost)
+    assert house.entry is not None
+    await hass.config_entries.async_unload(house.entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert closed == [True]
+    assert house.entry.state is ConfigEntryState.NOT_LOADED
+    # The owner's 5000 is still owed, and written down for the next start.
+    saved = hass_storage[f"{DOMAIN}.{house.entry.entry_id}"]["data"]
+    assert saved["guard"]["curtail"]["pending"] == 5000.0
