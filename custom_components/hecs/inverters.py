@@ -20,6 +20,7 @@ from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.helpers.trace import StopReason, script_execution_cv
 
 from .const import DOMAIN
 from .core.ewma import clamp
@@ -657,18 +658,30 @@ class Inverter:
             self.hass, cv.SCRIPT_SCHEMA(sequence)
         )
         script = Script(self.hass, steps, f"HECS battery {request.mode}", DOMAIN)
-        await script.async_run(
-            {
-                "mode": request.mode,
-                "power_w": round(request.kw * 1000),
-                "power_kw": round(request.kw, 2),
-                "target_soc": round(request.soc_target),
-                "soc": round(request.soc_now),
-                "min_soc": round(request.soc_min),
-                "duration_min": 30,
-            },
-            context,
-        )
+        ended = StopReason()
+        token = script_execution_cv.set(ended)
+        try:
+            await script.async_run(
+                {
+                    "mode": request.mode,
+                    "power_w": round(request.kw * 1000),
+                    "power_kw": round(request.kw, 2),
+                    "target_soc": round(request.soc_target),
+                    "soc": round(request.soc_now),
+                    "min_soc": round(request.soc_min),
+                    "duration_min": 30,
+                },
+                context,
+            )
+        finally:
+            script_execution_cv.reset(token)
+        # A stop with an error, a condition that is not met and a wait that runs out
+        # of time end the actions early without raising anything.
+        if ended.script_execution != "finished":
+            raise InverterError(
+                f"Your own actions for {request.mode} stopped before the end. Look for "
+                "a condition, a wait or a stop in them"
+            )
 
     @staticmethod
     def _amount(value: Any, request: Request) -> tuple[float, str] | None:

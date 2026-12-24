@@ -143,3 +143,60 @@ async def test_hardware_04_an_old_state_does_not_hide_the_last_order(
     # Now they are what HECS asked for last, so there is no need to say it again.
     await inverter.send(replace(ORDER, mode=mode))
     assert wires.heard == expected[2:]
+
+
+# ------------------------------------------------------------- hardware-05
+
+NORMAL = {
+    "action": "select.select_option",
+    "data": {"entity_id": "select.mine", "option": "normal"},
+}
+
+
+def _own(hass: HomeAssistant, *steps: dict[str, Any]) -> Inverter:
+    return Inverter(hass, "custom", {}, {CHARGE: [NORMAL], SELF_USE: list(steps)})
+
+
+@pytest.mark.parametrize(
+    "early",
+    [
+        {"stop": "The inverter is not there", "error": True},
+        {"condition": "template", "value_template": "{{ false }}"},
+        {
+            "wait_template": "{{ false }}",
+            "timeout": {"milliseconds": 10},
+            "continue_on_timeout": False,
+        },
+    ],
+    ids=["stop with an error", "condition", "wait"],
+)
+async def test_hardware_05_own_actions_that_break_off_are_a_fault(
+    hass: HomeAssistant, early: dict[str, Any]
+) -> None:
+    """Actions that break off before the end have not given the battery back."""
+    wires = Wires(hass)
+    with pytest.raises(InverterError, match="stopped before the end"):
+        await _own(hass, early, NORMAL).send(RELEASE)
+    assert wires.heard == []
+
+
+async def test_hardware_05_own_actions_that_may_not_start_are_a_fault(
+    hass: HomeAssistant,
+) -> None:
+    """Home Assistant starts no actions at the very end. Then nothing was given back."""
+    wires = Wires(hass)
+    hass.data[DATA_NEW_SCRIPT_RUNS_NOT_ALLOWED] = None
+    with pytest.raises(InverterError, match="stopped before the end"):
+        await _own(hass, NORMAL).send(RELEASE)
+    assert wires.heard == []
+
+
+async def test_hardware_05_own_actions_may_end_or_skip_on_purpose(
+    hass: HomeAssistant,
+) -> None:
+    """A plain stop, and a step that is skipped with if and then, are not a fault."""
+    wires = Wires(hass)
+    never = {"condition": "template", "value_template": "{{ false }}"}
+    skip = {"if": [never], "then": [{"stop": "Not today", "error": True}]}
+    await _own(hass, skip, NORMAL, {"stop": "Done"}).send(RELEASE)
+    assert wires.heard == [("select.mine", "normal")]
