@@ -130,9 +130,17 @@ def bill(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> Bill:
     rates = rates_in_force(rows, tariff, clock)
     for row, (buy, sell, _) in zip(rows, rates, strict=True):
         days.add(clock(row.ts).date())
-        actual += row.cost - row.credit
-        net = row.load - row.pv
-        no_battery += max(net, 0.0) * buy - max(-net, 0.0) * sell
+        paid = row.cost - row.credit
+        actual += paid
+        # Start from what the meter saw: an hour can both sell and buy. Charging
+        # took from the grid first, else from sun that would have been sold.
+        # Discharge was sold first, else it replaced buying.
+        from_grid = min(row.batt_in, row.grid_in)
+        to_grid = min(row.batt_out, row.grid_out)
+        if row.batt_in or row.batt_out:
+            paid = (row.grid_in - from_grid + row.batt_out - to_grid) * buy
+            paid -= (row.grid_out - to_grid + row.batt_in - from_grid) * sell
+        no_battery += paid
         no_solar += row.load * buy
     supply = tariff.supply_per_day * len(days)
     return Bill(

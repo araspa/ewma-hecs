@@ -142,3 +142,48 @@ def test_money_01_a_price_step_inside_the_hour_is_not_a_new_price() -> None:
     split.cost = 1.8 * 0.50 + 0.2 * 0.20
     # Priced at the average of the hour, 0.35: 2 x 0.35 - 0.94.
     assert bill([split], plan, clock).saved_total == pytest.approx(-0.24)
+
+
+# money-17: 2 kWh sold at 0.05 in one half hour and 2 kWh bought at 0.30 in the other.
+def test_money_17_a_battery_that_did_nothing_saved_nothing() -> None:
+    """Selling and buying in one hour is no loss of a battery that stood still."""
+    row = HourRow(
+        ts=START,
+        pv=2.5,
+        load=2.5,
+        grid_in=2.0,
+        grid_out=2.0,
+        cost=0.60,
+        credit=0.10,
+        seconds=3600,
+    )
+    plan = Tariff("Flat", 0.30, export_rate=0.05)
+    result = bill([row], plan, clock)
+    assert result.saved_battery == pytest.approx(0.0)
+    # Without solar: 2.5 x 0.30 = 0.75. Paid 0.50.
+    assert result.saved_total == pytest.approx(0.25)
+    # 10 Wh from the battery is worth at most 10 Wh at 0.30.
+    row.batt_out, row.load = 0.01, 2.51
+    assert bill([row], plan, clock).saved_battery == pytest.approx(0.0, abs=0.0031)
+
+
+@pytest.mark.parametrize(
+    ("flows", "saved"),
+    [
+        # The battery ran the house: 2 kWh not bought at 0.30.
+        ({"load": 2.0, "batt_out": 2.0}, 0.60),
+        # It took 2 kWh of sun that would have sold for 0.05.
+        ({"pv": 3.0, "load": 1.0, "batt_in": 2.0}, -0.10),
+        # It bought 3 kWh for later on top of the 1 kWh the house used.
+        ({"load": 1.0, "grid_in": 4.0, "batt_in": 3.0, "cost": 1.20}, -0.90),
+        # It ran the house and sold 3 kWh: 2 x 0.30 + 3 x 0.05.
+        ({"load": 2.0, "batt_out": 5.0, "grid_out": 3.0, "credit": 0.15}, 0.75),
+    ],
+)
+def test_money_17_a_battery_that_worked_is_paid_for_its_work(
+    flows: dict[str, float], saved: float
+) -> None:
+    """Every kWh through the battery is worth what it replaced."""
+    row = HourRow(ts=START, seconds=3600, **flows)
+    plan = Tariff("Flat", 0.30, export_rate=0.05)
+    assert bill([row], plan, clock).saved_battery == pytest.approx(saved)
