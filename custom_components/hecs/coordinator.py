@@ -1575,8 +1575,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             outlook[0] if outlook else None,
             day.weekday(),
         )
-        factor = {HOUSE_AWAY: 0.6, HOUSE_GUESTS: 1.25}.get(self.house, 1.0)
-        return kw * factor
+        return kw * self.house_factor()
+
+    def house_factor(self) -> float:
+        """What Away or Guests does to the normal use of the house."""
+        return {HOUSE_AWAY: 0.6, HOUSE_GUESTS: 1.25}.get(self.house, 1.0)
 
     def build_slots(self, now: float) -> list[Slot]:
         """Slots from now to the horizon. The first one is the rest of this one."""
@@ -3314,14 +3317,24 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         start = dt_util.start_of_local_day(here.date()).timestamp()
         rows = self.ledger.between(start, now)
         good = [r for r in rows if r.complete and self.use_known(r)]
+        if self.house == HOUSE_NORMAL:
+            # An hour does not say whether it was Away or Guests, so once that is
+            # over there is nothing to compare it with.
+            good = [r for r in good if not r.unusual_s]
         hours = by_clock_hour(good, [r.base_load for r in good])
         if len([h for h in hours if h < SPLIT_HOUR]) < MORNING_HOURS:
             return 1.0
         measured = [r for r in good if r.t_out is not None]
         temps = by_clock_hour(measured, [float(r.t_out or 0) for r in measured])
         rest, weekday = self.rest_day(here.date()), here.weekday()
+        # The forecast this corrects has Away or Guests in it already.
+        extra = self.house_factor() - 1
+        house = by_clock_hour(
+            good, [1 + extra * min(r.unusual_s / r.seconds, 1.0) for r in good]
+        )
         predicted = sum(
-            self.load_model.predict(h, rest, temps.get(h), weekday) for h in hours
+            self.load_model.predict(h, rest, temps.get(h), weekday) * house[h]
+            for h in hours
         )
         return InDay.ratio(sum(hours.values()), predicted, len(hours))
 
