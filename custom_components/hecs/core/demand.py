@@ -118,6 +118,8 @@ class DemandTracker:
 
     spec: DemandSpec
     _peak: float = field(default=0.0, init=False, repr=False)
+    # Whether a block was counted this month. Without one the peak is unknown.
+    _counted: bool = field(default=False, init=False, repr=False)
     _peak_month: str | None = field(default=None, init=False, repr=False)
     _start: datetime | None = field(
         default=None, init=False, repr=False
@@ -142,10 +144,11 @@ class DemandTracker:
 
     def update(
         self, ts: float, local: datetime, grid_in: float | None
-    ) -> tuple[str, float] | None:
+    ) -> tuple[str, float | None] | None:
         """Feed one reading of power bought from the grid, in kW.
 
         Returns the month that ended with this reading and its peak, if one did.
+        The peak is None when not one block of that month was measured.
         """
         kw = _reading(grid_in)
         start, into = _floor(self.spec, local)
@@ -189,6 +192,7 @@ class DemandTracker:
         # finishes after midnight on the 1st counts towards last month.
         # The average is over the measured time: the rest is unknown, not nothing.
         self._peak = max(self._peak, self._used / (self._measured / 3600))
+        self._counted = True
 
     def _begin(self, start: datetime, key: datetime) -> None:
         self._start, self._key = start, key
@@ -200,12 +204,12 @@ class DemandTracker:
         if saved is not None and saved[0] == key:
             self._used, self._measured = saved[1], saved[2]
 
-    def _roll_month(self, month: str) -> tuple[str, float] | None:
+    def _roll_month(self, month: str) -> tuple[str, float | None] | None:
         if self._peak_month == month:
             return None
         last = self._peak_month
-        ended = None if last is None else (last, self._peak)
-        self._peak, self._peak_month = 0.0, month
+        ended = None if last is None else (last, self.measured_peak)
+        self._peak, self._peak_month, self._counted = 0.0, month, False
         return ended
 
     def _watch(self) -> None:
@@ -244,6 +248,16 @@ class DemandTracker:
     def peak(self) -> float:
         """kW, the highest finished block this month so far."""
         return self._peak
+
+    @property
+    def measured_peak(self) -> float | None:
+        """The same, or None before one block of this month was measured."""
+        return self._peak if self._counted else None
+
+    @property
+    def block_known(self) -> bool:
+        """Whether there was any reading in the running block, or one that carries on."""
+        return self._measured > 0 or self._last_kw is not None
 
     @property
     def block(self) -> float:
@@ -289,6 +303,8 @@ class DemandTracker:
     def dump(self) -> dict[str, Any]:
         """State worth keeping: the peak, its month and the running block."""
         data: dict[str, Any] = {"peak": self._peak, "month": self._peak_month}
+        if self._counted:
+            data["counted"] = True
         if self._start is not None:
             data["block"] = {
                 "start": self._start.isoformat(),
@@ -305,6 +321,8 @@ class DemandTracker:
         if isinstance(month, str) and _MONTH.fullmatch(month):
             self._peak = max(saved_number(data.get("peak"), 0.0), 0.0)
             self._peak_month = month
+            # Older versions saved 0 for a peak of nothing and for no peak at all.
+            self._counted = data.get("counted") is True or self._peak > 0
         self._saved = self._saved_block(data.get("block"))
 
     def _saved_block(self, block: Any) -> tuple[datetime, float, float] | None:

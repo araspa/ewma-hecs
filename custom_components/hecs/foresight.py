@@ -252,11 +252,12 @@ class Foresight:
             month, kw = ended
             year, number = (int(x) for x in month.split("-"))
             days = calendar.monthrange(year, number)[1]
-            self.last_month = {
-                "month": month,
-                "kw": kw,
-                "cost": tracker.spec.rate * kw * days,
-            }
+            # A month without one measured half hour is unknown, not free.
+            self.last_month = (
+                None
+                if kw is None
+                else {"month": month, "kw": kw, "cost": tracker.spec.rate * kw * days}
+            )
 
     # ------------------------------------------------------------- planning
 
@@ -557,15 +558,15 @@ class Foresight:
         days = days_in(dt_util.as_local(dt_util.utc_from_timestamp(now)).date())
         last = self.last_month
         return {
-            "peak": round(tracker.peak, 2),
-            "block": round(tracker.block, 2),
-            "projected": round(tracker.projected, 2),
+            "peak": _round(tracker.measured_peak),
+            "block": round(tracker.block, 2) if tracker.block_known else None,
+            "projected": round(tracker.projected, 2) if tracker.block_known else None,
             "limit": round(tracker.limit, 2),
             "room": _round(tracker.headroom),
             "window": f"{_hhmm(spec.start)} to {_hhmm(spec.end)}"
             + ("" if spec.days == "all" else f", {spec.days}"),
             "last_month": last["kw"] if last else None,
-            "cost": tracker.cost(days),
+            "cost": None if tracker.measured_peak is None else tracker.cost(days),
             "rate": spec.rate,
             "days": days,
         }

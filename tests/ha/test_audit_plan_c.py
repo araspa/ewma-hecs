@@ -114,6 +114,64 @@ async def test_money_07_the_last_half_hour_counts_for_last_month(
     assert last["cost"] == pytest.approx(cost)
 
 
+# ------------------------------------------------- money-06: nothing measured yet
+
+
+async def test_money_06_no_half_hour_measured_is_not_zero(house: House) -> None:
+    """Without one measured half hour the peak and its cost are unknown, not nothing."""
+    house.freezer.move_to(at("2026-06-30T09:50"))
+    await house.start(with_demand())
+    watch(house, "2026-06-30T10:00", 35, None)
+    view = house.hub.foresight.demand_view(at("2026-06-30T10:35").timestamp())
+    await house.jump(at("2026-06-30T10:36"))
+    assert house.state("sensor", "demand_peak") == "unknown"
+    assert house.state("sensor", "demand_cost") == "unknown"
+    # The next half hour was not read either. The owner's aim still holds.
+    assert view["block"] is None
+    assert view["projected"] is None
+    assert view["limit"] == 2.0
+    # A month without one measured half hour is unknown, not free.
+    await house.jump(at("2026-07-01T09:00"))
+    assert house.hub.foresight.last_month is None
+
+
+async def test_money_06_a_measured_zero_is_shown_and_kept(house: House) -> None:
+    """Control: a half hour that bought nothing is a real zero, also after a restart."""
+    house.freezer.move_to(at("2026-06-10T09:50"))
+    house.battery, house.load = 0.0, 0.0
+    entry = await house.start(with_demand())
+    watch(house, "2026-06-10T10:00", 35, 0.0)
+    view = house.hub.foresight.demand_view(at("2026-06-10T10:35").timestamp())
+    assert view["block"] == 0
+    assert view["projected"] == 0
+    await house.jump(at("2026-06-10T10:36"))
+    assert float(house.state("sensor", "demand_peak")) == 0
+    assert float(house.state("sensor", "demand_cost")) == 0
+    assert await house.hass.config_entries.async_unload(entry.entry_id)
+    assert await house.hass.config_entries.async_setup(entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    await house.tick()
+    assert float(house.state("sensor", "demand_peak")) == 0
+
+
+# Older versions saved 0.0 both for "nothing measured" and for "bought nothing".
+@pytest.mark.parametrize(
+    ("saved", "peak", "cost"),
+    [(0.0, None, None), pytest.param(3.0, 3.0, 45.0, id="control-above-zero")],
+)
+async def test_money_06_a_peak_saved_by_an_older_version(
+    house: House, saved: float, peak: float | None, cost: float | None
+) -> None:
+    """A saved peak above zero was measured. A saved zero may just mean unknown."""
+    house.freezer.move_to(at("2026-06-10T09:00"))
+    await house.start(with_demand())
+    foresight = house.hub.foresight
+    foresight.load({"demand": {"peak": saved, "month": "2026-06"}})
+    view = foresight.demand_view(at("2026-06-10T09:00").timestamp())
+    assert view["peak"] == peak
+    assert view["cost"] == cost  # 3 kW x 0.50 x 30 days is 45
+
+
 # ------------------------------------------------------- money-14: public holidays
 
 
