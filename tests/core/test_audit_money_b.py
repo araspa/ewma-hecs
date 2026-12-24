@@ -142,6 +142,23 @@ def test_money_08_a_price_for_every_hour_does_not_hide_the_timed_ones() -> None:
     assert plan.export_price(MONDAY) == 0.05
 
 
+# money-09: 0.45 for one kWh, on a plan that charges 0.30, is 45 cents and not 0.45 cents.
+@pytest.mark.parametrize("sold", [0.45, 0.05])
+def test_money_09_a_selling_price_above_the_buying_price_is_kept(sold: float) -> None:
+    """A selling price given in whole units is not divided by a hundred."""
+    evening_only = PEAK | {"rate": sold, "direction": "export"}
+    plan = on_the_bill(0.30, evening_only, sold=sold)
+    assert plan.export_price(MONDAY.replace(hour=16)) == sold
+    assert plan.export_price(MONDAY) == sold
+
+
+def test_money_09_a_selling_price_that_can_only_be_cents_is_put_right() -> None:
+    """Control: nobody pays 7.5 or 1.5 whole units for one kWh, so those are cents."""
+    assert on_the_bill(0.30, sold=7.5).export_price(MONDAY) == 0.075
+    assert on_the_bill(0.30, sold=1.5).export_price(MONDAY) == 0.015
+    assert on_the_bill(28.5, sold=0.9).export_price(MONDAY) == 0.009
+
+
 # ------------------------------------------------------------- published plans
 
 

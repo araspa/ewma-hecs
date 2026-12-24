@@ -164,9 +164,10 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
         if not bought:
             return None
         base = max(bought)
-    # Power is never sold for more than it is bought. So an export price above the
-    # dearest import price, or given when every import price was in cents, is in
-    # cents too, however small: 1.5 for selling is 1.5 cents.
+    # Nobody pays a whole unit or more for one kWh. So an export price that high and
+    # above the dearest import price, or given when every import price was in cents,
+    # is in cents too: 1.5 for selling is 1.5 cents. Some plans do pay more than they
+    # charge, so 0.45 for selling stays 0.45 when buying costs 0.30.
     known = [g for g in given if g]
     most = rate_most or 0.0
     in_cents = bool(known) and all(abs(g) > most for g in known)
@@ -177,7 +178,7 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
         if (
             number is not None
             and rate_most is not None
-            and (in_cents or abs(number) > dearest)
+            and (in_cents or (abs(number) > dearest and abs(number) >= 1))
         ):
             number = round(number / 100, 6)
         return number
