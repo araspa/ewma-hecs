@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from math import ceil
@@ -246,6 +246,7 @@ def compare_plans(
     plans: Sequence[Tariff],
     clock: Clock,
     own: Tariff | None = None,
+    special: Collection[int] = (),
 ) -> list[tuple[str, float | None]]:
     """Cost of the same measured grid use on each plan, cheapest first.
 
@@ -254,6 +255,9 @@ def compare_plans(
 
     A plan with live prices can only be priced when it is the house's `own` plan,
     from the prices that were recorded. For any other the cost is None.
+
+    `special` holds the start of each hour with a special price on a fixed `own`
+    plan, such as a free session. There the own plan costs what was paid.
     """
     results: list[tuple[str, float | None]] = []
     days = supply_days(rows, clock)
@@ -265,7 +269,7 @@ def compare_plans(
             continue
         total = 0.0
         for row in rows:
-            if tariff.live:
+            if tariff.live or (tariff is own and row.ts in special):
                 total += row.cost - row.credit
                 continue
             buy, sell = hour_rates(tariff, clock(row.ts))
@@ -281,13 +285,15 @@ def retimed_costs(
     limits: Limits,
     clock: Clock,
     own: Tariff | None = None,
+    special: Collection[int] = (),
 ) -> dict[str, float | None]:
     """Each plan's cost with the battery run for that plan, at best.
 
     The same sun and the same house use, with the battery planned in hindsight for
     the plan's own prices. A plan that times the battery differently gets its due
     here; a real year lands between this and the cost as the battery was run. As
-    in `compare_plans`, a plan with live prices is only priced when it is `own`.
+    in `compare_plans`, a plan with live prices is only priced when it is `own`, and
+    `own` keeps its price in the `special` hours.
     """
     days = supply_days(rows, clock)
     found: dict[str, float | None] = {}
@@ -297,7 +303,8 @@ def retimed_costs(
         ):
             found[name] = None
             continue
-        _, best = what_if(rows, tariff, spec, limits, clock)
+        kept = special if tariff is own else ()
+        _, best = what_if(rows, tariff, spec, limits, clock, special=kept)
         found[name] = best + tariff.supply_per_day * days
     return found
 
@@ -310,6 +317,7 @@ def what_if(
     clock: Clock,
     *,
     solar_scale: float = 1.0,
+    special: Collection[int] = (),
 ) -> tuple[float, float]:
     """Replay history with a different battery or more solar.
 
@@ -320,18 +328,25 @@ def what_if(
     energy it ends with is valued against what the real battery ended with. So the
     cost as run and the best case are on the same footing, and a battery that
     started the day full is not made to buy that charge again.
+
+    The hours in `special` had a special price on a fixed plan, and keep it.
     """
     slots = []
+    usual = []  # prices to buy at, without the special ones
     for row in rows:
         when = clock(row.ts)
-        rates = row_rates(row, tariff, clock) if tariff.live else None
+        kept = row.ts in special
+        rates = row_rates(row, tariff, clock) if tariff.live or kept else None
         buy, sell = rates or hour_rates(tariff, when)
         slots.append(Slot(when, 1.0, row.pv * solar_scale, row.load, buy, sell))
+        if not kept:
+            usual.append(buy)
     if not slots:
         return 0.0, 0.0
     floor = spec.capacity * max(limits.reserve_soc, spec.min_soc) / 100
     # Energy in the battery is valued at the cheapest price, at the start and the end.
-    refund = spec.one_way * min(s.buy for s in slots)
+    # One free hour in a month does not make it worth nothing.
+    refund = spec.one_way * min(usual or [s.buy for s in slots])
     simple = smart = 0.0
     first = 0
     for run in _runs(rows):

@@ -59,6 +59,41 @@ def measured(
     house.hub.ledger.live_s.update(ledger.live_s)
 
 
+# 9 June: 21 hours of 1 kW at 0.30 are 6.30. Three hours of 5 kW are 15 kWh.
+# Free, they cost nothing: 6.30 + 1.00 = 7.30. At 0.30 they add 4.50: 11.80.
+# On the offer, 36 kWh x 0.25 + 1.00 = 10.00 in both cases.
+@pytest.mark.parametrize(
+    ("free", "own", "state"), [(True, 7.30, "Test plan"), (False, 11.80, "Offer")]
+)
+@pytest.mark.parametrize("battery", [False, True])
+async def test_money_11_a_free_session_is_free_on_the_own_plan(
+    house: House, battery: bool, free: bool, own: float, state: str
+) -> None:
+    """The own plan costs what was paid in the hours of a special price."""
+    bare = {} if battery else BARE
+    await house.start({**bare, "plan": FLAT}, [offer("Offer", 0.25)])
+    measured(house, at("2026-06-09T00:00"), 11, 0.30)
+    measured(house, at("2026-06-09T11:00"), 3, 0.0 if free else 0.30, kw=5.0, kept=free)
+    measured(house, at("2026-06-09T14:00"), 10, 0.30)
+    shown = await compared(house, 7)
+    assert shown["Offer"]["cost"] == pytest.approx(10.0)
+    assert shown["Test plan"]["cost"] == pytest.approx(own)
+    if battery:
+        for plan in shown.values():
+            assert plan["battery_retimed_best_case"] <= plan["cost"]
+    house.hub.forget_bills()
+    await house.tick()
+    assert house.state("sensor", "cheapest_plan") == state
+
+
+async def test_money_11_an_old_live_price_is_no_special_price(house: House) -> None:
+    """A fixed plan is not priced from hours of the live plan before it."""
+    await house.start({**BARE, "plan": FLAT}, [offer("Offer", 0.25)])
+    measured(house, at("2026-06-09T00:00"), 24, 0.05, kept=True, live=True)
+    # 24 x 0.30 + 1.00 = 8.20 on the plan of now, not 24 x 0.05 + 1.00 = 2.20.
+    assert (await compared(house, 7))["Test plan"]["cost"] == pytest.approx(8.2)
+
+
 # Hours before the switch: a special price of 0.00 on the old fixed plan.
 # Hours after it: a live price of 0.10. 30 hours carry 2 daily charges, 24 one.
 @pytest.mark.parametrize(

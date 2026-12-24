@@ -3611,9 +3611,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ]
         own = replace(self.tariff, events=[], dynamic_import=[], dynamic_export=[])
         plans = [own, *self.other_plans, *self.company_plans]
-        costs = compare_plans(rows, plans, local, own)
+        # On a fixed plan only a special price is kept, and never as a live one.
+        kept, live = self.ledger.kept_s, self.ledger.live_s
+        special = {
+            r.ts for r in rows if not own.live and r.ts in kept and not live.get(r.ts)
+        }
+        costs = compare_plans(rows, plans, local, own, special)
         best = (
-            retimed_costs(rows, plans, self.battery_spec(), self.limits(), local, own)
+            retimed_costs(
+                rows, plans, self.battery_spec(), self.limits(), local, own, special
+            )
             if self.has_battery
             else {}
         )

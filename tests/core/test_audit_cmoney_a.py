@@ -61,3 +61,22 @@ def test_money_03_a_made_up_name_is_never_the_name_of_another_plan() -> None:
         ("A (2)", pytest.approx(4.8)),
         ("A", pytest.approx(7.2)),
     ]
+
+
+def test_money_11_one_free_hour_does_not_make_the_battery_free() -> None:
+    """A full battery emptied for the best case is still paid for after a free hour.
+
+    One free hour and 23 at 0.30 cost 6.90. The best case may use the 10 kWh in the
+    battery and save 3.00, but then it ends 10 kWh lower, which is worth 3.00.
+    """
+    own = Tariff("My plan", 0.30)
+    rows = [bought(0, 0.0), *(bought(h, 0.30) for h in range(1, 24))]
+    for row in rows:
+        row.soc = 100.0
+        row.price_in = row.price_out = 0.0 if row.ts == START else None
+    battery = BatterySpec(10, 5, 5, min_soc=0, round_trip=1.0)
+    best = retimed_costs(rows, [own], battery, Limits(), clock, own, {START})
+    assert best["My plan"] == pytest.approx(6.9)
+    # Control: nothing was free, so 24 x 0.30.
+    best = retimed_costs(rows, [own], battery, Limits(), clock, own)
+    assert best["My plan"] == pytest.approx(7.2)
