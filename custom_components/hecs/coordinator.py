@@ -409,6 +409,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._planned_at = 0.0
         self._planned_blind = False
         self._saved_at = 0.0
+        self._started_kept: dict[str, Any] = {}  # as last written to the disk
         self._bills_at = 0.0
         self._plans_at = 0.0
         self._replan = True
@@ -549,6 +550,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         ):
             self._morning_active = active
         self.care.adopt_orphans(saved, self.cars)  # v2
+        self._started_kept = self._started()
         for key, load in self.loads.items():
             load.restore_care(part("load_care").get(key))
         for key, (_, _, tracker) in self.appliances.items():
@@ -710,6 +712,26 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         kept_s = self.ledger.dump_kept()
         saved = await self.hass.async_add_executor_job(dump_rows, rows)
         await self.history_store.async_save({"rows": saved, "kept_s": kept_s})
+
+    def _started(self) -> dict[str, Any]:
+        """What HECS switched on, with all it takes to know it again after a restart."""
+        started: dict[str, Any] = {
+            key: load.control.run_until
+            for key, load in self.loads.items()
+            if load.control.ours
+        }
+        for key, car in self.cars.items():
+            if car.control.ours:
+                kept = car.dump()
+                started[key] = kept["session"], kept["applied_amps"]
+        return started
+
+    async def _keep_started(self) -> None:
+        """Write down a start or a stop at once: a power cut gives no warning."""
+        started = self._started()
+        if started != self._started_kept:
+            self._started_kept = started
+            await self.store.async_save(self._dump())
 
     async def async_close(self) -> None:
         """Hand the battery back and save. Runs on stop, reload and removal."""
@@ -995,6 +1017,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 await self._act(now, here, meters, data)
                 await self.guard.async_act(now, here, data)
                 await self.care.act(now, here)
+                await self._keep_started()
         self._shadow_decide(now, data)
         if self.has_battery:
             try:

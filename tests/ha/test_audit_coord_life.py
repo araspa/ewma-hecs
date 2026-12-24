@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import date
 from typing import Any
 
@@ -15,9 +16,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from custom_components.hecs import coordinator
+from custom_components.hecs.const import DOMAIN
 
 from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, TOU, House, at, part
 from .insight_helpers import notes, restart_with, saved_day
+from .test_cars import SWITCH, Charger, begin
 from .test_loads import PUMP, add_pump, device, pump, set_mode
 
 FIRST, SECOND = "input_boolean.test_first", "input_boolean.test_second"
@@ -47,6 +50,17 @@ async def start_again(house: House, when: str | None = None) -> None:
     house.report()
     assert await house.hass.config_entries.async_setup(house.entry.entry_id)
     await house.hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def crash(house: House, storage: dict[str, Any]) -> None:
+    """The power fails: only what was on disk before that moment is left."""
+    assert house.entry
+    keys = [f"{DOMAIN}.{house.entry.entry_id}{x}" for x in ("", ".history")]
+    disk = {k: deepcopy(storage[k]) for k in keys if k in storage}
+    await stop(house)
+    for key in keys:
+        storage.pop(key, None)
+    storage.update(disk)
 
 
 async def two_loads(house: House) -> list[Any]:
@@ -202,6 +216,138 @@ async def test_a_new_day_after_a_restart_starts_at_zero(house: House) -> None:
     await start_again(house, "2026-06-11T00:05:00")
     control = house.hub.loads["pump"].control
     assert (control.minutes_today, control.hands_off) == (0.0, False)
+
+
+# ------------------------------------------------------------------ life-02
+
+
+@pytest.mark.parametrize(
+    "ran",
+    [pytest.param(16, id="after_a_save_control"), pytest.param(5, id="soon")],
+)
+async def test_life_02_a_crash_does_not_orphan_a_pump(
+    house: House, hass_storage: dict[str, Any], ran: int
+) -> None:
+    """HECS still knows after a power cut that it started the pump, and stops it."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.soc = 100
+    await house.start(parts=[pump()])
+    await house.control()
+    await house.minutes(17)  # past the save that is made every 15 minutes
+    house.pv = 4.0
+    while house.hass.states.is_state(PUMP, "off"):
+        await house.tick()
+    await house.minutes(ran)
+    assert house.sent() == [(ON, {"entity_id": PUMP})]
+    await crash(house, hass_storage)
+    house.pv = 0.0
+    await start_again(house)
+    house.calls.clear()
+    # Five minutes for a cloud and 15 for the shortest run, so 30 is plenty.
+    await house.minutes(30)
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
+
+
+@pytest.mark.parametrize(
+    "ran",
+    [pytest.param(16, id="after_a_save_control"), pytest.param(3, id="soon")],
+)
+async def test_life_02_a_crash_does_not_orphan_a_run_now(
+    house: House, hass_storage: dict[str, Any], ran: int
+) -> None:
+    """A run of 30 minutes somebody asked for still ends after a power cut."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T19:00:10"))
+    await house.start(parts=[pump()])
+    await house.control()
+    await house.minutes(17)
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=30)
+    await house.minutes(ran)
+    assert house.sent() == [(ON, {"entity_id": PUMP})]
+    await crash(house, hass_storage)
+    await start_again(house)
+    house.calls.clear()
+    await house.minutes(40)
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
+
+
+@pytest.mark.parametrize(
+    "ran",
+    [pytest.param(16, id="after_a_save_control"), pytest.param(5, id="soon")],
+)
+async def test_life_02_a_crash_does_not_orphan_a_car(
+    house: House, hass_storage: dict[str, Any], ran: int
+) -> None:
+    """HECS still knows after a power cut that it started the car, and stops it."""
+    car = Charger(house)
+    house.soc = 100
+    await car.add()
+    await begin(house, "2026-06-10T10:00")
+    await house.minutes(17)
+    house.pv = 4.0
+    while not car.on:
+        await house.tick()
+    await house.minutes(ran)
+    await crash(house, hass_storage)
+    house.pv = 0.0
+    await start_again(house)
+    house.calls.clear()
+    await house.minutes(30)
+    assert house.sent(ON) == []
+    assert house.sent(OFF) == [(OFF, {"entity_id": SWITCH})]
+
+
+async def test_a_crash_after_the_stop_does_not_claim_a_start_by_hand(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """HECS wrote down that its run was over, so a later start is not its own."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T19:00:10"))
+    await house.start(parts=[pump()])
+    await house.control()
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=16)
+    await house.minutes(20)
+    assert house.sent() == [(ON, {"entity_id": PUMP}), (OFF, {"entity_id": PUMP})]
+    await crash(house, hass_storage)
+    await house.hass.services.async_call(
+        "input_boolean", "turn_on", {"entity_id": PUMP}, blocking=True
+    )
+    await start_again(house)
+    house.calls.clear()
+    await house.minutes(40)
+    assert house.sent() == []
+    assert house.hass.states.is_state(PUMP, "on")
+
+
+async def test_a_load_that_cannot_start_is_not_written_down_each_time(
+    house: House, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Only a change in what HECS has switched on is worth writing to the disk."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T19:00:10"))
+    await house.start(parts=[pump()])
+    await house.control()
+    await house.minutes(1)
+
+    async def broken(call: ServiceCall) -> None:
+        raise HomeAssistantError("busy")
+
+    wrap(house, ON, broken)
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=60)
+    await house.minutes(1)
+    writes: list[Any] = []
+    real = house.hub.store.async_save
+
+    async def counted(data: Any) -> None:
+        writes.append(data)
+        await real(data)
+
+    monkeypatch.setattr(house.hub.store, "async_save", counted)
+    await house.minutes(5)
+    caplog.clear()
+    assert len(house.sent(ON)) >= 3  # it does keep trying
+    assert writes == []
 
 
 # ------------------------------------------------------------------ life-04
