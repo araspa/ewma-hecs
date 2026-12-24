@@ -278,6 +278,13 @@ def midnight(when: datetime, days: int = 0) -> datetime:
     return dt_util.start_of_local_day(when.date() + timedelta(days=days))
 
 
+def day_hours(day: date) -> range:
+    """The saved hours of a day. They are UTC hours: some zones see them half past."""
+    start = dt_util.start_of_local_day(day)
+    end = midnight(dt_util.as_local(start), 1).timestamp()
+    return range(-int(-start.timestamp() // 3600) * 3600, int(end), 3600)
+
+
 class HecsCoordinator(DataUpdateCoordinator[Data]):
     """Runs one house."""
 
@@ -3016,13 +3023,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for table in self.morning["tables"].values():
                 least = REAL_SUN * sum(table.values())
                 expected |= {int(hour) for hour, kwh in table.items() if kwh > least}
-        start = dt_util.start_of_local_day(day)
-        end = midnight(dt_util.as_local(start), 1).timestamp()
-        # Rows are UTC hours. Where those start at half past, two touch a clock hour.
-        first = -int(-start.timestamp() // 3600) * 3600
+        # A saved hour that starts at half past touches two clock hours.
         return not any(
             ts not in have and expected & {local(ts).hour, local(ts + 3599).hour}
-            for ts in range(first, int(end), 3600)
+            for ts in day_hours(day)
         )
 
     def learn_day(self, day: date, rows: list[HourRow]) -> None:
@@ -3140,9 +3144,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if seen.get("fair"):
             solar, load = seen.get("solar") or 0.0, seen.get("load") or 0.0
             throttled = sum(r.throttled_s for r in good) > 1800
-            if solar > 2 and not throttled:
+            # An hour nobody measured is neither less sun nor less use.
+            if solar > 2 and not throttled and self.sun_measured(day, rows):
                 sun_miss = sum(r.pv for r in good) / solar - 1
-            if load > 1 and usual:
+            whole = {r.ts for r in good}.issuperset(day_hours(day))
+            if load > 1 and usual and whole:
                 use_miss = sum(r.base_load for r in good) / load - 1
         self.review = {
             "day": look.day,

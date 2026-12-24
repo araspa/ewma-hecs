@@ -15,7 +15,7 @@ from custom_components.hecs.core.ledger import HourRow
 
 from .common import House, at
 from .test_curtail import LIMIT, limits, prices, sunny
-from .test_learning import saved_day
+from .test_learning import saved_day, start_with
 
 DAY = date(2026, 6, 10)
 SUN_HOURS = range(7, 17)  # ten hours
@@ -184,6 +184,44 @@ async def test_learn_02_the_owner_sees_the_panels_are_held_back(
     await house.minutes(5)
     assert house.state("binary_sensor", "selling_stopped") == "on"
     assert house.state("binary_sensor", "solar_limited") == "on"
+
+
+# ------------------------------------------------- learn-05: yesterday's explanation
+
+
+@pytest.mark.parametrize(
+    ("kw", "holes", "less_sun"),
+    [
+        (1.0, {10, 11, 12, 13}, False),
+        pytest.param(1.0, set(), False, id="control-whole-day"),
+        pytest.param(0.5, set(), True, id="control-dull-day"),
+    ],
+)
+async def test_learn_05_missing_hours_are_not_blamed_on_the_weather(
+    house: House,
+    hass_storage: dict[str, Any],
+    kw: float,
+    holes: set[int],
+    less_sun: bool,
+) -> None:
+    """The review says "less sun" only when the sun was measured, not when it was not."""
+    house.freezer.move_to(at("2026-06-10T23:58"))
+    rows = with_hole(sun_day(kw, soc=10.0), holes, 600)
+    house.load, house.soc = 1.0, 10.0
+    await start_with(house, hass_storage, rows)
+    hub = house.hub
+    hub.expect = {
+        "day": DAY.isoformat(),
+        "fair": True,
+        "solar": 10.0,  # ten hours of 1 kW
+        "load": 24.0,
+        "control": False,
+    }
+    await house.minutes(4)
+    text = house.state("sensor", "review")
+    assert text.startswith(("The battery ran short", "More was bought")), text
+    assert ("less sun" in text) is less_sun, text
+    assert "less than expected" not in text
 
 
 def test_audit_helpers() -> None:
