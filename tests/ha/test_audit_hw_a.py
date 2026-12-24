@@ -200,3 +200,67 @@ async def test_hardware_05_own_actions_may_end_or_skip_on_purpose(
     skip = {"if": [never], "then": [{"stop": "Not today", "error": True}]}
     await _own(hass, skip, NORMAL, {"stop": "Done"}).send(RELEASE)
     assert wires.heard == [("select.mine", "normal")]
+
+
+# ------------------------------------------------------------- hardware-08
+
+
+def _pair(typed: float | None, *levels: float) -> tuple[Links, list[Pretend]]:
+    """A 10 kWh battery, and one that does not say how big it is."""
+    options: dict[str, Any] = {
+        "links": [SAVED, {**SAVED, "host": "10.0.0.21", "capacity": None}]
+    }
+    if typed is not None:
+        options["capacity"] = typed
+    pair = Links(options)
+    pretend = [Pretend(Reading(battery=0.0, soc=level)) for level in levels]
+    pair.links = list(pretend)
+    return pair, pretend
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [None, 10.0, 10.4],
+    ids=["no size", "only the first", "a rounded first"],
+)
+async def test_hardware_08_a_level_with_an_unknown_size_is_unknown(
+    typed: float | None,
+) -> None:
+    """Two levels cannot be put together without both sizes, so the level is unknown."""
+    pair, _ = _pair(typed, 100.0, 0.0)
+    reading = await pair.async_read()
+    assert reading is not None
+    # True for two packs of 10 kWh: 50. For 10 and 30 kWh: 25. Nobody can tell.
+    assert reading.soc is None
+    assert reading.battery == 0.0
+    assert "size" in pair.problem
+
+
+async def test_hardware_08_the_size_that_is_left_is_the_other_battery() -> None:
+    """The owner typed the size of both. What one does not have, the other has."""
+    pair, pretend = _pair(30.0, 100.0, 40.0)
+    reading = await pair.async_read()
+    assert reading is not None
+    # 10 kWh at 100 % and 30 - 10 = 20 kWh at 40 %: (10 + 8) / 30 = 60 %.
+    assert reading.soc == pytest.approx(60)
+    assert not pair.problem
+    await pair.async_send(CHARGE, 6, 90, 10, 20)
+    # 6 kW over 10 and 20 kWh is 2 and 4 kW.
+    assert [p.sent[0][1] for p in pretend] == pytest.approx([2, 4])
+
+
+async def test_hardware_08_an_order_is_not_shared_with_a_made_up_size() -> None:
+    """Without both sizes, each battery gets the same part of the power."""
+    pair, pretend = _pair(None, 100.0, 0.0)
+    await pair.async_send(CHARGE, 6, 90, 10, 20)
+    assert [p.sent[0][1] for p in pretend] == pytest.approx([3, 3])
+
+
+async def test_hardware_08_one_battery_needs_no_size() -> None:
+    """The level of the only battery is the level of the house, whatever its size."""
+    roof = {**SAVED, "host": "10.0.0.22", "reads": ["pv"], "modes": [], "capacity": 0}
+    pair = Links({"links": [{**SAVED, "capacity": None}, roof]})
+    pair.links = [Pretend(), Pretend(Reading(pv=1.0))]
+    reading = await pair.async_read()
+    assert reading is not None
+    assert reading.soc == 60.0

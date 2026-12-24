@@ -14,13 +14,14 @@ from typing import Any
 from homeassistant.components import network
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_LINKS
+from .const import CONF_CAPACITY, CONF_LINKS
 from .core.planner import SELF_USE
 from .link import Found, Link, LinkConfig, LinkError, Reading, open_link
 
 _LOGGER = logging.getLogger(__name__)
 READ_WITHIN_S = 12
 SMALLEST_SCAN = 24  # bits: look at 254 addresses around Home Assistant, not more
+SMALLEST_KWH = 1  # less than this is a rounded number, not another battery
 QUANTITIES = tuple(f.name for f in fields(Reading))
 
 
@@ -92,6 +93,26 @@ def limits(options: Mapping[str, Any]) -> dict[str, float]:
     return sums
 
 
+def battery_sizes(options: Mapping[str, Any]) -> list[float | None]:
+    """The battery size of each inverter in kWh, or None when it is not known.
+
+    The owner types one size for all batteries together. When only one battery does not
+    say how big it is, it has what the others leave over.
+    """
+    saved = options.get(CONF_LINKS) or ()
+    sizes = [float(s["capacity"]) if s.get("capacity") else None for s in saved]
+    silent = [
+        i
+        for i, s in enumerate(saved)
+        if sizes[i] is None and (s.get("modes") or "soc" in s["reads"])
+    ]
+    known = sum(size for size in sizes if size is not None)
+    rest = float(options.get(CONF_CAPACITY) or 0) - known
+    if len(silent) == 1 and rest >= SMALLEST_KWH:
+        sizes[silent[0]] = rest
+    return sizes
+
+
 def combine(readings: Iterable[tuple[Reading, float]]) -> Reading:
     """Add up several inverters. The second number is the battery size in kWh."""
     rows = list(readings)
@@ -122,6 +143,7 @@ class Links:
     def __init__(self, options: Mapping[str, Any]) -> None:
         """Nothing is opened until the first reading."""
         self.saved: list[dict[str, Any]] = list(options.get(CONF_LINKS) or ())
+        self.sizes = battery_sizes(options)
         self.links: list[Link | None] = [None] * len(self.saved)
         self.reading: Reading | None = None
         self.problem = ""
@@ -154,9 +176,10 @@ class Links:
             return_exceptions=True,
         )
         good: list[tuple[Reading, float]] = []
+        levels: list[float | None] = []  # the sizes of the batteries with a level
         problem = ""
         unknown: set[str] = set()
-        for saved, answer in zip(self.saved, answers, strict=True):
+        for saved, size, answer in zip(self.saved, self.sizes, answers, strict=True):
             if isinstance(answer, Reading):
                 # Partial replies must not let a single working pack stand
                 # in for all the packs in a sum or weighted charge level.
@@ -166,7 +189,9 @@ class Links:
                         value is not None and not isfinite(value)
                     ):
                         unknown.add(quantity)
-                good.append((answer, float(saved.get("capacity") or 1)))
+                good.append((answer, size or 1))
+                if answer.soc is not None:
+                    levels.append(size)
             elif isinstance(answer, LinkError | TimeoutError | OSError):
                 name = saved.get("model") or saved.get("driver")
                 problem = f"{name} did not answer: {str(answer) or 'it took too long'}"
@@ -180,6 +205,14 @@ class Links:
                     _LOGGER.warning("%s", problem, exc_info=answer)
             elif isinstance(answer, BaseException):
                 raise answer
+        if None in levels and any(levels):
+            # Sizes that are known and one that is not: how full the batteries are
+            # together cannot be worked out.
+            unknown.add("soc")
+            problem = problem or (
+                "One battery does not say how big it is. In the battery settings, type "
+                "the size of all your batteries together"
+            )
         if problem and problem != self.problem:
             _LOGGER.warning("%s", problem)
         self.problem = problem
@@ -208,7 +241,9 @@ class Links:
         usable = self._controllable()
         if not usable:
             raise LinkError("This inverter can be read but not controlled")
-        sizes = {i: float(self.saved[i].get("capacity") or 1) for i in usable}
+        sizes = {i: size for i in usable if (size := self.sizes[i])}
+        if len(sizes) < len(usable):  # do not mix real sizes with a guess
+            sizes = dict.fromkeys(usable, 1.0)
         failed: LinkError | None = None
         for i in usable:
             share = kw * sizes[i] / sum(sizes.values())
