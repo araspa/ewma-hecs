@@ -239,3 +239,28 @@ def test_money_10_hours_without_a_buying_price_are_named(until: str, gap: bool) 
         "This plan gives no buying price for some hours; HECS uses 0.11 per kWh then."
     )
     assert found.notes == ((note,) if gap else ())
+
+
+# money-12: 9.00 and 0.30 before the 10 % GST are 9.90 and 0.33.
+@pytest.mark.parametrize(
+    ("charges", "said"),
+    [
+        ([("9.00", "MONTH")], "a demand charge of 9.9 per kW a month"),
+        ([("9.00", "P1M")], "a demand charge of 9.9 per kW a month"),
+        ([("0.30", "DAY")], "a demand charge of 0.33 per kW a day"),
+        ([("0.30", "")], "a demand charge of 0.33 per kW"),
+        (
+            [("0.30", "DAY"), ("0.10", "DAY"), ("9.00", "MONTH")],
+            "demand charges of up to 0.33 per kW a day and 9.9 per kW a month",
+        ),
+    ],
+)
+def test_money_12_the_demand_note_gives_the_unit_and_what_to_do(
+    charges: list[tuple[str, str]], said: str
+) -> None:
+    """The note says what the amount is for and where the owner can type it in."""
+    listed = [{"amount": a, "chargePeriod": p} for a, p in charges]
+    assert parsed(published(demandCharges=listed)).notes == (
+        f"This plan has {said} that HECS does not fill in. If it is on your bill, "
+        "type it in as a price per kW per day.",
+    )

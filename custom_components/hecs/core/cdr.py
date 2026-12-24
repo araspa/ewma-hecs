@@ -60,6 +60,7 @@ PER = {  # how a block of rates is counted, for notes
     "P3M": " a quarter",
     "P1Y": " a year",
 }
+DEMAND_PER = {"DAY": " a day", "MONTH": " a month", **PER}
 MONTHS = (  # month names for notes
     "January",
     "February",
@@ -509,21 +510,26 @@ class _Reader:
         ]
         if not charges:
             return
-        amounts = sorted(
-            {_buy(a) for d in charges if (a := _amount(d.get("amount"))) is not None}
+        # An amount a day and an amount a month cannot be compared, so keep them apart.
+        amounts: dict[str, set[float]] = {}
+        for charge in charges:
+            amount = _amount(charge.get("amount"))
+            if amount is not None:
+                per = DEMAND_PER.get(_text(charge.get("chargePeriod")).upper(), "")
+                amounts.setdefault(per, set()).add(_buy(amount))
+        most = " and ".join(
+            f"{_shown(max(found))} per kW{per}" for per, found in amounts.items()
         )
         if not amounts:
-            self.note("This plan has a demand charge that HECS does not count yet.")
-        elif len(amounts) == 1:
-            self.note(
-                f"This plan has a demand charge of {_shown(amounts[0])} per kW "
-                "that HECS does not count yet."
-            )
+            said = "a demand charge"
+        elif sum(len(found) for found in amounts.values()) == 1:
+            said = f"a demand charge of {most}"
         else:
-            self.note(
-                f"This plan has demand charges of up to {_shown(amounts[-1])} per kW "
-                "that HECS does not count yet."
-            )
+            said = f"demand charges of up to {most}"
+        self.note(
+            f"This plan has {said} that HECS does not fill in. If it is on your bill, "
+            "type it in as a price per kW per day."
+        )
 
     def controlled_load(self) -> None:
         """The note for controlled load prices, with the prices when they are given."""
