@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: a stop by hand during a run that somebody asked for."""
+"""Audit: a person's stop during 'Run now', and runs that a restart cuts in two."""
 
 from __future__ import annotations
 
 import pytest
 
 from custom_components.hecs.core import loads
+from custom_components.hecs.core.appliances import ApplianceTracker
 from custom_components.hecs.core.loads import LoadController, LoadSpec
 
 PUMP = LoadSpec("pump", "Pump", 1.0, min_on_s=900, min_off_s=600)
@@ -118,3 +119,73 @@ def test_ev_06_control_a_stop_after_the_asked_run_is_only_a_stop(restart: bool) 
         assert _orders(controller, True, 1200, 7200, 0.0) == []
     # Off since 7200 s, so with 600 s of rest it may start on the sun at 7800 s.
     assert _orders(controller, False, 7200, 9000, SUN) == [(7800, True)]
+
+
+# --------------------------------------------------------------------- lead-12
+
+
+def _feed(
+    tracker: ApplianceTracker, first: int, last: int, watts: float | None
+) -> None:
+    for ts in range(first, last, 30):
+        tracker.update(ts, watts, 0.30)
+
+
+def _knows_the_washer() -> ApplianceTracker:
+    """One whole run seen: 1 kW from 600 s to 11400 s is 3 kWh in 10800 s."""
+    tracker = ApplianceTracker()
+    _feed(tracker, 0, 600, 0.0)
+    _feed(tracker, 600, 11400, 1000.0)
+    _feed(tracker, 11400, 12000, 0.0)
+    assert tracker.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.02)
+    assert tracker.typical_s.get(0.0) == pytest.approx(10800, abs=60)
+    return tracker
+
+
+def _reloaded(tracker: ApplianceTracker) -> ApplianceTracker:
+    again = ApplianceTracker()
+    again.load(tracker.dump())
+    return again
+
+
+@pytest.mark.parametrize("pause_s", [0, 30, 120, 270])
+def test_lead_12_a_run_cut_by_a_restart_does_not_teach(pause_s: int) -> None:
+    """The end of a run is not a run, also when the washer pauses at the restart."""
+    tracker = _knows_the_washer()
+    _feed(tracker, 20000, 26480, 1000.0)
+    again = _reloaded(tracker)  # 6480 s into a run of 10800 s
+    _feed(again, 26480, 26480 + pause_s, 0.0)
+    _feed(again, 26480 + pause_s, 30800, 1000.0)
+    _feed(again, 30800, 31400, 0.0)
+    assert again.runs == 2  # it is still counted and shown
+    # 4320 s at 1 kW is 1.2 kWh. Teaching that would pull 3.0 kWh down.
+    assert again.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.02)
+    assert again.typical_s.get(0.0) == pytest.approx(10800, abs=60)
+
+
+@pytest.mark.parametrize("pause_s", [0, 120])
+def test_lead_12_a_run_that_began_unseen_does_not_teach(pause_s: int) -> None:
+    """The same holds when the plug was silent while the run began."""
+    tracker = _knows_the_washer()
+    _feed(tracker, 12000, 20000, 0.0)
+    _feed(tracker, 20000, 26480, None)
+    _feed(tracker, 26480, 26480 + pause_s, 0.0)
+    _feed(tracker, 26480 + pause_s, 30800, 1000.0)
+    _feed(tracker, 30800, 31400, 0.0)
+    assert tracker.runs == 2
+    assert tracker.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.02)
+    assert tracker.typical_s.get(0.0) == pytest.approx(10800, abs=60)
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_lead_12_control_a_whole_run_after_a_restart_teaches(restart: bool) -> None:
+    """Quiet for as long as ends a run means that the next run starts afresh."""
+    tracker = _knows_the_washer()
+    if restart:
+        tracker = _reloaded(tracker)
+    _feed(tracker, 12000, 12330, 0.0)  # 300 s of quiet seen
+    _feed(tracker, 12330, 15930, 1000.0)  # one hour, 1 kWh
+    _feed(tracker, 15930, 16530, 0.0)
+    assert tracker.runs == 2
+    assert tracker.typical_kwh.n == 2
+    assert tracker.typical_kwh.get(0.0) < 2.7  # towards 1 kWh

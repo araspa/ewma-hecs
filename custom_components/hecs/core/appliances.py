@@ -35,6 +35,7 @@ class ApplianceTracker:
     last: tuple[float, float, float] | None = None
     seen: float | None = None  # the last time with a reading
     unseen_s: float = 0.0  # the part of this run that nobody saw
+    cut: bool = False  # a run may have begun unseen, and may only be pausing now
     runs: int = 0
     last_run: Run | None = None
     typical_kwh: Ewma = field(default_factory=lambda: Ewma(alpha=0.2, low=0.0, high=50))
@@ -58,7 +59,13 @@ class ApplianceTracker:
                 self.running_since, self.quiet_since = ts, None
                 self.kwh = self.cost = 0.0
                 # After a long silence the run can have begun much earlier.
-                self.unseen_s = 0.0 if silent_s <= GAP_S else inf
+                whole = silent_s <= GAP_S and not self.cut
+                self.unseen_s, self.cut = 0.0 if whole else inf, False
+            elif self.cut or GAP_S < silent_s < inf:
+                # Quiet for as long as ends a run shows that no run is going on.
+                if self.quiet_since is None or silent_s > GAP_S:
+                    self.quiet_since = ts
+                self.cut = ts - self.quiet_since < self.quiet_s
             return None
         if previous is not None and 0 < ts - previous[0] <= GAP_S:
             kwh = (watts + previous[1]) / 2 * (ts - previous[0]) / 3_600_000
@@ -98,6 +105,7 @@ class ApplianceTracker:
         """Restore saved state."""
         if not isinstance(data, dict):
             return
+        self.cut = True
         self.runs = max(int(saved_number(data.get("runs"), 0)), 0)
         last = data.get("last")
         if isinstance(last, list) and len(last) == 4:
