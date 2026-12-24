@@ -276,6 +276,15 @@ async def test_sim_03_a_pump_that_never_stops_fails(
         await smoke.check_loads_follow_sun(house)
 
 
+async def test_sim_04_a_hecs_that_fights_a_person_fails(
+    smoke: ModuleType, clock: Clock
+) -> None:
+    """A pump switched off by hand is watched until HECS could switch it on again."""
+    house = _sunny(smoke, clock, "fights a person")
+    with pytest.raises(AssertionError, match="fought a person"):
+        await smoke.check_loads_follow_sun(house)
+
+
 async def test_sim_03_04_control_hecs_own_load_rules_pass(
     smoke: ModuleType, clock: Clock
 ) -> None:

@@ -439,8 +439,12 @@ async def check_loads_follow_sun(s: Smoke) -> None:
         )
         await asyncio.sleep(6)
     await s.act("switch.turn_off", entity_id="switch.sim_pool_pump")
-    await asyncio.sleep(90)
-    assert await s.state("switch.sim_pool_pump") == "off", "it fought a person"
+    await s.api.login()  # a login lasts half an hour
+    # Watch until HECS could want it again: at least 10 minutes off (min_off in
+    # dev/hecs_settings.json) and 120 s of spare sun (core/loads.py START_HOLD_S).
+    for _ in range(130):
+        await asyncio.sleep(6)
+        assert await s.state("switch.sim_pool_pump") == "off", "it fought a person"
     print("    a pump switched off by hand stays off")
     await s.act("hecs.run_load", device_id=s.devices[PARTS["ac"]], minutes=20)
 
