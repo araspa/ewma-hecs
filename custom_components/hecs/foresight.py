@@ -501,7 +501,8 @@ class Foresight:
         index = self.goal_slot(slots, at)
         planned = None
         if index is not None and index < len(plan.slots):
-            planned = plan.slots[index].soc
+            # A plan that had to guess the level now promises nothing for later.
+            planned = None if hub._planned_blind else plan.slots[index].soc
         elif (
             slots
             and index is None
