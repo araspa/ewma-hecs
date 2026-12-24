@@ -99,6 +99,17 @@ DEMAND: dict[str, Any] = {
 }
 
 
+# Home Assistant's first-run step "core_config" adds integrations that call outside
+# services (met.no weather, Radio Browser, Google Translate). Written as already done
+# before the first start, so the step never runs and the simulated house calls nobody.
+FIRST_RUN: dict[str, Any] = {
+    "version": 4,
+    "minor_version": 1,
+    "key": "onboarding",
+    "data": {"done": ["core_config"]},
+}
+
+
 def sunniest() -> str:
     """The city where it is closest to eleven in the morning."""
     return min(
@@ -114,6 +125,10 @@ def prepare(config: Path, city: str) -> None:
     (config / "configuration.yaml").write_text(
         CONFIGURATION.format(latitude=latitude, longitude=longitude, zone=zone)
     )
+    first_run = config / ".storage" / "onboarding"
+    if not first_run.exists():  # later starts keep what Home Assistant wrote
+        first_run.parent.mkdir(exist_ok=True)
+        first_run.write_text(json.dumps(FIRST_RUN, indent=2))
     target = config / "custom_components"
     shutil.rmtree(target, ignore_errors=True)
     ignore = shutil.ignore_patterns("__pycache__")
@@ -205,7 +220,6 @@ class Api:
                 {**person, "client_id": CLIENT, "language": "en"},
             )
             await self.token(answer["auth_code"])
-            await self.call("POST", "/api/onboarding/core_config")
             await self.call("POST", "/api/onboarding/analytics")
             await self.call(
                 "POST",
