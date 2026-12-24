@@ -249,21 +249,28 @@ class Links:
         sizes = {i: size for i in usable if (size := self.sizes[i])}
         if len(sizes) < len(usable):  # do not mix real sizes with a guess
             sizes = dict.fromkeys(usable, 1.0)
-        failed: LinkError | None = None
-        for i in usable:
+
+        async def send(i: int) -> None:
             share = kw * sizes[i] / sum(sizes.values())
-            try:
-                async with asyncio.timeout(READ_WITHIN_S):
-                    link = await self._link(i)
-                    await link.send(mode, share, soc_target, soc_min, minutes)
-            except LinkError as err:
+            async with asyncio.timeout(READ_WITHIN_S):
+                link = await self._link(i)
+                await link.send(mode, share, soc_target, soc_min, minutes)
+
+        # All at once: the wait for a silent inverter must not use up the time in which
+        # the other batteries could get their order.
+        answers = await asyncio.gather(*map(send, usable), return_exceptions=True)
+        failed: LinkError | None = None
+        for err in answers:
+            if isinstance(err, LinkError):
                 failed = failed or err
-            except (TimeoutError, OSError) as err:
+            elif isinstance(err, TimeoutError | OSError):
                 failed = failed or LinkError(str(err) or "it took too long")
-            except Exception as err:  # the other batteries still need their order
+            elif isinstance(err, Exception):  # the other batteries got their order
                 failed = failed or LinkError(
                     f"The inverter gave an unexpected answer ({type(err).__name__})"
                 )
+            elif isinstance(err, BaseException):
+                raise err
         if failed:
             raise failed
 
