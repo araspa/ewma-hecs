@@ -325,7 +325,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       this.onData(() => {
         b.hidden = !this.visible(when);
         name.textContent =
-          label ||
+          (typeof label === "function" ? label() : label) ||
           {
             grid_charging: "Allow grid charging",
             battery_export: "Allow battery exports",
@@ -1058,7 +1058,18 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         this.intervals(),
         this.peakProtection(),
         this.row("battery_goal_status", "Battery goal"),
-        this.row("plan_cost", "Estimated plan cost"),
+        // The sensor adds the wear allowance to the money for the grid.
+        this.row("plan_cost", () => {
+          const wear = number(this.attr("why").wear_cost);
+          return (
+            "Estimated plan cost" +
+            (wear > 0
+              ? ", with battery wear"
+              : wear === null && this.cfg.battery
+                ? ", with any battery wear"
+                : "")
+          );
+        }),
         fold(
           "Plan details and assumptions",
           this.row("why", "Plan source"),

@@ -325,7 +325,39 @@ async def cardshome_03(page: Page) -> None:
     check("cardshome-03 no plan yet", lead, ["Waiting for a plan"])
 
 
-CHECKS = (cardsplan_02, cardshome_03)
+async def cost_row(page: Page, config: Any, states: States) -> list[str]:
+    """The name and the amount of the plan's cost."""
+    await mount(page, config, states)
+    return [row for row in await shown(page, ".metric") if "plan cost" in row]
+
+
+async def cardsplan_03(page: Page) -> None:
+    """A cost that holds a wear allowance says so.
+
+    A credit of 0.09 for the energy and 4 kWh at 0.05 of wear: -0.09 + 0.20 = 0.11.
+    """
+    plain = ["Estimated plan cost 0.11 AUD"]
+    states = running(energy_cost=-0.09, wear_cost=0.2)
+    got = await cost_row(page, energy(states), states)
+    check("cardsplan-03 wear", got, ["Estimated plan cost, with battery wear 0.11 AUD"])
+    await page.set_viewport_size({"width": 320, "height": 900})
+    fits = await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    check("cardsplan-03 fits a phone", fits, True)
+    await page.set_viewport_size({"width": 1000, "height": 900})
+    states = running(energy_cost=0.11, wear_cost=0.0)
+    got = await cost_row(page, energy(states), states)
+    check("cardsplan-03 no wear", got, plain)
+    # The wear is an attribute of the reason. With that turned off it is not known.
+    states = running()
+    got = await cost_row(page, energy(states, off=("why",)), states)
+    want = ["Estimated plan cost, with any battery wear 0.11 AUD"]
+    check("cardsplan-03 wear not known", got, want)
+    states = running()
+    got = await cost_row(page, energy(states, off=("why",), battery=False), states)
+    check("cardsplan-03 no battery", got, plain)
+
+
+CHECKS = (cardsplan_02, cardshome_03, cardsplan_03)
 
 
 async def run(name: str, engine: Any) -> None:
