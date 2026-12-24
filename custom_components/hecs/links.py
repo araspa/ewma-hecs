@@ -94,11 +94,16 @@ def has_battery(saved: Mapping[str, Any]) -> bool:
 
 
 def limits(options: Mapping[str, Any]) -> dict[str, float]:
-    """Battery size and power as the inverters report them, added up."""
+    """Battery size and power as the inverters report them, added up.
+
+    A figure that one of the batteries does not give is left out: the sum of the
+    others is not the figure of all of them.
+    """
     sums: dict[str, float] = {}
+    batteries = [s for s in options.get(CONF_LINKS) or () if has_battery(s)]
     for key in ("capacity", "max_charge", "max_discharge"):
-        known = [s[key] for s in options.get(CONF_LINKS) or () if s.get(key)]
-        if known:
+        known = [s[key] for s in batteries if s.get(key)]
+        if known and len(known) == len(batteries):
             sums[key] = round(sum(known), 2)
     return sums
 
