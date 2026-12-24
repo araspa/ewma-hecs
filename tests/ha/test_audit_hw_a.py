@@ -97,3 +97,49 @@ async def test_hardware_02_a_button_waits_for_its_setting(hass: HomeAssistant) -
         async with asyncio.timeout(0.2):
             await inverter.send(RELEASE)
     assert wires.heard == []
+
+
+# ------------------------------------------------------------- hardware-04
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        (
+            SELF_USE,
+            [
+                ("switch.grid_charging", "off"),
+                ("select.mode", "self_consumption"),
+                ("number.reserve", 10),
+            ],
+        ),
+        (
+            HOLD,
+            [
+                ("switch.grid_charging", "off"),
+                ("select.mode", "self_consumption"),
+                ("number.reserve", 47),
+            ],
+        ),
+    ],
+)
+async def test_hardware_04_an_old_state_does_not_hide_the_last_order(
+    hass: HomeAssistant, mode: str, expected: list[tuple[str, Any]]
+) -> None:
+    """A state from before the last order is no proof that a step is already done."""
+    wires = Wires(hass)
+    inverter = wires.build("enphase_envoy")
+    options = {"options": ["backup", "self_consumption"]}
+    hass.states.async_set("switch.grid_charging", "off")
+    hass.states.async_set("select.mode", "self_consumption", options)
+    await inverter.send(ORDER)
+    assert ("switch.grid_charging", "on") in wires.heard
+    assert ("select.mode", "backup") in wires.heard
+    wires.heard.clear()
+    # The integration has not asked the battery since, so the states are still the old.
+    await inverter.send(replace(ORDER, mode=mode))
+    assert wires.heard == expected
+    wires.heard.clear()
+    # Now they are what HECS asked for last, so there is no need to say it again.
+    await inverter.send(replace(ORDER, mode=mode))
+    assert wires.heard == expected[2:]

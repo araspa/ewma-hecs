@@ -552,6 +552,8 @@ class Inverter:
             self.preset = Preset(DIRECT, "Direct connection", "", (), {})
         self.roles = dict(roles or {})
         self.actions = {k: list(v) for k, v in (actions or {}).items() if v}
+        # What each switch and option was last told, or None when that may have failed.
+        self._told: dict[str, str | None] = {}
         self._lock = asyncio.Lock()
 
     def can(self, mode: str) -> bool:
@@ -715,11 +717,11 @@ class Inverter:
             raise InverterError(f"{entity_id} is not available")
         domain = entity_id.partition(".")[0]
         data: dict[str, Any] = {ATTR_ENTITY_ID: entity_id}
+        wanted: str | None = None
         if step.value is PRESS or step.value == PRESS:
             service = "press"
         elif isinstance(step.value, bool):
-            if state.state == ("on" if step.value else "off"):
-                return
+            wanted = "on" if step.value else "off"
             service = "turn_on" if step.value else "turn_off"
         elif isinstance(step.value, tuple):
             option = match_option(state.attributes.get("options") or (), step.value)
@@ -727,8 +729,7 @@ class Inverter:
                 raise InverterError(
                     f"{entity_id} has no option called {' or '.join(step.value)}"
                 )
-            if option == state.state:
-                return
+            wanted = option
             service, data["option"] = "select_option", option
         else:
             amount = self._amount(step.value, request)
@@ -738,9 +739,15 @@ class Inverter:
             data["value"] = fit_number(
                 state.attributes, value, kind, request, token=step.value
             )
+        # The state can still be the one from before the last order. It only proves
+        # that there is nothing to do when that order asked for the same.
+        if state.state == wanted and self._told.get(entity_id, wanted) == wanted:
+            return
+        self._told[entity_id] = None
         await self.hass.services.async_call(
             domain, service, data, blocking=True, context=context
         )
+        self._told[entity_id] = wanted
 
 
 def match_option(options: Sequence[str], wanted: Sequence[str]) -> str | None:
