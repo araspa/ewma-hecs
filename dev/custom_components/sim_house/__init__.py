@@ -3,11 +3,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_CALL_SERVICE, Platform
+from homeassistant.core import (
+    Event,
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
@@ -25,10 +34,42 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.WEATHER,
 ]
+# The owner's export limit is a Home Assistant helper, but it is the house's too.
+EXPORT_LIMIT = "input_number.demo_export_limit"
+
+
+def written(domain: str, service: str, data: Mapping[str, Any]) -> list[str]:
+    """The devices of the house that a service call writes to."""
+    if domain == "weather" or service == "update_entity":
+        return []  # these only read
+    targets = data.get("entity_id") or []
+    if isinstance(targets, str):
+        targets = [targets]
+    return [
+        f"{domain}.{service} {entity}"
+        for entity in targets
+        if ".sim_" in entity or entity in (EXPORT_LIMIT, "all")
+    ]
 
 
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     """Register the actions that bend reality."""
+    log: list[str] = []  # every write since this start, for the smoke test
+
+    @callback
+    def note(event: Event) -> None:
+        call = event.data
+        data = call.get("service_data") or {}
+        lines = written(call["domain"], call["service"], data)
+        log.extend(f"{dt_util.now():%H:%M:%S} {line}" for line in lines)
+
+    async def writes(_call: ServiceCall) -> ServiceResponse:
+        return {"writes": list(log)}
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, note)
+    hass.services.async_register(
+        DOMAIN, "writes", writes, supports_response=SupportsResponse.ONLY
+    )
 
     def house() -> SimHouse:
         return hass.config_entries.async_loaded_entries(DOMAIN)[0].runtime_data

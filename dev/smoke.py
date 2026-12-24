@@ -153,6 +153,12 @@ class Smoke:
         """Bend reality."""
         await self.act("sim_house.set", **data)
 
+    async def writes(self) -> list[str]:
+        """Every write to the house's devices since Home Assistant started."""
+        path = "/api/services/sim_house/writes?return_response"
+        answer = await self.api.call("POST", path, {})
+        return list(answer["service_response"]["writes"])
+
     async def until(
         self, what: str, test: Callable[[], Awaitable[bool]], minutes: float = 2
     ) -> None:
@@ -243,13 +249,36 @@ class Smoke:
 
 async def check_watch_only(s: Smoke) -> None:
     """With control off nothing is touched."""
-    await s.sim(cloud=0, soc=60, car_soc=50)
-    for _ in range(25):
+
+    async def untouched() -> None:
         assert await s.state("control") == "off", "Watch-only check ran with control on"
+        written = await s.writes()
+        assert not written, f"written to with control off: {written}"
         assert await s.state(MODE) == "auto"
-        assert await s.state("switch.sim_car_charge") == "off"
-        assert await s.state("switch.sim_pool_pump") == "off"
-        await asyncio.sleep(3)
+        for entity in (
+            "switch.sim_car_charge",
+            "switch.sim_pool_pump",
+            "switch.sim_hot_water",
+            "climate.sim_air_conditioner",
+        ):
+            assert await s.state(entity) == "off", f"{entity} is not off"
+        assert await s.number(EXPORT_LIMIT) == EXPORT_LIMIT_W
+
+    await untouched()  # everything since the first start, before a restart forgets it
+    try:
+        # A nearly full battery leaves the sun to spare, so a HECS that ignored the
+        # switch would want the loads and the car. HECS doubts a jump of more than 15
+        # points for 5 minutes (core/hygiene.py), and a restart forgets the doubt.
+        await s.sim(cloud=0, soc=96, car_soc=50)
+        await s.reconfigure()
+        # 5 minutes: a load waits 120 s for spare sun (core/loads.py START_HOLD_S)
+        # and the car waits 90 s (core/ev.py START_HOLD_S).
+        for _ in range(100):
+            await untouched()
+            await asyncio.sleep(3)
+    finally:
+        await s.sim(soc=60)  # the battery checks that follow start near here
+        await s.reconfigure()
 
 
 async def check_battery_charge_and_release(s: Smoke) -> None:

@@ -39,3 +39,4 @@ seed_history:
         number:
           min: 1
           max: 365
+writes:
