@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import (
@@ -285,14 +286,26 @@ class SunspecLink(ModbusLink):
         most = scaled(u16(regs, WCHAMAX), s16(regs, 18))
         # A rate is one signed 16 bit register, so 100 percent must fit in 32767. With a
         # scale below -2 it would not, and the write would wrap into a wrong rate.
-        if scale is None or not -2 <= scale <= 0 or not most:
+        full = 100 * 10**-scale if scale is not None and -2 <= scale <= 0 else None
+        if mode == SELF_USE:
+            # The switch alone ends both limits, so an unknown rate or a refused one must
+            # not keep the battery from being given back.
+            back = [(STORCTL, 0)]
+            if full is not None:
+                back = [(IN_RATE, full), (OUT_RATE, full), *back]
+            await self.release(
+                *(
+                    partial(self.client.write, self.config.unit, at + p, v)
+                    for p, v in back
+                )
+            )
+            return
+        if full is None or not most:
             raise LinkError("The inverter does not say how fast its battery may go")
-        full = 100 * 10**-scale
         part = round(min(watts / most, 1) * full)
         # Rates are in percent of the most the battery can do. A limit below nothing
         # on one direction forces the other one.
         rate_in, rate_out, control = {
-            SELF_USE: (full, full, 0),
             HOLD: (full, 0, LIMIT_DISCHARGE),
             CHARGE: (full, -part, LIMIT_DISCHARGE),
             EXPORT: (-part, full, LIMIT_CHARGE),
@@ -302,7 +315,7 @@ class SunspecLink(ModbusLink):
             steps.reverse()
         if mode == CHARGE:
             steps.insert(0, (GRID_OK, 1))
-        if self._revert and mode != SELF_USE:
+        if self._revert:
             steps.append((REVERT, min(max(round(minutes * 60), 60), 0xFFFE)))
         for place, value in [*steps, (STORCTL, control)]:
             await self.client.write(self.config.unit, at + place, value)

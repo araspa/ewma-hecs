@@ -19,6 +19,7 @@ battery, so that is not offered.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, HOLD, SELF_USE
 from .base import Driver, Found, ModbusLink, Reading, flip, kw, some, total
@@ -90,11 +91,15 @@ class GoodweLink(ModbusLink):
     ) -> None:
         """Give an order: the power first, so the mode never starts with an old one."""
         unit, client = self.config.unit, self.client
+        if mode == SELF_USE:
+            await self.release(
+                partial(client.write_many, unit, ENERGY_W, [0]),
+                partial(client.write, unit, ENERGY_MODE, OWN_WORK),
+            )
+            return
         power = min(watts, MOST_W) if mode == CHARGE else 0
         await client.write_many(unit, ENERGY_W, [power])
-        await client.write(
-            unit, ENERGY_MODE, OWN_WORK if mode == SELF_USE else DO_CHARGE
-        )
+        await client.write(unit, ENERGY_MODE, DO_CHARGE)
 
 
 DRIVER = Driver(

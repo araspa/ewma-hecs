@@ -20,6 +20,7 @@ so only its size is used and the direction comes from register 13000.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import MOST_KWH, Driver, Found, ModbusLink, Reading, flip, kw, some
@@ -138,9 +139,11 @@ class SungrowLink(ModbusLink):
         """Give an order."""
         unit, client = self.config.unit, self.client
         if mode == SELF_USE:  # stop first: a limit it refuses must not keep it going
-            await client.write(unit, COMMAND, DO_STOP)
-            await client.write(unit, ENERGY_MODE, OWN_WORK)
-            await self._limit(hold=False)
+            await self.release(
+                partial(client.write, unit, COMMAND, DO_STOP),
+                partial(client.write, unit, ENERGY_MODE, OWN_WORK),
+                partial(self._limit, hold=False),
+            )
             return
         await self._limit(hold=mode == HOLD)
         if mode == HOLD:

@@ -22,6 +22,7 @@ registers, so both are tried.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import MOST_KWH, Driver, Found, ModbusLink, Reading, kw, some, total
@@ -131,18 +132,23 @@ class SigenergyLink(ModbusLink):
     ) -> None:
         """Give an order: the power first, then what to do, then take over."""
         unit, client = self.config.unit, self.client
+        if mode == SELF_USE:
+            await self.release(
+                partial(client.write, unit, WHAT_TO_DO, OWN_WORK),
+                partial(client.write, unit, TAKE_OVER, 0),
+            )
+            return
         if mode == CHARGE:
             await client.write_many(unit, CHARGE_W, split32(watts))
         elif mode == EXPORT:
             await client.write_many(unit, DISCHARGE_W, split32(watts))
         what = {
-            SELF_USE: OWN_WORK,
             HOLD: STANDBY,
             CHARGE: CHARGE_FROM_GRID,
             EXPORT: DISCHARGE_BATTERY,
         }[mode]
         await client.write(unit, WHAT_TO_DO, what)
-        await client.write(unit, TAKE_OVER, 0 if mode == SELF_USE else 1)
+        await client.write(unit, TAKE_OVER, 1)
 
 
 DRIVER = Driver(

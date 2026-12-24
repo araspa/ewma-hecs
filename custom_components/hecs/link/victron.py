@@ -28,6 +28,7 @@ from __future__ import annotations
 import contextlib
 import re
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import Driver, Found, LinkError, ModbusLink, Reading, kw, total
@@ -109,16 +110,17 @@ class VictronLink(ModbusLink):
         now = s16(regs) or 0
         if 0 < regs[2] <= 100:  # nothing means that the battery is held
             self._limit = regs[2]
-        if mode in {SELF_USE, HOLD}:
-            if self._before is not None or abs(now) > FAR_OFF:
-                back = USUAL_SETPOINT if self._before is None else self._before
-                await client.write(unit, SETPOINT, back)
-                self._before = None
-            if mode == HOLD:
-                await self._block_power()
-            else:
-                await self._free_power()
-            await client.write(unit, MOST_DISCHARGE, 0 if mode == HOLD else self._limit)
+        if mode == SELF_USE:
+            await self.release(
+                partial(self._free_meter, now),
+                self._free_power,
+                partial(client.write, unit, MOST_DISCHARGE, self._limit),
+            )
+            return
+        if mode == HOLD:
+            await self._free_meter(now)
+            await self._block_power()
+            await client.write(unit, MOST_DISCHARGE, 0)
             return
         reading = await self.take()
         if reading.load is None:
@@ -130,6 +132,13 @@ class VictronLink(ModbusLink):
         await self._free_power()
         await client.write(unit, MOST_DISCHARGE, self._limit)
         await client.write(unit, SETPOINT, min(max(wanted, -32000), 32000))
+
+    async def _free_meter(self, now: int) -> None:
+        """Give back the meter value that an order changed."""
+        if self._before is not None or abs(now) > FAR_OFF:
+            back = USUAL_SETPOINT if self._before is None else self._before
+            await self.client.write(self.config.unit, SETPOINT, back)
+            self._before = None
 
     async def _block_power(self) -> None:
         """Stop the inverter feeding the house from the battery, also with DVCC on."""

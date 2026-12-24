@@ -151,6 +151,26 @@ class ModbusLink(Link):
         """Carry out one order. Drivers that can only read leave this alone."""
         raise LinkError("This inverter can be read but not controlled")
 
+    async def release(self, *steps: Callable[[], Awaitable[None]]) -> None:
+        """Take every step back to normal, also when one of them is refused.
+
+        The first fault is told at the end. When the connection is lost it ends at once,
+        and all steps are taken again on a new one.
+        """
+        # Imported late: the client needs the errors of this module.
+        from .modbus import LostError, SilentError  # noqa: PLC0415
+
+        problem: LinkError | None = None
+        for step in steps:
+            try:
+                await step()
+            except (LostError, SilentError):
+                raise
+            except LinkError as err:
+                problem = problem or err
+        if problem is not None:
+            raise problem
+
     async def read(self) -> Reading:
         """One reading."""
         return tidy(await self._twice(self.take))

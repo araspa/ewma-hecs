@@ -35,6 +35,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import (
@@ -224,9 +225,15 @@ class HuaweiLink(ModbusLink):
 
     async def _order(self, mode: str, watts: int, minutes: float) -> None:
         unit, client = self.config.unit, self.client
-        if mode in {SELF_USE, HOLD}:
+        if mode == SELF_USE:
+            await self.release(
+                partial(client.write, unit, FORCE, STOP),
+                partial(self._limit, hold=False),
+            )
+            return
+        if mode == HOLD:
             await client.write(unit, FORCE, STOP)
-            await self._limit(hold=mode == HOLD)
+            await self._limit(hold=True)
             return
         await self._limit(hold=False)
         charging = mode == CHARGE
