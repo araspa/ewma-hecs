@@ -53,6 +53,11 @@ class Meters:
         return not self.missing
 
 
+def makes_power(options: Mapping[str, Any]) -> bool:
+    """Whether the home has solar or a battery, so that it can send power out."""
+    return bool(options.get(CONF_HAS_SOLAR) or options.get(CONF_HAS_BATTERY))
+
+
 def read_meters(
     hass: HomeAssistant, options: Mapping[str, Any], link: Reading | None = None
 ) -> Meters:
@@ -72,8 +77,12 @@ def read_meters(
         if o.get(layout) == LAYOUT_SPLIT:
             a = readings.power(hass, o.get(first))
             b = readings.power(hass, o.get(second))
-            if b is None and not o.get(second):
-                b = 0.0
+            if a is not None and not o.get(second):
+                if not makes_power(o):
+                    return abs(a), 0.0
+                # As zero, every kW that goes out would count as used in the house.
+                missing.append(second.replace("_", " "))
+                return abs(a), None
             if a is None or b is None:
                 missing.append(name)
                 return None, None

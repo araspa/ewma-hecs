@@ -23,6 +23,8 @@ from .const import (
     CONF_GRID_IMPORT,
     CONF_GRID_LAYOUT,
     CONF_GRID_POWER,
+    CONF_HAS_BATTERY,
+    CONF_HAS_SOLAR,
     CONF_KIND,
     CONF_LOAD_POWER,
     CONF_OUTDOOR,
@@ -33,6 +35,7 @@ from .const import (
 )
 from .core.ledger import HourRow
 from .core.savings import hour_rates
+from .meters import makes_power
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -98,7 +101,7 @@ def build_rows(
         if options.get(layout) == LAYOUT_SPLIT:
             a = _total(means, options.get(first), hour)
             b = _total(means, options.get(second), hour)
-            if b is None and not options.get(second):
+            if not options.get(second) and not makes_power(options):
                 b = 0.0
             return None if a is None or b is None else (abs(a), abs(b))
         value = _total(means, options.get(net), hour)
@@ -110,9 +113,14 @@ def build_rows(
 
     rows = []
     hours = sorted({h for table in means.values() for h in table})
+    # Solar or a battery that only a direct connection reads has no past, and no past
+    # is not zero.
     has_battery = bool(
-        options.get(CONF_BATTERY_POWER) or options.get(CONF_BATTERY_DISCHARGE)
+        options.get(CONF_HAS_BATTERY)
+        or options.get(CONF_BATTERY_POWER)
+        or options.get(CONF_BATTERY_DISCHARGE)
     )
+    has_solar = bool(options.get(CONF_HAS_SOLAR) or options.get(CONF_SOLAR_POWER))
     for hour in hours:
         grid = pair(
             CONF_GRID_LAYOUT,
@@ -133,8 +141,8 @@ def build_rows(
                 hour,
             )
         pv: float | None = 0.0
-        if options.get(CONF_SOLAR_POWER):
-            pv = _total(means, options[CONF_SOLAR_POWER], hour)
+        if has_solar:
+            pv = _total(means, options.get(CONF_SOLAR_POWER), hour)
         if grid is None or battery is None or pv is None:
             continue
         load = _total(means, options.get(CONF_LOAD_POWER), hour)
