@@ -459,6 +459,75 @@ async def wrong_clock(page: Page) -> None:
     print("Wrong device clock passed")
 
 
+async def reading_from_elsewhere(page: Page) -> None:
+    """Charging power that HECS cannot place at home is not drawn from Home."""
+    # Made up: the car drove home from a public charger, Home uses 0.6 kW, and
+    # only the tracker has reported since. HECS then says plugged None. Next the
+    # plug reports too, while the charger still says 50 kW: Home charging power
+    # stays unknown. A real 420 W at home is part of the 600 W and must show.
+    for plugged, home_power, power, seen in (
+        (True, "0.42", "420", "420 W"),
+        (True, None, "420", "420 W"),
+        (None, "0", "0", "0 W"),
+        (None, None, "50000", "Plug unknown"),
+        (None, "unknown", "50000", "Plug unknown"),
+        (True, "unknown", "50000", "Power unknown"),
+        (True, "unavailable", "50000", "Power unknown"),
+    ):
+        sample = fixture("car", solar=False, battery=False)
+        states = sample["hass"]["states"]
+        ids = sample["config"]["entities"]
+        home = states[ids["house_power"]]
+        home["state"] = "600"
+        home["attributes"]["flow_power_kw"] = {"grid_in": 0.6, "grid_out": 0}
+        states[ids["flow_grid_house"]]["state"] = "0.6"
+        car = sample["config"]["devices"][0]
+        states[car["power"]]["state"] = power
+        states[car["status"]]["attributes"] = {
+            "home_confirmed": True,
+            "plugged": plugged,
+        }
+        if home_power is not None:
+            car["home_power"] = "sensor.example_home_charge_power"
+            states[car["home_power"]] = {
+                "state": home_power,
+                "attributes": {"unit_of_measurement": "kW"},
+            }
+        card = await mount(page, sample)
+        case = f"plugged {plugged}, home charging power {home_power}, meter {power} W"
+        lines = (await node(card, "car").inner_text()).split("\n")
+        require(
+            lines == ["Electric car", "53%", seen], f"Car circle with {case}: {lines}"
+        )
+        arrows = await card.evaluate(
+            """e => [...e.shadowRoot.querySelectorAll(".arrow")]
+                .filter(a => getComputedStyle(a).visibility === "visible").length"""
+        )
+        # Grid to Home always flows here. The car adds an arrow only with power.
+        require(arrows == 1 + (seen == "420 W"), f"{arrows} arrows with {case}")
+        await watts(card, "home", 600)
+        # The raw meter stays in the details, wherever the car is.
+        row = card.locator("button.line", has_text="charger reading (any location)")
+        require(
+            await row.locator("b").text_content() == f"{power} W",
+            f"Raw charger reading missing with {case}",
+        )
+    # HECS can prove the reading later without any change of the raw meter.
+    states[car["power"]]["state"] = "7000"
+    states[car["home_power"]]["state"] = "unknown"
+    await card.evaluate("(e,h) => {e.hass=h;}", sample["hass"])
+    await expect(node(card, "car")).to_contain_text("Power unknown")
+    await card.evaluate(
+        """(e, id) => {
+        const states = {...e.ha.states, [id]: {...e.ha.states[id], state: "7"}};
+        e.hass = {...e.ha, states};
+    }""",
+        car["home_power"],
+    )
+    await watts(card, "car", 7000)
+    print("Charging power from another place passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -647,6 +716,7 @@ async def main() -> None:
             await exercise(page)
             await turned_off(page)
             await wrong_clock(page)
+            await reading_from_elsewhere(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})

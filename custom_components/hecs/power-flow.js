@@ -202,6 +202,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
             ...Object.values(this.ids),
             ...this.devices.flatMap((d) => [
               d.power,
+              d.home_power,
               d.soc,
               d.status,
               d.tracker,
@@ -528,7 +529,8 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         const position = state("tracker");
         // Home Assistant does not tell a browser when a tracker last reported.
         // The HECS car status knows. Turned off or silent, it confirms nothing.
-        const confirmed = state("status")?.attributes?.home_confirmed;
+        const hecs = state("status")?.attributes;
+        const confirmed = hecs?.home_confirmed;
         if (
           !d.tracker ||
           !/^(binary_sensor|device_tracker)\./.test(d.tracker) ||
@@ -557,6 +559,17 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           // At the integration's 300 W charging threshold the plug and meter
           // disagree. Keep the raw reading in details without claiming a flow.
           reason = power >= 300 ? "Check plug" : "Unplugged";
+        // A car that just came home can still show the power of the charger it
+        // left. HECS counts power here only once plug and meter reported at home.
+        else if (power > 0 && d.plugged && hecs?.plugged === null)
+          reason = "Plug unknown";
+        else if (
+          power > 0 &&
+          d.plugged &&
+          d.home_power &&
+          !valid(raw("home_power"))
+        )
+          reason = "Power unknown";
       }
       if (reason) power = null;
       if (climate && valid(climate.state)) {
