@@ -555,7 +555,8 @@ Outside the comfort band over {{ room.observed_hours | round(1) }} h · {{ room.
 
 
 # Both outcomes are simulations. A day with incomplete readings is skipped, so
-# the latest day need not be yesterday. Missing money is never a zero.
+# the latest day need not be yesterday. Missing money is never a zero. The
+# difference is that of the two costs as shown, so the reader's own sum agrees.
 COMPARISON = Template("""\
 {% set entity = '$entity' %}
 {% set delta = states(entity) | float(none) %}
@@ -563,12 +564,13 @@ COMPARISON = Template("""\
 {% set paid = state_attr(entity, '$paid') %}
 {% set model = state_attr(entity, '$model') %}
 {% if delta is not none and unit and paid is number and model is number %}
+{% set gap = paid | round(2) - model | round(2) %}
 **$title**
 
 Metered energy cost {{ '%.2f' | format(paid) }} {{ unit }}.
 HECS estimate {{ '%.2f' | format(model) }} {{ unit }}.
-{% if delta != 0 %}
-HECS would have cost {{ '%.2f' | format(delta | abs) }} {{ unit }} {{ 'less' if delta > 0 else 'more' }}.
+{% if gap != 0 %}
+HECS would have cost {{ '%.2f' | format(gap | abs) }} {{ unit }} {{ 'less' if gap > 0 else 'more' }}.
 {% else %}Both costs are equal to the cent.{% endif %}
 $note
 {% endif %}

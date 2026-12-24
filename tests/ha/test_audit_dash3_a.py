@@ -9,6 +9,8 @@ import pytest
 import yaml
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.hecs.core.shadow import ShadowDay
+
 from .common import FLAT, House, part
 from .test_car_timer import TIMER
 from .test_cars import CAR, LEVEL, PLUG
@@ -62,7 +64,8 @@ async def test_cardshome_04_a_charger_from_setup_is_never_denied(
     """Turning off the mode entity of a car does not take its charger switch away."""
     cars = {"car": CAR, **others}
     await house.start(
-        {"plan": FLAT}, [part("car", key, "Test car", data) for key, data in cars.items()]
+        {"plan": FLAT},
+        [part("car", key, "Test car", data) for key, data in cars.items()],
     )
     if off:
         er.async_get(house.hass).async_update_entity(
@@ -103,3 +106,55 @@ async def test_inventory_07_the_guide_names_a_limit_only_where_there_is_one(
     assert ("no charger switches" in guide) == (not limited or not watch)
     assert "Modes apply when Control is on." not in guide
     assert house.sent() == []
+
+
+# ----------------------------------------- cardshome-06: two costs and their difference
+
+
+@pytest.mark.parametrize(
+    ("paid", "hecs", "expected"),
+    [
+        # 1.00 and 1.01 are shown, so HECS cost 0.01 more. The real gap is 0.002.
+        pytest.param(
+            1.004,
+            1.006,
+            ("1.00", "1.01", "0.01 AUD more"),
+            id="more",
+        ),
+        # 1.00 and 1.00 are shown, so they are equal. The real gap is 0.008.
+        pytest.param(
+            1.004,
+            0.996,
+            ("1.00", "1.00", None),
+            id="equal",
+        ),
+        # 1.01 and 1.00 are shown, so HECS cost 0.01 less. The real gap is 0.002.
+        pytest.param(
+            1.006,
+            1.004,
+            ("1.01", "1.00", "0.01 AUD less"),
+            id="less",
+        ),
+        # Whole cents were always right: 2.00 and 2.25 differ by 0.25.
+        pytest.param(2.0, 2.25, ("2.00", "2.25", "0.25 AUD more"), id="whole_cents"),
+    ],
+)
+async def test_cardshome_06_the_gap_is_the_gap_between_the_costs_shown(
+    house: House, paid: float, hecs: float, expected: tuple[str, str, str | None]
+) -> None:
+    """The difference in the text is the difference of the two costs in the text."""
+    await house.start()
+    house.hub.shadow.days = [ShadowDay("2026-06-08", paid, hecs, 24)]
+    house.hub.async_update_listeners()
+    await house.hass.async_block_till_done()
+    page = yaml.safe_load((await house.call("hecs.get_dashboard"))["yaml"])
+    words = _words(house, page)
+    first, second, gap = expected
+    assert f"Metered energy cost {first} AUD." in words
+    assert f"HECS estimate {second} AUD." in words
+    if gap is None:
+        assert "Both costs are equal to the cent." in words
+        assert "would have cost" not in words
+    else:
+        assert f"HECS would have cost {gap}." in words
+        assert "equal to the cent" not in words
