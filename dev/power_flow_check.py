@@ -604,6 +604,29 @@ async def below_zero(page: Page) -> None:
     print("Readings below zero passed")
 
 
+async def no_unit(page: Page) -> None:
+    """A power sensor without a unit reads as W, as HECS itself reads it."""
+    # Only the device class says that it is power. Amps or a bare number stay
+    # unknown, and a unit that is there always counts.
+    for attributes, seen in (
+        ({"device_class": "power", "unit_of_measurement": "W"}, "3.4 kW"),
+        ({"device_class": "power", "unit_of_measurement": "A"}, "Unavailable"),
+        ({"device_class": "current"}, "Unavailable"),
+        ({}, "Unavailable"),
+        ({"device_class": "power"}, "3.4 kW"),
+        ({"device_class": "power", "unit_of_measurement": None}, "3.4 kW"),
+    ):
+        sample = fixture("car", "pool")
+        for device in sample["config"]["devices"]:
+            state = sample["hass"]["states"][device["power"]]
+            state.update(state="3400", attributes=attributes)
+        card = await mount(page, sample)
+        for key, rest in (("car", ["Electric car", "53%"]), ("pool", ["Pool pump"])):
+            lines = (await node(card, key).inner_text()).split("\n")
+            require(lines == [*rest, seen], f"3400 with {attributes}: {lines}")
+    print("Power without a unit passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -795,6 +818,7 @@ async def main() -> None:
             await reading_from_elsewhere(page)
             await plug_words(page)
             await below_zero(page)
+            await no_unit(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})

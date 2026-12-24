@@ -131,8 +131,11 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           ? "<1 W"
           : Math.round(w) + " W";
   function reading(s) {
+    // HECS reads a power sensor without a unit as W, and setup accepts it.
+    const { unit_of_measurement: unit, device_class: kind } =
+      s?.attributes || {};
     const scale = { W: 1, kW: 1000, MW: 1000000, mW: 0.001 }[
-      s?.attributes?.unit_of_measurement
+      unit || (kind === "power" ? "W" : "")
     ];
     const n = num(s?.state);
     return !Number.isFinite(scale) || n === null ? null : n * scale;
