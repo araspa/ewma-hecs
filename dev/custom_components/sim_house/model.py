@@ -159,7 +159,9 @@ class House:
         self.car = min(max(s.car_amps, 6), 32) * self.volts / 1000 if on else 0.0
         self.car_soc += self.car * 0.9 * hours / self.car_kwh * 100
         self.pool = 1.1 if s.pool else 0.0
-        self.water = 2.4 if s.hot_water and self.tank > 0 else 0.0
+        # Full power while there is water to heat, then only the 0.25 kW it loses.
+        heat = min(2.4, self.tank * 5 / (hours or 1 / 3600) + 0.25)
+        self.water = heat if s.hot_water else 0.0
         self.tank = min(max(self.tank + (0.25 - self.water) * hours / 5, 0.0), 1.0)
         minute = when.hour * 60 + when.minute
         self.dishes = 1.1 if 13 * 60 <= minute < 13 * 60 + 50 else 0.0

@@ -30,6 +30,32 @@ def _model(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return _load(monkeypatch, "sim_model_e", path)
 
 
+def _hot_water_kwh(monkeypatch: pytest.MonkeyPatch, tank: float) -> float:
+    house = _model(monkeypatch).House(-35.31, 149.12)
+    house.tank = tank
+    house.switches.hot_water = True
+    used = 0.0
+    for _ in range(60):
+        house.step(NOON, 60)
+        used += house.water / 60
+    return used
+
+
+def test_gapdev_09_a_hot_tank_takes_only_what_it_loses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tank that is already hot draws its 0.25 kW of losses, no more."""
+    # One hour of 0.25 kW is 0.25 kWh.
+    assert _hot_water_kwh(monkeypatch, 0.0) == pytest.approx(0.25)
+
+
+def test_gapdev_09_a_cold_tank_heats_at_full_power(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A half cold tank (2.5 kWh) takes the full 2.4 kW for an hour."""
+    assert _hot_water_kwh(monkeypatch, 0.5) == pytest.approx(2.4)
+
+
 @pytest.mark.parametrize(
     ("soc", "mode", "kw"),
     [
