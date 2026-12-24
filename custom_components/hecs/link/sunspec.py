@@ -72,6 +72,7 @@ class SunspecLink(ModbusLink):
     _meter: Models
     _make: str = ""
     _revert: bool = True
+    _opened: bool = False  # whether an order of ours allowed charging from the grid
 
     async def _walk(self, unit: int) -> Models | None:
         """List the models a unit has. None when it does not follow the standard."""
@@ -286,18 +287,23 @@ class SunspecLink(ModbusLink):
         # A rate is one signed 16 bit register, so 100 percent must fit in 32767. With a
         # scale below -2 it would not, and the write would wrap into a wrong rate.
         full = 100 * 10**-scale if scale is not None and -2 <= scale <= 0 else None
+        if u16(regs, GRID_OK) == 0:
+            self._opened = mode == CHARGE  # only this order opens it, just below
         if mode == SELF_USE:
             # The switch alone ends both limits, so an unknown rate or a refused one must
             # not keep the battery from being given back.
             back = [(STORCTL, 0)]
             if full is not None:
                 back = [(IN_RATE, full), (OUT_RATE, full), *back]
+            if self._opened:
+                back.append((GRID_OK, 0))
             await self.release(
                 *(
                     partial(self.client.write, self.config.unit, at + p, v)
                     for p, v in back
                 )
             )
+            self._opened = False
             return
         if full is None or not most:
             raise LinkError("The inverter does not say how fast its battery may go")

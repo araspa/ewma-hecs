@@ -280,3 +280,39 @@ async def test_hardware_09_sigenergy_other_solar(start: Start) -> None:
     fake.units[247].input.put(30194, 0x7FFF, 0xFFFF)
     assert (await link.read()).pv is None
     await link.close()
+
+
+# ---- hardware-10: leave the permission to charge from the grid as it was --------------
+
+
+async def test_hardware_10_fronius_takes_back_grid_charging(start: Start) -> None:
+    """Charging from the grid that HECS allowed ends with the order."""
+    fake = await start(brands.fronius())
+    link = await connect(fake)
+    at = brands.fronius_storage_at(fake)
+    allowed = at + 17
+    assert fake.units[1].holding[allowed] == 0  # the owner does not allow it
+    await say(link, CHARGE, 2)
+    await say(link, CHARGE, 2)  # renewing the order does not forget it
+    assert fake.units[1].holding[allowed] == 1
+    await say(link, SELF_USE)
+    assert fake.units[1].holding[allowed] == 0
+    # It is given back once: later the owner may allow it.
+    fake.units[1].holding.put(allowed, 1)
+    await say(link, SELF_USE)
+    assert fake.units[1].holding[allowed] == 1
+    await link.close()
+
+
+async def test_hardware_10_fronius_keeps_what_the_owner_allows(start: Start) -> None:
+    """Only turn off what HECS turned on."""
+    fake = brands.fronius()
+    at = brands.fronius_storage_at(fake)
+    fake.units[1].holding.put(at + 17, 1)
+    await start(fake)
+    link = await connect(fake)
+    await say(link, CHARGE, 2)
+    await say(link, SELF_USE)
+    assert (at + 17, [0]) not in fake.orders
+    assert fake.units[1].holding[at + 17] == 1
+    await link.close()
