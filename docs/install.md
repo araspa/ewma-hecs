@@ -92,3 +92,5 @@ Your settings and everything HECS learned are kept.
 3. Look at your inverter's own app and make sure the battery is in its normal mode.
 4. Uninstall it in the Marketplace or HACS, or delete the `custom_components/hecs` folder,
    and restart.
+5. HECS does not remove its dashboard. If it added a tab to your Overview, delete the **HECS**
+   tab. If it made a **HECS** dashboard, delete it under **Settings > Dashboards**.

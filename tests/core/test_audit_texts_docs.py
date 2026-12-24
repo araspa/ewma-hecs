@@ -127,3 +127,10 @@ def test_setup_08_the_setup_advice_clears_the_message() -> None:
     assert "32 in cents or pence, or 0.32 in dollars, pounds or euros" in text
     assert "Two periods start at the same time" not in text
     assert "A period starts and ends at the same time" in text
+
+
+# ---- setup-11
+def test_setup_11_removal_names_the_dashboard_that_stays() -> None:
+    """The removal steps tell the owner to delete the HECS tab or dashboard."""
+    steps = " ".join(_doc("docs/install.md").split("## Remove")[1].split())
+    assert "delete the **HECS** tab" in steps
