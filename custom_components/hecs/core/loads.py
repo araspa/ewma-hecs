@@ -62,6 +62,7 @@ class LoadController:
     last_delivered: bool = False
     awaiting_on: float | None = None
     _asked_off: bool = field(default=False, repr=False)
+    _restored: bool = field(default=False, repr=False)
 
     def new_day(self) -> None:
         """Forget yesterday's run time and any hand-off."""
@@ -70,6 +71,8 @@ class LoadController:
 
     def observe(self, ts: float, is_on: bool | None, *, delivered: bool = True) -> None:
         """Track run time and notice a person taking over."""
+        if self._restored and self.awaiting_on is not None and self.awaiting_on > ts:
+            self.awaiting_on = None  # saved before the clock was set back
         if self.awaiting_on is not None:
             if is_on is True:
                 self.awaiting_on = None
@@ -80,6 +83,11 @@ class LoadController:
         if is_on is None:
             self.last_ts = None
             return
+        if self._restored:
+            self._restored = False
+            if not is_on and self.awaiting_on is None:
+                # Our run ended while nobody watched. The next start can be a person's.
+                self.ours = False
         if (
             self.last_ts is not None
             and self.last_on
@@ -193,6 +201,7 @@ class LoadController:
             "hands_off": self.hands_off,
             "run_until": self.run_until,
             "minutes_today": self.minutes_today,
+            "awaiting_on": self.awaiting_on,
         }
 
     def load(self, data: Any) -> None:
@@ -204,3 +213,6 @@ class LoadController:
         self.minutes_today = max(saved_number(data.get("minutes_today"), 0.0), 0.0)
         until = data.get("run_until")
         self.run_until = float(until) if isinstance(until, int | float) else None
+        awaiting = saved_number(data.get("awaiting_on"), -1.0)
+        self.awaiting_on = awaiting if awaiting >= 0 else None
+        self._restored = True

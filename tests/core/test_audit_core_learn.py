@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import pytest
 
+from custom_components.hecs.core import loads
 from custom_components.hecs.core.load import LoadModel
+from custom_components.hecs.core.loads import LoadController, LoadSpec
 
 COLD = dict.fromkeys(range(24), 5.0)
 USED = dict.fromkeys(range(24), 1.5)
@@ -77,3 +79,76 @@ def test_learn_12_learns_the_heating_once_there_is_a_thermometer() -> None:
     assert model.predict(18, False, 5.0) == pytest.approx(1.5, abs=0.1)
     warmer, colder = model.predict(18, False, 15.0), model.predict(18, False, 5.0)
     assert colder - warmer == pytest.approx(10 * model.heat.slope, abs=0.02)
+
+
+PUMP = LoadSpec("pump", "Pump", 1.0, min_on_s=900, min_off_s=1800)
+
+
+def _restarted(controller: LoadController) -> LoadController:
+    again = LoadController(controller.spec)
+    again.load(controller.dump())
+    return again
+
+
+def _started_by_hecs() -> LoadController:
+    controller = LoadController(PUMP)
+    controller.observe(0, False)
+    controller.decide(loads.SOLAR, 0, False, 3.0)
+    assert controller.decide(loads.SOLAR, 120, False, 3.0).on is True
+    controller.observe(150, True)
+    assert controller.ours
+    return controller
+
+
+@pytest.mark.parametrize("first", [[False], [None, False]])
+@pytest.mark.parametrize("mode", [loads.SOLAR, loads.OFF])
+def test_life_03_start_by_hand_after_a_restart_is_left_alone(
+    mode: str, first: list[bool | None]
+) -> None:
+    """A load found off after a restart is no longer ours, so a hand start stays on."""
+    controller = _restarted(_started_by_hecs())
+    for index, state in enumerate(first):
+        controller.observe(7200 + 30 * index, state)
+        controller.decide(loads.OFF, 7200 + 30 * index, state, 0.0)
+    orders = []
+    for ts in range(7500, 9600, 30):  # a person switched it on
+        controller.observe(ts, True)
+        orders.append(controller.decide(mode, ts, True, 0.0).on)
+    assert [on for on in orders if on is not None] == []
+
+
+def test_life_03_control_a_load_still_on_after_a_restart_is_ours() -> None:
+    """A load that HECS started and that is still on is stopped by HECS."""
+    controller = _restarted(_started_by_hecs())
+    controller.observe(7200, True)
+    assert controller.decide(loads.OFF, 7200, True, 0.0).on is False
+
+
+def test_life_03_control_a_hand_start_without_a_restart_is_left_alone() -> None:
+    """Without a restart the same hand start is left on."""
+    controller = _started_by_hecs()
+    controller.observe(7200, False)
+    controller.observe(7500, True)
+    assert controller.decide(loads.OFF, 7500, True, 0.0).on is None
+
+
+def test_life_03_a_start_just_before_a_restart_stays_ours() -> None:
+    """A slow switch that is still off right after a restart was started by HECS."""
+    controller = LoadController(PUMP)
+    controller.observe(0, False)
+    controller.decide(loads.SOLAR, 0, False, 3.0)
+    assert controller.decide(loads.SOLAR, 120, False, 3.0).on is True
+    again = _restarted(controller)
+    again.observe(150, False)  # the switch has not answered yet
+    again.observe(180, True)
+    assert again.decide(loads.OFF, 180, True, 0.0).on is False
+
+
+@pytest.mark.parametrize("awaiting", [9e9, "soon", True, float("nan"), None])
+def test_life_03_a_damaged_start_time_does_not_claim_the_load(awaiting: object) -> None:
+    """A saved start time that cannot be right is not used to claim a hand start."""
+    controller = LoadController(PUMP)
+    controller.load({"ours": True, "awaiting_on": awaiting})
+    controller.observe(7200, False)
+    controller.observe(7230, True)
+    assert controller.decide(loads.OFF, 7230, True, 0.0).on is None
