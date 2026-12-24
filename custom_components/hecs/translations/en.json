@@ -135,6 +135,8 @@
           "battery_charge": "For separate meters, select charging power here.",
           "battery_discharge": "For separate meters, select discharging power here.",
           "capacity": "Enter usable energy in kWh. With several batteries, type the size of all of them together. HECS can refine this as it learns.",
+          "max_charge": "If HECS filled this in, it is what the battery allows right now. A cold or full battery allows less, so check the data sheet.",
+          "max_discharge": "If HECS filled this in, it is what the battery allows right now. A cold or nearly empty battery allows less, so check the data sheet.",
           "min_soc": "Where your inverter stops discharging.",
           "round_trip": "The share of stored energy you get back. Keep the default if unsure.",
           "wear": "Leave it at 0 unless you want HECS to use the battery less."
@@ -714,6 +716,8 @@
           "battery_charge": "For separate meters, select charging power here.",
           "battery_discharge": "For separate meters, select discharging power here.",
           "capacity": "Enter usable energy in kWh. With several batteries, type the size of all of them together. HECS can refine this as it learns.",
+          "max_charge": "If HECS filled this in, it is what the battery allows right now. A cold or full battery allows less, so check the data sheet.",
+          "max_discharge": "If HECS filled this in, it is what the battery allows right now. A cold or nearly empty battery allows less, so check the data sheet.",
           "min_soc": "Where your inverter stops discharging.",
           "round_trip": "The share of stored energy you get back. Keep the default if unsure.",
           "wear": "Leave it at 0 unless you want HECS to use the battery less."

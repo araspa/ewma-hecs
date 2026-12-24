@@ -97,3 +97,24 @@ def test_hardware_08_the_size_field_says_it_is_for_all_batteries() -> None:
     for flow in ("config", "options"):
         words = EN[flow]["step"]["battery"]["data_description"]
         assert "all of them together" in words["capacity"]
+
+
+# ------------------------------------------------------------------- hardware-07
+
+
+async def test_hardware_07_a_filled_in_power_says_it_is_of_this_moment(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A power limit read from the inverter is not shown as if it were its rating."""
+    cold = {**SAVED, "max_charge": 0.6, "max_discharge": 0.6}
+    entry = _made(hass, links=[cold])
+    options = dict(entry.options)
+    del options["max_charge"], options["max_discharge"]
+    hass.config_entries.async_update_entry(entry, options=options)
+    walk = await (await settings(hass, entry)).choose("init", "battery")
+    assert walk.offered()["max_charge"] == walk.offered()["max_discharge"] == 0.6
+    for flow in ("config", "options"):
+        words = EN[flow]["step"]["battery"]["data_description"]
+        for key in ("max_charge", "max_discharge"):
+            assert "right now" in words.get(key, ""), f"{flow} {key}"
+            assert "data sheet" in words[key]
