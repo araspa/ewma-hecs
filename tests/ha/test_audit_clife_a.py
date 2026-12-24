@@ -69,7 +69,11 @@ async def waiting_run(house: House) -> None:
             [(OFF, {"entity_id": PUMP})],
             id="same_plug_control",
         ),
-        pytest.param({"entity": OTHER}, [], id="another_plug"),
+        pytest.param(
+            {"entity": OTHER},
+            [(OFF, {"entity_id": PUMP})],
+            id="another_plug",
+        ),
     ],
 )
 async def test_control_08_a_plug_picked_while_hecs_was_down_is_not_ours(
