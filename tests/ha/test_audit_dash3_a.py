@@ -10,6 +10,7 @@ import yaml
 from homeassistant.helpers import entity_registry as er
 
 from .common import FLAT, House, part
+from .test_car_timer import TIMER
 from .test_cars import CAR, LEVEL, PLUG
 from .test_views import _words
 
@@ -72,3 +73,33 @@ async def test_cardshome_04_a_charger_from_setup_is_never_denied(
     guide = await _guide(house)
     assert "no charger switches" not in guide
     assert "Modes apply when Control is on." in guide
+
+
+PLANNED = "Targets and limits help"
+
+
+@pytest.mark.parametrize("watch", [False, True], ids=["normal", "watch_only"])
+@pytest.mark.parametrize(
+    ("cars", "limited"),
+    [
+        pytest.param([WATCHED], False, id="watched"),
+        pytest.param([WATCHED, WATCHED], False, id="two_watched"),
+        pytest.param([{**CAR, **TIMER}], True, id="timer"),
+        pytest.param([WATCHED, {**CAR, **TIMER}], True, id="watched_and_timer"),
+    ],
+)
+async def test_inventory_07_the_guide_names_a_limit_only_where_there_is_one(
+    house: House, cars: list[dict[str, Any]], limited: bool, watch: bool
+) -> None:
+    """A car HECS can only watch has no limit, and nothing is planned for it."""
+    parts = [part("car", f"car{n}", "Test car", data) for n, data in enumerate(cars)]
+    await house.start({"plan": FLAT, "watch_only": watch}, parts)
+    numbers = house.hass.states.async_entity_ids("number")
+    assert any("grid_limit" in number for number in numbers) == limited
+    guide = await _guide(house)
+    assert (PLANNED in guide) == limited
+    assert ("Messages about a car use its target." in guide) == (not limited)
+    # A car HECS can only watch is never told that it has a charger switch.
+    assert ("no charger switches" in guide) == (not limited or not watch)
+    assert "Modes apply when Control is on." not in guide
+    assert house.sent() == []
