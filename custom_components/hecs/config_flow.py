@@ -2519,6 +2519,22 @@ class _Part(ConfigSubentryFlow):
     def _load(self) -> None:
         self.data = dict(self._get_reconfigure_subentry().data)
 
+    def _shared(self, mine: Mapping[str, Any]) -> set[str]:
+        """The fields of this car or load that switch what another one switches."""
+        me = (
+            self._get_reconfigure_subentry().subentry_id
+            if self.source == "reconfigure"
+            else ""
+        )
+        others: dict[str, Mapping[str, Any]] = {}
+        for sub in self._get_entry().subentries.values():
+            if sub.subentry_type == SUB_CAR:
+                others[sub.subentry_id] = sub.data
+            elif sub.subentry_type == SUB_LOAD:
+                # A load's one switch counts the same way as a car's charger switch.
+                others[sub.subentry_id] = {CONF_SWITCH: sub.data.get(CONF_ENTITY)}
+        return car_mapping_conflicts({**others, me: mine}).get(me, set())
+
 
 class CarFlow(_Part):
     """Add or change a car."""
@@ -2612,19 +2628,8 @@ class CarFlow(_Part):
                 if not data.get(CONF_PLUGGED):
                     errors[CONF_PLUGGED] = "vehicle_plug"
             if not errors:
-                key = (
-                    self._get_reconfigure_subentry().subentry_id
-                    if self.source == "reconfigure"
-                    else ""
-                )
-                mappings = {
-                    sub.subentry_id: sub.data
-                    for sub in self._get_entry().subentries.values()
-                    if sub.subentry_type == SUB_CAR
-                }
-                conflicts = car_mapping_conflicts({**mappings, key: data})
                 errors.update(
-                    dict.fromkeys(sorted(conflicts.get(key, set())), "vehicle_mapping")
+                    dict.fromkeys(sorted(self._shared(data)), "vehicle_mapping")
                 )
             if not errors:
                 data[CONF_PHASES] = int(data[CONF_PHASES])
@@ -2718,6 +2723,8 @@ class LoadFlow(_Part):
                 errors["base"] = "switch_or_meter"
             elif _boost_without_thermostat(user_input):
                 errors[CONF_BOOST] = "boost_needs_thermostat"
+            elif self._shared({CONF_SWITCH: user_input.get(CONF_ENTITY)}):
+                errors[CONF_ENTITY] = "switch_in_use"
             else:
                 return self._save_load(user_input)
         return self.async_show_form(
@@ -2767,6 +2774,8 @@ class LoadFlow(_Part):
                 errors["base"] = "switch_or_meter"
             elif _boost_without_thermostat(user_input):
                 errors[CONF_BOOST] = "boost_needs_thermostat"
+            elif self._shared({CONF_SWITCH: user_input.get(CONF_ENTITY)}):
+                errors[CONF_ENTITY] = "switch_in_use"
             else:
                 data = dict(user_input)
                 for key in comfort:

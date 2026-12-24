@@ -1269,7 +1269,7 @@
         "both_actions": "Choose both start and stop actions, or clear both.",
         "plug_needed": "Choose a plug sensor or a charging power sensor.",
         "vehicle_location": "Choose a vehicle tracker or a separate at-home sensor for this car. The cable sensor cannot tell where the car is.",
-        "vehicle_mapping": "Use a separate entity for each vehicle and setting. Check the other cars and both timer fields.",
+        "vehicle_mapping": "Use a separate entity for each vehicle and setting. Check the other cars, the spare sun loads and both timer fields.",
         "vehicle_plug": "Choose a plug sensor or charger status. Charging power alone cannot confirm the cable.",
         "both_timers": "Choose both timer values, or clear both."
       },
@@ -1376,7 +1376,8 @@
       "error": {
         "comfort_order": "Set Too cold below the heating target and Too hot above the cooling target.",
         "switch_or_meter": "Select a device to switch, a power meter for advice, or both.",
-        "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch."
+        "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch.",
+        "switch_in_use": "A car or another load already switches this. Pick another one."
       },
       "abort": {
         "reconfigure_successful": "Saved."
