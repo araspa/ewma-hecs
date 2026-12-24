@@ -573,7 +573,7 @@ class Alerts:
                 "Plug the car in",
                 f"{car.name} is at {state.soc:.0f}% and is not plugged in. "
                 f"A charge is planned to reach {car.target_soc:.0f}% "
-                f"by {car.ready_by:%H:%M}.",
+                f"by {car.ready_by_used(now)}.",
             )
 
 
