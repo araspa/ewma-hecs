@@ -1587,9 +1587,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         pv = self.data.meters.pv
         if pv is not None and not self.data.throttled:
             self.solar.see(now, pv, solar.get(int(now) // SLOT_S * SLOT_S, 0.0) / 0.5)
-        solar = self.solar.live(now, solar)
         _, sun_vote, use_vote = self.ai_vote()
         voted = self.ai.get("day")
+        # The panels are compared with the forecast that is corrected below, so the
+        # AI's say about today counts in both. The readings themselves stay as seen.
+        seen = deque(
+            (t, made, kw * sun_vote if local(t).date().isoformat() == voted else kw)
+            for t, made, kw in self.solar.recent
+        )
+        solar = replace(self.solar, recent=seen).live(now, solar)
         length = SLOT_MINUTES * 60
         first_end = (int(now) // length + 1) * length
         if first_end - now < 120:
@@ -3327,7 +3333,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         measured = [r for r in good if r.t_out is not None]
         temps = by_clock_hour(measured, [float(r.t_out or 0) for r in measured])
         rest, weekday = self.rest_day(here.date()), here.weekday()
-        # The forecast this corrects has Away or Guests in it already.
+        # The forecast this corrects has Away or Guests in it already, and the AI's say.
         extra = self.house_factor() - 1
         house = by_clock_hour(
             good, [1 + extra * min(r.unusual_s / r.seconds, 1.0) for r in good]
@@ -3336,6 +3342,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.load_model.predict(h, rest, temps.get(h), weekday) * house[h]
             for h in hours
         )
+        if self.ai.get("day") == here.date().isoformat():
+            predicted *= self.ai_vote()[2]
         return InDay.ratio(sum(hours.values()), predicted, len(hours))
 
     def sun_measured(self, day: date, rows: list[HourRow]) -> bool:

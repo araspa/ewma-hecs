@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 from datetime import date
+from math import exp
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.core.planner import Slot
 
 from .common import FLAT, House, at
 from .test_learning import saved_day
+from .test_second_opinion import proven
 
 DAY = date(2026, 6, 10)  # a Wednesday
 ONE = "2026-06-10T13:00"
@@ -124,3 +127,102 @@ async def test_judge_10_each_hour_has_the_setting_it_was_lived_in(
     house.hub.house = setting
     slot = planned(house, "2026-06-10T13:30")
     assert slot.load / slot.hours == pytest.approx(kw, abs=0.001)
+
+
+# ------------------------------------------- ai-04: an earned vote, and what is measured
+
+
+def vote(house: House) -> None:
+    """The AI has earned half the say, and moves today's sun by 0.8 and use by 1.2.
+
+    Its half of the way from 20 to 12 kWh is 16 / 20 = 0.8, and from 20 to 28 kWh
+    it is 24 / 20 = 1.2.
+    """
+    proven(house)
+    house.hub.ai = {
+        "day": DAY.isoformat(),
+        "solar": 12.0,
+        "own_solar": 20.0,
+        "load": 28.0,
+        "own_load": 20.0,
+    }
+    assert house.hub.ai_vote() == (0.5, pytest.approx(0.8), pytest.approx(1.2))
+
+
+@pytest.mark.parametrize(
+    ("voted", "kw"),
+    [
+        # The AI was right about today: 1.2 kWh an hour is what its forecast says.
+        (True, 1.2),
+        # Without the AI the day runs at 1.2 of the forecast. Half of it, fading:
+        # 1 + 0.1 x 0.85 ^ 0.5 = 1.0922.
+        pytest.param(False, 1.0922, id="control-no-vote"),
+    ],
+)
+async def test_ai_04_use_the_ai_foresaw_is_not_added_again(
+    house: House, voted: bool, kw: float
+) -> None:
+    """Today is compared with the forecast it corrects, the AI's say included."""
+    house.hass.states.async_set("ai_task.test", "unknown", {"supported_features": 1})
+    await afternoon(house, [1.2] * 13, [0.0] * 13)
+    if voted:
+        vote(house)
+    slot = planned(house, "2026-06-10T13:30")
+    assert slot.load / slot.hours == pytest.approx(kw, abs=0.0005)
+    if voted:
+        assert rest_of_today(house) == pytest.approx(10.5 * 1.2, abs=0.01)
+
+
+def bend(ratio: float, ahead: float) -> float:
+    """The correction from the panels now: it halves in about an hour and a half."""
+    return 1 + (ratio - 1) * exp(-ahead / 2)
+
+
+@pytest.mark.parametrize(
+    ("voted", "made", "plan", "ratio"),
+    [
+        # 4 kW was forecast, the AI made that 3.2, and 3.2 is what the panels make.
+        (True, 3.2, 3.2, 1.0),
+        # The AI was wrong and 4 kW is made: 1.25 of 3.2, of which 1.2 is believed.
+        (True, 4.0, 3.2, 1.2),
+        pytest.param(False, 3.2, 4.0, 0.8, id="control-no-vote"),
+    ],
+)
+async def test_ai_04_sun_the_ai_foresaw_is_not_taken_off_again(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    voted: bool,
+    made: float,
+    plan: float,
+    ratio: float,
+) -> None:
+    """The panels are compared with the forecast they correct, the AI's say included."""
+    house.hass.states.async_set("ai_task.test", "unknown", {"supported_features": 1})
+    house.freezer.move_to(at(ONE))
+    house.pv = made
+    await house.start({"plan": FLAT, "ai_task": "ai_task.test", "ai_vote": True})
+    hub = house.hub
+    first = int(at("2026-06-10T12:00").timestamp())
+    table = {first + i * 1800: 2.0 for i in range(12)}  # 4 kW from noon to six
+    monkeypatch.setattr(hub, "solar_slots", lambda: dict(table))
+    hub.solar.recent.clear()
+    if voted:
+        vote(house)
+    hub.replan()
+    await house.minutes(20)
+    now = dt_util.utcnow().timestamp()
+    slots = [s for s in hub.build_slots(now) if s.pv][1:]
+    assert len(slots) == 9  # half past one to half past five
+    for slot in slots:
+        ahead = (slot.start.timestamp() - now) / 3600
+        want = plan * bend(ratio, ahead)
+        assert slot.pv / slot.hours == pytest.approx(want, abs=0.001), slot.start
+    # What people see is the forecast made here, with or without a vote.
+    hub.replan()
+    await house.tick()
+    shown = hub.data.solar_left
+    assert shown is not None
+    hub.ai = {}
+    hub.replan()
+    await house.tick()
+    assert hub.data.solar_left == pytest.approx(shown, abs=0.1)  # one minute less sun
