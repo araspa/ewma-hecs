@@ -114,7 +114,6 @@ async def test_lead_58_a_plug_that_stays_away_is_told(
     assert house.state("sensor", "health") == PLUG_AWAY[1]
     notes = house.hass.data["persistent_notification"]
     assert [n["message"] for n in notes.values()] == [f"- {PLUG_AWAY[1]}"]
-    caplog.clear()
 
 
 # ------------------------------------------- lead-75: the charger without its car

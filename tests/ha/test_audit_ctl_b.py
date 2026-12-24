@@ -259,7 +259,6 @@ async def test_lead_09_deleting_hecs_deletes_its_files_whatever_happens(
     assert [k for k in hass_storage if k.startswith("hecs.")] == []
     assert house.sent() == [PUMP_OFF]
     assert complaints(caplog) == ([] if answers else [PLUG_AWAY])
-    caplog.clear()
 
 
 @pytest.mark.parametrize("answers", [True, False])
@@ -288,7 +287,6 @@ async def test_lead_09_disabling_hecs_gives_the_battery_back_whatever_happens(
     normal = {"entity_id": MODE, "option": NORMAL}
     assert house.sent() == [("input_select.select_option", normal), PUMP_OFF]
     assert complaints(caplog) == ([] if answers else [PLUG_AWAY])
-    caplog.clear()
 
 
 # ------------------------------------------------- control-11: not a real number
