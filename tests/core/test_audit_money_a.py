@@ -7,10 +7,14 @@ from datetime import UTC, datetime
 
 import pytest
 
+from custom_components.hecs.core.battery import BatterySpec
 from custom_components.hecs.core.ledger import HourRow, Ledger, Snapshot
+from custom_components.hecs.core.planner import Limits
 from custom_components.hecs.core.savings import (
     bill,
+    compare_plans,
     cost_gap,
+    retimed_costs,
 )
 from custom_components.hecs.core.tariff import Tariff, Window
 
@@ -142,6 +146,24 @@ def test_money_01_a_price_step_inside_the_hour_is_not_a_new_price() -> None:
     split.cost = 1.8 * 0.50 + 0.2 * 0.20
     # Priced at the average of the hour, 0.35: 2 x 0.35 - 0.94.
     assert bill([split], plan, clock).saved_total == pytest.approx(-0.24)
+
+
+# money-13: 30 days carry 30 supply charges, wherever in the day they begin.
+@pytest.mark.parametrize("first_hour", [0, 12, 23])
+def test_money_13_thirty_days_carry_thirty_supply_charges(first_hour: int) -> None:
+    """720 hours in a row are 30 days, also when they touch 31 dates."""
+    rows = [bought(first_hour + h, 0.0, 0.0) for h in range(720)]
+    plan = Tariff("Supply only", 0.0, supply_per_day=1.0)
+    assert compare_plans(rows, [plan], clock) == [("Supply only", pytest.approx(30.0))]
+    best = retimed_costs(rows, [plan], BatterySpec(0, 0, 0), Limits(), clock)
+    assert best == {"Supply only": pytest.approx(30.0)}
+
+
+def test_money_13_days_without_hours_are_not_charged() -> None:
+    """Two whole days a week apart carry two supply charges."""
+    rows = [bought(day * 24 + h, 0.0, 0.0) for day in (0, 7) for h in range(24)]
+    plan = Tariff("Supply only", 0.0, supply_per_day=1.0)
+    assert compare_plans(rows, [plan], clock) == [("Supply only", pytest.approx(2.0))]
 
 
 # money-17: 2 kWh sold at 0.05 in one half hour and 2 kWh bought at 0.30 in the other.

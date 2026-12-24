@@ -7,6 +7,7 @@ from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from math import ceil
 
 from .battery import BatterySpec
 from .ewma import clamp
@@ -189,6 +190,19 @@ def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
     return max(gap, 0.0)
 
 
+def supply_days(rows: Sequence[HourRow], clock: Clock) -> int:
+    """How many daily supply charges these hours carry.
+
+    The last 30 days touch 31 dates unless they start at midnight, but they still
+    carry 30 charges. Days without any hours carry none.
+    """
+    if not rows:
+        return 0
+    stamps = [row.ts for row in rows]
+    span = ceil((max(stamps) - min(stamps) + 3600) / 86400)
+    return min(span, len({clock(ts).date() for ts in stamps}))
+
+
 def compare_plans(
     rows: Sequence[HourRow],
     plans: Sequence[Tariff],
@@ -204,6 +218,7 @@ def compare_plans(
     from the prices that were recorded. For any other the cost is None.
     """
     results: list[tuple[str, float | None]] = []
+    days = supply_days(rows, clock)
     for tariff in plans:
         if tariff.live and (
             tariff is not own or not rows or any(r.price_in is None for r in rows)
@@ -211,16 +226,13 @@ def compare_plans(
             results.append((tariff.name, None))
             continue
         total = 0.0
-        days = set()
         for row in rows:
-            when = clock(row.ts)
-            days.add(when.date())
             if tariff.live:
                 total += row.cost - row.credit
                 continue
-            buy, sell = hour_rates(tariff, when)
+            buy, sell = hour_rates(tariff, clock(row.ts))
             total += row.grid_in * buy - row.grid_out * sell
-        results.append((tariff.name, total + tariff.supply_per_day * len(days)))
+        results.append((tariff.name, total + tariff.supply_per_day * days))
     return sorted(results, key=lambda item: (item[1] is None, item[1] or 0.0))
 
 
@@ -239,7 +251,7 @@ def retimed_costs(
     here; a real year lands between this and the cost as the battery was run. As
     in `compare_plans`, a plan with live prices is only priced when it is `own`.
     """
-    days = len({clock(r.ts).date() for r in rows})
+    days = supply_days(rows, clock)
     found: dict[str, float | None] = {}
     for tariff in plans:
         if not rows or (
