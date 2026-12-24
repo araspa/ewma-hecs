@@ -1,7 +1,7 @@
 # Pins Home Assistant 2026.10.4, pytest and pytest-cov to versions that match.
 pytest-homeassistant-custom-component==0.13.375
 mypy==2.5.0
-ruff==0.17.7
+ruff==0.17.8
 yamllint==1.38.0
 # The AI assistant part of Home Assistant needs these. The versions are the ones in
 # Home Assistant's own package_constraints.txt.
@@ -10,4 +10,4 @@ hassil==3.12.1
 home-assistant-intents==2026.10.6
 PyTurboJPEG==1.8.3
 # habluetooth 10 removed recover_adapter, which the test plugin patches.
-habluetooth==9.0.0
+habluetooth==10.0.1
