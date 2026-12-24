@@ -184,6 +184,7 @@ SETTLE_S = 120.0  # no new battery order this soon after a start
 THERMAL_STEP_S = 1800.0
 COMPARE_EVERY_S = 6 * 3600.0
 UNUSUAL_DAY_S = 3600.0  # more time than this away or with guests spoils a day
+REAL_SUN = 0.01  # an hour with less than this share of a day's sun may be missing
 NO_ADVICE = "It needs an indoor temperature and a weather forecast"
 # Watch only: HECS hands back, once, what it started itself, then sends nothing
 WATCHING_ONLY = "Watching only"
@@ -2990,6 +2991,34 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         return InDay.ratio(sum(hours.values()), predicted, len(hours))
 
+    def sun_measured(self, day: date, rows: list[HourRow]) -> bool:
+        """Whether every hour of real sun on a finished day was measured.
+
+        The forecast is for the whole day, so a sun hour missing from the readings
+        would look like a miss. A gap at dawn or dusk leaves no row between two
+        others, so the hours with sun in that morning's forecast count as well.
+        """
+        have = {r.ts for r in rows if r.complete}
+        least = REAL_SUN * sum(r.pv for r in rows)
+        sunny = [r.ts for r in rows if r.pv > least]
+        if sunny and any(
+            ts not in have for ts in range(min(sunny), max(sunny) + 1, 3600)
+        ):
+            return False
+        expected: set[int] = set()
+        if self.morning.get("day") == day.isoformat():
+            for table in self.morning["tables"].values():
+                least = REAL_SUN * sum(table.values())
+                expected |= {int(hour) for hour, kwh in table.items() if kwh > least}
+        start = dt_util.start_of_local_day(day)
+        end = midnight(dt_util.as_local(start), 1).timestamp()
+        # Rows are UTC hours. Where those start at half past, two touch a clock hour.
+        first = -int(-start.timestamp() // 3600) * 3600
+        return not any(
+            ts not in have and expected & {local(ts).hour, local(ts + 3599).hour}
+            for ts in range(first, int(end), 3600)
+        )
+
     def learn_day(self, day: date, rows: list[HourRow]) -> None:
         """Teach the models one finished day."""
         good = [r for r in rows if r.complete]
@@ -3015,12 +3044,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
         actual = sum(r.pv for r in good)
         throttled = sum(r.throttled_s for r in good) > 1800
-        for name, table in self.morning["tables"].items():
-            self.solar.skill(name).score_day(sum(table.values()), actual, throttled)
+        whole = self.sun_measured(day, rows)
+        if whole:
+            for name, table in self.morning["tables"].items():
+                self.solar.skill(name).score_day(sum(table.values()), actual, throttled)
+        else:
+            _LOGGER.info(
+                "Some sun hours of %s were not measured, so its forecast is not scored",
+                day,
+            )
         if throttled:
             return
         total = float(self.morning["total"])
-        if total > 2:
+        if whole and total > 2:
             self.solar.day_error.update(abs(actual - total) / total)
         merged: dict[int, float] = {}
         for table in self.morning["tables"].values():

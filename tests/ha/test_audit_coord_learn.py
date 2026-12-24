@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""What a bad day of readings may teach: missing hours, held back sun, silent devices."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import date
+from typing import Any
+
+import pytest
+from homeassistant.util import dt as dt_util
+
+from custom_components.hecs.core.ledger import HourRow
+
+from .common import House, at
+from .test_learning import saved_day
+
+DAY = date(2026, 6, 10)
+SUN_HOURS = range(7, 17)  # ten hours
+
+
+def hour_of(row: HourRow) -> int:
+    """The local clock hour of a row."""
+    return dt_util.as_local(dt_util.utc_from_timestamp(row.ts)).hour
+
+
+def sun_day(kw: float, **values: Any) -> list[HourRow]:
+    """A finished day with the same sun in each of ten hours."""
+    return [
+        replace(r, pv=kw if hour_of(r) in SUN_HOURS else 0.0)
+        for r in saved_day(DAY, load=1.0, grid_in=1.0, **values)
+    ]
+
+
+def with_hole(rows: list[HourRow], hours: set[int], seconds: float) -> list[HourRow]:
+    """The same day with only part of some hours measured, or none when 0."""
+    result = []
+    for row in rows:
+        if hour_of(row) not in hours:
+            result.append(row)
+        elif seconds:
+            part = seconds / 3600
+            names = ("pv", "load", "grid_in", "grid_out", "batt_in", "batt_out")
+            some = {n: getattr(row, n) * part for n in names}
+            result.append(replace(row, seconds=seconds, **some))
+    return result
+
+
+def morning(house: House, kw: float) -> None:
+    """A forecast made before sunrise that says `kw` in each of the ten hours."""
+    house.hub.morning = {
+        "day": DAY.isoformat(),
+        "fair": True,
+        "total": 10 * kw,
+        "tables": {"test": {str(h): kw for h in SUN_HOURS}},
+    }
+
+
+# --------------------------------------------- learn-01 and energy-01: the sun ratio
+
+
+async def score_with_hole(house: House, hours: set[int], seconds: float) -> None:
+    """Teach one perfect day, then the same day with a hole in the readings."""
+    await house.start({"battery_soc": "sensor.test_battery_level"})
+    morning(house, 2.0)
+    hub = house.hub
+    # Forecast 20 kWh and 20 kWh made: right on, so the ratio is 1 and the error 0.
+    hub.learn_day(DAY, sun_day(2.0))
+    assert hub.solar.skill("test").ratio.n == 1
+    assert hub.solar.skill("test").multiplier == pytest.approx(1.0)
+    hub.learn_day(DAY, with_hole(sun_day(2.0), hours, seconds))
+
+
+@pytest.mark.parametrize(
+    ("hours", "seconds"),
+    [
+        ({10, 11, 12, 13}, 600),  # measured 12 of 20 kWh
+        ({10, 11, 12, 13}, 0),  # the rows are not there at all
+        pytest.param({0, 1, 2, 3}, 600, id="control-night"),
+    ],
+)
+async def test_learn_01_missing_sun_hours_are_not_a_dull_day(
+    house: House, hours: set[int], seconds: float
+) -> None:
+    """Hours the meters missed must not be scored as sun that did not shine."""
+    await score_with_hole(house, hours, seconds)
+    solar = house.hub.solar
+    # Every measured hour matched its forecast, so nothing may move.
+    assert solar.skill("test").multiplier == pytest.approx(1.0)
+    assert solar.day_error.get(0.0) == pytest.approx(0.0)
+
+
+async def test_energy_01_one_short_hour_is_not_a_miss(house: House) -> None:
+    """Ten minutes without readings at noon must not cost the forecast an hour of sun."""
+    await score_with_hole(house, {12}, 3000)
+    # 19.67 of 20 kWh was measured. Without the noon row only 18 is counted.
+    assert house.hub.solar.skill("test").multiplier == pytest.approx(1.0, abs=0.02)
+
+
+@pytest.mark.parametrize("hours", [{7}, {16}])
+async def test_a_missing_edge_of_the_sun_is_seen(house: House, hours: set[int]) -> None:
+    """A gap at dawn or dusk has no row at all, and only the forecast knows of it."""
+    await score_with_hole(house, hours, 0)
+    assert house.hub.solar.skill("test").multiplier == pytest.approx(1.0)
+    # The house load of the measured hours is still learned.
+    assert house.hub.load_model.days_learned == 2
+
+
+async def test_sun_hours_that_start_at_half_past(house: House) -> None:
+    """In Adelaide a saved hour covers two halves of the forecast's clock hours."""
+    await house.start({"battery_soc": "sensor.test_battery_level"})
+    await house.hass.config.async_update(time_zone="Australia/Adelaide")
+    morning(house, 2.0)  # sun from 7:00 to 17:00
+    first = int(at("2026-06-10T00:30").timestamp())
+    rows = [HourRow(ts=first + i * 3600, seconds=3600.0) for i in range(24)]
+    rows = [replace(r, pv=1.0 if hour_of(r) in SUN_HOURS else 0.0) for r in rows]
+    assert house.hub.sun_measured(DAY, rows)
+    for gone, whole in {5: True, 6: False, 16: False, 17: True}.items():
+        some = [r for r in rows if hour_of(r) != gone]
+        assert house.hub.sun_measured(DAY, some) is whole, gone
+
+
+def test_audit_helpers() -> None:
+    """The oracle itself: ten sun hours, and a hole takes out four of them."""
+    assert sum(r.pv for r in sun_day(2.0)) == 20.0
+    holed = with_hole(sun_day(2.0), {10, 11, 12, 13}, 600)
+    assert sum(r.pv for r in holed if r.complete) == 12.0
