@@ -130,12 +130,16 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         : w > 0 && w < 1
           ? "<1 W"
           : Math.round(w) + " W";
-  function watts(s) {
+  function reading(s) {
     const scale = { W: 1, kW: 1000, MW: 1000000, mW: 0.001 }[
       s?.attributes?.unit_of_measurement
     ];
     const n = num(s?.state);
-    return !Number.isFinite(scale) || n === null || n < 0 ? null : n * scale;
+    return !Number.isFinite(scale) || n === null ? null : n * scale;
+  }
+  function watts(s) {
+    const w = reading(s);
+    return w === null || w < 0 ? null : w;
   }
   function percent(s) {
     const v = num(s?.state);
@@ -523,7 +527,11 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const climate = state("climate"),
         plug = raw("plugged"),
         location = raw("tracker");
-      let power = watts(state("power"));
+      // An idle meter can read a little below zero. Further below, it answers
+      // but cannot be right, such as a clamp that faces the wrong way.
+      const metered = reading(state("power"));
+      const backwards = metered !== null && metered < -5;
+      let power = metered === null || backwards ? null : Math.max(0, metered);
       let note = percent(state("soc")) || temp(state("temperature"));
       let reason = "";
       if (d.kind === "car") {
@@ -578,7 +586,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         const unit = this.ha.config?.unit_system?.temperature;
         if (!note && t !== null && unit) note = fmt(t) + unit;
       }
-      let text = reason || formatPower(power);
+      let text = reason || (backwards ? "Check meter" : formatPower(power));
       if (!d.power && !reason) {
         if (d.climate && !valid(climate?.state)) text = "Unavailable";
         else if (climate && valid(climate.state)) {

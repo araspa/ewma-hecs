@@ -558,6 +558,52 @@ async def plug_words(page: Page) -> None:
     print("Plug words passed")
 
 
+async def below_zero(page: Page) -> None:
+    """A meter that answers is never called unavailable, also below zero."""
+    # Up to 5 W below zero is noise of an idle meter. More means that the clamp
+    # faces the wrong way or that the meter is the wrong one. No answer stays
+    # Unavailable. Every value is typed here, none comes from the card.
+    for power, unit, seen in (
+        ("0", "W", "0 W"),
+        ("520", "W", "520 W"),
+        ("unknown", "W", "Unavailable"),
+        ("-2", "A", "Unavailable"),
+        ("-0.4", "W", "0 W"),
+        ("-5", "W", "0 W"),
+        ("-0.003", "kW", "0 W"),
+        ("-6", "W", "Check meter"),
+        ("-1.2", "kW", "Check meter"),
+    ):
+        sample = fixture("car", "pool")
+        states = sample["hass"]["states"]
+        for device in sample["config"]["devices"]:
+            state = states[device["power"]]
+            state["state"] = power
+            state["attributes"]["unit_of_measurement"] = unit
+        card = await mount(page, sample)
+        for key, rest in (("car", ["Electric car", "53%"]), ("pool", ["Pool pump"])):
+            lines = (await node(card, key).inner_text()).split("\n")
+            require(lines == [*rest, seen], f"Meter reads {power} {unit}: {lines}")
+        arrows = await card.evaluate(
+            """e => [...e.shadowRoot.querySelectorAll(".arrow")]
+                .filter(a => getComputedStyle(a).visibility === "visible").length"""
+        )
+        # Solar flows to Home, battery and grid. Only 520 W adds car and pump.
+        require(arrows == 3 + 2 * (seen == "520 W"), f"{arrows} arrows at {power}")
+        # Home comes from HECS, never from a device meter.
+        await watts(card, "home", 2850)
+    # The circle opens the meter to check.
+    await page.evaluate("window.opened.length = 0")
+    await node(card, "pool").click()
+    opened = await page.evaluate("window.opened")
+    require(opened == [device["power"]], f"Check meter opened {opened}")
+    # An unplugged or absent car says so, whatever its meter reads.
+    states[sample["config"]["devices"][0]["plugged"]]["state"] = "off"
+    await card.evaluate("(e,h) => {e.hass=h;}", sample["hass"])
+    await expect(node(card, "car")).to_contain_text("Unplugged")
+    print("Readings below zero passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -748,6 +794,7 @@ async def main() -> None:
             await wrong_clock(page)
             await reading_from_elsewhere(page)
             await plug_words(page)
+            await below_zero(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})
