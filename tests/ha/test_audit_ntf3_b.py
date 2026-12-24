@@ -9,6 +9,8 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.alerts import Alerts
 from custom_components.hecs.core.ledger import HourRow
+from custom_components.hecs.core.replay import Replay
+from custom_components.hecs.core.shadow import ShadowDay
 
 from .common import FLAT, House, at, part
 from .test_push import PHONE, Mobile, chosen, notes, settle
@@ -172,3 +174,50 @@ async def test_lead_05_the_report_counts_today_from_local_midnight(
     }
     said = Alerts(house.hub).report(house.hub.data)
     assert f"bought {bought} kWh" in said
+
+
+# ---------------------------------- cardshome-06: a saving beside its two costs
+
+
+async def shown(house: House) -> None:
+    """Write the entities again."""
+    house.hub.async_update_listeners()
+    await house.hass.async_block_till_done()
+
+
+# The saving is the difference of the two costs as they are shown, to the cent:
+# 1.00 - 1.01 = -0.01, 1.00 - 1.00 = 0.00, and 1.50 - 1.20 = 0.30.
+@pytest.mark.parametrize(
+    ("paid", "hecs", "saving"),
+    [
+        (
+            1.004,
+            1.006,
+            "-0.01",
+        ),
+        (
+            1.004,
+            0.996,
+            "0.0",
+        ),
+        pytest.param(1.50, 1.20, "0.3", id="control"),
+    ],
+)
+async def test_cardshome_06_a_saving_matches_the_costs_shown_beside_it(
+    house: House, paid: float, hecs: float, saving: str
+) -> None:
+    """A saving shown beside two costs is the difference between them."""
+    await house.start()
+    house.hub.shadow.days = [ShadowDay("2026-06-09", paid, hecs, 24)]
+    house.hub.insight.replayed = Replay(
+        days=1,
+        actual=paid,
+        planned=hecs,
+        saved=round(paid - hecs, 4),
+        per_day=(),
+        best_day=None,
+        note="Synthetic.",
+    )
+    await shown(house)
+    assert house.state("sensor", "test_run_saving") == saving
+    assert house.state("sensor", "replay_saving") == saving

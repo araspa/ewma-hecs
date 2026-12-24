@@ -846,8 +846,11 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="test_run_saving",
         native_unit_of_measurement=MONEY,
+        # A saving is the difference of the two costs as they are shown.
         value=lambda h, _d: (
-            round(h.shadow.days[-1].saved, 2) if h.shadow.days else None
+            _plain(round(last.paid, 2) - round(last.hecs, 2), 2)
+            if (last := h.shadow.days[-1] if h.shadow.days else None)
+            else None
         ),
         attrs=_test_run,
         when=_battery,
@@ -855,7 +858,11 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="replay_saving",
         native_unit_of_measurement=MONEY,
-        value=lambda h, _d: round(r.saved, 2) if (r := h.insight.replayed) else None,
+        value=lambda h, _d: (
+            _plain(round(r.actual, 2) - round(r.planned, 2), 2)
+            if (r := h.insight.replayed)
+            else None
+        ),
         attrs=_replay,
         when=_battery,
     ),
