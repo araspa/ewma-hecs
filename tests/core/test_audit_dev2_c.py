@@ -111,7 +111,9 @@ def _storm_house(
                 return
             if order.mode == CHARGE:
                 self.mode = "charge_from_grid"
-                self.why = "Filling to at least 80% for the storm reserve. Storm reserve"
+                self.why = (
+                    "Filling to at least 80% for the storm reserve. Storm reserve"
+                )
                 self.charged_at = clock.now
             else:
                 self.mode = "block_discharging" if order.mode == HOLD else "auto"

@@ -34,6 +34,8 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.WEATHER,
 ]
+
+
 def written(domain: str, service: str, data: Mapping[str, Any]) -> list[str]:
     """The devices of the house that a service call writes to."""
     if domain == "weather" or service == "update_entity":
