@@ -408,15 +408,17 @@ class Car:
         return bool(data.get(CONF_TIMER_START) and data.get(CONF_TIMER_END))
 
     def learned_ready(self, here: datetime) -> datetime | None:
-        """The next usual time to be ready by, when that is wanted and known."""
+        """The next time to be ready by, when usual times are wanted.
+
+        A day without a habit keeps the ready-by time that was typed. Skipping that
+        day would hand its place to tomorrow's habit and leave the car empty today.
+        """
         if not self.learn_ready:
             return None
         for days in (0, 1):
             day: date = here.date() + timedelta(days=days)
-            usual = self.depart.usual(day.weekday())
-            if usual is None:
-                continue
-            moment = datetime.combine(day, usual, here.tzinfo)
+            ready = self.depart.usual(day.weekday()) or self.ready_by
+            moment = datetime.combine(day, ready, here.tzinfo)
             if moment > here:
                 return moment
         return None

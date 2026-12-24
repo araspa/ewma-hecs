@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A car over a full restart of Home Assistant."""
+"""A car over a full restart, and a ready-by time for each day."""
 
 from __future__ import annotations
 
-import pytest
+from typing import Any
 
-from .common import TOU, House
+import pytest
+from homeassistant.core import HomeAssistant
+
+from custom_components.hecs.coordinator import HecsCoordinator
+from custom_components.hecs.devices import Car
+
+from .common import TOU, House, at
 from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, SWITCH, Charger, begin
 
 PLACE = CAR["tracker"]
@@ -189,3 +195,65 @@ async def test_ev_01_another_charge_is_left_alone_after_a_restart(
     await house.minutes(10)
     assert box.on
     assert box.said() == []
+
+
+# ------------------------------------------------------------------------- ev-05
+
+# The car leaves at 13:45 on Wednesdays (2). No other day has a habit yet.
+WEDNESDAYS = {"days": {"2": [825, 825, 825]}}
+MIDDAY: dict[str, Any] = {
+    **TOU,
+    "windows": [
+        {
+            "name": "Midday",
+            "rate": 0.05,
+            "start": "10:00",
+            "end": "14:00",
+            "days": "all",
+            "months": [],
+            "direction": "import",
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize("habits", [{}, WEDNESDAYS])
+async def test_ev_05_a_day_without_a_habit_uses_ready_by(
+    house: House, box: Wallbox, habits: dict[str, Any]
+) -> None:
+    """On Tuesday, a day HECS does not know, the car is ready by 07:00.
+
+    From 50 % to 80 % is 20 kWh with a tenth lost: 2.7 hours at 7.36 kW, so it
+    fits before 07:00. The cheap hours at midday come too late for that.
+    """
+    await begin(house, "2026-06-08T23:50", "smart", plan=MIDDAY, learn_ready=True)
+    house.hub.cars["car"].depart.load(habits)
+    house.hub.replan()
+    await house.jump(at("2026-06-09T00:01"))
+    await house.tick(209, seconds=120)  # to 06:59
+    assert box.soc >= 79.5
+
+
+@pytest.mark.parametrize(
+    ("here", "ready"),
+    [
+        ("2026-06-08T20:00", "2026-06-09T07:00"),  # Monday evening: Tuesday
+        ("2026-06-09T00:01", "2026-06-09T07:00"),  # Tuesday, not known: Ready by
+        ("2026-06-09T06:59", "2026-06-09T07:00"),
+        ("2026-06-09T07:01", "2026-06-10T13:30"),  # over, so Wednesday's habit
+        ("2026-06-10T00:01", "2026-06-10T13:30"),  # Wednesday is known
+        ("2026-06-10T13:31", "2026-06-11T07:00"),  # Thursday is not
+    ],
+)
+async def test_ev_05_the_next_ready_time_goes_day_by_day(
+    hass: HomeAssistant, place: str, here: str, ready: str
+) -> None:
+    """Each day uses its own habit, or Ready by while it has none."""
+    car = Car(hass, "car", {**CAR, "learn_ready": True})
+    car.depart.load(WEDNESDAYS)
+    # As the planner asks for it: with no answer it takes the next Ready by.
+    moment = car.learned_ready(at(here)) or HecsCoordinator._deadline(
+        at(here), car.ready_by
+    )
+    assert moment == at(ready)
+    assert car.ready_by_used(at(here)) == ready[-5:]
