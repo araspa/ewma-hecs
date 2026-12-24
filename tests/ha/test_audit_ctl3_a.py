@@ -7,14 +7,16 @@ from typing import Any
 
 import aiohttp
 import pytest
-from homeassistant.core import ServiceCall
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
-from .common import CHARGING, HOLDING, NORMAL, SELLING, TOU, House
+from .common import CHARGING, FLAT, HOLDING, NORMAL, SELLING, TOU, House
 from .test_audit_cbatt_a import modes, tell_level, watch
 from .test_car_timer import END, START, TIMER
 from .test_cars import Charger, begin, choose
+from .test_storm_watch import WEATHER, Forecast
 from .test_trial import press
 
 # ------------------------------------------------- the battery test, an old level
@@ -148,3 +150,54 @@ async def test_life_06_a_half_written_timer_is_put_back_after_any_error(
         caplog.clear()
     else:
         assert told[0].levelname == "WARNING"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        HomeAssistantError("No"),
+        ConnectionError("The weather service is away"),
+        aiohttp.ClientError("lost"),
+        RuntimeError("odd"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+async def test_life_06_a_lost_wind_forecast_does_not_stop_hecs(
+    house: House, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """Whatever the weather service raises, HECS keeps running and can start again."""
+    forecast = Forecast(house.hass)
+    await house.start({"plan": FLAT, "gust_weather": WEATHER})
+    await house.minutes(2)
+    assert house.state("binary_sensor", "storm_watch") == "on"
+    asked = 0
+
+    async def lost(_call: ServiceCall) -> None:
+        nonlocal asked
+        asked += 1
+        raise error
+
+    house.hass.services.async_register(
+        "weather", "get_forecasts", lost, supports_response=SupportsResponse.ONLY
+    )
+    seen = set()
+    for _ in range(70):  # it is asked every half hour
+        await house.tick()
+        seen.add(house.state("sensor", "house_power"))
+    assert asked == 1
+    assert seen == {"0.5"}
+    # No answer is not the end of the storm.
+    assert house.state("binary_sensor", "storm_watch") == "on"
+    assert forecast.asked == 1
+    assert house.entry is not None
+    await house.hass.config_entries.async_reload(house.entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert house.entry.state is ConfigEntryState.LOADED
+    assert asked == 2
+    assert house.sent() == []
+    if isinstance(error, RuntimeError):
+        faults = [r for r in caplog.records if r.levelname == "ERROR"]
+        assert {r.getMessage() for r in faults} == {
+            "Reading the wind forecast went wrong"
+        }
+        caplog.clear()

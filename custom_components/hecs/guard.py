@@ -19,7 +19,6 @@ from datetime import datetime, timedelta
 from math import isfinite
 from typing import TYPE_CHECKING, Any
 
-import probatio as vol
 from homeassistant.components import persistent_notification
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, CoreState
@@ -81,6 +80,7 @@ from .core.outside import OutsideWatch
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .core.selftest import Reading, SelfTest
 from .core.storm import StormWatch, gust_ahead, storm_in, warning_texts
+from .devices import NO_ANSWER, REFUSED
 from .meters import Meters
 from .prices import END_KEYS, START_KEYS, moment
 from .text import clock, money
@@ -637,16 +637,12 @@ class Guard:
             if not points:
                 return None
             return gust_ahead(points, dt_util.utcnow()) or ""
-        except (
-            HomeAssistantError,
-            TimeoutError,
-            vol.Invalid,
-            ValueError,
-            TypeError,
-            AttributeError,
-        ) as err:
+        except (*REFUSED, *NO_ANSWER, AttributeError) as err:
             _LOGGER.debug("No wind forecast from %s: %s", entity_id, err)
-            return None
+        except Exception:
+            # The weather integration may raise anything, and HECS must go on.
+            self._fault_once("gusts", "Reading the wind forecast went wrong")
+        return None
 
     def storm_on(self) -> bool:
         """Whether the storm watch keeps the storm reserve now."""
