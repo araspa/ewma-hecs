@@ -378,15 +378,28 @@ async def test_broken_saved_events_are_ignored(
 async def test_a_free_hour_is_billed_as_free(house: House) -> None:
     """The bill must remember the special price after the event is over."""
     await house.start({"has_battery": False, "has_solar": False, "plan": TOU})
+    house.battery = 0.0  # no battery, so the whole load is bought
     house.load = 2.0
     await house.jump(at("2026-06-10T16:00"))
     await house.call("hecs.set_event", price=0.0, end="2026-06-10 17:00:00")
-    await house.tick(40, seconds=100)
+    await house.tick(39, seconds=100)
+    house.hub._bills_at = 0.0  # make the bill again on the next update
+    await house.tick(seconds=100)  # to 17:07:10
     assert house.hub.tariff.events == []
+    # 2 kW from 16:00 is 2 kWh. Only the 30 s before the event cost the peak 0.60:
+    # 2 kW x 30 s = 1/60 kWh, which is 0.01. The rest of that hour was free.
+    free = house.hub.ledger.rows[int(at("2026-06-10T16:00").timestamp())]
+    assert free.grid_in == pytest.approx(2.0)
+    assert free.cost == pytest.approx(0.01)
+    # 430 s after 17:00 at 0.60: 2 kW x 430 s = 0.2389 kWh, which is 0.1433.
+    after = house.hub.ledger.rows[int(at("2026-06-10T17:00").timestamp())]
+    assert after.grid_in == pytest.approx(0.2389, abs=1e-4)
+    assert after.cost == pytest.approx(0.1433, abs=1e-4)
     today = house.hub.data.today
     assert today is not None
-    spent = sum(r.cost for r in house.hub.ledger.rows.values())
-    assert today.actual - today.supply == pytest.approx(spent)
+    assert today.supply == 1.0
+    assert today.actual == pytest.approx(1.1533, abs=1e-4)  # 1.00 + 0.01 + 0.1433
+    # No solar and no battery. It reads -0.01: the 30 s before the event.
     assert today.saved_total == pytest.approx(0, abs=0.02)
 
 
