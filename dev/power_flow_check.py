@@ -528,6 +528,36 @@ async def reading_from_elsewhere(page: Page) -> None:
     print("Charging power from another place passed")
 
 
+async def plug_words(page: Page) -> None:
+    """A plug that says not connected is unplugged, however the words are joined."""
+    # The card names a disagreement from 300 W up, as HECS counts that as charging.
+    for word, idle, busy in (
+        ("connected", "0 W", "7.2 kW"),
+        ("Charging", "0 W", "7.2 kW"),
+        ("not_connected", "Unplugged", "Check plug"),
+        ("no car", "Unplugged", "Check plug"),
+        ("not connected", "Unplugged", "Check plug"),
+        ("Vehicle Not Connected", "Unplugged", "Check plug"),
+        ("not plugged in", "Unplugged", "Check plug"),
+        ("no vehicle", "Unplugged", "Check plug"),
+        ("EV-disconnected", "Unplugged", "Check plug"),
+        ("ev_disconnected", "Unplugged", "Check plug"),
+    ):
+        for power, seen in ((0, idle), (7200, busy)):
+            sample = fixture("car")
+            states = sample["hass"]["states"]
+            car = sample["config"]["devices"][0]
+            states[car["plugged"]]["state"] = word
+            states[car["power"]]["state"] = str(power)
+            card = await mount(page, sample)
+            lines = (await node(card, "car").inner_text()).split("\n")
+            require(
+                lines == ["Electric car", "53%", seen],
+                f"Plug says {word!r} at {power} W: {lines}",
+            )
+    print("Plug words passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -717,6 +747,7 @@ async def main() -> None:
             await turned_off(page)
             await wrong_clock(page)
             await reading_from_elsewhere(page)
+            await plug_words(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})

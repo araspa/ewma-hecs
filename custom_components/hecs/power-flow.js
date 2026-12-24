@@ -94,11 +94,13 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     solar: "Solar",
     battery: "Battery",
   };
+  // The same words as NOT_PLUGGED in readings.py, and off.
   const disconnected = new Set([
     "off",
     "away",
     "available",
     "disconnected",
+    "ev_disconnected",
     "ev_not_connected",
     "no_vehicle",
     "not_connected",
@@ -111,7 +113,6 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     "a2",
     "nocar",
     "no_car",
-    "no car",
   ]);
   const valid = (v) =>
     v != null &&
@@ -553,7 +554,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         else if (d.plugged && !valid(plug)) reason = "Plug unknown";
         else if (
           disconnected.has(
-            String(plug).trim().toLowerCase().replaceAll("-", "_"),
+            String(plug).trim().toLowerCase().replace(/[- ]/g, "_"),
           )
         )
           // At the integration's 300 W charging threshold the plug and meter

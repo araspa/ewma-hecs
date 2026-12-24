@@ -3,6 +3,11 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
+from custom_components.hecs import dashboard, readings
+
 from .common import House, part
 from .test_cars import CAR, LEVEL, PLUG, POWER, TRACKER
 
@@ -37,3 +42,12 @@ async def test_cardsflow_01_a_reading_from_before_arrival_is_not_home_power(
     await house.tick()
     assert float(house.state("sensor", "a_home_charge_power")) == 7.0
     assert house.sent() == []
+
+
+def test_cardsflow_03_the_card_knows_every_word_for_unplugged() -> None:
+    """A word that means unplugged to HECS means the same on the card."""
+    card = Path(dashboard.__file__).with_name("power-flow.js").read_text("utf-8")
+    found = re.search(r"const disconnected = new Set\(\[(.*?)\]\)", card, re.S)
+    assert found
+    words = set(re.findall(r'"([^"]+)"', found[1]))
+    assert readings.NOT_PLUGGED | {"off"} == words
