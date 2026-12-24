@@ -78,3 +78,13 @@ def test_security_04_the_security_page_says_what_the_ai_gets_and_changes() -> No
     for words in ("hour by hour", "calendar", "bill", "only if you turn that on"):
         assert words in text, words
     assert "(docs/privacy.md)" in text
+
+
+# ---- security-05
+def test_security_05_the_voice_list_says_whether_each_car_is_home() -> None:
+    """The privacy page says a voice answer tells where each car is."""
+    code = (HECS / "assist.py").read_text(encoding="utf-8")
+    assert '"at_home": car.state.home' in code
+    voice = _between("docs/privacy.md", "**Questions by voice", "**Messages,")
+    assert "at home" in voice
+    assert "plugged in" in voice

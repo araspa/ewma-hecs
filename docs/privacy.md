@@ -51,8 +51,10 @@ guess can move tomorrow's forecast only if you turned that on, and it never cont
 goes to the assistant that you set up in Home Assistant. It has the battery level, prices, the
 plan, the names you gave the house, your cars and your loads, and the messages from the Health
 sensor. When you ask how yesterday went, it also has what the day cost and could have cost, and the
-note and tip that the review AI wrote, if there are any. If that assistant is a cloud service, it
-sees the answer.
+note and tip that the review AI wrote, if there are any. For each car it has whether it is at home
+and plugged in, how full it is, the level to charge to, when it must be ready and what HECS is
+doing with it. If that assistant is a cloud service, it sees the answer, and can tell from it when
+a car is away.
 
 **Messages, only if you set them up.** They go through the notify service that you chose. Phone
 messages pass through the servers that Home Assistant's app uses, and a message can say things
