@@ -178,3 +178,30 @@ async def test_setup_06_control_targets_on_the_limits_are_saved(
         too_cold=20,
     )
     assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+
+
+# ------------------------------------------------------------------- setup-09
+
+
+@pytest.mark.parametrize("asleep", ["unavailable", "unknown"])
+async def test_setup_09_a_sleeping_appliance_can_be_renamed(
+    hass: HomeAssistant, place: str, asleep: str
+) -> None:
+    """A plug that is offline for now does not block a change of name."""
+    entry = _made(hass)
+    washer = _add(hass, entry, "appliance", name="Washer", power="sensor.washer")
+    hass.states.async_set("sensor.washer", asleep)
+    walk = await _change(hass, entry, "appliance", washer)
+    await walk.answer("reconfigure", name="Laundry")
+    assert walk.result.get("errors") is None
+    assert entry.subentries[washer].title == "Laundry"
+
+
+async def test_setup_09_control_text_is_still_refused(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A sensor that shows words is not a power sensor."""
+    hass.states.async_set("sensor.washer", "rinsing")
+    walk = await part(hass, _made(hass), "appliance")
+    await walk.answer("user", name="Washer", power="sensor.washer")
+    assert walk.errors == {"power": "no_reading"}

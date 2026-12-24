@@ -2814,7 +2814,14 @@ class ApplianceFlow(_Part):
         """A name and a power sensor."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            if readings.power(self.hass, [user_input[CONF_POWER]]) is None:
+            entity_id = user_input[CONF_POWER]
+            state = self.hass.states.get(entity_id)
+            # As on the meter pages, a sensor that is offline or asleep is fine.
+            asleep = state is not None and state.state in (
+                STATE_UNKNOWN,
+                STATE_UNAVAILABLE,
+            )
+            if not asleep and readings.power(self.hass, [entity_id]) is None:
                 errors[CONF_POWER] = "no_reading"
             else:
                 return self._save(dict(user_input), user_input[CONF_NAME])
