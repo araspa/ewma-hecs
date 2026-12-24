@@ -580,6 +580,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.push.load(saved.get("push"))  # v2 N
         # v2 Y2: after `since`, which decides whether an old house is told the replay
         self.insight.load(saved)
+        asked = saved.get("charge_asked")
+        if isinstance(asked, int | float):
+            # HECS does not start to buy again by itself, so say that it stopped.
+            again = " Ask again if you still want it." if self.control else ""
+            persistent_notification.async_create(
+                self.hass,
+                f"You asked HECS to charge the battery to {asked:.0f}%. That ended "
+                f"when HECS restarted.{again}",
+                "The battery charge has ended",
+                "hecs_charge_ended",
+            )
         # Before the first update and the history, which both need the right prices.
         await self._refresh_holidays(dt_util.now().date())
         return bool(self.ledger.rows)
@@ -634,6 +645,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "push": self.push.dump(),  # v2 N
             STORE_INSIGHT: self.insight.dump(),  # v2 Y2
             "foresight": self.foresight.dump(),  # v2 X2
+            "charge_asked": self.override.target_soc if self.override else None,
         }
 
     def _settings(self) -> dict[str, Any]:
@@ -3544,6 +3556,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             min(kw or 1e9, self.battery_spec().max_charge),
             target_soc,
         )
+        self.save_soon()
+        persistent_notification.async_dismiss(self.hass, "hecs_charge_ended")
         await self.async_request_refresh()
 
     async def async_charge_car(self, key: str, target_soc: float | None) -> None:

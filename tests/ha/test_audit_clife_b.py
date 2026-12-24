@@ -11,13 +11,14 @@ from homeassistant.core import ServiceCall, SupportsResponse
 
 from custom_components.hecs.const import DOMAIN
 
-from .common import House, at
-from .insight_helpers import reload, restart_with, saved_day
-from .test_audit_coord_life import stop
+from .common import CHARGING, FLAT, FRONIUS, GRID, NORMAL, House, at
+from .insight_helpers import notes, reload, restart_with, saved_day
+from .test_audit_coord_life import SELECT, charging, crash, start_again, stop
 from .test_loads import add_pump, pump
 
 WORKDAY = "binary_sensor.test_workday"
 MONDAY = date(2026, 6, 8)
+ENDED = "hecs_charge_ended"
 
 # 0.60 on weekdays from 07:00 to 22:00, and 0.20 at any other time.
 WEEKDAYS: dict[str, Any] = {
@@ -196,3 +197,93 @@ async def test_life_11_a_damaged_morning_forecast_does_not_spoil_the_day(
     house.hub.day_listeners.append(lambda: closed.append("closed"))
     await house.minutes(3)
     assert closed == ["closed"]
+
+
+# --------------------------------------------------------------- control-13
+
+
+@pytest.mark.parametrize("sudden", [False, True], ids=["reload", "power_cut"])
+async def test_control_13_a_request_that_a_restart_ended_is_told(
+    house: House, hass_storage: dict[str, Any], sudden: bool
+) -> None:
+    """Charge battery now ends with a restart, and the owner is told so."""
+    await charging(house)  # to 95%, for ten hours
+    assert ENDED not in notes(house.hass)
+    if sudden:
+        await crash(house, hass_storage)
+    else:
+        await stop(house)
+    house.calls.clear()
+    await start_again(house)
+    await house.minutes(10)
+    # It never starts to buy power again by itself.
+    assert house.mode == NORMAL
+    assert CHARGING not in [data["option"] for _, data in house.sent(SELECT)]
+    assert notes(house.hass).get(ENDED) == (
+        "You asked HECS to charge the battery to 95%. That ended when HECS "
+        "restarted. Ask again if you still want it."
+    )
+    # Asked again: it charges, and the note goes.
+    await house.call("hecs.charge_battery", target=95, power=3, hours=10)
+    await house.minutes(5)
+    assert house.mode == CHARGING
+    assert ENDED not in notes(house.hass)
+
+
+async def test_control_13_a_request_just_made_is_told_after_a_power_cut(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """The request is on disk within seconds, also while a missing meter holds it up."""
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": FLAT})
+    await house.control()
+    await house.minutes(2)
+    real = house.report
+
+    def lost(seconds: float = 0) -> None:
+        real(seconds)
+        house.hass.states.async_set(GRID, "unavailable")
+
+    house.report = lost  # type: ignore[method-assign]
+    await house.tick()
+    house.calls.clear()
+    await house.call("hecs.charge_battery", target=90)
+    await house.tick(seconds=10)
+    assert house.sent() == []
+    await crash(house, hass_storage)
+    house.report = real  # type: ignore[method-assign]
+    await start_again(house)
+    assert "to 90%" in notes(house.hass).get(ENDED, "")
+
+
+@pytest.mark.parametrize("how", ["back_to_auto", "reached", "control_off"])
+async def test_control_13_nothing_is_told_about_a_request_that_was_over(
+    house: House, how: str
+) -> None:
+    """A request that ended before the restart needs no note after it."""
+    await charging(house)
+    if how == "reached":
+        house.soc = 96.0
+    elif how == "control_off":
+        await house.control(on=False)
+    else:
+        await house.call("hecs.back_to_auto")
+    await house.minutes(3)
+    assert house.hub.override is None
+    await stop(house)
+    await start_again(house)
+    assert ENDED not in notes(house.hass)
+
+
+async def test_control_13_watch_only_does_not_say_to_ask_again(house: House) -> None:
+    """In Watch only HECS cannot charge, so the note does not invite to ask again."""
+    await charging(house)
+    assert house.entry
+    house.hass.config_entries.async_update_entry(
+        house.entry, options={**house.entry.options, "watch_only": True}
+    )
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert house.hub.watch_only
+    assert notes(house.hass).get(ENDED) == (
+        "You asked HECS to charge the battery to 95%. That ended when HECS restarted."
+    )
