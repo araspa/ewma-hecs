@@ -6,6 +6,7 @@ python dev/demo.py --ready         the same, with HECS already set up
 python dev/demo.py --ready --fresh forget everything and start again
 
 Log in at http://localhost:8199 with demo / demo. Press Ctrl+C to stop.
+Only this computer can open it, unless you add --network.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import os
 import shutil
 import signal
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -310,9 +311,41 @@ class Api:
         raise RuntimeError("HECS did not add its battery goal")
 
 
-async def start(config: Path, port: int) -> asyncio.subprocess.Process:
+def listen_on(config: Path, port: int, *, network: bool) -> None:
+    """Say where Home Assistant listens: this computer only, unless `network`.
+
+    Written where Home Assistant keeps these settings, before every start. An
+    `http:` section in configuration.yaml would be on trial there, and undone
+    after five minutes.
+    """
+    from homeassistant.components.http import config as http  # noqa: PLC0415
+
+    wanted: dict[str, Any] = {"server_port": port}
+    if not network:
+        wanted["server_host"] = "127.0.0.1"
+    stable = {
+        **http.HTTP_STORAGE_SCHEMA(wanted),
+        "created_at": datetime.now(UTC).isoformat(),
+        "error": None,
+        "error_message": None,
+    }
+    stored = {
+        "version": http.STORAGE_VERSION,
+        "minor_version": http.STORAGE_MINOR_VERSION,
+        "key": http.STORAGE_KEY,
+        "data": {"stable": stable, "pending": None, "yaml_migration_done": True},
+    }
+    path = config / ".storage" / http.STORAGE_KEY
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(stored, indent=2))
+
+
+async def start(
+    config: Path, port: int, *, network: bool = False
+) -> asyncio.subprocess.Process:
     """Run Home Assistant."""
     folder = await asyncio.to_thread(config.resolve)
+    await asyncio.to_thread(listen_on, folder, port, network=network)
     return await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -342,13 +375,18 @@ async def main() -> None:
     parser.add_argument("--days", type=int, default=60)
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--ready", action="store_true", help="set HECS up as well")
+    parser.add_argument(
+        "--network",
+        action="store_true",
+        help="let other computers on your network in; the login is demo / demo",
+    )
     args = parser.parse_args()
     if args.fresh:
         fresh_folder(args.config)
     else:
         claim_folder(args.config)
     prepare(args.config, args.city or kept_city(args.config) or sunniest())
-    process = await start(args.config, args.port)
+    process = await start(args.config, args.port, network=args.network)
     try:
         async with aiohttp.ClientSession() as session:
             api = Api(session, args.port)
@@ -365,13 +403,13 @@ async def main() -> None:
                 await asyncio.sleep(15)  # settings are saved with a delay
                 await stop(process)
                 add_hecs(args.config, ROOT / "dev" / "hecs_settings.json")
-                process = await start(args.config, args.port)
+                process = await start(args.config, args.port, network=args.network)
                 await api.wait()
                 await api.login()
                 await api.set_goal(80)
         print(f"\n  Open http://localhost:{args.port} and log in as demo / demo\n")
         while await process.wait() == RESTART:
-            process = await start(args.config, args.port)
+            process = await start(args.config, args.port, network=args.network)
     finally:
         await stop(process)
 

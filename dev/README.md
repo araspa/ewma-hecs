@@ -20,12 +20,18 @@ python dev/demo.py --ready --fresh
 Open <http://localhost:8199> and log in with `demo` / `demo`. The first start takes a few
 minutes, because Home Assistant installs what it needs. Press Ctrl+C to stop.
 
+Only the computer that runs it can open it. To open it from a phone or another computer,
+add `--network` and use this computer's address in place of `localhost`. Anyone on your
+network can then log in as the owner, with `demo` / `demo`. In WSL, Windows may still
+keep other devices out.
+
 | Option | What it does |
 | --- | --- |
 | `--ready` | Sets HECS up as well. Without it, you add HECS in the browser, as a new user would. |
 | `--fresh` | Forgets everything and starts again. |
 | `--city` | `canberra`, `new_delhi`, `pretoria`, `brasilia`, `lima` or `honolulu`. Without it, a new house goes where it is closest to eleven in the morning, so there is always sun to work with. A house you start again without `--fresh` stays where it was. |
 | `--port` | Another port than 8199. |
+| `--network` | Lets other computers on your network in. |
 | `--days` | How much history to make up. The default is 60 days. |
 | `--config` | Another folder than `dev/.demo`. |
 
