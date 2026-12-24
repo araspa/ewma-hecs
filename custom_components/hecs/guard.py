@@ -449,7 +449,7 @@ class Guard:
         return m
 
     def _slow(self, now: float) -> None:
-        """Levels and temperatures only get an alert: their value is still used."""
+        """Levels and temperatures get an alert. An old battery level also ends sales."""
         hub = self.hub
         sources = {
             "soc": _ids(hub.options.get(CONF_BATTERY_SOC)) if hub.has_battery else [],
@@ -745,7 +745,7 @@ class Guard:
             and (
                 self.jump.doubted
                 or order.kw > hub.battery_room(order.mode, m)
-                or (order.mode == EXPORT and not hub.allow_export)
+                or (order.mode == EXPORT and not self._may_sell())
             )
         ):
             test.cancel(now)
@@ -800,12 +800,16 @@ class Guard:
 
     # -------------------------------------------------------------- buttons
 
+    def _may_sell(self) -> bool:
+        """Whether the battery test may sell: allowed, and the level is not old."""
+        return self.hub.allow_export and "soc" not in self.stale_slow
+
     def _modes(self) -> list[str]:
         hub = self.hub
         return [
             mode
             for mode in (HOLD, CHARGE, EXPORT)
-            if hub.inverter.can(mode) and (mode != EXPORT or hub.allow_export)
+            if hub.inverter.can(mode) and (mode != EXPORT or self._may_sell())
         ]
 
     def _start_test(self, now: float) -> None:
