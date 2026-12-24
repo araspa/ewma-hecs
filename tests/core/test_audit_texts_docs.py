@@ -117,3 +117,13 @@ def test_hardware_15_openevse_offers_what_the_guide_names() -> None:
     assert "actions" not in row
     assert entities["select"]["override_state"]["name"] in row
     assert entities["switch"]["manual_override"]["name"] in row
+
+
+# ---- setup-08
+def test_setup_08_the_setup_advice_clears_the_message() -> None:
+    """The advice for a price or period error fits the check the form makes."""
+    text = _flat("docs/troubleshooting.md")
+    assert "not in cents or pence" not in text
+    assert "32 in cents or pence, or 0.32 in dollars, pounds or euros" in text
+    assert "Two periods start at the same time" not in text
+    assert "A period starts and ends at the same time" in text

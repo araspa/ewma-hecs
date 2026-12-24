@@ -190,8 +190,8 @@ The order went out and the battery did not do it.
 | --- | --- |
 | No inverter answered, or the login is wrong | See [If it is not found](connect.md#if-it-is-not-found) |
 | A sensor *has no reading* | HECS cannot find it. Is its integration loaded? |
-| The price is too big or too small | Type it in dollars, pounds or euros, not in cents or pence: 0.32, not 32 |
-| Two periods start at the same time | Give each period its own start |
+| The price is too big or too small | Check the unit you chose: 32 in cents or pence, or 0.32 in dollars, pounds or euros |
+| A period starts and ends at the same time | Choose another end, or 00:00 for both if the price applies all day |
 | The actions are wrong | Each action needs an `action:` line. Copy one from **Developer tools > Actions**, in YAML mode. |
 | *Type a postcode of four digits* | **Find my plan** needs the postcode where the power is used |
 | *No plans found for this retailer and postcode* | Try another retailer, or type your prices yourself |
