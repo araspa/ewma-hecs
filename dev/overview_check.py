@@ -52,7 +52,7 @@ async def script(page: Page) -> None:
             card.textContent = config.name || config.content || config.type;
             return card;
         }});
-        window.mount = (config, states, minutes) => {
+        window.mount = (config, states, minutes, locale) => {
             const stamp = new Date(Date.now() - minutes * 60000).toISOString();
             const all = {};
             for (const [id, [state, attributes]] of Object.entries(states))
@@ -63,11 +63,16 @@ async def script(page: Page) -> None:
             document.body.replaceChildren(card);
             card.hass = {
                 states:all, connected:true, user:{id:"example"},
-                locale:{language:"en"}, themes:{darkMode:false},
+                locale, themes:{darkMode:false},
                 config:{time_zone:"Australia/Perth", currency:"AUD"},
                 formatEntityState: s => [s.state, s.attributes.unit_of_measurement]
                     .filter(Boolean).join(" "),
             };
+        };
+        // The same home and readings, after a change in the user's profile.
+        window.restyle = locale => {
+            const card = document.querySelector("hecs-overview");
+            card.hass = {...card.ha, locale};
         };
     }""")
     await page.add_script_tag(
@@ -78,10 +83,15 @@ async def script(page: Page) -> None:
 
 
 async def mount(
-    page: Page, config: dict[str, Any], states: States, minutes: int = 0
+    page: Page,
+    config: dict[str, Any],
+    states: States,
+    minutes: int = 0,
+    **profile: str,
 ) -> None:
     """Show one home whose readings are some minutes old."""
-    await page.evaluate("args => mount(...args)", [config, states, minutes])
+    locale = {"language": "en", **profile}
+    await page.evaluate("args => mount(...args)", [config, states, minutes, locale])
     # The nested cards settle before anything is read.
     await page.evaluate("() => new Promise(done => setTimeout(done))")
 
@@ -563,9 +573,9 @@ def money(
     return config, states
 
 
-async def costs(page: Page, home: tuple[Any, States]) -> None:
+async def costs(page: Page, home: tuple[Any, States], **profile: str) -> None:
     """Open the Costs tab of one home."""
-    await mount(page, *home)
+    await mount(page, *home, **profile)
     tabs = page.locator("hecs-overview nav button")
     await tabs.get_by_text("Costs", exact=True).click()
 
@@ -620,6 +630,89 @@ async def cardsplan_09(page: Page) -> None:
     check("cardsplan-09 no intervals", rows, want)
 
 
+async def cardsplan_08(page: Page) -> None:
+    """Times and numbers follow the clock and number style of the user's profile.
+
+    10:07 in UTC is 18:07 in Perth, and 16:07 is seven minutes past midnight.
+    """
+
+    def home(utc: str) -> tuple[Any, States]:
+        config, states = flowing(flow_solar_house="1234.5")
+        config["entities"]["next_price_change"] = "sensor.example_next"
+        states["sensor.example_next"] = (
+            f"2031-06-04T{utc}:00+00:00",
+            {"device_class": "timestamp"},
+        )
+        return config, states
+
+    async def clock() -> str:
+        """The time alone. The words for the day belong to the language."""
+        text = " ".join(await shown(page, ".total.time b"))
+        return " ".join(text.replace(",", " ").split()[3:]).removeprefix("at ")
+
+    for name, utc, profile, want in (
+        ("en", "10:07", {}, "06:07 PM"),
+        ("en by language", "10:07", {"time_format": "language"}, "06:07 PM"),
+        ("en, 24 hours", "10:07", {"time_format": "24"}, "18:07"),
+        ("en, 24 hours, midnight", "16:07", {"time_format": "24"}, "00:07"),
+        ("en-GB", "10:07", {"language": "en-GB"}, "18:07"),
+        (
+            "en-GB, 12 hours",
+            "10:07",
+            {"language": "en-GB", "time_format": "12"},
+            "06:07 pm",
+        ),
+        (
+            "en-GB, 12 hours, midnight",
+            "16:07",
+            {"language": "en-GB", "time_format": "12"},
+            "12:07 am",
+        ),
+        # The browser of this check is American.
+        (
+            "en-GB, as the browser",
+            "10:07",
+            {"language": "en-GB", "time_format": "system"},
+            "06:07 pm",
+        ),
+    ):
+        await mount(page, *home(utc), **profile)
+        check(f"cardsplan-08 clock, {name}", await clock(), want)
+
+    for style, want in (
+        ("", "1,234.5"),
+        ("language", "1,234.5"),
+        ("comma_decimal", "1,234.5"),
+        ("decimal_comma", "1.234,5"),
+        ("space_comma", "1 234,5"),
+        ("quote_decimal", "1'234.5"),
+        ("none", "1234.5"),
+    ):
+        profile = {"number_format": style} if style else {}
+        await costs(page, money(), **profile)
+        # Browsers write the Swiss separator as a straight or a curly apostrophe.
+        bars = [b.replace("\u2019", "'") for b in await shown(page, ".barlabel")]
+        name = style or "not set"
+        check(f"cardsplan-08 number, {name}", bars[:1], [f"Metered {want} AUD"])
+    for style, want in (("language", "1.234,5"), ("system", "1,234.5")):
+        await costs(page, money(), language="de", number_format=style)
+        bars = await shown(page, ".barlabel")
+        check(f"cardsplan-08 number, de, {style}", bars[:1], [f"Metered {want} AUD"])
+
+    # A change of one setting shows at once, also while every reading stays the same.
+    await mount(page, *home("10:07"))
+    before = {"language": "en", "time_format": "language", "number_format": "language"}
+    await page.evaluate("restyle", before)
+    await page.evaluate("restyle", {**before, "time_format": "24"})
+    check("cardsplan-08 clock changed", await clock(), "18:07")
+    # 1234.5 kW to the home, 0.71 to the battery and 1.02 to the grid: 1236.23.
+    check("cardsplan-08 power", await shown(page, ".origin"), ["Solar 1,236.23 kW"])
+    after = {**before, "time_format": "24", "number_format": "decimal_comma"}
+    await page.evaluate("restyle", after)
+    want = ["Solar 1.236,23 kW"]
+    check("cardsplan-08 number changed", await shown(page, ".origin"), want)
+
+
 CHECKS = (
     cardsplan_02,
     cardshome_03,
@@ -629,6 +722,7 @@ CHECKS = (
     cardshome_05,
     cardsplan_10,
     cardsplan_09,
+    cardsplan_08,
 )
 
 

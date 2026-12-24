@@ -215,7 +215,9 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         !this.mounted ||
         old?.user?.id !== hass.user?.id ||
         old?.config?.time_zone !== hass.config?.time_zone ||
-        old?.locale?.language !== hass.locale?.language
+        ["language", "time_format", "number_format"].some(
+          (k) => old?.locale?.[k] !== hass.locale?.[k],
+        )
       ) {
         this.mount();
       } else {
@@ -263,14 +265,35 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     }
     fmt(v, precision = 2) {
       if (number(v) === null) return "Unavailable";
-      return new Intl.NumberFormat(this.ha.locale?.language, {
-        maximumFractionDigits: precision,
-      }).format(v);
+      // The number style of the profile, with the same examples Home Assistant uses.
+      const { language, number_format: style } = this.ha.locale || {};
+      const like = {
+        comma_decimal: "en-US",
+        decimal_comma: "de",
+        space_comma: "fr",
+        quote_decimal: "de-CH",
+        none: "en-US",
+      };
+      return new Intl.NumberFormat(
+        style === "system" ? undefined : like[style] || language,
+        {
+          maximumFractionDigits: precision,
+          useGrouping: style === "none" ? false : undefined,
+        },
+      ).format(v);
     }
     time(stamp, day = false) {
       if (!stamp || !Number.isFinite(Date.parse(stamp))) return "Unavailable";
-      return new Intl.DateTimeFormat(this.ha.locale?.language, {
+      // Without a clock style in the profile the language decides.
+      const { language, time_format: style } = this.ha.locale || {};
+      return new Intl.DateTimeFormat(language, {
         timeZone: this.ha.config.time_zone,
+        hourCycle:
+          style === "system"
+            ? new Intl.DateTimeFormat(undefined, {
+                hour: "numeric",
+              }).resolvedOptions().hourCycle
+            : { 12: "h12", 24: "h23" }[style],
         hour: "2-digit",
         minute: "2-digit",
         ...(day ? { weekday: "short", day: "numeric", month: "short" } : {}),
