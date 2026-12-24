@@ -836,11 +836,10 @@ class Care:
             # write failed, or a timer with only a new start is never put back.
             if what not in self.failed:
                 self.failed.add(what)
-                text = "Could not change %s: %s"
                 if isinstance(err, (*REFUSED, *NO_ANSWER)):
-                    _LOGGER.warning(text, what, err)
+                    _LOGGER.warning("Could not change %s: %s", what, err)
                 else:
-                    _LOGGER.error(text, what, err, exc_info=err)
+                    _LOGGER.exception("Could not change %s", what)
             return False
         self.failed.discard(what)
         return True
