@@ -1256,7 +1256,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             data.load_kw = data.base_kw = data.spare_kw = data.spare_share = None
             self.ledger.last = None
             return
-        car_kw = sum(c.state.home_kw for c in self.cars.values())
+        # The plan books a car it can start or time. Any other car is house use to it.
+        booked = [c for c in self.cars.values() if c.controllable or c.has_timer]
+        car_kw = sum(c.state.home_kw for c in booked)
+        watched_kw = sum(c.state.home_kw for c in self.cars.values()) - car_kw
         flex_kw = sum(
             x.kw
             for x in self.loads.values()
@@ -1292,7 +1295,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if closed:
             oldest = now - UNCLEAR_KEEP_S
             self.unclear_s = {t: s for t, s in self.unclear_s.items() if t > oldest}
-        self.insight.hours_closed([r for r in closed if self.use_known(r)])  # v2 Y2
+        if watched_kw < CHARGING_KW:  # a car that charges all night is not always on
+            self.insight.hours_closed([r for r in closed if self.use_known(r)])  # v2 Y2
         for row in closed:
             self._shadow_hour(row)
         data.load_kw = m.load
