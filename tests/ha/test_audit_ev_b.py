@@ -3,13 +3,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import aiohttp
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.hecs.devices import Car
 
-from .common import TOU, House
-from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, Charger, begin, choose
+from .common import TOU, House, at, part
+from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, SWITCH, Charger, begin, choose
 
 PLACE = CAR["tracker"]
 
@@ -128,3 +132,104 @@ async def test_ev_11_the_chargers_status_text_works_as_plug_sensor(
     state = car.read(1000.0)
     assert state.plugged is cable
     assert car.can_start is (cable is True)
+
+
+# ------------------------------------------------------------------------- ev-12
+
+
+async def two_cars(house: House, box: Wallbox, error: Exception, act: bool) -> None:
+    """Charge now for two cars. The first one's charger answers with this error."""
+    put = house.hass.states.async_set
+
+    def report(seconds: float = 0.0) -> None:
+        box._report(seconds)
+        put("device_tracker.other", "home")
+        put("binary_sensor.other_plug", "on")
+
+    house.report = report
+
+    async def turn_on(call: ServiceCall) -> None:
+        entity = call.data["entity_id"]
+        entity = entity if isinstance(entity, str) else entity[0]
+        if entity != SWITCH or act:
+            put(entity, "on")
+        if entity == SWITCH:
+            raise error
+
+    house.freezer.move_to(at("2026-06-10T20:00"))
+    put("input_boolean.other", "off")
+    other = {
+        "name": "Other",
+        "tracker": "device_tracker.other",
+        "plugged": "binary_sensor.other_plug",
+        "switch": "input_boolean.other",
+        "max_amps": 16,
+    }
+    house.hass.services.async_register("input_boolean", "turn_on", turn_on)
+    await house.start(
+        {"plan": TOU},
+        [part("car", "car", "Test car", CAR), part("car", "other", "Other", other)],
+    )
+    await house.control()
+    for car in ("car", "other"):
+        house.hub.cars[car].charge_now()
+    house.calls.clear()
+
+
+ERRORS = [HomeAssistantError("No"), TimeoutError(), aiohttp.ClientError("lost")]
+
+
+@pytest.mark.parametrize("error", ERRORS, ids=lambda e: type(e).__name__)
+async def test_ev_12_one_silent_charger_does_not_stop_the_rest(
+    house: House, box: Wallbox, error: Exception
+) -> None:
+    """The failure is shown for that car, and the other car starts at once."""
+    await two_cars(house, box, error, act=False)
+    await house.tick()
+    assert house.hub.last_update_success
+    assert house.hass.states.is_state("input_boolean.other", "on")
+    problem = house.hub.cars["car"].problem or ""
+    assert problem.startswith("Could not reach the charger: ")
+    assert not problem.endswith(": ")
+    assert house.hub.cars["other"].problem is None
+
+
+@pytest.mark.parametrize("error", ERRORS[1:], ids=lambda e: type(e).__name__)
+async def test_ev_12_a_start_without_an_answer_is_still_ours(
+    house: House, box: Wallbox, error: Exception
+) -> None:
+    """A start that was carried out without an answer still ends at the target.
+
+    From 78 % to 80 % is 1.33 kWh with a tenth lost, 11 minutes at 7.36 kW.
+    """
+    box.soc = 78
+    await two_cars(house, box, error, act=True)
+    await house.tick()
+    assert house.hub.last_update_success
+    assert box.on
+    await house.minutes(40)
+    assert box.soc == pytest.approx(80, abs=0.3)
+    assert not box.on
+
+
+async def test_ev_12_a_silent_load_does_not_stop_the_update(house: House) -> None:
+    """A load whose switch does not answer shows it, and HECS goes on."""
+
+    async def turn_on(call: ServiceCall) -> None:
+        raise TimeoutError
+
+    house.freezer.move_to(at("2026-06-10T11:00"))
+    house.hass.states.async_set("input_boolean.test_pump", "off")
+    house.hass.services.async_register("input_boolean", "turn_on", turn_on)
+    data: dict[str, Any] = {
+        "name": "Pump",
+        "kind": "other",
+        "entity": "input_boolean.test_pump",
+        "kw": 1.0,
+    }
+    await house.start({"plan": TOU}, [part("load", "pump", "Pump", data)])
+    await house.control()
+    pump = house.hub.loads["pump"]
+    pump.command = type(pump.command)(True, "Testing")
+    await pump.apply(None)
+    assert pump.problem == "Could not switch it: no answer"

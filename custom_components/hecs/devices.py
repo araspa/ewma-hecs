@@ -11,6 +11,7 @@ from math import floor, isclose, isfinite
 from typing import Any
 
 import probatio as vol
+from aiohttp import ClientError
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -100,6 +101,9 @@ CHARGE_KEYS = (
     "applied_amps",
     "original_amps",
 )
+# No answer is not a refusal: the device may have done what it was asked.
+NO_ANSWER = (TimeoutError, ClientError)
+CALL_ERRORS = (HomeAssistantError, vol.Invalid, ValueError, TypeError, *NO_ANSWER)
 # v2 W: the charger still shows no power after every try to start it
 NOT_STARTING = "The car did not start charging when asked"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -793,8 +797,9 @@ class Car:
         try:
             await self._set_amps(original, context)
             self.problem = None
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
-            self.problem = f"Could not reset the charger current: {err}"
+        except CALL_ERRORS as err:
+            why = str(err) or "no answer"
+            self.problem = f"Could not reset the charger current: {why}"
 
     async def _send(
         self, ts: float, command: CarCommand, context: Context | None, *, start: bool
@@ -854,7 +859,11 @@ class Car:
                 elif data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], False, context)
                 # Leave the existing limit in place until the meter confirms the stop.
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
+        except CALL_ERRORS as err:
+            self.problem = f"Could not reach the charger: {str(err) or 'no answer'}"
+            _LOGGER.warning("%s: %s", self.name, self.problem)
+            if start and current_set and isinstance(err, NO_ANSWER):
+                return  # it may still start, and then the charge is ours to stop
             if start:
                 self.control.ours = False
                 if not current_set:
@@ -873,8 +882,6 @@ class Car:
                         start=False,
                     )
             self.sent_amps = -1  # not what the car was told, so ask again
-            self.problem = f"Could not reach the charger: {err}"
-            _LOGGER.warning("%s: %s", self.name, self.problem)
 
     async def _set_amps(self, amps: float, context: Context | None) -> None:
         entity_id = self.data.get(CONF_CURRENT)
@@ -1075,8 +1082,8 @@ class Load:
             else:
                 await switch(self.hass, entity_id, on, context)
             self.problem = None
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
-            self.problem = f"Could not switch it: {err}"
+        except CALL_ERRORS as err:
+            self.problem = f"Could not switch it: {str(err) or 'no answer'}"
             _LOGGER.warning("%s: %s", self.name, self.problem)
 
     def choose_direction(self, t_in: float | None, t_out: float | None) -> None:
