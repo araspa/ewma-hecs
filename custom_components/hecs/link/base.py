@@ -120,7 +120,7 @@ class Link(ABC):
         """Say what an order changed, for the way back after a restart."""
         return {}
 
-    def restore(self, kept: Mapping[str, Any]) -> None:
+    def restore(self, kept: Mapping[str, Any]) -> None:  # noqa: B027 - may do nothing
         """Take over what an earlier connection kept."""
 
     @abstractmethod

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from dataclasses import replace
 
 import pytest
@@ -78,11 +79,9 @@ async def test_lead_29_silent_inverters_do_not_use_up_the_time_of_the_next(
     monkeypatch.setattr(links, "READ_WITHIN_S", 0.12)
     good = Pretend()
     house = _house(Hanging(), Hanging(), good)
-    try:
+    with suppress(TimeoutError, LinkError):  # the two that hang are told either way
         async with asyncio.timeout(0.20):
             await house.async_send(SELF_USE, 0, 100, 10, 20)
-    except TimeoutError, LinkError:
-        pass  # the two that hang are told either way
     # One after another the third would start after 12 + 12 = 24 s, which is too late.
     assert good.sent == [(SELF_USE, 0, 100, 10, 20)]
 
