@@ -435,13 +435,7 @@ class Foresight:
         morning = hub.morning
         if not hub.has_solar or len(good) < GOOD_DAY_ROWS:
             return
-        # The forecast is for the whole day, so a sun hour missing from the
-        # readings would look like a miss. Learn only from days with all of them.
-        if any(not r.complete and r.pv > 0 for r in rows):
-            return
-        sunny = sorted(r.ts for r in good if r.pv > 0)
-        have = {r.ts for r in good}
-        if sunny and any(ts not in have for ts in range(sunny[0], sunny[-1] + 1, 3600)):
+        if not hub.sun_measured(day, rows):
             return
         if morning.get("day") != day.isoformat() or not morning.get("fair"):
             return
