@@ -212,3 +212,62 @@ def test_sim_01_what_a_right_run_provokes_is_not_a_complaint(
         )
     )
     assert smoke.complaints(log) == [other]
+
+
+def test_sim_14_every_serious_line_is_counted(
+    smoke: ModuleType, tmp_path: Path
+) -> None:
+    """Critical lines, tracebacks and warnings that do not name HECS all count."""
+    log = tmp_path / "home-assistant.log"
+    critical = _line("CRITICAL", "homeassistant.core", "it cannot go on")
+    called = _line(
+        "WARNING",
+        "homeassistant.helpers.service",
+        "Referenced entities switch.sim_pool_pump are missing",
+    )
+    worded = _line("ERROR", "homeassistant.components.sensor", "pre-release broke")
+    quiet = _line("DEBUG", "custom_components.hecs.providers", "Forecast not read")
+    log.write_text(
+        "\n".join(
+            [
+                critical,
+                called,
+                worded,
+                quiet,
+                "Traceback (most recent call last):",
+                '  File "synthetic.py", line 1, in read',
+                "ValueError: synthetic",
+            ]
+        )
+    )
+    assert smoke.complaints(log) == [critical, called, worded, quiet]
+    log.write_text("Traceback (most recent call last):\nValueError: synthetic")
+    assert smoke.complaints(log) == ["Traceback (most recent call last):"]
+
+
+def test_sim_14_control_hecs_warnings_count_and_known_noise_does_not(
+    smoke: ModuleType, tmp_path: Path
+) -> None:
+    """A HECS warning counts; what every start says about the simulator does not."""
+    log = tmp_path / "home-assistant.log"
+    ours = _line("WARNING", "custom_components.hecs.links", "no answer")
+    log.write_text(
+        "\n".join(
+            [
+                _line(
+                    "WARNING",
+                    "homeassistant.loader",
+                    "We found a custom integration hecs which has not been tested "
+                    "by Home Assistant.",
+                ),
+                _line(
+                    "WARNING",
+                    "aiohttp_fast_zlib",
+                    "zlib_ng and isal are not available, falling back to zlib",
+                ),
+                _line("DEBUG", "custom_components.hecs.coordinator", "planned"),
+                ours,
+            ]
+        )
+    )
+    assert smoke.complaints(log) == [ours]

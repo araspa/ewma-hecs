@@ -66,7 +66,7 @@ charger and switches were really told. Among other things:
   when Home Assistant restarts, and after a power cut;
 - dead meters let go of the battery after a few minutes;
 - the car, the pool pump and the hot water follow the spare sun;
-- the log stays free of errors.
+- the log of every start stays free of errors, tracebacks and warnings nobody expects.
 
 The exit code is 0 when everything passed.
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import shutil
 import sys
 import time
@@ -55,18 +56,31 @@ NEAR_LIMIT = (
 )
 # The demo car's least charge: 6 A at 230 V on one phase (hecs_settings.json).
 CAR_MIN_KW = 6 * 230 / 1000
-# What the checks themselves provoke in a right run: the part that says it, and what
-# it says.
-PROVOKED = (
+# A line of home-assistant.log that begins an entry: its level, its part, its words.
+LOG_ENTRY = re.compile(
+    r"\d{4}-\d\d-\d\d [\d:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) "
+    r"\(.*?\) \[([^\]]*)\] (.*)"
+)
+SERIOUS = ("WARNING", "ERROR", "CRITICAL")
+# What a right run says too, by its level and the part that says it. The same words
+# from any other part, or at another level, are still a complaint.
+EXPECTED = (
+    # Every start: integrations that are not Home Assistant's own, and a package it
+    # would like that is not installed.
+    ("WARNING", "homeassistant.loader", "which has not been tested"),
+    ("WARNING", "aiohttp_fast_zlib", "zlib_ng and isal are not available"),
     # check_self_test_refused_in_watch_only presses the button on purpose.
     (
+        "ERROR",
         "homeassistant.components.websocket_api.http.connection",
         "button.press: HECS is set to watch only, so it does not test",
     ),
     # check_battery_crash kills Home Assistant on purpose.
-    ("homeassistant.components.recorder.util", "was shutdown cleanly"),
-    ("homeassistant.components.recorder.util", "Ended unfinished session"),
+    ("WARNING", "homeassistant.components.recorder.util", "was shutdown cleanly"),
+    ("WARNING", "homeassistant.components.recorder.util", "Ended unfinished session"),
 )
+# Warnings about other people's packages, whichever part of theirs says them.
+EXPECTED_WORDS = ("mutagen", "pre-release")
 
 type Check = Callable[["Smoke"], Awaitable[None]]
 
@@ -692,17 +706,36 @@ async def check_storm_watch(s: Smoke) -> None:
         raise AssertionError(f"{err} [{'; '.join(storm_seen)}]") from None
 
 
+def expected(level: str, part: str, said: str) -> bool:
+    """Whether a right run writes this too."""
+    theirs = not part.startswith("custom_components.")
+    if theirs and level == "WARNING" and any(w in said for w in EXPECTED_WORDS):
+        return True
+    return any(
+        (level, part) == (at, who) and words in said for at, who, words in EXPECTED
+    )
+
+
 def complaints(log: Path) -> list[str]:
-    """What HECS or Home Assistant grumbled about."""
-    skip = ("not been tested", "zlib_ng", "mutagen", "pre-release")
-    lines = log.read_text(errors="replace").splitlines()
-    return [
-        line
-        for line in lines
-        if (" ERROR " in line or ("hecs" in line and " WARNING " in line))
-        and not any(word in line for word in skip)
-        and not any(f"[{who}]" in line and said in line for who, said in PROVOKED)
-    ]
+    """What HECS or Home Assistant grumbled about.
+
+    Every warning, error and critical entry counts unless a right run writes it too,
+    and so does a traceback logged at a lower level.
+    """
+    found: list[str] = []
+    header, done = "", False  # the entry being read, and whether it is dealt with
+    for line in log.read_text(errors="replace").splitlines():
+        if entry := LOG_ENTRY.match(line):
+            level, part, said = entry.groups()
+            header, done = line, level in SERIOUS
+            if done and not expected(level, part, said):
+                found.append(line)
+        elif line.startswith("Traceback") and not done:
+            found.append(header or line)
+            done = True
+        elif not header and any(f" {level} " in line for level in SERIOUS):
+            found.append(line)  # not written the way Home Assistant writes entries
+    return found
 
 
 async def prepare_house(config: Path) -> None:
