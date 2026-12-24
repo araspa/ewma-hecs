@@ -495,6 +495,14 @@ class Care:
                     and car.tracker == item.tracker
                 ):
                     continue  # same device and tracker, so the car resumes care
+                if (
+                    data.get("tracker") is None
+                    and car.limit_entity
+                    and car.limit_entity == data.get("limit_entity")
+                ):
+                    # Raised before a tracker was needed. The same limit still owes
+                    # the owner's value, and _limit writes only to a car seen at home.
+                    continue
                 car.limit.load({})
             remember(item)
         self.orphans = [found[key] for key in sorted(found.keys() - ambiguous)]
