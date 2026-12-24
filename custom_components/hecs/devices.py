@@ -260,6 +260,9 @@ class Car:
     sent_at: float = float("-inf")
     sent_amps: int = 0
     stopping: int = 0
+    switched_at: float = float("-inf")  # when HECS last turned the switch on
+    on_since: datetime | None = None  # and when the switch then went on
+    left_tries: int = 0  # tries to turn it off again for a car that is unplugged
     applied_amps: float | None = None
     original_amps: float | None = None
     plug_changed: datetime | None = None
@@ -555,6 +558,7 @@ class Car:
             ready=ready,
             continuing=continuing,
             grid_soc=self.grid_soc,
+            left_on=self._left_on(),
         )
         self.gap = ts is not None and self.control.gap(self.state, ts)
         return self.state
@@ -727,7 +731,9 @@ class Car:
             if not self.control.ours:
                 self.original_amps = None
             self.problem = None
+            await self._switch_off(context)
             return
+        self.left_tries = 0
         command = self.command
         charging = self.state.charging
         if command.on is None:
@@ -788,6 +794,42 @@ class Car:
             and _plugged(self.hass, self.data.get(CONF_PLUGGED), self._arrival())
             is True
         )
+
+    def _left_on(self) -> bool:
+        """Whether the switch is on from our start and nobody touched it since."""
+        entity_id = self.data.get(CONF_SWITCH) or ""
+        state = self.hass.states.get(entity_id)
+        if (
+            state is None
+            or state.state != "on"
+            or not entity_id.startswith(("switch.", "input_boolean."))
+        ):
+            return False
+        waited = state.last_changed.timestamp() - self.switched_at
+        if self.on_since is None and 0 <= waited <= RESEND_S:
+            self.on_since = state.last_changed
+        return state.last_changed == self.on_since
+
+    async def _switch_off(self, context: Context | None) -> None:
+        """Turn off the switch HECS left on for a car that was unplugged at home."""
+        since = self._arrival()
+        power = self._power(since)
+        if (
+            self.command.on is not False
+            or self.left_tries >= MAX_TRIES
+            or not self.location_ok
+            or _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is not False
+            or not self._left_on()
+            # Another car may be charging here, or the meter cannot tell.
+            or (self.data.get(CONF_POWER) and (power is None or power >= CHARGING_KW))
+        ):
+            return
+        self.left_tries += 1
+        try:
+            await switch(self.hass, self.data[CONF_SWITCH], False, context)
+        except CALL_ERRORS as err:
+            self.problem = f"Could not reach the charger: {str(err) or 'no answer'}"
+            _LOGGER.warning("%s: %s", self.name, self.problem)
 
     def _plug_gap(self, ts: float) -> bool:
         """Whether the plug report is missing right now, and only for a moment."""
@@ -885,6 +927,8 @@ class Car:
                         allowed=lambda: self.can_start,
                     )
                 elif start and data.get(CONF_SWITCH):
+                    if readings.on(hass, data[CONF_SWITCH]) is not True:
+                        self.switched_at, self.on_since = ts, None
                     await switch(hass, data[CONF_SWITCH], True, context)
             else:
                 self.reset_pending = True

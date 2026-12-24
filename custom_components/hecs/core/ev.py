@@ -94,6 +94,7 @@ class CarState:
     tracked: bool = False
     ready: bool = True  # configured level and power readings are trustworthy
     continuing: bool = True  # no evidence of a plug or charger change
+    left_on: bool = False  # the switch is still on, only because HECS turned it on
 
     @property
     def location_ok(self) -> bool:
@@ -448,13 +449,17 @@ class CarController:
         self.interrupted = False
         self.last_home_ts = site.ts
         if car.plugged is not True:
-            if car.plugged is False:
+            out = car.plugged is False
+            if out:
                 self.power_fault = False
+            # Left on, our switch would start the next car at any price and hour.
+            # Watching only, HECS lets go of its own charge and does nothing more.
+            stop = out and car.left_on and (self.ours or mode != OFF)
             self._reset()
             return CarCommand(
-                None,
+                False if stop else None,
                 0,
-                "Not plugged in" if car.plugged is False else "Plug status is unknown",
+                "Not plugged in" if out else "Plug status is unknown",
             )
         charging = bool(car.charging)
         if self.power_fault:

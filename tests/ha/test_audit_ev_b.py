@@ -175,6 +175,97 @@ async def test_ev_02_a_gap_does_not_end_charge_now(
     assert box.on
 
 
+# ------------------------------------------------------------------------- ev-03
+
+
+async def test_ev_03_the_switch_goes_off_when_the_cable_comes_out(
+    house: House, box: Wallbox
+) -> None:
+    """HECS turns off the switch it turned on once the car is unplugged at home."""
+    await cheap_night(house, box, soc=30)
+    box.plugged = False
+    await house.minutes(3)
+    assert box.said() == [("off", None)]
+    box.place = "not_home"
+    await house.minutes(3)
+    await house.jump(at("2026-06-10T17:00"))  # the dear hours
+    box.place = "home"
+    await house.minutes(2)
+    box.plugged = True
+    await house.minutes(5)
+    assert box.soc < 40  # it did not charge at the dear price
+    assert box.said() == [("off", None)]
+
+
+async def test_ev_03_a_car_that_left_at_once_is_dealt_with_on_return(
+    house: House, box: Wallbox
+) -> None:
+    """Nothing is sent while the car is away; the switch goes off when it is back."""
+    await cheap_night(house, box, soc=30)
+    box.plugged, box.place = False, "not_home"
+    await house.minutes(5)
+    assert box.said() == []
+    box.place = "home"
+    await house.minutes(2)
+    assert box.said() == [("off", None)]
+
+
+@pytest.mark.parametrize(
+    "case", ["person", "again", "already_on", "control_off", "guest"]
+)
+async def test_ev_03_only_our_own_switch_is_turned_off(
+    house: House, box: Wallbox, case: str
+) -> None:
+    """A switch a person turned on, another car's charge, and Control off: no stop."""
+    if case == "already_on":
+        box.obeys = False
+        await house.call("input_boolean.turn_on", SWITCH)  # always on here
+        await begin(house, "2026-06-10T00:30", "cheap", plan=TOU)
+        await house.tick()
+        box.obeys = True
+        await house.minutes(2)
+    elif case == "person":
+        await begin(house, "2026-06-10T12:00", "cheap", plan=TOU)
+        await house.call("input_boolean.turn_on", SWITCH)
+        await house.minutes(2)
+    elif case == "again":  # within a minute of our start
+        await begin(house, "2026-06-10T00:30", "cheap", plan=TOU)
+        await house.minutes(1)
+        assert box.on
+        await house.call("input_boolean.turn_off", SWITCH)
+        await house.call("input_boolean.turn_on", SWITCH)
+    else:
+        await cheap_night(house, box, soc=30)
+    house.calls.clear()
+    if case == "control_off":
+        box.plugged, box.place = False, "not_home"
+        await house.minutes(1)
+        await house.control(False)
+        house.calls.clear()
+        box.place = "home"
+    if case == "guest":
+        box.guest_kw = 7.0
+    box.plugged = False
+    await house.minutes(5)
+    assert box.said() == []
+    assert box.on
+
+
+async def test_ev_03_a_switch_that_does_not_obey_is_asked_three_times(
+    house: House, box: Wallbox
+) -> None:
+    """A refused stop is asked for again, and then the charger is left alone."""
+
+    async def refuse(call: ServiceCall) -> None:
+        raise HomeAssistantError("No answer")
+
+    await cheap_night(house, box, soc=30)
+    house.hass.services.async_register("input_boolean", "turn_off", refuse)
+    box.plugged = False
+    await house.minutes(10)
+    assert box.said() == [("off", None)] * 3
+
+
 # ------------------------------------------------------------------------- ev-08
 
 
