@@ -187,8 +187,16 @@ def unit_scale(unit: str | None) -> float:
         "ore",
         "¢",
         "gr",
+        "grosz",
+        "groszy",
         "cts",
-    )
+        "c€",
+        "€c",
+        "€ct",
+        "eurocent",
+        "eurocents",
+        "snt",
+    ) or name.strip() in ("GBp", "GBX")  # pence. GBP is pounds
     scale = 0.01 if small else 1.0
     return scale / 1000 if per.strip().lower() == "mwh" else scale
 
