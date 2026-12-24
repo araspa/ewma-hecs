@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The export limit and the battery release: what the owner changed is left alone."""
 
+from custom_components.hecs.core.battery_control import BatteryControl
 from custom_components.hecs.core.curtail import Curtail, Write
+from custom_components.hecs.core.planner import CHARGE, SELF_USE
 
 LIMIT = 5000.0  # the owner's export limit, in watts
 OWN = 3000.0  # what the owner sets by hand
@@ -97,3 +99,64 @@ def test_planner_02_closing_puts_back_what_hecs_took():
         assert c.pending == LIMIT
         assert c.close(301, current) == write
         assert c.close(302, LIMIT) is None
+
+
+def release(meters, until, step_s=30):
+    """Charge at 3 kW from 0, let go at 600. Returns the control and the orders sent.
+
+    `meters(ts)` gives battery in, battery out, grid in, grid out and sun, in kW.
+    """
+    c = BatteryControl()
+    c.want(0, CHARGE, 3.0, 90, permitted=True)
+    c.check(60, 3.0, 0.0, 50)
+    sent = []
+    for ts in range(600, until, step_s):
+        batt_in, batt_out, grid_in, grid_out, pv = meters(ts)
+        c.look(
+            batt_in=batt_in,
+            batt_out=batt_out,
+            grid_in=grid_in,
+            grid_out=grid_out,
+            pv=pv,
+        )
+        c.check(ts, batt_in or 0.0, batt_out or 0.0, 50)
+        if c.want(ts, SELF_USE, 0, 100, permitted=False) is not None:
+            sent.append(ts - 600)
+    return c, sent
+
+
+def test_control_02_a_battery_that_keeps_charging_was_not_given_back():
+    """A release is only believed once the grid no longer fills the battery."""
+    # 3 kW into the battery, 5 kW from the grid, no sun: until 690 (90 s after).
+    still = (3.0, 0.0, 5.0, 0.0, None)
+    normal = (0.0, 2.0, 0.0, 0.0, None)
+    c, sent = release(lambda ts: still if ts < 690 else normal, 1500)
+    assert sent == [0, 60]
+    assert (c.owned, c.problem) == (False, None)
+    # Selling from the battery is no normal use either.
+    selling = (0.0, 3.0, 0.0, 2.5, None)
+    c, sent = release(lambda ts: selling, 720)
+    assert sent == [0, 60]
+    assert c.owned
+
+
+def test_control_02_what_normal_use_does_is_not_taken_for_a_charge():
+    """Sun into the battery, small powers and unknown meters end the release."""
+    for name, meters in {
+        "the sun fills it": (3.0, 0.0, 0.0, 0.5, 4.0),
+        "the sun fills it while a cloud passes": (3.0, 0.0, 0.8, 0.0, 2.5),
+        "a full house runs on it": (0.0, 3.0, 0.5, 0.0, 0.0),
+        "no grid meter": (3.0, 0.0, None, None, 0.0),
+        "no battery meter": (None, None, 5.0, 0.0, 0.0),
+    }.items():
+        c, sent = release(lambda _ts, seen=meters: seen, 900)
+        assert sent == [0], name
+        assert not c.owned, name
+
+
+def test_control_02_a_release_that_never_works_is_told_once():
+    """Five tries a minute apart, then the owner is told and it is ten minutes apart."""
+    c, sent = release(lambda _ts: (3.0, 0.0, 5.0, 0.0, 0.0), 600 + 1800)
+    assert sent == [0, 60, 120, 180, 240, 840, 1440]
+    assert c.problem == "The battery did not return to normal when asked"
+    assert c.owned

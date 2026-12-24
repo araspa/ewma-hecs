@@ -434,7 +434,15 @@ class Guard:
                 missing.append(name)
         changes["missing"] = tuple(missing)
         self._slow(now)
-        return replace(m, **changes)
+        m = replace(m, **changes)
+        hub.battery.look(
+            batt_in=m.batt_in,
+            batt_out=m.batt_out,
+            grid_in=m.grid_in,
+            grid_out=m.grid_out,
+            pv=m.pv,
+        )
+        return m
 
     def _slow(self, now: float) -> None:
         """Levels and temperatures only get an alert: their value is still used."""

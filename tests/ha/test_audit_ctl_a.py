@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.const import DOMAIN
 
-from .common import FLAT, House
+from .common import CHARGING, FLAT, FRONIUS, NORMAL, House, at
 from .test_curtail import LIMIT, limits, sunny
 from .test_storm_watch import STORM, WARNINGS, WEATHER, Forecast
 
@@ -160,3 +160,85 @@ async def test_planner_06_a_restart_without_the_source_keeps_the_watch(
     await house.minutes(100)
     assert house.state("binary_sensor", "storm_watch") == "on"
     assert house.attributes("binary_sensor", "storm_watch")["reason"] == STORM
+
+
+# ------------------------------------------------------------- battery release
+
+
+async def charging_then_off(hass: HomeAssistant, house: House, lost: int) -> list[int]:
+    """Charge from the grid, then Control off. `lost` releases have no effect.
+
+    The inverter accepts every order. The first `lost` orders back to normal change
+    nothing, so the battery keeps charging. The number left is in the list returned.
+    """
+    left = [lost]
+    house.freezer.move_to(at("2026-06-10T18:00:10"))
+    house.soc, house.load = 45.0, 2.0
+    await house.add_inverter()
+
+    async def select(call: ServiceCall) -> None:
+        if left[0] and call.data["option"] == NORMAL:
+            left[0] -= 1
+            return
+        ids = call.data["entity_id"]
+        for entity_id in [ids] if isinstance(ids, str) else ids:
+            old = hass.states.get(entity_id)
+            assert old is not None
+            hass.states.async_set(entity_id, call.data["option"], old.attributes)
+
+    hass.services.async_register("input_select", "select_option", select)
+    await house.start({**FRONIUS, "plan": FLAT})
+    await house.control()
+    await house.call("hecs.charge_battery", target=90, power=3)
+    await house.minutes(3)
+    assert house.mode == CHARGING
+    await house.control(on=False)
+    return left
+
+
+def options(house: House) -> list[str]:
+    """Every mode the inverter was asked for."""
+    return [c[1]["option"] for c in house.sent("input_select.select_option")]
+
+
+async def test_control_02_a_release_that_did_nothing_is_sent_again(
+    hass: HomeAssistant, house: House
+) -> None:
+    """HECS believes the meter: a battery still charging was not given back."""
+    await charging_then_off(hass, house, lost=1)
+    await house.minutes(5)
+    assert options(house) == [CHARGING, NORMAL, NORMAL]
+    assert house.mode == NORMAL
+    assert not house.hub.battery.owned
+
+
+async def test_control_02_a_release_that_never_works_is_told(
+    hass: HomeAssistant, house: House
+) -> None:
+    """After five tries the owner is told, and HECS keeps trying every ten minutes."""
+    left = await charging_then_off(hass, house, lost=1000)
+    await house.minutes(30)
+    told = "The battery did not return to normal when asked"
+    assert house.hub.data.problems.get("inverter") == told
+    assert house.hub.battery.owned
+    # At 0, 1, 2, 3 and 4 minutes, then at 14 and 24.
+    assert options(house) == [CHARGING, *[NORMAL] * 7]
+    # The inverter listens again: the next try works and the problem goes away.
+    left[0] = 0
+    await house.minutes(11)
+    assert house.mode == NORMAL
+    assert not house.hub.battery.owned
+    assert "inverter" not in house.hub.data.problems
+
+
+async def test_control_02_a_release_that_works_is_sent_once(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A battery that went back to normal is left alone from then on."""
+    await charging_then_off(hass, house, lost=0)
+    await house.minutes(2)
+    assert not house.hub.battery.owned
+    # The owner starts a charge of their own. HECS has nothing to do with it.
+    house.battery = 3.0
+    await house.minutes(20)
+    assert options(house) == [CHARGING, NORMAL]

@@ -22,6 +22,7 @@ RETRY_EVERY_S = 60.0
 GIVE_UP_AFTER = 5
 RENEW_EVERY_S = 600.0
 MIN_DWELL_S = 300.0
+FORCED_KW = 1.0  # kW: more than meters that do not quite agree show in normal use
 
 _WORDS = {
     CHARGE: "charge",
@@ -54,6 +55,26 @@ class BatteryControl:
     tries: int = 0
     confirmed: bool = True
     problem: str | None = None
+    unsent: bool = False  # the last order never reached the inverter
+    forced: bool = False  # the meters show a charge or sale that normal use never does
+
+    def look(
+        self,
+        *,
+        batt_in: float | None,
+        batt_out: float | None,
+        grid_in: float | None,
+        grid_out: float | None,
+        pv: float | None,
+    ) -> None:
+        """Note whether the grid fills the battery, or the battery feeds the grid.
+
+        In normal use neither happens, so after a release it means that the inverter
+        did not let go. An unknown meter shows nothing.
+        """
+        bought = min((batt_in or 0.0) - (pv or 0.0), grid_in or 0.0)
+        sold = min(batt_out or 0.0, grid_out or 0.0)
+        self.forced = max(bought, sold) > FORCED_KW
 
     def want(
         self,
@@ -87,9 +108,11 @@ class BatteryControl:
             return self._send(ts, mode, kw, target_soc, reason)
         age = ts - self.sent_at
         if mode == SELF_USE:
+            # An order that arrives but does nothing is repeated less often in the end.
+            idle = not self.unsent and self.tries >= GIVE_UP_AFTER
             return (
                 self._send(ts, mode, kw, target_soc, reason)
-                if age >= RETRY_EVERY_S
+                if age >= (RENEW_EVERY_S if idle else RETRY_EVERY_S)
                 else None
             )
         step = max(0.2 * self.kw, 0.3)
@@ -119,13 +142,12 @@ class BatteryControl:
         self.tries += 1
         self.mode, self.kw, self.target_soc = mode, kw, target_soc
         self.sent_at, self.owned = ts, True
-        if mode == SELF_USE:
-            self.problem = None
+        self.unsent = False
         return Order(mode, kw, target_soc, reason)
 
     def failed(self, problem: str) -> None:
         """The order could not even be sent."""
-        self.problem = problem
+        self.problem, self.unsent = problem, True
 
     def check(
         self, ts: float, battery_in: float, battery_out: float, soc: float | None
@@ -154,8 +176,9 @@ class BatteryControl:
             return done or battery_out >= max(0.25 * self.kw, 0.3)
         if self.mode == HOLD:
             return battery_out <= 0.2
-        # A release cannot be seen in the power alone, so a clean send is trusted.
-        return self.problem is None
+        # Most releases cannot be seen in the power, so a clean send is trusted. Only
+        # a charge or sale that is still going shows that nothing happened.
+        return not self.unsent and not self.forced
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping, so a restart still knows what it started."""
