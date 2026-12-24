@@ -523,6 +523,80 @@ async def cardshome_05(page: Page) -> None:
         check(f"cardshome-05 {name}", hints[1:], want)
 
 
+def money(
+    *, solar: bool = True, battery: bool = True, off: tuple[str, ...] = (), **trial: Any
+) -> tuple[Any, States]:
+    """The Costs tab of a home, with what HECS makes for such a home."""
+    states = running()
+    config = energy(states, battery=battery)
+    config["solar"] = solar
+    rows = {"cost_today": True, "cost_month": True}
+    rows |= {"saved_today": solar or battery, "saved_month": solar or battery}
+    rows["field_comparison"] = battery
+    keys = [key for key, has in rows.items() if has and key not in off]
+    for key in keys:
+        config["entities"][key] = f"sensor.example_{key}"
+        states[f"sensor.example_{key}"] = ("1.5", {"unit_of_measurement": "AUD"})
+    config["groups"].append(
+        {
+            "title": "Money",
+            "icon": "mdi:piggy-bank",
+            "items": [{"key": key} for key in keys if key != "field_comparison"],
+        }
+    )
+    if "field_comparison" in keys:
+        config["groups"].append(
+            {"title": "Trial", "icon": "mdi:scale-balance", "items": []}
+        )
+        states["sensor.example_field_comparison"] = (
+            "0.5",
+            {
+                "unit_of_measurement": "AUD",
+                "matched_intervals": 24,
+                "rejected_intervals": 2,
+                "hours": 2.0,
+                "measured_cost": 1234.5,
+                "modelled_cost": 1234.0,
+                **trial,
+            },
+        )
+    return config, states
+
+
+async def costs(page: Page, home: tuple[Any, States]) -> None:
+    """Open the Costs tab of one home."""
+    await mount(page, *home)
+    tabs = page.locator("hecs-overview nav button")
+    await tabs.get_by_text("Costs", exact=True).click()
+
+
+async def cardsplan_10(page: Page) -> None:
+    """The note on the Costs tab speaks only of what the home has."""
+    saves = "savings compare with buying all home use from the grid."
+    trial = "The metered comparison tests HECS decisions separately."
+    for name, home, want in (
+        ("panels and battery", {}, [f"Solar and battery {saves} {trial}"]),
+        ("only the grid", {"solar": False, "battery": False}, []),
+        ("no battery", {"battery": False}, [f"Solar {saves}"]),
+        ("no panels", {"solar": False}, [f"Battery {saves} {trial}"]),
+        (
+            "comparison off",
+            {"off": ("field_comparison",)},
+            [f"Solar and battery {saves}"],
+        ),
+        ("savings off", {"off": ("saved_today", "saved_month")}, [trial]),
+        (
+            "one saving off",
+            {"off": ("saved_today",)},
+            [f"Solar and battery {saves} {trial}"],
+        ),
+    ):
+        await costs(page, money(**home))  # type: ignore[arg-type]
+        heads = await shown(page, "h2")
+        check(f"cardsplan-10 {name}, tab", heads[:1], ["Energy costs"])
+        check(f"cardsplan-10 {name}", await shown(page, "small.hint"), want)
+
+
 CHECKS = (
     cardsplan_02,
     cardshome_03,
@@ -530,6 +604,7 @@ CHECKS = (
     cardsplan_05,
     cardsplan_06,
     cardshome_05,
+    cardsplan_10,
 )
 
 

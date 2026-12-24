@@ -1299,7 +1299,21 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       const contents = groups.map((g) => {
         const items = g.items.filter((i) => i.type);
         if (g.icon === "mdi:scale-balance") return this.comparison(g);
-        if (g.icon === "mdi:piggy-bank")
+        if (g.icon === "mdi:piggy-bank") {
+          // Speak only of what is on this tab.
+          const saves = !this.cfg.battery
+            ? "Solar"
+            : this.cfg.solar
+              ? "Solar and battery"
+              : "Battery";
+          const hint = [
+            (this.ids.saved_today || this.ids.saved_month) &&
+              saves + " savings compare with buying all home use from the grid.",
+            this.ids.field_comparison &&
+              "The metered comparison tests HECS decisions separately.",
+          ]
+            .filter(Boolean)
+            .join(" ");
           return panel(
             "Energy costs",
             div(
@@ -1307,11 +1321,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               this.total("cost_today", "Today"),
               this.total("cost_month", "This month"),
             ),
-            el(
-              "small",
-              "hint",
-              "Solar and battery savings compare with buying all home use from the grid. The metered comparison tests HECS decisions separately.",
-            ),
+            hint && el("small", "hint", hint),
             ...this.rows(g, [
               "cost_today",
               "cost_month",
@@ -1331,6 +1341,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
                 this.native(items),
               ),
           );
+        }
         if (g.icon === "mdi:tune") {
           const control = this.group("home-lightning-bolt")?.items.find(
             (i) => i.key === "control",
