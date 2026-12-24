@@ -4,16 +4,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
+from ipaddress import IPv4Network
 
 import pytest
 
 from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
-from custom_components.hecs.link import LinkError
+from custom_components.hecs.link import LinkError, finder, probe, scan
 
 from . import brands
 from .conftest import Start
 from .fake import Fake, near, wide, words
-from .helpers import connect, say
+from .helpers import connect, say, to
 
 NO_VALUE = 0xFFFF  # how makers mark a value that is not there
 
@@ -370,3 +372,33 @@ async def test_hardware_11_a_quiet_meter_is_not_forgotten(start: Start) -> None:
     fake.units[200] = meter
     assert (await link.read()).grid == 0.3
     await link.close()
+
+
+# ---- hardware-12: a list of models that runs off the end ------------------------------
+
+
+def _broken_list() -> Fake:
+    """A device that says its first model is longer than all registers together."""
+    fake = brands.sma()
+    fake.units[126].holding.clear()
+    fake.units[126].holding.put(40000, 0x5375, 0x6E53, 1, 65000)
+    return fake
+
+
+async def test_hardware_12_a_broken_list_is_not_an_inverter(start: Start) -> None:
+    """Nonsense from a device is told in plain words and is not a crash."""
+    fake = await start(_broken_list())
+    with pytest.raises(LinkError, match="not an inverter we know"):
+        await probe(to(fake))
+
+
+async def test_hardware_12_a_broken_list_does_not_end_the_search(
+    start: Start, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One strange device at home must not hide the inverter next to it."""
+    good = await start(brands.sma(), "127.0.0.2")
+    await start(_broken_list(), "127.0.0.3", good.port)
+    sunspec = replace(finder.DRIVERS["sunspec"], ports=(good.port,))
+    monkeypatch.setattr(finder, "DRIVERS", {"sunspec": sunspec})
+    found = await scan([IPv4Network("127.0.0.0/29")])
+    assert [f.config.host for f in found] == ["127.0.0.2"]

@@ -46,6 +46,7 @@ from .modbus import RefusedError, SilentError, f32, s16, text, u16
 MARK = [0x5375, 0x6E53]  # "SunS"
 STARTS = (40000, 50000, 0)
 MOST_MODELS = 60
+LAST_HEAD = 0xFFFE  # the last address where the two registers before a model fit
 METER_UNITS = (200, 240)
 STRINGS = 160  # as long as there are direct current inputs
 
@@ -87,6 +88,8 @@ class SunspecLink(ModbusLink):
                         break
                     models.setdefault(number, (at, length))
                     at += length + 2
+                    if at > LAST_HEAD:
+                        break  # the lengths are nonsense: there are no more registers
             except RefusedError:
                 continue
             return models
