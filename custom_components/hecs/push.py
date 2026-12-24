@@ -244,6 +244,7 @@ class Push:
         self.offers: dict[str, Tip] = {}  # advice offered by other parts of HECS
         self.told: set[str] = set()  # advice already given, never given again
         self.advised_at: datetime | None = None
+        self.advised_key = ""  # the tip in the last advice message
 
     # ---------------------------------------------------------------- choosing
 
@@ -401,6 +402,7 @@ class Push:
         ):
             return False
         self.told.add(tip.key)
+        self.advised_key = tip.key
         self.advised_at = now
         return True
 
@@ -477,11 +479,19 @@ class Push:
         told again, and its message can still be taken off the phone.
         """
         since = dt_util.now() - SENT_KEPT
+        # A message still waiting for the quiet hours to end is lost by a restart,
+        # so it is not saved as sent, nor its tip as given.
+        held = {note.key for note in self.waiting}
+        told, advised_at = self.told, self.advised_at
+        if PUSH_ADVICE in held:
+            told, advised_at = told - {self.advised_key}, None
         return {
-            "told": sorted(self.told),
-            "advised_at": self.advised_at.isoformat() if self.advised_at else None,
+            "told": sorted(told),
+            "advised_at": advised_at.isoformat() if advised_at else None,
             "sent": {
-                key: at.isoformat() for key, at in self.sent.items() if at >= since
+                key: at.isoformat()
+                for key, at in self.sent.items()
+                if at >= since and key not in held
             },
             "shown": sorted(self.shown),
         }

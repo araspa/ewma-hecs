@@ -339,7 +339,6 @@ ALERT_SUN_LOST: Final = "sun_lost"  # opt-in, not in ALERTS or DEFAULT_ALERTS
 GOAL_BY: Final = "17:00"  # default time for the daily battery goal
 GOAL_STEP: Final = 5  # percent
 SUN_LOST_SAY_KWH: Final = 2.0  # say so at this much lost sun today
-SUN_LOST_CLEAR_KWH: Final = 1.0  # and clear the alert under this
 SUN_LOST_AHEAD_S: Final = 3600  # only while the first losing slot is this far off
 BUSY_AFTER_START_S: Final = 120  # a car or load start upsets the taper readings
 SLOW_SHARE: Final = 0.9  # "slows" means under this share of the rated charge
