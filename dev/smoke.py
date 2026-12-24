@@ -17,7 +17,7 @@ import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -241,10 +241,14 @@ class Smoke:
             k.removesuffix("_car_mode") for k in self.ids if k.endswith("_car_mode")
         )
 
-    async def local_hour(self) -> int:
-        """The hour on Home Assistant's own clock, which is the simulated city's."""
+    async def local_now(self) -> datetime:
+        """The time on Home Assistant's own clock, which is the simulated city's."""
         zone = (await self.api.call("GET", "/api/config"))["time_zone"]
-        return datetime.now(ZoneInfo(zone)).hour
+        return datetime.now(ZoneInfo(zone))
+
+    async def local_hour(self) -> int:
+        """The hour on that clock."""
+        return (await self.local_now()).hour
 
 
 async def check_watch_only(s: Smoke) -> None:
@@ -658,15 +662,24 @@ async def check_self_test_refused_in_watch_only(s: Smoke) -> None:
 
 async def check_battery_goal(s: Smoke) -> None:
     """A daily goal is planned for and said, and 0 takes it away."""
-    await s.act("number.set_value", entity_id=s.ids["battery_goal"], value=80)
-    await s.act("time.set_value", entity_id=s.ids["battery_goal_by"], time="17:00:00")
 
-    async def planned() -> bool:
-        said = await s.state("battery_goal_status")
-        return said.startswith(("On track: 80%", "Out of reach"))
+    async def goal(percent: int, ahead: timedelta, answer: str) -> None:
+        by = (await s.local_now() + ahead).strftime("%H:%M")
+        number, time_of_day = s.ids["battery_goal"], s.ids["battery_goal_by"]
+        await s.act("number.set_value", entity_id=number, value=percent)
+        await s.act("time.set_value", entity_id=time_of_day, time=f"{by}:00")
 
-    await s.until("the goal is in the plan", planned, 5)
-    print(f"    {await s.state('battery_goal_status')}")
+        async def planned() -> bool:
+            return (await s.state("battery_goal_status")).startswith(answer)
+
+        await s.until(f"a goal of {percent}% by {by} is {answer!r}", planned, 5)
+        print(f"    {await s.state('battery_goal_status')}")
+
+    # From half full, 80% takes under an hour at 5 kW into 13.5 kWh
+    # (hecs_settings.json), so in three hours it is on track. Ten minutes add under
+    # 7 points, so a goal of 100% by then is out of reach.
+    await goal(80, timedelta(hours=3), "On track: 80%")
+    await goal(100, timedelta(minutes=10), "Out of reach")
     await s.act("number.set_value", entity_id=s.ids["battery_goal"], value=0)
 
     async def gone() -> bool:
@@ -785,8 +798,10 @@ async def check_negative_price(s: Smoke) -> None:
 
 async def check_always_on(s: Smoke) -> None:
     """The always-on use is unknown until three nights are measured, then watts."""
+    # This run makes a new house and takes about two hours, and only hours HECS
+    # measured itself count (core/baseload.py, MIN_NIGHTS): no night has passed.
     said = await s.state("always_on")
-    assert said == "unknown" or said.replace(".", "", 1).isdigit(), said
+    assert said == "unknown", f"no night is measured yet, but it says {said}"
     print(f"    always-on use: {said}")
 
 

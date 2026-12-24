@@ -337,3 +337,90 @@ async def test_sim_08_the_check_has_something_to_stop(
     await smoke.check_negative_price(house)
     assert house.sold_before > 0.5  # kW: several from the panels, under one used
     assert house.sold_at_the_end == pytest.approx(0, abs=1e-9)
+
+
+# --- sim-09: the always-on figure and the battery goal -----------------------
+
+
+def _says(smoke: ModuleType, said: str) -> Any:
+    class Says(smoke.Smoke):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            pass
+
+        async def state(self, name: str) -> str:
+            assert name == "always_on"
+            return said
+
+    return Says()
+
+
+@pytest.mark.parametrize("said", ["99999", "250.0", "unavailable"])
+async def test_sim_09_an_always_on_figure_with_no_night_measured_fails(
+    smoke: ModuleType, said: str
+) -> None:
+    """The run starts a new house by day, so no night has been measured."""
+    with pytest.raises(AssertionError):
+        await smoke.check_always_on(_says(smoke, said))
+
+
+async def test_sim_09_control_an_unknown_always_on_figure_passes(
+    smoke: ModuleType,
+) -> None:
+    """Unknown is the right answer before three nights."""
+    await smoke.check_always_on(_says(smoke, "unknown"))
+
+
+def _goal_house(smoke: ModuleType, hecs: str) -> Any:
+    """A half full 13.5 kWh battery that takes 5 kW, and what HECS says of a goal."""
+
+    class Goal(smoke.Smoke):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            self.ids = {"battery_goal": "number.goal", "battery_goal_by": "time.by"}
+            self.goal = 0.0
+            self.by = "00:00"
+
+            async def call(*_args: Any) -> dict[str, str]:
+                return {"time_zone": "UTC"}
+
+            self.api = SimpleNamespace(call=call)
+
+        async def act(self, action: str, **data: Any) -> None:
+            if action == "number.set_value":
+                self.goal = data["value"]
+            else:
+                assert action == "time.set_value"
+                self.by = data["time"][:5]
+
+        async def state(self, name: str) -> str:
+            if name == "why":
+                return ""
+            assert name == "battery_goal_status"
+            if not self.goal:
+                return "No goal"
+            if hecs == "always out of reach":
+                return "Out of reach today"
+            if hecs == "always on track":
+                return f"On track: {self.goal:.0f}% by {self.by}"
+            now = datetime.now(UTC)
+            hour, minute = map(int, self.by.split(":"))
+            hours = ((hour - now.hour) * 60 + minute - now.minute) % 1440 / 60
+            reach = min(50 + 5 * hours * 0.95 / 13.5 * 100, 100)
+            if reach + 1 >= self.goal:
+                return f"On track: {self.goal:.0f}% by {self.by}"
+            return f"Out of reach: about {reach:.0f}% by {self.by}"
+
+    return Goal()
+
+
+@pytest.mark.parametrize("hecs", ["always out of reach", "always on track"])
+async def test_sim_09_a_wrong_goal_status_fails(smoke: ModuleType, hecs: str) -> None:
+    """A goal with hours to spare is on track, and one minutes away is not."""
+    with pytest.raises(AssertionError, match="not within"):
+        await smoke.check_battery_goal(_goal_house(smoke, hecs))
+
+
+async def test_sim_09_control_a_right_goal_status_passes(smoke: ModuleType) -> None:
+    """A HECS that works out what the charger can do passes, and 0 takes it away."""
+    house = _goal_house(smoke, "right")
+    await smoke.check_battery_goal(house)
+    assert house.goal == 0
