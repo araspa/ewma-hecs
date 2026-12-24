@@ -2052,7 +2052,7 @@
         "name": "Next start"
       },
       "plan_cost": {
-        "name": "Cost of the plan ahead"
+        "name": "Cost of the plan ahead, with any battery wear"
       },
       "plan_score": {
         "name": "Latest plan score",

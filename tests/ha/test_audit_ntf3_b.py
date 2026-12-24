@@ -221,3 +221,13 @@ async def test_cardshome_06_a_saving_matches_the_costs_shown_beside_it(
     await shown(house)
     assert house.state("sensor", "test_run_saving") == saving
     assert house.state("sensor", "replay_saving") == saving
+
+
+# ---------------------------------- cardsplan-03: the plan cost holds wear
+
+
+async def test_cardsplan_03_the_plan_cost_is_named_with_its_wear(house: House) -> None:
+    """A money figure that includes battery wear says so in its name."""
+    await house.start()
+    name = house.attributes("sensor", "plan_cost")["friendly_name"]
+    assert "battery wear" in name
