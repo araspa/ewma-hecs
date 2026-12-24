@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from math import ceil
 
@@ -103,6 +103,63 @@ def _as_paid(
         if near:
             found[index] = min(near, key=lambda hour: abs(hour[0] - ts))[1]
     return found
+
+
+def rows_since(
+    rows: Sequence[HourRow], start: float, now: float, tariff: Tariff, clock: Clock
+) -> list[HourRow]:
+    """The hours from `start` on, such as a local midnight.
+
+    Rows are UTC hours. In Adelaide or Mumbai midnight falls inside one. That row is
+    cut: it counts for its time after midnight, as if its power had been even.
+    """
+    return [
+        row if row.ts >= start else _cut(row, start, now, tariff, clock)
+        for row in rows
+        if row.ts >= start or start < min(row.ts + 3600, now)
+    ]
+
+
+def _cut(
+    row: HourRow, start: float, now: float, tariff: Tariff, clock: Clock
+) -> HourRow:
+    """The part of an hour after `start`. The hour may still run."""
+    end = min(row.ts + 3600, now)
+    share = (end - start) / (end - row.ts)
+    begin, stop = clock(int(start)), clock(int(end))
+
+    def money(
+        paid: float, kwh: float, rate_at: Callable[[datetime], float], price: float
+    ) -> float:
+        # The price can change at midnight. The plan of now only knows the new one
+        # when it could have given this hour's bill.
+        if (
+            row.price_in is None
+            and kwh >= MIN_PRICED_KWH
+            and not _edited(paid, kwh, rate_at, clock(row.ts))
+        ):
+            return kwh * share * price
+        return paid * share
+
+    bought = tariff.import_over(begin, stop)
+    sold = tariff.export_over(begin, stop)
+    return replace(
+        row,
+        ts=int(start),
+        pv=row.pv * share,
+        load=row.load * share,
+        ev=row.ev * share,
+        flex=row.flex * share,
+        grid_in=row.grid_in * share,
+        grid_out=row.grid_out * share,
+        batt_in=row.batt_in * share,
+        batt_out=row.batt_out * share,
+        cost=money(row.cost, row.grid_in, tariff.import_rate, bought),
+        credit=money(row.credit, row.grid_out, tariff.export_price, sold),
+        seconds=row.seconds * share,
+        throttled_s=row.throttled_s * share,
+        unusual_s=row.unusual_s * share,
+    )
 
 
 @dataclass(frozen=True)

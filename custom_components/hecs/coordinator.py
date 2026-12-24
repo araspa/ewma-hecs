@@ -152,6 +152,7 @@ from .core.savings import (
     demand_charge,
     retimed_costs,
     row_rates,
+    rows_since,
 )
 from .core.seasons import seasonal_comparison
 from .core.shadow import Shadow
@@ -3066,11 +3067,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             }
 
     def _money(self, here: datetime, data: Data) -> None:
+        now = here.timestamp()
         start = midnight(here)
-        rows = self.ledger.between(
-            start.replace(day=1).timestamp(), here.timestamp() + 3600
-        )
-        today = [r for r in rows if r.ts >= start.timestamp()]
+        first = start.replace(day=1).timestamp()
+        # A saved hour can start before local midnight and end after it.
+        rows = self.ledger.between(first - 3600, now + 3600)
+        rows = rows_since(rows, first, now, self.tariff, local)
+        today = rows_since(rows, start.timestamp(), now, self.tariff, local)
         data.today = bill(today, self.tariff, local)
         data.month = bill(rows, self.tariff, local)
         data.gap_month = cost_gap(rows, self.tariff, local)
