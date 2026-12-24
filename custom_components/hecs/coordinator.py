@@ -795,6 +795,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     async def async_stop_devices(self) -> None:
         """Stop the cars and loads that HECS started. For when it will not be back."""
+        await self.async_close()  # first, so an update under way starts nothing after
         now = dt_util.utcnow().timestamp()
         for car in self.cars.values():
             car.read()
@@ -807,6 +808,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 await self.care.act(now, local(now), stopping=True)
         except TimeoutError:
             _LOGGER.warning("Stopping the cars and loads took too long")
+        await self._last_step(self.async_save())  # with what was just stopped
 
     # --------------------------------------------------------------- reading
 

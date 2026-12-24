@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""What HECS still does, and leaves alone, when it stops, is disabled or comes back."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import ServiceCall
+from homeassistant.util import dt as dt_util
+
+from custom_components.hecs import coordinator
+
+from .common import House, at
+from .test_audit_coord_life import (
+    FIRST,
+    OFF,
+    ON,
+    SECOND,
+    disable,
+    targets,
+    two_loads,
+    wrap,
+)
+from .test_cars import SWITCH, Charger, begin
+
+
+@pytest.fixture(autouse=True)
+def _no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tries of a hand back follow each other at once."""
+    monkeypatch.setattr(coordinator, "RELEASE_PAUSE_S", 0)
+
+
+# ------------------------------------------------------------------ life-13
+
+
+@pytest.mark.parametrize(
+    "slow",
+    [
+        pytest.param(False, id="between_updates_control"),
+        pytest.param(True, id="in_an_update"),
+    ],
+)
+async def test_life_13_disabling_during_an_update_leaves_nothing_on(
+    house: House, hass_storage: dict[str, Any], slow: bool
+) -> None:
+    """An update that waits for a slow switch starts nothing that is then left on."""
+    house.freezer.move_to(at("2026-06-10T19:00:10"))
+    await house.start(parts=await two_loads(house))
+    await house.control()
+    hub = house.hub
+    asked, answer = asyncio.Event(), asyncio.Event()
+    if not slow:
+        answer.set()
+
+    async def waits(call: ServiceCall) -> None:
+        if FIRST in targets(call):
+            asked.set()
+            await answer.wait()
+
+    wrap(house, ON, waits)
+    house.calls.clear()
+    for key in ("first", "second"):  # as the action hecs.run_load does
+        hub.loads[key].control.run_until = dt_util.utcnow().timestamp() + 3600
+    house.freezer.tick(30)
+    house.report(30)
+    update = house.hass.async_create_task(hub.async_refresh())
+    first = house.hass.async_create_task(asked.wait())
+    await asyncio.wait({update, first}, return_when=asyncio.FIRST_COMPLETED)
+    assert asked.is_set()
+    if not slow:
+        await update
+    stopping = house.hass.async_create_task(disable(house))
+    for _ in range(50000):  # until the stop is waiting for the update
+        if hub._closing:
+            break
+        await asyncio.sleep(0)
+    assert hub._closing
+    answer.set()
+    await update
+    await stopping
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert house.entry
+    assert house.entry.state is ConfigEntryState.NOT_LOADED
+    left_on = [e for e in (FIRST, SECOND) if house.hass.states.is_state(e, "on")]
+    assert left_on == [], house.sent()
+    assert house.sent() == [
+        (ON, {"entity_id": FIRST}),
+        (ON, {"entity_id": SECOND}),
+        (OFF, {"entity_id": FIRST}),
+        (OFF, {"entity_id": SECOND}),
+    ]
+    # Saved too: when it is enabled again, HECS knows it asked for these stops.
+    saved = hass_storage[f"hecs.{house.entry.entry_id}"]["data"]["loads"]
+    assert [saved[key]["asked_off"] for key in ("first", "second")] == [True, True]
+
+
+@pytest.mark.parametrize(
+    "mode", [pytest.param("solar", id="solar_control"), pytest.param("now", id="now")]
+)
+async def test_life_13_disabling_stops_the_car_in_every_mode(
+    house: House, mode: str
+) -> None:
+    """A car HECS started is stopped on disabling, also in the mode Charge now."""
+    car = Charger(house)
+    house.soc, house.pv = 100, 4.0
+    await car.add()
+    await begin(house, "2026-06-10T11:00", mode)
+    await house.minutes(8)
+    assert car.on
+    assert house.hub.cars["car"].control.ours
+    house.calls.clear()
+    await disable(house)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert not car.on
+    assert house.sent(ON) == []
+    assert house.sent(OFF) == [(OFF, {"entity_id": SWITCH})]
+
+
+async def test_disabling_leaves_a_car_started_by_hand(house: House) -> None:
+    """HECS only stops what it started itself."""
+    car = Charger(house)
+    house.soc = 100
+    await car.add()
+    await begin(house, "2026-06-10T11:00", "off")
+    await house.call(ON, SWITCH)
+    await house.minutes(3)
+    assert car.on
+    house.calls.clear()
+    await disable(house)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert car.on
+    assert house.sent() == []
