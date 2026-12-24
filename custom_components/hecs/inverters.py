@@ -564,6 +564,7 @@ class Inverter:
         self._told: dict[str, str | None] = {}
         # When one of them was last told something new. Only later reports are proof.
         self._changed_at = dt_util.utcnow()
+        self._try_again = False  # the last order was a way back that partly failed
         self._lock = asyncio.Lock()
 
     def can(self, mode: str) -> bool:
@@ -609,6 +610,8 @@ class Inverter:
                     raise InverterError(str(err)) from err
                 return
             failed: InverterError | None = None
+            if request.mode != SELF_USE:
+                self._try_again = False
             for step, target in self._steps(self.preset, request.mode):
                 if failed and isinstance(step, Step) and step.value == PRESS:
                     continue  # the button would send the old order once more
@@ -624,6 +627,7 @@ class Inverter:
                         raise
                     # Going back to normal must not stop at the first hurdle.
                     failed = failed or err
+            self._try_again = failed is not None
             if failed:
                 raise failed
 
@@ -774,7 +778,10 @@ class Inverter:
         else:
             # Inverters keep a battery level for good, in memory that wears out. A
             # power belongs to a mode that can run out, so that is always repeated.
-            done = request.mode != SELF_USE and self._holds(state, level)
+            # The way back is always sent in full once. While a part of it fails it is
+            # tried again all day, and then a level that holds is left alone too.
+            again = request.mode != SELF_USE or self._try_again
+            done = again and self._holds(state, level)
         if done:
             return
         new = self._told.get(entity_id) != wanted
