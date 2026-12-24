@@ -165,3 +165,10 @@ def test_sim_15_the_first_sample_keeps_to_full_and_empty(
     house.step(NOON, 0)
     assert house.battery == kw
     assert house.soc == soc
+
+
+def test_cardsplan_02_the_guide_runs_the_plan_card_check() -> None:
+    """The developer guide gives the command that checks the plan card."""
+    guide = (ROOT / "dev" / "README.md").read_text(encoding="utf-8")
+    assert (ROOT / "dev" / "overview_check.py").is_file()
+    assert "python dev/overview_check.py --browser both" in guide

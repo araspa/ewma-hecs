@@ -197,6 +197,7 @@ workflows. The mobile tests use fictional sensors and real card modules.
 python -m playwright install --with-deps chromium webkit
 node dev/navigation_check.mjs
 python dev/home_check.py
+python dev/overview_check.py --browser both  # the plan card in Chromium and WebKit
 python dev/mobile_check.py --browser chromium
 python dev/mobile_check.py --browser webkit
 python dev/power_flow_check.py --gallery docs/images
