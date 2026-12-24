@@ -713,7 +713,142 @@ async def cardsplan_08(page: Page) -> None:
     check("cardsplan-08 number changed", await shown(page, ".origin"), want)
 
 
+def level_lost(level: float | None, *, battery: bool = True) -> tuple[Any, States]:
+    """A plan of two slots. Without a level, no figure that rests on it is given."""
+    lost = level is None
+    slot = {
+        "action": "self_use",
+        "battery": level,
+        "solar": 1.5,
+        "house": 0.62,
+        "cars_and_loads": 0.0,
+        "grid_in": 0.0,
+        "grid_out": 0.88,
+        "price": 0.3125,
+    }
+    plan = [
+        {
+            **slot,
+            "start": "2031-06-04T10:00+08:00",
+            "end": "2031-06-04T10:30+08:00",
+        },
+        {
+            **slot,
+            "start": "2031-06-04T10:30+08:00",
+            "end": "2031-06-04T11:00+08:00",
+            "price": 0.28,
+        },
+    ]
+    states = running(
+        plan=plan,
+        energy_cost=None if lost else 0.11,
+        wear_cost=None if lost else 0.0,
+        discharged_kwh=None if lost else 0.0,
+        target_soc=None,
+        peak_protection={
+            "target_soc": 62.0,
+            "projected_soc": level,
+            "by": "2031-06-04T18:00+08:00",
+        }
+        if battery
+        else None,
+    )
+    config = energy(states, battery=battery)
+    if battery:
+        config["entities"] |= {
+            "level": "sensor.example_level",
+            "stored_value": "sensor.example_stored",
+        }
+        config["groups"][0]["items"] = [{"key": "stored_value"}]
+        text = "unavailable" if lost else str(level)
+        states["sensor.example_level"] = (text, {"unit_of_measurement": "%"})
+        text = "unknown" if lost else "1.2"
+        money = {"unit_of_measurement": "AUD", "friendly_name": "HECS Stored value"}
+        states["sensor.example_stored"] = (text, money)
+    if lost and battery:
+        states["sensor.example_plan_cost"] = ("unknown", {"unit_of_measurement": "AUD"})
+    return config, states
+
+
+async def cardsplan_01(page: Page) -> None:
+    """While the battery level is not known, no figure that rests on it is shown.
+
+    A level of 0 % is a reading. A home with no battery is told nothing about one.
+    """
+    guess = (
+        "Battery level not known. The battery part of this plan is only a guess"
+        " until HECS can read the level."
+    )
+    for name, home, level, hints, table, cost, stored, peak in (
+        (
+            "level lost",
+            level_lost(None),
+            ["Unavailable"],
+            [guess],
+            ["Battery at end Unavailable"],
+            "Estimated plan cost, with any battery wear Unavailable",
+            ["Stored value Unavailable"],
+            0,
+        ),
+        (
+            "empty battery",
+            level_lost(0),
+            ["0 %"],
+            [],
+            ["Battery at end 0 %"],
+            "Estimated plan cost 0.11 AUD",
+            ["Stored value 1.2 AUD"],
+            1,
+        ),
+        (
+            "no battery",
+            level_lost(None, battery=False),
+            [],
+            [],
+            [],
+            "Estimated plan cost 0.11 AUD",
+            [],
+            0,
+        ),
+    ):
+        await mount(page, *home)
+        # The level is the only reading of this home under Power now.
+        check(f"cardsplan-01 {name}, level", await shown(page, ".readings b"), level)
+        check(f"cardsplan-01 {name}, hint", await shown(page, "small.hint"), hints)
+        got = [t for t in await shown(page, "summary") if t.startswith("Peak")]
+        check(f"cardsplan-01 {name}, peak", len(got), peak)
+        for fold in await page.locator("hecs-overview summary").all():
+            if await fold.is_visible():
+                await fold.click()
+        rows = await shown(page, ".metric")
+        check(f"cardsplan-01 {name}, cost", [r for r in rows if "cost" in r], [cost])
+        got = [r for r in rows if r.startswith("Stored")]
+        check(f"cardsplan-01 {name}, stored value", got, stored)
+        for price in ("0.3125", "0.28"):
+            want = [
+                f"Buy price {price} AUD/kWh",
+                *table,
+                "Solar 1.5 kW",
+                "Home 0.62 kW",
+                "Cars and flexible loads 0 kW",
+                "Grid import 0 kW",
+                "Grid export 0.88 kW",
+            ]
+            got = await shown(page, "tr")
+            check(f"cardsplan-01 {name}, slot at {price}", got, want)
+            await page.locator("hecs-overview [aria-label='Next interval']").click(
+                force=True
+            )
+        # Also not in a hidden part, a label or a title.
+        page_text = await page.evaluate(
+            "document.querySelector('hecs-overview').shadowRoot.innerHTML"
+        )
+        bad = [w for w in ("NaN", "null", "undefined") if w in page_text]
+        check(f"cardsplan-01 {name}, no code words", bad, [])
+
+
 CHECKS = (
+    cardsplan_01,
     cardsplan_02,
     cardshome_03,
     cardsplan_03,

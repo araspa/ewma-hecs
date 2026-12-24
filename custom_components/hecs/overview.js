@@ -1101,9 +1101,24 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         if (!pic.hidden && url !== img.getAttribute("src"))
           img.setAttribute("src", url);
       });
+      // Without a reading of the level the planner starts from a guess.
+      const guess = el(
+        "small",
+        "hint",
+        "Battery level not known. The battery part of this plan is only a guess until HECS can read the level.",
+      );
+      this.onData(() => {
+        const rows = this.known("why") ? this.attr("why").plan : null;
+        guess.hidden =
+          !this.cfg.battery ||
+          !Array.isArray(rows) ||
+          !rows.length ||
+          rows.some((s) => number(s?.battery) !== null);
+      });
       return div(
         "",
         pic,
+        guess,
         this.intervals(),
         this.peakProtection(),
         this.row("battery_goal_status", "Battery goal"),
