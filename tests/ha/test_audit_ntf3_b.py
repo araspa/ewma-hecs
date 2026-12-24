@@ -9,7 +9,7 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.alerts import Alerts
 
-from .common import House
+from .common import House, at
 from .test_push import PHONE, Mobile, chosen, notes, settle
 
 PLUG = "sensor.test_washer"
@@ -66,3 +66,42 @@ async def test_lead_56_control_a_working_phone_leaves_no_note(
         "This is a test from HECS. Alerts reach this phone."
     ]
     assert "hecs_test" not in notes(hass)
+
+
+# ------------------------------------------ lead-66: high use that is over
+
+
+async def big_use(house: House) -> Mobile:
+    """An evening: 4.8 kW on a battery at 45 percent, and the message about it."""
+    phone = Mobile(house.hass)
+    house.freezer.move_to(at("2026-06-10T19:00"))
+    house.soc, house.load = 45, 4.8
+    await house.start(chosen("battery", alerts=["high_load"]))
+    await house.minutes(7)
+    assert [c["data"]["tag"] for c in phone.got] == ["hecs_high_load"]
+    return phone
+
+
+@pytest.mark.parametrize(("soc", "load"), [(45.0, 1.0), (52.0, 4.8)])
+async def test_lead_66_a_high_use_message_is_taken_away_when_it_is_over(
+    house: House, soc: float, load: float
+) -> None:
+    """A delivered warning goes once its cause has been over for five minutes."""
+    phone = await big_use(house)
+    house.battery = 0.0  # the level now stays where it is put
+    house.soc, house.load = soc, load
+    await house.minutes(7)
+    assert phone.cleared == ["hecs_high_load"]
+    house.soc, house.load = 45, 4.8  # back again: not said twice in four hours
+    await house.minutes(8)
+    assert len(phone.got) == 1
+
+
+async def test_lead_66_control_a_short_pause_keeps_the_message(house: House) -> None:
+    """An oven that switches off for two minutes is not over."""
+    phone = await big_use(house)
+    house.load = 1.0
+    await house.minutes(2)
+    house.load = 4.8
+    await house.minutes(7)
+    assert phone.cleared == []

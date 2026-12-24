@@ -296,6 +296,15 @@ class Alerts:
         ):
             # Held for the quiet hours, and it is over: do not send it late.
             self.push.clear("high_load")
+        over = (
+            soc is not None
+            and load is not None
+            and (soc >= 50 or load <= HIGH_LOAD_KW or data.cheap)
+        )
+        if self._held(now, "high_load_over", over, HIGH_LOAD_WAIT):
+            # Over, not just a pause: take the message off the phone. The repeat
+            # wait stays, so a load that swings is not told again.
+            self.push.clear("high_load", keep_wait=True)
 
     def _cars(self, now: datetime) -> None:
         day = timedelta(hours=20)
