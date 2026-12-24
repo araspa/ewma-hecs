@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Prices on the nights the clocks change."""
+"""Prices on the nights the clocks change, and what the bill filter lets through."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.hecs.core.battery import BatterySpec
+from custom_components.hecs.core.bill import rate_lines
 from custom_components.hecs.core.planner import CHARGE, Limits, Slot, plan_battery
 from custom_components.hecs.core.tariff import Tariff, Window
 
@@ -161,3 +162,61 @@ def test_platform_02_the_next_price_after_the_missing_hour() -> None:
     found = early("02:30").next_change(now - timedelta(days=1))
     assert found is not None
     assert found.isoformat() == "2027-10-02T02:30:00+10:00"
+
+
+# ------------------------------------------------- ai-06 and security-02: the bill
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # An account, however it is shortened.
+        "Acct 1234567 Peak usage 28.5c/kWh",
+        "Acc. 1234567 Peak usage 28.5c/kWh",
+        "A/C 1234567 Peak usage 28.5c/kWh",
+        # A street, not only a Street or a Road.
+        "12 Example Circuit $85.10",
+        "Supply at 14 Sample Loop 28.5c/kWh",
+        "Supply at 9 The Esplanade 28.5c/kWh",
+        "Unit 3, 7 Test Mews 24 kWh",
+        "5/21 Example Dr 28.5c/kWh",
+        "3 Demo Rise $1",
+        "3 DEMO RISE $1",
+        "18 Sample View 28.5c/kWh",
+        # A postcode with its state in small letters.
+        "Exampleton wa 6000 $85.10",
+        "Exampleton Vic 3000 28.5c/kWh",
+        # A date of birth, and the health of the people who live there.
+        "Date of birth 01/02/1980 1:30 pm",
+        "Medical cooling concession -$27.10",
+        "Pension discount -$27.10",
+        "Life support at home: yes, 24 kWh",
+    ],
+)
+def test_ai_06_security_02_personal_lines_are_dropped_beside_a_price(line: str) -> None:
+    """A line that names an account, a street, a postcode or health is not sent."""
+    price = "Peak 3pm to 9pm 41.2 c/kWh"
+    assert rate_lines(f"{line}\n{price}") == price
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Peak 7am to 9am 41.2 c/kWh",
+        "Step 1 first 1000 kWh 28.5 c/kWh",
+        "Peak Act 1234 kWh at 28.5 c/kWh",  # an actual reading, not Canberra
+        "Peak 1200 $0.2850 $342.00",  # columns with no units
+        "From 1 July after the price rise 28.5 c/kWh",
+        "New from 1 July price rise 28.5 c/kWh",
+        "Tariff 33 economy circuit 17.2 c/kWh",
+        "Tariff 31 controlled load circuit 17.2 c/kWh",
+        "A/C on its own meter 17.2 c/kWh",  # air conditioning, not an account
+        "Controlled load 17.2 c/kWh",
+        "Off peak 9pm to 7am 2 way meter 18.1 c/kWh",
+        "Supply charge 31 days at 110.5 cents per day",
+        "Solar feed-in 5 c/kWh accrued daily",
+    ],
+)
+def test_ai_06_security_02_price_lines_are_still_kept(line: str) -> None:
+    """Control: a line that only says what power costs is kept."""
+    assert rate_lines(line) == line
