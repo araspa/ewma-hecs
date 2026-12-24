@@ -41,8 +41,8 @@ async def test_judge_15_a_past_holiday_is_learned_as_a_rest_day(
     """
     monday = int(at("2026-06-08T00:00").timestamp())
     tuesday, wednesday = monday + 86400, monday + 2 * 86400
-    use = {ts: 3000.0 for ts in range(monday, tuesday, 3600)}
-    use |= {ts: 1000.0 for ts in range(tuesday, wednesday, 3600)}
+    use = dict.fromkeys(range(monday, tuesday, 3600), 3000.0)
+    use |= dict.fromkeys(range(tuesday, wednesday, 3600), 1000.0)
     await add_statistics(hass, GRID, "W", use)
     add_workday(house, *off)
     await house.start(
