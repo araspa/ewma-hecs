@@ -184,7 +184,10 @@ def _base(brand: Mapping[str, Any]) -> str | None:
     """
     for key in ("productBaseUri", "publicBaseUri"):
         address = _text(brand.get(key)).rstrip("/")
-        parts = urlsplit(address)
+        try:
+            parts = urlsplit(address)
+        except ValueError:  # not an address at all
+            continue
         if parts.scheme != "https" or not parts.hostname:
             continue
         if key == "productBaseUri" or parts.hostname == PLAN_HOST:
