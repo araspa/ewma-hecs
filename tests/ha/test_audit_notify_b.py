@@ -265,3 +265,24 @@ def test_entities_15_every_setting_name_is_used() -> None:
     names = [n for n in vars(const) if n.startswith("CONF_")]
     # One mention is the definition itself.
     assert [n for n in names if len(re.findall(rf"\b{n}\b", text)) < 2] == []
+
+
+async def test_security_10_the_note_does_not_promise_plain_assist(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The note in assist.py says what a language model is really offered."""
+    for needed in ("homeassistant", "intent", "llm"):
+        assert await async_setup_component(hass, needed, {})
+    await house.start()
+    context = llm.LLMContext(
+        platform="test",
+        context=Context(),
+        language="en",
+        assistant="conversation",
+        device_id=None,
+    )
+    plain = await llm.async_get_api(hass, llm.LLM_API_ASSIST, context)
+    assert [t.name for t in plain.tools if "hecs" in t.name.lower()] == []
+    own = await llm.async_get_api(hass, const.DOMAIN, context)
+    assert len(own.tools) == 5
+    assert "straight away" not in " ".join(str(assist.__doc__).split())

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Answers for a voice assistant: why the battery does what it does.
 
-Two doors lead to the same answers. Home Assistant's own Assist finds them as
-intents, so an assistant that already uses Assist can answer straight away. An
-assistant that should see nothing else of the house can be given the "HECS
-energy" tools on their own.
+Two doors lead to the same answers. Each is registered as a Home Assistant intent
+and as a tool. A language model is not offered them through plain Assist: the
+owner has to pick the "HECS energy" tools for it. Those can also be all it sees
+of the house.
 
 Every answer only reads. Nothing here can change a setting or reach the inverter.
 """
