@@ -14,10 +14,11 @@ from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.core.savings import compare_plans
 from custom_components.hecs.core.tariff import Tariff
 
-from .common import BASE
+from .common import BASE, GRID
 from .test_config_flow import (  # noqa: F401
     EN,
     _do_not_start,
+    meters,
     part,
     settings,
 )
@@ -118,3 +119,34 @@ async def test_hardware_07_a_filled_in_power_says_it_is_of_this_moment(
         for key in ("max_charge", "max_discharge"):
             assert "right now" in words.get(key, ""), f"{flow} {key}"
             assert "data sheet" in words[key]
+
+
+# ------------------------------------------------------------------- lead-45
+
+
+@pytest.mark.parametrize(
+    ("field", "needs"),
+    [
+        ("grid_soc", ("switch", "actions", "timer")),
+        ("learn_ready", ("switch", "actions", "timer")),
+        ("sun_share", ("switch", "actions")),
+        ("from_battery", ("switch", "actions")),
+    ],
+)
+async def test_lead_45_a_car_setting_says_what_it_needs(
+    hass: HomeAssistant, place: str, field: str, needs: tuple[str, ...]
+) -> None:
+    """A setting that does nothing without a way to charge the car says so."""
+    entry = _made(hass)
+    walk = await part(hass, entry, "car")
+    await walk.answer("user", name="Car")
+    meters(hass)
+    # A car HECS can only watch: the field is offered and what is typed is kept.
+    value: Any = True if field in ("learn_ready", "from_battery") else 50
+    await walk.answer("charger", power=GRID, **{field: value})
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert walk.result["data"][field] == value
+    step = EN["config_subentries"]["car"]["step"]["charger"]
+    words = step["sections"]["charging"]["data_description"][field]
+    for need in needs:
+        assert need in words, f"{field} does not say it needs a {need}"

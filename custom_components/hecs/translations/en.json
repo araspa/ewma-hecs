@@ -1240,10 +1240,10 @@
                 "limit_entity": "The car's own charge limit"
               },
               "data_description": {
-                "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it.",
-                "grid_soc": "Stop buying power for this car at this level. Spare solar can still take it to the target.",
-                "sun_share": "At 100%, solar must cover the minimum charging rate. At 50%, the grid can supply the other half.",
-                "learn_ready": "Off unless you turn it on. HECS learns when the car leaves on each day of the week and aims to finish 15 minutes earlier. Until it knows a day, it uses Ready by.",
+                "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it. Needs a charging switch or both actions.",
+                "grid_soc": "Stop buying power for this car at this level. Spare solar can still take it to the target. Needs a charging switch, both actions or both car timers.",
+                "sun_share": "At 100%, solar must cover the minimum charging rate. At 50%, the grid can supply the other half. Needs a charging switch or both actions.",
+                "learn_ready": "Off unless you turn it on. HECS learns when the car leaves on each day of the week and aims to finish 15 minutes earlier. Until it knows a day, it uses Ready by. Needs a charging switch, both actions or both car timers.",
                 "limit_entity": "HECS can raise the limit while the car is plugged in at home. It can restore the previous value only when the car is confirmed home and the limit is unchanged."
               }
             },
