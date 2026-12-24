@@ -1337,7 +1337,15 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         );
       return div("columns twins", ...contents);
     }
-    sessionNote(key) {
+    // HECS starts a charge only while Control is on. An unknown mode is not control.
+    inControl() {
+      if (this.raw("stage") === "watching") return false;
+      return this.known("control")
+        ? this.raw("control") === "on"
+        : this.raw("stage") === "control";
+    }
+    sessionNote(car, startable) {
+      const key = car + "_car_status";
       const note = el("small", "hint");
       this.onData(() => {
         const a = this.attr(key);
@@ -1357,7 +1365,11 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               : "plug unknown";
         const detail =
           a.vehicle_location !== "home"
-            ? "Home charging blocked"
+            ? startable &&
+              this.inControl() &&
+              this.raw(car + "_car_mode") !== "off"
+              ? "Home charging blocked"
+              : ""
             : a.readings_valid === false
               ? "Waiting for fresh readings"
               : a.session === "external"
@@ -1369,15 +1381,20 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       });
       return note;
     }
-    chargingNote() {
+    chargingNote(scheduled) {
       const copy = el("small", "hint");
       this.onData(() => {
         copy.textContent =
           this.raw("stage") === "watching"
             ? "Watch only. Saved targets guide the plan."
-            : this.raw("control") === "off"
-              ? "No automatic start while Control is off. Ready by sets a deadline."
-              : "Ready by sets a deadline. Charging may start earlier.";
+            : !scheduled
+              ? ""
+              : this.inControl()
+                ? "Ready by sets a deadline. Charging may start earlier."
+                : this.known("control") || this.known("stage")
+                  ? "No automatic start while Control is off. Ready by sets a deadline."
+                  : "Ready by sets a deadline.";
+        copy.hidden = !copy.textContent;
       });
       return copy;
     }
@@ -1394,13 +1411,16 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const history = g.items.filter((i) => i.type === "history-graph");
         const help = g.items.filter((i) => i.type === "markdown");
         const status = k + "_car_status";
+        // The builder puts a note only in the group of a car HECS cannot start.
+        // Such a car has a deadline only when HECS can set the car's own timer.
+        const startable = !help.length;
         const primary = panel(
           g.title,
           shortcut,
-          this.sessionNote(status),
+          this.sessionNote(k, startable),
           this.row(status, "Status"),
           this.row(k + "_power", "Charging power"),
-          this.chargingNote(),
+          this.chargingNote(startable || !!this.ids[k + "_ready_by"]),
           this.native(help),
           this.native(controls),
           this.row(
