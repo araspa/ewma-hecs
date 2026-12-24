@@ -582,41 +582,48 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="cost_today",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.today.actual if d.today else None,
-        attrs=lambda _h, d: {"supply_charge": d.today.supply} if d.today else {},
+        # A bill with no day has no measured hour: its zeros are not a cost.
+        value=lambda _h, d: d.today.actual if d.today and d.today.days else None,
+        attrs=lambda _h, d: (
+            {"supply_charge": d.today.supply} if d.today and d.today.days else {}
+        ),
     ),
     HecsSensor(
         key="saved_today",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.today.saved_total if d.today else None,
+        value=lambda _h, d: d.today.saved_total if d.today and d.today.days else None,
         attrs=lambda _h, d: (
-            {"by_battery": round(d.today.saved_battery, 2)} if d.today else {}
+            {"by_battery": round(d.today.saved_battery, 2)}
+            if d.today and d.today.days
+            else {}
         ),
         when=_saves,
     ),
     HecsSensor(
         key="cost_month",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.month.actual if d.month else None,
+        value=lambda _h, d: d.month.actual if d.month and d.month.days else None,
         attrs=lambda _h, d: (
             {"supply_charge": round(d.month.supply, 2), "days": d.month.days}
-            if d.month
+            if d.month and d.month.days
             else {}
         ),
     ),
     HecsSensor(
         key="saved_month",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.month.saved_total if d.month else None,
+        value=lambda _h, d: d.month.saved_total if d.month and d.month.days else None,
         attrs=lambda _h, d: (
-            {"by_battery": round(d.month.saved_battery, 2)} if d.month else {}
+            {"by_battery": round(d.month.saved_battery, 2)}
+            if d.month and d.month.days
+            else {}
         ),
         when=_saves,
     ),
     HecsSensor(
         key="cost_gap",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.gap_month,
+        value=lambda _h, d: d.gap_month if d.month and d.month.days else None,
     ),
     HecsSensor(
         key="cheapest_plan",

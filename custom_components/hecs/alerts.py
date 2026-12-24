@@ -453,7 +453,7 @@ class Alerts:
     def night(self, data: Data) -> str:
         """How today went."""
         parts = []
-        if data.today:
+        if data.today and data.today.days:  # no measured hour, no cost to tell
             parts.append(f"Today cost {money(self.hass, data.today.actual)}")
             if self.hub.has_solar or self.hub.has_battery:
                 saved = data.today.saved_total

@@ -79,9 +79,9 @@ async def test_only_what_was_asked_for(house: House, phone: Phone) -> None:
 async def test_quiet_hours_hold_messages_back(house: House, phone: Phone) -> None:
     """Across midnight, and everything held back comes as one message."""
     options = want("morning", "night", quiet_start="20:30:00", quiet_end="08:00:00")
-    house.freezer.move_to(at("2026-06-10T20:58"))
+    house.freezer.move_to(at("2026-06-10T20:52"))
     await house.start(options)
-    await house.minutes(5)
+    await house.minutes(11)  # long enough to have worked out what today cost
     await house.jump(at("2026-06-11T07:01"))
     await house.jump(at("2026-06-11T07:58"))
     assert phone.got == []

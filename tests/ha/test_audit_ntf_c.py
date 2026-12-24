@@ -9,13 +9,15 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
+from custom_components.hecs.alerts import Alerts
 from custom_components.hecs.diagnostics import async_get_config_entry_diagnostics
 
-from .common import FRONIUS, House
+from .common import BATTERY, FRONIUS, GRID, SOC, SOLAR, House, at
 from .test_push import PHONE, Mobile, chosen, notes, push_of, settle
 
 GONE = "notify.mobile_app_old_phone"
 TABLET = "notify.test_tablet"
+MONEY = ("cost_today", "saved_today", "cost_month", "saved_month", "cost_gap")
 
 
 def notify_calls(house: House) -> list[tuple[str, str]]:
@@ -93,3 +95,41 @@ async def test_gapsetup_02_diagnostics_hold_no_place_from_a_warning(
     # What HECS did, and that a storm was why, stay readable.
     assert "storm reserve" in found["why"]
     assert found["why"].endswith(". Storm reserve: [warning]")
+
+
+async def test_gapmoney_01_money_nobody_measured_is_unknown(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Cost and savings are unknown, not 0.00, while no hour has been measured."""
+    house.freezer.move_to(at("2026-06-10T10:00"))
+    await house.start()
+    assert {key: house.state("sensor", key) for key in MONEY} == dict.fromkeys(
+        MONEY, "unknown"
+    )
+    assert "supply_charge" not in house.attributes("sensor", "cost_today")
+    said = Alerts(house.hub).night(house.hub.data)
+    assert "Today cost" not in said
+    assert "saved" not in said
+    # Control: six measured minutes, past the next working out of the money. The
+    # battery covers the house, so only the supply charge of 1.00 a day is paid.
+    await house.minutes(6)
+    assert float(house.state("sensor", "cost_today")) == pytest.approx(1.0)
+    assert float(house.state("sensor", "cost_month")) == pytest.approx(1.0)
+    assert "Today cost $1.00" in Alerts(house.hub).night(house.hub.data)
+
+
+async def test_gapmoney_01_meters_gone_over_midnight_leave_today_unknown(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A new day without one reading has no cost; the month keeps what it has."""
+    house.freezer.move_to(at("2026-06-10T23:56"))
+    await house.start()
+    await house.minutes(2)
+    house.silent = True
+    for meter in (GRID, SOLAR, BATTERY, SOC):
+        hass.states.async_set(meter, "unavailable")
+    await house.minutes(5)  # past midnight
+    assert house.state("sensor", "cost_today") == "unknown"
+    assert house.state("sensor", "saved_today") == "unknown"
+    assert float(house.state("sensor", "cost_month")) == pytest.approx(1.0)
+    assert "Today cost" not in Alerts(house.hub).night(house.hub.data)

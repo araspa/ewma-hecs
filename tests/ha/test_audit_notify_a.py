@@ -278,7 +278,7 @@ async def test_entities_12_evening_text_reads_well(
     """A loss is not 'saved -$1.50', and one full stop ends the text."""
     hass.config.currency = "AUD"
     await house.start(chosen())
-    today = SimpleNamespace(actual=4.2, saved_total=saved)
+    today = SimpleNamespace(actual=4.2, saved_total=saved, days=1)  # a measured day
     text = Alerts(house.hub).night(day(today=today, why="Because you asked."))
     assert words in text
     assert "-$" not in text
