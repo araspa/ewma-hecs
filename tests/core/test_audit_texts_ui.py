@@ -37,11 +37,12 @@ def test_entities_11_the_kettle_check_names_the_sensor_on_screen() -> None:
 def test_setup_07_menu_names_in_messages_and_guides_exist() -> None:
     """A message or guide that names a settings menu item uses a real one."""
     labels = tuple(MENU.values())
-    wrong = []
-    for key, issue in STRINGS["issues"].items():
-        for after in issue["description"].split("choose Configure, then ")[1:]:
-            if not after.startswith(labels):
-                wrong.append(f"{key}: {after[:30]}")
+    wrong = [
+        f"{key}: {after[:30]}"
+        for key, issue in STRINGS["issues"].items()
+        for after in issue["description"].split("choose Configure, then ")[1:]
+        if not after.startswith(labels)
+    ]
     guides = [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]
     for guide in guides:
         text = " ".join(guide.read_text(encoding="utf-8").split())
