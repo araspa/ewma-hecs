@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -78,3 +79,15 @@ def test_learn_10_air_conditioning_stays_in_learned_use() -> None:
     text = _flat("docs/how-it-learns.md")
     assert "air conditioning that HECS knows about are taken out" not in text
     assert "Air conditioning stays in" in text
+
+
+# ---- control-16
+def test_control_16_the_actions_guide_lists_every_action() -> None:
+    """Every action HECS offers has a heading, and the count is right."""
+    names = re.findall(
+        r"^(\w+):", (HECS / "services.yaml").read_text(encoding="utf-8"), re.M
+    )
+    assert len(names) == 13
+    text = _doc("docs/automations.md")
+    assert [n for n in names if f"### `hecs.{n}`" not in text] == []
+    assert "HECS has thirteen actions." in text

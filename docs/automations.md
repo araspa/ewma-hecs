@@ -1,6 +1,6 @@
 # Actions and automations
 
-HECS has twelve actions. Try them under **Developer tools > Actions**.
+HECS has thirteen actions. Try them under **Developer tools > Actions**.
 
 > **Entity names in the examples may differ from yours.** Type `hecs` in the entity picker to see
 > the real ones. Where you see `YOUR_..._DEVICE`, use the visual editor and pick the device. It
@@ -126,6 +126,12 @@ Gives you the [dashboard](dashboard.md) as text in `yaml`.
 
 Gives you the [control card](dashboard.md#the-control-card) as text in `yaml`: one card with the
 mode, the reason, the switches and where the power is going.
+
+### `hecs.get_power_flow_card`
+
+Gives you the [power flow card](dashboard.md#power-flow-card) as text in `yaml`: a read-only card
+that shows live power flows. Paste it into a **Manual** card. Keep it private, because it includes
+device names and entity IDs.
 
 ### `hecs.get_report`
 
