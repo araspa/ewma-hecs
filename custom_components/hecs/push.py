@@ -589,6 +589,7 @@ class Push:
 
     async def _send(self, note: Note) -> None:
         reached = 0
+        missed: list[str] = []
         for target in self.targets:
             name = target.removeprefix("notify.")
             data = self.payload(target, note)
@@ -612,14 +613,31 @@ class Push:
                     )
                     if state is None or state.state == STATE_UNAVAILABLE:
                         _LOGGER.warning("Could not notify %s: it is not there", target)
+                        missed.append(target)
                         continue
                 reached += 1
             except Exception as err:  # one broken target must not stop the rest
                 _LOGGER.warning("Could not notify %s: %s", target, err or type(err))
+                missed.append(target)
+        if note.key == PUSH_TEST:
+            self._test_result(missed)
         if reached:
             self.shown.add(note.key)
         elif note.key != PUSH_TEST:
             self._note(note)  # every phone failed: keep it in Home Assistant
+
+    def _test_result(self, missed: list[str]) -> None:
+        """Say on screen who did not get the test: a phone that fails is silent."""
+        if not missed:
+            persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{PUSH_TEST}")
+            return
+        persistent_notification.async_create(
+            self.hass,
+            f"The test alert could not reach: {', '.join(missed)}. Check Who to "
+            "tell in the Phone alerts settings of HECS.",
+            "HECS test alert",
+            f"{DOMAIN}_{PUSH_TEST}",
+        )
 
     async def _clear_phones(self, phones: list[str], key: str) -> None:
         for target in phones:
