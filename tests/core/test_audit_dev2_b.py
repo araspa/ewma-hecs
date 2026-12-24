@@ -247,6 +247,8 @@ def _sunny(smoke: ModuleType, clock: Clock, hecs: str, *, night: bool = False) -
                 self.ac = "off"
                 for control in self.loads.values():
                     control.hands_off = False
+                if hecs == "switches them on and never off":
+                    self.on = dict.fromkeys(self.on, True)
 
     house = Sunny()
     house.devices = dict.fromkeys(smoke.PARTS.values(), "device")
