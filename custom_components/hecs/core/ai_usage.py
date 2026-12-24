@@ -128,7 +128,12 @@ class AIUsage:
         known = price > 0 or free
         remaining = max(0, limit - calls)
         if self._damaged:
-            reason = "The saved AI request count could not be read."
+            reason = (
+                "The saved AI request count could not be read, so no AI requests are "
+                "sent. Restore a Home Assistant backup from before this happened. "
+                "Removing HECS and adding it again also works, but that deletes its "
+                "settings and all it learned."
+            )
         elif latest[:10] > today.isoformat():
             reason = "Check the date before sending another request."
         elif not remaining:

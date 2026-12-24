@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date
 from types import SimpleNamespace
 from typing import Any
@@ -216,3 +217,47 @@ async def test_ai_08_without_an_ai_there_is_nothing_to_miss(house: House) -> Non
     """A house that never chose an AI is not told that one is missing."""
     await house.start()
     assert house.hub.comparison.status()["usage"]["blocked_reason"] is None
+
+
+# ------------------------------------------- ai-10: the way back from a damaged count
+
+
+async def test_ai_10_a_damaged_count_says_how_to_recover(
+    house: House, provider: Provider, hass_storage: dict[str, Any]
+) -> None:
+    """The message names two ways back, and both of them work."""
+    entry = await house.start(AI)
+    today = dt_util.now().date()
+    assert house.hub.ai_usage.reserve(today, "review", house.hub.options)
+    entries, key = house.hass.config_entries, f"hecs.{entry.entry_id}"
+    assert await entries.async_unload(entry.entry_id)
+    good = deepcopy(hass_storage[key]["data"]["ai_usage"])
+
+    async def start_from(count: Any) -> dict[str, Any]:
+        hass_storage[key]["data"]["ai_usage"] = count
+        assert await entries.async_setup(entry.entry_id)
+        await house.hass.async_block_till_done(wait_background_tasks=True)
+        usage: dict[str, Any] = house.attributes("sensor", "second_opinion")["usage"]
+        assert await entries.async_unload(entry.entry_id)
+        return usage
+
+    said = (await start_from("damaged"))["blocked_reason"]
+    assert said.startswith("The saved AI request count could not be read")
+    assert "Restore a Home Assistant backup" in said
+    assert "emoving HECS and adding it again" in said
+    # It is still damaged after another start.
+    kept = hass_storage[key]["data"]["ai_usage"]
+    assert (await start_from(kept))["blocked_reason"] == said
+
+    # The first way: a backup from before the damage.
+    usage = await start_from(good)
+    assert usage["blocked_reason"] is None
+    assert usage["calls"] == 1
+
+    # The second way: remove HECS and add it again.
+    await start_from("damaged")
+    await entries.async_remove(entry.entry_id)
+    await house.start(AI)
+    usage = house.attributes("sensor", "second_opinion")["usage"]
+    assert usage["blocked_reason"] is None
+    assert usage["calls"] == 0
