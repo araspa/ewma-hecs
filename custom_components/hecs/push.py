@@ -75,6 +75,7 @@ _LOGGER = logging.getLogger(__name__)
 
 TITLE = "Home energy"
 URGENT_CHANNEL = "HECS urgent"
+HELD = "held"  # the key of several held messages sent as one
 INTEGRATION_PAGE = f"/config/integrations/integration/{DOMAIN}"
 WEEK = timedelta(days=7)
 DAY_S = 86400.0
@@ -242,6 +243,7 @@ class Push:
         self.sent: dict[str, datetime] = {}
         self.waiting: list[Note] = []
         self.shown: set[str] = set()  # tags on screen, so a clear has something to do
+        self.carried: set[str] = set()  # keys in the combined message still true
         self.offers: dict[str, Tip] = {}  # advice offered by other parts of HECS
         self.told: set[str] = set()  # advice already given, never given again
         self.advised_at: datetime | None = None
@@ -340,7 +342,8 @@ class Push:
             self._deliver(held[0])
             return
         text = "\n".join(note.text for note in held)
-        self._deliver(Note(held[0].topic, "held", TITLE, text))
+        self.carried = {note.key for note in held}
+        self._deliver(Note(held[0].topic, HELD, TITLE, text))
 
     def clear(
         self, key: str, *, part: str | None = None, keep_wait: bool = False
@@ -355,6 +358,14 @@ class Push:
         if not keep_wait:
             self.sent.pop(key, None)
         self.waiting = [note for note in self.waiting if note.key != key]
+        self._take_down(key)
+        # The combined message goes when the last thing it says is over.
+        if key in self.carried:
+            self.carried.discard(key)
+            if not self.carried:
+                self._take_down(HELD)
+
+    def _take_down(self, key: str) -> None:
         if key not in self.shown:
             return
         self.shown.discard(key)
@@ -495,6 +506,7 @@ class Push:
                 if at >= since and key not in held
             },
             "shown": sorted(self.shown),
+            "carried": sorted(self.carried),
         }
 
     def load(self, data: Any) -> None:
@@ -516,6 +528,9 @@ class Push:
         shown = data.get("shown")
         if isinstance(shown, list):
             self.shown = {s for s in shown if isinstance(s, str)}
+        carried = data.get("carried")
+        if isinstance(carried, list):
+            self.carried = {s for s in carried if isinstance(s, str)}
 
     # ---------------------------------------------------------------- sending
 
