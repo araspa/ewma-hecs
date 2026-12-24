@@ -262,6 +262,42 @@ async def recovery(page: Page) -> None:
     print("User changes, delayed responses, retries and no-car configuration passed")
 
 
+async def turned_off(page: Page) -> None:
+    """One turned off sensor may not take the other cards and pages with it."""
+    app = page.locator("hecs-home")
+    tabs = app.get_by_role("tab")
+    flow = app.locator("hecs-power-flow")
+    await tabs.first.click()
+    # The first round is the control. It turns off a sensor the card can miss.
+    for key, reason in (
+        ("flow_solar_house", "Some flow readings are unavailable."),
+        ("house_power", "House usage now"),
+    ):
+        await page.evaluate(
+            """key => {
+                const part = structuredClone(layout);
+                for (const card of Object.values(part)) delete card.entities[key];
+                update({connected:false});
+                update({connected:true});
+                responses.shift().resolve(part);
+            }""",
+            key,
+        )
+        await expect(flow.locator(".alert")).to_contain_text(reason)
+        await expect(tabs).to_have_count(3)
+        await expect(flow.locator('[data-key="car"]')).to_contain_text("1.42 kW")
+        await expect(app.locator("hecs-overview main.compact")).to_be_visible()
+        await tabs.nth(1).click()
+        await expect(
+            app.get_by_role("heading", name="Energy", exact=True)
+        ).to_be_visible()
+        await tabs.last.click()
+        await expect(app.get_by_role("heading", name="Car charging")).to_be_visible()
+        await tabs.first.click()
+        await expect(flow).to_be_visible()
+    print("A turned off Home sensor leaves the other cards working")
+
+
 async def main() -> None:
     """Run without HA or network access."""
     async with async_playwright() as pw:
@@ -277,6 +313,7 @@ async def main() -> None:
             await prepare(page)
             await exercise(page)
             await recovery(page)
+            await turned_off(page)
             require(not errors, f"Browser errors: {errors}")
         finally:
             await browser.close()

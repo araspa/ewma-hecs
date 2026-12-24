@@ -382,6 +382,42 @@ async def exercise(page: Page) -> None:
         await check_layout(card, WIDTHS[-1], shown)
 
 
+async def turned_off(page: Page) -> None:
+    """HECS leaves a turned off sensor out of the card. The rest must still work."""
+    for key, reason in (
+        ("flow_grid_house", "Some flow readings are unavailable."),
+        ("house_power", "House usage now"),
+    ):
+        sample = fixture("car")
+        del sample["config"]["entities"][key]
+        error = await page.evaluate(
+            """config => {
+                try { document.createElement("hecs-power-flow").setConfig(config); }
+                catch (err) { return err.message; }
+            }""",
+            sample["config"],
+        )
+        require(not error, f"Configuration error without {key}: {error}")
+        card = await mount(page, sample)
+        await expect(card.locator(".alert")).to_contain_text(reason)
+        await watts(card, "car", 1420)
+    # Without the site sample no main reading may pass for a current one.
+    for key in ("home", "grid", "battery", "solar"):
+        await expect(node(card, key)).to_contain_text("Unavailable")
+        require(
+            not POWER.search(await node(card, key).inner_text()),
+            f"{key} power shown without the site sample",
+        )
+    require(
+        await page.evaluate("""() => {
+            try { document.createElement("hecs-power-flow").setConfig({}); }
+            catch { return true; }
+        }"""),
+        "Accepted a card with no entities",
+    )
+    print("Turned off sensors passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -568,6 +604,7 @@ async def main() -> None:
                 "customElements.get('hecs-power-flow') !== undefined"
             )
             await exercise(page)
+            await turned_off(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})

@@ -185,7 +185,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       return { columns: 12, rows: "auto", min_columns: 8 };
     }
     setConfig(cfg) {
-      if (!cfg?.entities?.house_power)
+      if (!cfg?.entities)
         throw Error("Generate the card with HECS Get power flow card.");
       this.cfg = cfg;
       this.ids = cfg.entities;
@@ -798,15 +798,17 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       }
       this.alert.textContent = offline
         ? "Disconnected. Waiting for Home Assistant."
-        : stale
-          ? "The last HECS update was at least five minutes ago."
-          : block
-            ? "Waiting for valid site readings."
-            : partial
-              ? "Some flow readings are unavailable."
-              : unmatched
-                ? "Estimated paths differ from meter totals."
-                : "";
+        : !this.ids.house_power
+          ? "The HECS sensor House usage now is turned off. Turn it on, then refresh this page or generate the card again."
+          : stale
+            ? "The last HECS update was at least five minutes ago."
+            : block
+              ? "Waiting for valid site readings."
+              : partial
+                ? "Some flow readings are unavailable."
+                : unmatched
+                  ? "Estimated paths differ from meter totals."
+                  : "";
       this.alert.hidden = !this.alert.textContent;
       this.stamp.textContent =
         time && Number.isFinite(age) && !invalid
