@@ -358,6 +358,57 @@ async def restart(page: Page) -> None:
     print("An open tab returns by itself after a restart")
 
 
+async def options(page: Page) -> None:
+    """An open tab must follow a change of the HECS options, and ask only then."""
+    app = page.locator("hecs-home")
+    tabs = app.get_by_role("tab")
+    # Home Assistant marks the entities of an integration that stopped "restored".
+    await page.evaluate("""() => {
+        const all = {...ha.states};
+        window.ids = [...new Set(Object.values(layout.compact.entities))];
+        window.set = (gone, patch={state:"unavailable", attributes:{restored:true}}) =>
+            update({states:{...all, ...Object.fromEntries(
+                gone.map(id => [id, {...all[id], ...patch}]))}});
+        window.original = app.shadowRoot.querySelector("hecs-power-flow");
+        set([]);
+    }""")
+
+    async def waits(ms: int, requests: int, why: str) -> None:
+        await page.clock.run_for(ms)
+        found = await page.evaluate("responses.length")
+        require(found == requests, f"{why}: {found} requests, not {requests}")
+
+    # Readings that come and go are no reason to ask, and neither is a HECS that
+    # is still away.
+    await page.evaluate("set(ids, {state:'unavailable'})")
+    await page.evaluate("set([])")
+    await waits(120_000, 0, "Asked after a normal change of state")
+    await page.evaluate("set(ids)")
+    await waits(120_000, 0, "Asked while HECS was away")
+    # The entities return one group at a time. HECS answers after the last one.
+    for left in (3, 1):
+        await page.evaluate("left => set(ids.slice(0, left))", left)
+        await waits(1500, 0, "Asked before HECS had started")
+    # The last one is a control that Watch only took away. It never returns.
+    await waits(1500, 1, "Did not ask again after HECS had stopped and started")
+    require(await page.evaluate("original.isConnected"), "The page went away meanwhile")
+    await page.evaluate("responses.shift().resolve({...layout, cars:null})")
+    await expect(tabs).to_have_count(2)
+    await waits(120_000, 0, "Kept asking after the new page")
+
+    # The same page again is not rebuilt.
+    await page.evaluate("""() => {
+        original = app.shadowRoot.querySelector("hecs-power-flow");
+        set(ids);
+        set([]);
+    }""")
+    await waits(3000, 1, "Did not ask after a second stop")
+    await page.evaluate("responses.shift().resolve({...layout, cars:null})")
+    await waits(120_000, 0, "Kept asking after the same page")
+    require(await page.evaluate("original.isConnected"), "Rebuilt the same page")
+    print("An open tab follows a change of the HECS options")
+
+
 async def main() -> None:
     """Run without HA or network access."""
     async with async_playwright() as pw:
@@ -375,6 +426,7 @@ async def main() -> None:
             await recovery(page)
             await turned_off(page)
             await restart(page)
+            await options(page)
             require(not errors, f"Browser errors: {errors}")
         finally:
             await browser.close()

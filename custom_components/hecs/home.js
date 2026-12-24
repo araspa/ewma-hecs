@@ -63,6 +63,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.active = "overview";
       this.cards = [];
       this.request = 0;
+      this.away = 0;
       this.nav = element("nav");
       this.nav.setAttribute("role", "tablist");
       this.nav.setAttribute("aria-label", "HECS views");
@@ -158,6 +159,20 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         this.wait = 0;
         this.status(this.layout ? "" : "Waiting for Home Assistant…");
       } else if (reconnect || (!this.layout && !this.failed)) this.load();
+      else if (this.layout) this.follow();
+    }
+    // HECS stops and starts again when its options change, and then the page can
+    // be another one. Home Assistant marks the entities of a stopped integration
+    // "restored". Ask again shortly after the last of them has returned.
+    follow() {
+      const away = Object.values(this.layout.compact.entities || {}).filter(
+        (id) => this.ha.states[id]?.attributes?.restored,
+      ).length;
+      if (away < this.away && !this.pending) {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => this.load(true), 2000);
+      }
+      this.away = away;
     }
     cancel() {
       ++this.request;
@@ -209,6 +224,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         if (!layout?.power || !layout.compact || !layout.energy)
           throw Error("Incomplete HECS layout");
         this.cancel();
+        this.away = 0;
         this.status("");
         if (JSON.stringify(layout) === JSON.stringify(this.layout)) return;
         this.layout = layout;
