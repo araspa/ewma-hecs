@@ -90,6 +90,8 @@ CARRY_KW = 1.0  # with no word from the car, less than this may be it heating it
 RESEND_S = 90.0
 MAX_TRIES = 3
 RESET_AGAIN_S = 600.0  # after those, to put the owner's own current back
+CONFIRM_S = 120.0  # a charger may show a new current only when it is next asked
+SLOW_CONFIRM_S = 360.0  # some are asked every five minutes. Only while it is safe
 # After a restart a charge is taken back only this soon after it was last saved.
 # Later than that somebody may have unplugged the car and started it again.
 RESUME_WITHIN_S = 1800.0
@@ -100,6 +102,7 @@ CHARGE_KEYS = (
     "soc",
     "amps",
     "applied_amps",
+    "ordered_amps",
     "original_amps",
 )
 # Any other error is not a refusal: the device may have done what it was asked.
@@ -107,6 +110,7 @@ REFUSED = (HomeAssistantError, vol.Invalid, ValueError, TypeError)
 NO_ANSWER = (OSError, ClientError)  # a time-out is an OSError too
 # v2 W: the charger still shows no power after every try to start it
 NOT_STARTING = "The car did not start charging when asked"
+UNCONFIRMED = "Waiting for the charger to confirm its current limit"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -280,7 +284,13 @@ class Car:
     switched_at: float = float("-inf")  # when HECS last turned the switch on
     on_since: datetime | None = None  # and when the switch then went on
     left_tries: int = 0  # tries to turn it off again for a car that is unplugged
-    applied_amps: float | None = None
+    applied_amps: float | None = None  # our current, as the charger shows it
+    ordered_amps: list[float] = field(default_factory=list)  # and not shown yet
+    ordered_at: float = float("-inf")  # since when nothing new was shown
+    asked: bool = False  # a current was sent, and the start waits for it
+    refused: int = 0  # orders in a row for a current that never came
+    again_at: float = float("-inf")  # no new start before this, after those
+    slips: int = 0  # times the charger soon went back to a current of its own
     original_amps: float | None = None
     plug_changed: datetime | None = None
     gap: bool = False  # the plug or the location went missing a moment ago
@@ -550,7 +560,7 @@ class Car:
             and (
                 not current
                 or (plugged is None and amps is None)
-                or (amps is not None and amps == self.applied_amps)
+                or (amps is not None and self._our_amps(amps))
             )
         )
         self.plug_changed = changed
@@ -645,21 +655,21 @@ class Car:
         """Own a saved charge again, unless somebody changed its current."""
         amps = data.get("amps")
         applied = data.get("applied_amps")
+        # One that was only ordered may be shown by now.
+        ordered = data.get("ordered_amps")
+        known = [applied, *(ordered if isinstance(ordered, list) else [])]
         current = self.data.get(CONF_CURRENT)
+        shown = readings.number(self.hass, current)
         if (
             isinstance(amps, int)
             and self.control.spec.min_amps <= amps <= self.control.spec.max_amps
-            and (
-                not current
-                or (
-                    isinstance(applied, int | float)
-                    and applied == readings.number(self.hass, current)
-                )
-            )
+            and (not current or (shown is not None and shown in known))
         ):
             self.control.ours = self.control.seen_charging = True
-            self.control.amps = self.sent_amps = amps
-            self.applied_amps = applied
+            self.control.amps = amps
+            # Not the last one yet, so ask for it again.
+            self.sent_amps = amps if not current or shown == known[-1] else -1
+            self.applied_amps = shown if current else applied
             original = data.get("original_amps")
             if isinstance(original, int | float) and isfinite(original):
                 self.original_amps = original
@@ -723,6 +733,7 @@ class Car:
                 "soc": self.raw_soc,
                 "amps": self.control.amps,
                 "applied_amps": self.applied_amps,
+                "ordered_amps": list(self.ordered_amps),
                 "original_amps": self.original_amps,
             }
         return {
@@ -749,6 +760,9 @@ class Car:
             self.reset_pending = False
             if not self.control.ours:
                 self.original_amps = None
+                self.ordered_amps.clear()
+                self.asked, self.refused, self.slips = False, 0, 0
+                self.again_at = float("-inf")
             self.problem = None
             await self._switch_off(context)
             return
@@ -766,7 +780,9 @@ class Car:
                 await self._send(
                     ts, CarCommand(False, 0, "Stopping"), context, start=False
                 )
-            elif charging and self.reset_pending and not self.stopping:
+            elif (
+                charging and self.reset_pending and not self.stopping and not self.asked
+            ):
                 self.problem = "Charger still drawing power after stop requests"
             return
         if command.on:
@@ -776,34 +792,135 @@ class Car:
                     self.control.ours = False
                 return
             self.stopping = self.reset_tries = 0
-            self.reset_pending = False
-            current = self.data.get(CONF_CURRENT)
-            actual = readings.number(self.hass, current)
-            same = (
-                charging
-                and command.amps == self.sent_amps
-                and (
-                    not current or (actual is not None and actual == self.applied_amps)
-                )
-            )
-            if same:
-                self.tries, self.problem = 0, None
-                return
-            # A rejected current limit has not started the charger. Recheck
-            # it sooner than a sent start, without claiming a manual session.
-            retry_after = RESEND_S / 2 if self.sent_amps < 0 else RESEND_S
-            if not charging and ts - self.sent_at < retry_after:
-                if self.sent_amps <= 0:
-                    self.control.ours = False
-                return
-            if not charging and self.tries >= MAX_TRIES:
-                self.control.ours = False
-                self.problem = NOT_STARTING
-                return
-            await self._send(ts, command, context, start=not charging)
+            self.asked = self.asked and not charging
+            self.reset_pending = self.asked
+            await self._follow(ts, context)
             return
         self.stopping = 2  # ask again if it carries on
         await self._send(ts, command, context, start=False)
+
+    async def _follow(self, ts: float, context: Context | None) -> None:
+        """Start the car, or keep its current at what was decided."""
+        command, current = self.command, self.data.get(CONF_CURRENT)
+        shown = readings.number(self.hass, current)
+        if current:
+            self._arrived(shown, ts)
+        if not self.state.charging:
+            await self._begin(ts, command, shown, context)
+            return
+        same = command.amps == self.sent_amps
+        if self.ordered_amps and self.sent_amps > 0:
+            allowed = max(self.sent_amps, command.amps)
+            fits = self._fits(shown, allowed) or self._obeys(allowed)
+            if ts - self.ordered_at >= (SLOW_CONFIRM_S if fits else CONFIRM_S):
+                await self._not_taken(ts, command, context)
+                return
+            if self.sent_amps <= command.amps:  # less is never kept waiting
+                return
+        elif same and (not current or (shown is not None and self._our_amps(shown))):
+            self.tries, self.problem = 0, None
+            if ts - self.ordered_at >= CONFIRM_S:
+                self.refused = self.slips = 0
+            return
+        elif same and shown is not None:
+            # It showed our current and then another one, all by itself.
+            soon = ts - self.ordered_at < CONFIRM_S
+            self.slips = self.slips + 1 if soon else 0
+            if self.slips > 1:
+                await self._not_taken(ts, command, context)
+                return
+        await self._send(ts, command, context, start=False)
+
+    async def _begin(
+        self,
+        ts: float,
+        command: CarCommand,
+        shown: float | None,
+        context: Context | None,
+    ) -> None:
+        """Start, but only once the charger shows no more than was ordered."""
+        fits = not self.data.get(CONF_CURRENT) or self._fits(shown, command.amps)
+        waiting = self.asked and self.sent_amps > 0
+        if waiting and not fits and command.amps >= self.sent_amps:
+            self.control.ours = False
+            if ts - self.ordered_at >= CONFIRM_S:
+                await self._not_taken(ts, command, context)
+            return
+        if not fits and ts < self.again_at:
+            self.control.ours = False
+            return
+        # A rejected current limit has not started the charger. Recheck
+        # it sooner than a sent start, without claiming a manual session.
+        retry_after = RESEND_S / 2 if self.sent_amps < 0 else RESEND_S
+        if not waiting and ts - self.sent_at < retry_after:
+            if self.sent_amps <= 0:
+                self.control.ours = False
+            return
+        if self.tries >= MAX_TRIES:
+            self.control.ours = False
+            self.problem = NOT_STARTING
+            return
+        await self._send(ts, command, context, start=True)
+
+    def _our_amps(self, shown: float) -> bool:
+        """Whether this current is one that HECS set."""
+        return shown == self.applied_amps or shown in self.ordered_amps
+
+    def _fits(self, shown: float | None, amps: float) -> bool:
+        """Whether the charger is set to a current of no more than this."""
+        least = self.control.spec.min_amps
+        return shown is not None and least <= shown <= amps + 1e-6
+
+    def _obeys(self, amps: float) -> bool:
+        """Whether the power, measured after the last order, is within this current."""
+        meter = self.data.get(CONF_POWER)
+        state = self.hass.states.get(meter) if meter else None
+        if state is None or state.last_reported.timestamp() <= self.sent_at:
+            return False
+        power = self.home_charge_power()
+        # The voltage may be a little higher than the one in the settings.
+        return power is not None and power <= self.control.spec.kw(amps) * 1.1
+
+    def _arrived(self, shown: float | None, ts: float) -> None:
+        """Note that the charger now shows a current that was ordered."""
+        for index, value in enumerate(self.ordered_amps):
+            if shown is not None and isclose(shown, value, abs_tol=1e-6):
+                self.applied_amps, self.ordered_at = shown, ts
+                self.again_at = float("-inf")
+                del self.ordered_amps[: index + 1]
+                return
+
+    async def _not_taken(
+        self, ts: float, command: CarCommand, context: Context | None
+    ) -> None:
+        """The charger had its time, and does not show what was ordered."""
+        _failed(self, "Could not reach the charger", HomeAssistantError(UNCONFIRMED))
+        self.refused += 1
+        soon = self.refused < MAX_TRIES
+        self.again_at = ts + (RESEND_S / 2 if soon else RESET_AGAIN_S)
+        await self._stop_above(ts, command, context)
+        self.sent_at, self.sent_amps = ts, -1
+
+    async def _stop_above(
+        self, ts: float, command: CarCommand, context: Context | None
+    ) -> None:
+        """Stop our charge when the charger still shows more than the command.
+
+        A current reduction that cannot be applied must never turn into an
+        increase, or leave an owned charge above its budget.
+        """
+        if not self.control.ours or not self._connected():
+            return
+        actual = readings.number(self.hass, self.data.get(CONF_CURRENT))
+        if actual is not None and actual > command.amps:
+            self.control.ours = False
+            self.stopping = 2
+            await self._send(
+                ts,
+                CarCommand(False, 0, "Current limit unavailable"),
+                context,
+                start=False,
+            )
 
     def _connected(self) -> bool:
         return (
@@ -889,20 +1006,35 @@ class Car:
     async def _reset_current(self, ts: float, context: Context | None) -> None:
         """Put the owner's own current back after a verified stop, until it is there."""
         current, original = self.data.get(CONF_CURRENT), self.original_amps
-        if current and self.applied_amps is not None and original is not None:
+        ordered = bool(self.ordered_amps)
+        if current and original is not None and (ordered or self.applied_amps):
             actual = readings.number(self.hass, current)
             if actual is None:
                 return  # unknown is not changed, so look again later
             # Anything but our own value is the owner's: it is back, or was changed.
-            ours = actual == self.applied_amps
-            if ours and not (self.reset_tries and actual == original):
+            # But the owner's may still be shown after ours was sent.
+            ours = self._our_amps(actual) or (ordered and actual == original)
+            back = actual == original and self.reset_tries
+            if ours and not back:
                 if self.reset_tries and ts < self.reset_at:
                     return
+                error: Exception | None = None
                 try:
-                    await self._set_amps(original, context)
-                    self.problem = None
+                    value = self._fitted(original)
+                    await self._write(value, context)
                 except Exception as err:
-                    _failed(self, "Could not reset the charger current", err)
+                    error = err
+                else:
+                    actual = readings.number(self.hass, current)
+                    if actual is not None and isclose(actual, value, abs_tol=1e-6):
+                        self.applied_amps, self.problem = value, None
+                    elif self.reset_tries:
+                        error = HomeAssistantError(UNCONFIRMED)
+                    else:  # it may show it a little later, so look again first
+                        self.reset_tries, self.reset_at = 1, ts + RESEND_S
+                        return
+                if error:
+                    _failed(self, "Could not reset the charger current", error)
                     self.reset_tries += 1
                     soon = self.reset_tries < MAX_TRIES
                     self.reset_at = ts + (RESEND_S if soon else RESET_AGAIN_S)
@@ -910,12 +1042,15 @@ class Car:
             elif self.reset_tries:
                 self.problem = None
         self.original_amps = None
-        self.reset_pending, self.reset_tries = False, 0
+        self.ordered_amps.clear()
+        self.reset_pending, self.asked, self.reset_tries = False, False, 0
 
     async def _send(
         self, ts: float, command: CarCommand, context: Context | None, *, start: bool
     ) -> None:
         data, hass = self.data, self.hass
+        if command.on and (self.sent_amps <= 0 or not self.ordered_amps):
+            self.ordered_at = ts  # further orders do not give it more time
         self.sent_at, self.sent_amps = ts, command.amps
         if start:
             self.tries += 1
@@ -934,17 +1069,29 @@ class Car:
                     if not self.can_start:
                         self.control.ours = False
                         return
-                await self._set_amps(command.amps, context)
+                if not (start and self._is_set(command.amps)):
+                    await self._set_amps(command.amps, context)
                 current_set = True
                 if not self.can_start:
                     if start:
                         self.control.ours = False
                     return
-                if self.applied_amps is not None and data.get(CONF_CURRENT):
-                    variables["amps"] = self.applied_amps
-                    variables["power_w"] = round(
-                        self.control.spec.kw(self.applied_amps) * 1000
-                    )
+                if data.get(CONF_CURRENT):
+                    shown = readings.number(hass, data[CONF_CURRENT])
+                    self._arrived(shown, ts)
+                    if start and not self._fits(shown, command.amps):
+                        # It may still be set to more, so do not start it yet.
+                        self.asked = self.reset_pending = True
+                        self.control.ours = False
+                        self.tries -= 1
+                        return
+                    if start:
+                        self.applied_amps = shown
+                        self.asked = self.reset_pending = False
+                    amps = [self.applied_amps, *self.ordered_amps][-1]
+                    if amps is not None:
+                        variables["amps"] = amps
+                        variables["power_w"] = round(self.control.spec.kw(amps) * 1000)
                 if data.get(CONF_START):
                     await run_actions(
                         hass,
@@ -980,26 +1127,34 @@ class Car:
                 self.control.ours = False
                 if not current_set:
                     self.tries -= 1  # the charger has not been asked to start
-            elif command.on and self.control.ours and self._connected():
-                # A current reduction that cannot be applied must never turn
-                # into an increase, or leave an owned charge above its budget.
-                actual = readings.number(hass, data.get(CONF_CURRENT))
-                if actual is not None and actual > command.amps:
-                    self.control.ours = False
-                    self.stopping = 2
-                    await self._send(
-                        ts,
-                        CarCommand(False, 0, "Current limit unavailable"),
-                        context,
-                        start=False,
-                    )
+            elif command.on:
+                await self._stop_above(ts, command, context)
             self.sent_amps = -1  # not what the car was told, so ask again
 
+    def _is_set(self, amps: float) -> bool:
+        """Whether the current sent for this start has just been shown."""
+        if not self.asked or self.ordered_amps:
+            return False
+        shown = readings.number(self.hass, self.data.get(CONF_CURRENT))
+        return (
+            shown is not None
+            and shown == self.applied_amps
+            and self._fits(shown, amps)
+            and amps - shown < 1
+        )
+
     async def _set_amps(self, amps: float, context: Context | None) -> None:
-        entity_id = self.data.get(CONF_CURRENT)
-        if not entity_id or not self.can_start:
+        """Order a current. The charger may show it only a while later."""
+        if not self.data.get(CONF_CURRENT) or not self.can_start:
             return
-        state = self.hass.states.get(entity_id)
+        value = self._fitted(amps)
+        # Noted first: without an answer it may have been set all the same.
+        self.ordered_amps = [v for v in self.ordered_amps if v != value] + [value]
+        await self._write(value, context)
+
+    def _fitted(self, amps: float) -> float:
+        """The highest current the charger can be set to within this one."""
+        state = self.hass.states.get(self.data[CONF_CURRENT])
         if state is None or state.attributes.get("restored"):
             raise HomeAssistantError("Charger current settings unavailable")
         attrs, spec = state.attributes, self.control.spec
@@ -1016,20 +1171,17 @@ class Car:
             raise HomeAssistantError(
                 "No supported charger current fits the available power"
             )
-        domain = entity_id.partition(".")[0]
+        return value
+
+    async def _write(self, amps: float, context: Context | None) -> None:
+        entity_id = self.data[CONF_CURRENT]
         await self.hass.services.async_call(
-            domain,
+            entity_id.partition(".")[0],
             "set_value",
-            {ATTR_ENTITY_ID: entity_id, "value": value},
+            {ATTR_ENTITY_ID: entity_id, "value": amps},
             blocking=True,
             context=context,
         )
-        actual = readings.number(self.hass, entity_id)
-        if actual is None or not isclose(actual, value, abs_tol=1e-6):
-            raise HomeAssistantError(
-                "Waiting for the charger to confirm its current limit"
-            )
-        self.applied_amps = value
 
 
 @dataclass
