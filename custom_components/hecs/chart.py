@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from decimal import Decimal
 from html import escape
 from math import ceil, isfinite
 
@@ -103,7 +104,12 @@ def _end(slot: PlanSlot) -> float:
 
 def _rate(price: float) -> str:
     """Keep fractional cents visible without appending spurious digits."""
-    return f"{price:.2f}" if round(price, 2) == price else f"{price:.4g}"
+    price = round(price, 6) or 0.0  # What is left of a sum is not a price.
+    if round(price, 2) == price:
+        return f"{price:.2f}"
+    if abs(price) >= 1000:
+        return f"{price:.0f}"
+    return f"{Decimal(f'{price:.4g}'):f}"  # Never 1e-05.
 
 
 def _frame(top: float, title: str, low: str, high: str) -> str:

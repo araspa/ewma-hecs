@@ -12,6 +12,36 @@ from custom_components.hecs.core.planner import PlanSlot
 from .test_views import SVG, read, slot
 
 
+@pytest.mark.parametrize(
+    ("low", "high", "words"),
+    [
+        (-0.00001, 0.3, "-0.00001 to 0.30"),
+        (0.00005, 0.3, "0.00005 to 0.30"),
+        (0.3, 12345.678, "0.30 to 12346"),
+        (0.3, 123450.004, "0.30 to 123450"),
+        # What is left of 0.1 + 0.2 - 0.3 in a computer is not a price.
+        (5.6e-17, 0.3, "0.00 to 0.30"),
+        (-5.6e-17, 0.3, "0.00 to 0.30"),
+        # These were right before.
+        (-0.11, 0.004, "-0.11 to 0.004"),
+        (0.0, 0.12345, "0.00 to 0.1235"),
+        (0.3, 24000.0, "0.30 to 24000.00"),
+        (100.004, 1234.567, "100 to 1235"),
+    ],
+)
+def test_cardsplan_07_prices_are_plain_numbers(
+    low: float, high: float, words: str
+) -> None:
+    """A price on the picture is a plain number, however small or large it is."""
+    root = read(
+        draw([slot(0, buy=low), slot(1, buy=high)], has_battery=False, currency="EUR")
+    )
+    text = root.findtext(f"{SVG}desc") or ""
+    assert f"Grid import {words} EUR per kWh." in text
+    # The largest price is also the top of the price scale.
+    assert words.rpartition(" ")[2] in [t.text for t in root.iter(f"{SVG}text")]
+
+
 def cut(start: str, zone: str, hours: int) -> list[PlanSlot]:
     """A plan from a local time, cut at the half hours of UTC as HECS does."""
     here = ZoneInfo(zone)
