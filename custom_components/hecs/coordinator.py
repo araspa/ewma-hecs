@@ -2031,6 +2031,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return set()
         return set(order[: order.index(ev.BATTERY)])
 
+    @staticmethod
+    async def _send(device: Car | Load, work: Awaitable[None]) -> None:
+        """Carry out one device's command. Its error never stops the other devices."""
+        try:
+            await work
+        except Exception as err:
+            device.problem = f"Could not switch it: {str(err) or type(err).__name__}"
+            _LOGGER.exception("%s: %s", device.name, device.problem)
+
     async def _act_blind(self, now: float, let_go: bool) -> None:
         """No meters: finish what people asked for, and stop the rest after a while."""
         site = ev.SiteState(now, 0.0, 0.0)
@@ -2041,17 +2050,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 car.command = car.control.decide(ev.OFF, car.state, site, 0.0)
                 if self._morning_active == car.key and not car.control.ours:
                     self._morning_active = None
-                await car.apply(now, Context())
+                await self._send(car, car.apply(now, Context()))
         alarm = self.alarm
         for load in self.loads.values():
             if alarm and load.kind == KIND_AC and load.controllable:
                 load.command = load.control.stop(now, load.is_on, ALARM)
-                await load.apply(Context())
+                await self._send(load, load.apply(Context()))
             elif let_go or load.control.run_until is not None:
                 load.command = load.control.decide(
                     loads.OFF, now, load.is_on, 0.0, room_kw=0.0
                 )
-                await load.apply(Context())
+                await self._send(load, load.apply(Context()))
 
     def _share_levels(self, here: datetime) -> tuple[float, float]:
         """Charge levels between which the home battery hands the sun to the next.
@@ -2559,7 +2568,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._morning_active = car.key
         if self._morning_active != previous_top_up:
             self.save_soon()
-        await car.apply(now, Context())
+        await self._send(car, car.apply(now, Context()))
         # Keep the car's place in line while a load completes its minimum run.
         sent = car.command.amps if car.command.on else 0
         spare -= car.control.spec.kw(max(sent, car.command.claim_amps))
@@ -2665,7 +2674,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 else loads.LoadCommand(None, ALARM)
             )
             if load.controllable:
-                await load.apply(Context())
+                await self._send(load, load.apply(Context()))
             return spare
         booking = self.bookings.get(load.key)
         booked = bool(booking and 0 in booking.slots)
@@ -2730,7 +2739,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # v2 X2: a flexible load waits while this half hour heads for a new
         # monthly high. It is switched off only if HECS switched it on.
         self.foresight.hold_load(load, mode, now)
-        await load.apply(Context())
+        await self._send(load, load.apply(Context()))
         if load.command.on and load.problem:
             load.control.ours = False
             load.control.awaiting_on = None

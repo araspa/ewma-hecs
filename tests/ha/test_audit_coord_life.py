@@ -8,17 +8,19 @@ from datetime import date
 from typing import Any
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 
 from custom_components.hecs import coordinator
 
-from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, TOU, House, at
+from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, TOU, House, at, part
 from .insight_helpers import notes, restart_with, saved_day
 from .test_loads import PUMP, add_pump, device, pump, set_mode
 
+FIRST, SECOND = "input_boolean.test_first", "input_boolean.test_second"
 ON, OFF = "input_boolean.turn_on", "input_boolean.turn_off"
 SELECT = "input_select.select_option"
 
@@ -47,6 +49,26 @@ async def start_again(house: House, when: str | None = None) -> None:
     await house.hass.async_block_till_done(wait_background_tasks=True)
 
 
+async def two_loads(house: House) -> list[Any]:
+    """Two switches of 1 kW each, and the loads behind them."""
+    assert await async_setup_component(
+        house.hass,
+        "input_boolean",
+        {"input_boolean": {"test_first": {}, "test_second": {}}},
+    )
+    states = house.hass.states
+    house.extra = lambda: 1.0 * sum(states.is_state(e, "on") for e in (FIRST, SECOND))
+    return [
+        part(
+            "load",
+            key,
+            f"Test {key}",
+            {"name": f"Test {key}", "kind": "other", "entity": entity, "kw": 1.0},
+        )
+        for key, entity in (("first", FIRST), ("second", SECOND))
+    ]
+
+
 def wrap(house: House, name: str, before: Callable[[ServiceCall], Any]) -> None:
     """Run `before` ahead of a real action, as a slow or broken device would."""
     hass = house.hass
@@ -61,6 +83,12 @@ def wrap(house: House, name: str, before: Callable[[ServiceCall], Any]) -> None:
     hass.services.async_register(domain, service, wrapped)
 
 
+def targets(call: ServiceCall) -> list[str]:
+    """The entities an action was sent to."""
+    ids = call.data["entity_id"]
+    return [ids] if isinstance(ids, str) else list(ids)
+
+
 async def charging(house: House, parts: list[Any] | None = None) -> None:
     """HECS charges the battery from the grid because somebody asked."""
     await house.add_inverter()
@@ -69,6 +97,14 @@ async def charging(house: House, parts: list[Any] | None = None) -> None:
     await house.call("hecs.charge_battery", target=95, power=3, hours=10)
     await house.minutes(5)
     assert house.mode == CHARGING
+
+
+async def disable(house: House) -> None:
+    """The owner disables HECS."""
+    assert house.entry
+    await house.hass.config_entries.async_set_disabled_by(
+        house.entry.entry_id, ConfigEntryDisabler.USER
+    )
 
 
 # ------------------------------------------------------------------ life-01
@@ -265,6 +301,68 @@ async def test_an_unknown_error_from_the_inverter_does_not_stop_the_update(
     caplog.clear()
     assert house.hub.last_update_success
     assert house.hub.data.problems["inverter"].endswith("connection lost")
+
+
+# ------------------------------------------------------------------ life-05
+
+
+@pytest.mark.parametrize("error", ERRORS)
+async def test_life_05_one_bad_switch_does_not_keep_the_rest_on(
+    house: House, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """Disabling frees the battery and the other loads when one switch fails."""
+    await charging(house, await two_loads(house))
+    for key in ("first", "second"):
+        await house.call("hecs.run_load", device_id=device(house, key), minutes=300)
+    await house.tick(2)
+    assert house.hass.states.is_state(FIRST, "on")
+    assert house.hass.states.is_state(SECOND, "on")
+
+    async def broken(call: ServiceCall) -> None:
+        if FIRST in targets(call):
+            raise error
+
+    wrap(house, OFF, broken)
+    house.calls.clear()
+    await disable(house)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    caplog.clear()
+    second = house.hass.states.get(SECOND)
+    assert second
+    assert (house.mode, second.state) == (NORMAL, "off"), house.sent()
+    assert house.sent(ON) == []
+    # A disabled HECS sends nothing any more.
+    house.calls.clear()
+    await house.minutes(20)
+    caplog.clear()
+    assert house.sent() == []
+
+
+async def test_one_bad_switch_does_not_stop_the_other_loads(
+    house: House, caplog: pytest.LogCaptureFixture
+) -> None:
+    """While HECS runs, a switch that fails in an unknown way leaves the rest alone."""
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    await house.start(parts=await two_loads(house))
+    await house.control()
+    for key in ("first", "second"):
+        await house.call("hecs.run_load", device_id=device(house, key), minutes=20)
+    await house.tick(2)
+    assert house.hass.states.is_state(FIRST, "on")
+    assert house.hass.states.is_state(SECOND, "on")
+
+    async def broken(call: ServiceCall) -> None:
+        if FIRST in targets(call):
+            raise ConnectionError("connection lost")
+
+    wrap(house, OFF, broken)
+    await house.minutes(25)
+    caplog.clear()
+    assert house.hass.states.is_state(FIRST, "on")
+    assert house.hass.states.is_state(SECOND, "off")
+    problem = house.hub.loads["first"].problem
+    assert problem == "Could not switch it: connection lost"
+    assert house.hub.last_update_success
 
 
 # ------------------------------------------------------------------ life-09
