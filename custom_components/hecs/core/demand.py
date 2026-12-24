@@ -8,7 +8,8 @@ how much can still be drawn in this half hour without raising the month's peak.
 
 * Blocks are clock aligned in local time and count only when wholly inside the
   window and measured for most of their length.
-* A gap between readings is never guessed: it is simply not measured time.
+* A gap between readings is never guessed: it is simply not measured time, and an
+  average is taken over the measured time only.
 """
 
 from __future__ import annotations
@@ -173,7 +174,8 @@ class DemandTracker:
             return
         # The month rolls only after this, so a block from last month that
         # finishes after midnight on the 1st counts towards last month.
-        self._peak = max(self._peak, self._used / self._hours)
+        # The average is over the measured time: the rest is unknown, not nothing.
+        self._peak = max(self._peak, self._used / (self._measured / 3600))
 
     def _begin(self, start: datetime, key: datetime) -> None:
         self._start, self._key = start, key
@@ -194,6 +196,8 @@ class DemandTracker:
         if not self._inside:
             self._guard, self._over, self._under = False, 0, 0
             return
+        if self._last_kw is None:
+            return  # an unknown reading is no reason to switch either way
         projected, limit = self.projected, self.limit
         if projected > limit:
             self._over, self._under = self._over + 1, 0
@@ -215,6 +219,11 @@ class DemandTracker:
         return self.spec.block_s - self._into
 
     @property
+    def _known(self) -> float:
+        """Hours of the running block measured so far or still to come."""
+        return (self._measured + self._left) / 3600
+
+    @property
     def peak(self) -> float:
         """kW, the highest finished block this month so far."""
         return self._peak
@@ -229,7 +238,7 @@ class DemandTracker:
         """Average kW the running block ends at if the last reading carries on."""
         if self._start is None or self._last_kw is None:
             return self.block
-        return (self._used + self._last_kw * self._left / 3600) / self._hours
+        return (self._used + self._last_kw * self._left / 3600) / self._known
 
     @property
     def limit(self) -> float:
@@ -241,7 +250,7 @@ class DemandTracker:
         """Power in kW that may be drawn for the rest of this block; None outside the window."""
         if self._start is None or not self._inside:
             return None
-        room = self.limit * self._hours - self._used
+        room = self.limit * self._known - self._used
         if room <= 0:
             return 0.0
         left = self._left / 3600
