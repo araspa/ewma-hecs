@@ -38,6 +38,7 @@ from .const import (
     CONF_ALARMS,
     CONF_CAPACITY,
     CONF_CURRENT,
+    CONF_ENTITY,
     CONF_EXPORT_LIMIT,
     CONF_EXPORT_LIMIT_ENTITY,
     CONF_HAS_BATTERY,
@@ -531,9 +532,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             # A day that ended while HECS was down is closed by the first update,
             # which learns it and starts the loads' counts for the new day.
             self._day = day
+        moved = set()
         for key, load in self.loads.items():
             # What HECS started and until when holds over midnight too.
-            load.control.load(part("loads").get(key))
+            kept = part("loads").get(key)
+            load.control.load(kept)
+            entity_id = load.data.get(CONF_ENTITY)
+            if isinstance(kept, dict) and kept.get("entity", entity_id) != entity_id:
+                # Another switch, picked while HECS was down, was not started by it.
+                load.control.ours, load.control.run_until = False, None
+                moved.add(key)
             if self._day is None:
                 load.control.new_day()
         for key, car in self.cars.items():
@@ -553,6 +561,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._started_kept = self._started()
         for key, load in self.loads.items():
             load.restore_care(part("load_care").get(key))
+            if key in moved:
+                load.boosted.load({})  # the old tank's temperature
         for key, (_, _, tracker) in self.appliances.items():
             tracker.load(part("appliances").get(key))
         self.guard.load(saved.get("guard"))
@@ -598,7 +608,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "lowest_soc": self.lowest_soc,
             "unclear_s": {str(ts): s for ts, s in self.unclear_s.items()},
             "since": self.since,
-            "loads": {k: v.control.dump() for k, v in self.loads.items()},
+            "loads": {
+                k: {**v.control.dump(), "entity": v.data.get(CONF_ENTITY)}
+                for k, v in self.loads.items()
+            },
             "cars": {k: v.dump() for k, v in self.cars.items()},
             "morning_active": self._morning_active,
             "load_care": {k: v.dump_care() for k, v in self.loads.items()},
