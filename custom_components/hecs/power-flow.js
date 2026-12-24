@@ -526,15 +526,16 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       let reason = "";
       if (d.kind === "car") {
         const position = state("tracker");
-        const reported = Date.parse(position?.last_reported);
-        const age = Date.now() - reported;
+        // Home Assistant does not tell a browser when a tracker last reported.
+        // The HECS car status knows. Turned off or silent, it confirms nothing.
+        const confirmed = state("status")?.attributes?.home_confirmed;
         if (
           !d.tracker ||
           !/^(binary_sensor|device_tracker)\./.test(d.tracker) ||
           !valid(location) ||
-          position?.attributes?.restored ||
-          (Number.isFinite(age) && (age < 0 || age > 900000))
-        ) reason = "Location unknown";
+          position?.attributes?.restored
+        )
+          reason = "Location unknown";
         else if (
           (d.tracker &&
             String(location).trim().toLowerCase() !==
@@ -542,7 +543,10 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           String(raw("status")).trim().toLowerCase() === "away"
         )
           reason = "Away";
-        else if (state("status")?.attributes?.home_confirmed === false)
+        else if (
+          confirmed === false ||
+          (confirmed !== true && d.status && !valid(raw("status")))
+        )
           reason = "Location unknown";
         else if (d.plugged && !valid(plug)) reason = "Plug unknown";
         else if (

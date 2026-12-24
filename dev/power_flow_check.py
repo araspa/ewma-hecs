@@ -353,11 +353,26 @@ async def exercise(page: Page) -> None:
         "Remote charge shown at home",
     )
     state[car["status"]]["attributes"]["home_confirmed"] = True
-    state[car["tracker"]]["last_reported"] = "2001-01-01T00:00:00Z"
-    await update(car["tracker"], "home")
-    await expect(node(card, "car")).to_contain_text("Location unknown")
-    del state[car["tracker"]]["last_reported"]
     await update(car["power"], "1420")
+    await watts(card, "car", 1420)
+    # Home Assistant never tells a browser when the tracker last reported, so
+    # "home" may be hours old. Only the HECS car status can confirm it, and one
+    # that was turned off after the card was saved, or has no value, does not.
+    confirmed = state[car["status"]]
+    for status in (None, "unavailable", "unknown"):
+        if status is None:
+            del state[car["status"]]
+        else:
+            state[car["status"]] = {"state": status, "attributes": {}}
+        await update(car["tracker"], "home")
+        text = await node(card, "car").inner_text()
+        require(
+            "Location unknown" in text and not POWER.search(text),
+            f"Charging shown at home with car status {status}: {text!r}",
+        )
+        state[car["status"]] = confirmed
+        await update(car["tracker"], "home")
+        await watts(card, "car", 1420)
     await update(car["plugged"], " Not-Connected ")
     await expect(node(card, "car")).to_contain_text("Check plug")
     await update(car["power"], "0")
