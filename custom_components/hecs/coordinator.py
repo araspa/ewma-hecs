@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cached_property
@@ -290,6 +290,14 @@ def day_hours(day: date) -> range:
     start = dt_util.start_of_local_day(day)
     end = midnight(dt_util.as_local(start), 1).timestamp()
     return range(-int(-start.timestamp() // 3600) * 3600, int(end), 3600)
+
+
+def what_failed(err: Exception) -> str:
+    """An inverter's error in words. One nobody foresaw also goes to the log in full."""
+    if isinstance(err, InverterError | TimeoutError):
+        return str(err) or "it took too long"
+    _LOGGER.error("The inverter failed in a way HECS did not expect", exc_info=err)
+    return str(err) or type(err).__name__
 
 
 class HecsCoordinator(DataUpdateCoordinator[Data]):
@@ -711,9 +719,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         async with self._act_lock:
             if self.battery.owned:
                 await self._hand_back()
-            await self.guard.async_close()
-        await self.links.async_close()
-        await self.async_save()
+            await self._last_step(self.guard.async_close())
+        await self._last_step(self.links.async_close())
+        await self._last_step(self.async_save())
+
+    async def _last_step(self, step: Awaitable[None]) -> None:
+        """One step of closing. An error in it must not stop the ones after it."""
+        try:
+            await step
+        except Exception:
+            _LOGGER.exception("One step of stopping HECS failed")
 
     async def _hand_back(self) -> None:
         """Give the battery back for good. Nobody is there to try again later."""
@@ -724,8 +739,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             try:
                 async with asyncio.timeout(SEND_WITHIN_S / RELEASE_TRIES):
                     await self.inverter.send(self._request(SELF_USE, 0.0, 100.0))
-            except (InverterError, TimeoutError) as err:
-                problem = str(err) or "it took too long"
+            except Exception as err:  # whatever it was, the battery is still ours
+                problem = what_failed(err)
                 continue
             self.battery.owned = False
             self.battery.mode = SELF_USE
@@ -2308,8 +2323,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     self._request(order.mode, order.kw, order.target_soc),
                     Context(),
                 )
-        except (InverterError, TimeoutError) as err:
-            problem = str(err) or "it took too long"
+        except Exception as err:
+            problem = what_failed(err)
             self.battery.failed(problem)
             data.problems["inverter"] = (
                 f"The inverter did not take the order: {problem}"

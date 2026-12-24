@@ -3,16 +3,30 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 
-from .common import TOU, House, at
-from .insight_helpers import restart_with, saved_day
+from custom_components.hecs import coordinator
+
+from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, TOU, House, at
+from .insight_helpers import notes, restart_with, saved_day
 from .test_loads import PUMP, add_pump, device, pump, set_mode
 
 ON, OFF = "input_boolean.turn_on", "input_boolean.turn_off"
+SELECT = "input_select.select_option"
+
+
+@pytest.fixture(autouse=True)
+def _no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tries of a hand back follow each other at once."""
+    monkeypatch.setattr(coordinator, "RELEASE_PAUSE_S", 0)
 
 
 async def stop(house: House) -> None:
@@ -31,6 +45,30 @@ async def start_again(house: House, when: str | None = None) -> None:
     house.report()
     assert await house.hass.config_entries.async_setup(house.entry.entry_id)
     await house.hass.async_block_till_done(wait_background_tasks=True)
+
+
+def wrap(house: House, name: str, before: Callable[[ServiceCall], Any]) -> None:
+    """Run `before` ahead of a real action, as a slow or broken device would."""
+    hass = house.hass
+    domain, _, service = name.partition(".")
+    real = hass.services.async_services_for_domain(domain)[service]
+
+    async def wrapped(call: ServiceCall) -> None:
+        await before(call)
+        if (job := hass.async_run_hass_job(real.job, call)) is not None:
+            await job
+
+    hass.services.async_register(domain, service, wrapped)
+
+
+async def charging(house: House, parts: list[Any] | None = None) -> None:
+    """HECS charges the battery from the grid because somebody asked."""
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": FLAT}, parts)
+    await house.control()
+    await house.call("hecs.charge_battery", target=95, power=3, hours=10)
+    await house.minutes(5)
+    assert house.mode == CHARGING
 
 
 # ------------------------------------------------------------------ life-01
@@ -128,6 +166,105 @@ async def test_a_new_day_after_a_restart_starts_at_zero(house: House) -> None:
     await start_again(house, "2026-06-11T00:05:00")
     control = house.hub.loads["pump"].control
     assert (control.minutes_today, control.hands_off) == (0.0, False)
+
+
+# ------------------------------------------------------------------ life-04
+
+ERRORS = [
+    pytest.param(HomeAssistantError("busy"), id="known_control"),
+    pytest.param(ConnectionError("connection lost"), id="raw"),
+]
+
+
+@pytest.mark.parametrize("error", ERRORS)
+@pytest.mark.parametrize("how", ["unload", "shutdown"])
+async def test_life_04_hand_back_tries_again_after_any_error(
+    house: House, caplog: pytest.LogCaptureFixture, how: str, error: Exception
+) -> None:
+    """One lost connection while closing must not leave the battery charging."""
+    await charging(house)
+    assert house.entry
+    left = [error]
+
+    async def once(_call: ServiceCall) -> None:
+        if left:
+            raise left.pop()
+
+    wrap(house, SELECT, once)
+    house.calls.clear()
+    if how == "unload":
+        await house.hass.config_entries.async_unload(house.entry.entry_id)
+    else:
+        house.hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    caplog.clear()
+    assert house.mode == NORMAL
+    normal = (SELECT, {"entity_id": MODE, "option": NORMAL})
+    assert house.sent(SELECT) == [normal, normal]  # the lost one and the good one
+
+
+@pytest.mark.parametrize("error", ERRORS)
+async def test_life_04_a_failed_hand_back_is_told(
+    house: House, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """When every try fails, the owner is told to look at the battery."""
+    await charging(house)
+    assert house.entry
+
+    async def never(_call: ServiceCall) -> None:
+        raise error
+
+    wrap(house, SELECT, never)
+    house.calls.clear()
+    await house.hass.config_entries.async_unload(house.entry.entry_id)
+    caplog.clear()
+    assert "hecs_hand_back" in notes(house.hass)
+    assert len(house.sent(SELECT)) == 3
+    assert house.entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_an_error_while_closing_does_not_lose_what_was_learned(
+    house: House,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each step of closing runs, also after one that failed."""
+    await charging(house)
+    assert house.entry
+    hub = house.hub
+
+    async def broken() -> None:
+        raise OSError("connection lost")
+
+    monkeypatch.setattr(hub.guard, "async_close", broken)
+    monkeypatch.setattr(hub.links, "async_close", broken)
+    hub.lowest_soc = 12.5
+    assert await house.hass.config_entries.async_unload(house.entry.entry_id)
+    caplog.clear()
+    assert house.entry.state is ConfigEntryState.NOT_LOADED
+    assert house.mode == NORMAL
+    saved = hass_storage[f"hecs.{house.entry.entry_id}"]["data"]
+    assert saved["lowest_soc"] == 12.5
+
+
+async def test_an_unknown_error_from_the_inverter_does_not_stop_the_update(
+    house: House, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An order that failed in a new way is told, and the rest of the update runs."""
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": FLAT})
+    await house.control()
+
+    async def lost(_call: ServiceCall) -> None:
+        raise ConnectionError("connection lost")
+
+    wrap(house, SELECT, lost)
+    await house.call("hecs.charge_battery", target=95, power=3, hours=10)
+    await house.minutes(5)
+    caplog.clear()
+    assert house.hub.last_update_success
+    assert house.hub.data.problems["inverter"].endswith("connection lost")
 
 
 # ------------------------------------------------------------------ life-09
