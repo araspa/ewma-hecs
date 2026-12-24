@@ -37,6 +37,7 @@ from .const import (
     CONF_AI_VOTE,
     CONF_ALARMS,
     CONF_CAPACITY,
+    CONF_CURRENT,
     CONF_EXPORT_LIMIT,
     CONF_EXPORT_LIMIT_ENTITY,
     CONF_HAS_BATTERY,
@@ -54,6 +55,7 @@ from .const import (
     CONF_OUTDOOR,
     CONF_PLAN,
     CONF_PLAN_TYPE,
+    CONF_PLUGGED,
     CONF_POWER,
     CONF_PRESENCE,
     CONF_ROUND_TRIP,
@@ -63,6 +65,7 @@ from .const import (
     CONF_SOLAR_STRINGS,
     CONF_SPARE_ORDER,
     CONF_STORM,
+    CONF_SWITCH,
     CONF_TRACKER,
     CONF_WATCH_ONLY,
     CONF_WEAR,
@@ -113,7 +116,7 @@ from .core.hindsight import (
     reason,
     remember,
 )
-from .core.ledger import HourRow, Ledger, Snapshot, dump_rows
+from .core.ledger import MAX_GAP_S, HourRow, Ledger, Snapshot, dump_rows
 from .core.load import MORNING_HOURS, SPLIT_HOUR, InDay, LoadModel, Skill
 from .core.morning import MorningBudget, morning_budget
 from .core.outlook import weather_risk
@@ -151,7 +154,7 @@ from .core.shadow import Shadow
 from .core.solar import SolarModel
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
-from .devices import Car, Load
+from .devices import CHARGING_KW, Car, Load
 from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
 from .insight import Insight
@@ -184,6 +187,8 @@ SETTLE_S = 120.0  # no new battery order this soon after a start
 THERMAL_STEP_S = 1800.0
 COMPARE_EVERY_S = 6 * 3600.0
 UNUSUAL_DAY_S = 3600.0  # more time than this away or with guests spoils a day
+UNCLEAR_S = 120.0  # an hour with more car power nobody can see is not learned
+UNCLEAR_KEEP_S = 48 * 3600.0
 REAL_SUN = 0.01  # an hour with less than this share of a day's sun may be missing
 NO_ADVICE = "It needs an indoor temperature and a weather forecast"
 # Watch only: HECS hands back, once, what it started itself, then sends nothing
@@ -405,6 +410,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             tuple[float, float, str, list[tuple[float, float]]] | None
         ) = None
         self._recent: deque[tuple[float, float]] = deque(maxlen=10)
+        # Seconds of each saved hour in which house use could not be told apart
+        self.unclear_s: dict[int, float] = {}
+        self._was_unclear = False
         self._dead: list[str] = []
         self._price_seen: tuple[float, float] | None = None
         self._unsub: list[CALLBACK_TYPE] = []
@@ -502,6 +510,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.since = float(since) if isinstance(since, int | float) else None
         low = saved.get("lowest_soc")
         self.lowest_soc = float(low) if isinstance(low, int | float) else None
+        self.unclear_s = {
+            int(ts): float(seconds)
+            for ts, seconds in part("unclear_s").items()
+            if str(ts).isdecimal() and isinstance(seconds, int | float)
+        }
         today = dt_util.now().date().isoformat()
         if saved.get("day") == today:
             self._day = dt_util.now().date()
@@ -566,6 +579,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "expect": self.expect,
             "review": self.review,
             "lowest_soc": self.lowest_soc,
+            "unclear_s": {str(ts): s for ts, s in self.unclear_s.items()},
             "since": self.since,
             "loads": {k: v.control.dump() for k, v in self.loads.items()},
             "cars": {k: v.dump() for k, v in self.cars.items()},
@@ -1197,11 +1211,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             keep_price=self.tariff.keep_price(here),
             live_price=self.tariff.live and self._known_prices(here),
         )
+        unclear, before = self._unclear(m.load), self.ledger.last
+        gap = now - before.ts if before else 0.0
+        if (unclear or self._was_unclear) and 0 < gap <= MAX_GAP_S:
+            hour = int(now // 3600) * 3600
+            self.unclear_s[hour] = self.unclear_s.get(hour, 0.0) + gap
+        self._was_unclear = unclear
         closed = self.ledger.add(snap)
-        self.insight.hours_closed(closed)  # v2 Y2
+        if closed:
+            oldest = now - UNCLEAR_KEEP_S
+            self.unclear_s = {t: s for t, s in self.unclear_s.items() if t > oldest}
+        self.insight.hours_closed([r for r in closed if self.use_known(r)])  # v2 Y2
         for row in closed:
             self._shadow_hour(row)
-        data.load_kw, data.base_kw = m.load, snap.base_load
+        data.load_kw = m.load
+        data.base_kw = None if unclear else snap.base_load
         if self.has_battery and m.soc is not None:
             # The low point of the night decides tomorrow's safety margin.
             if here.hour >= 17 or here.hour < 9:
@@ -1209,6 +1233,44 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.lowest_soc = m.soc if low is None else min(low, m.soc)
             elif self.lowest_soc is not None:
                 self._close_night(now)
+
+    def use_known(self, row: HourRow) -> bool:
+        """Whether house use in a saved hour is known apart from cars and loads."""
+        return self.unclear_s.get(row.ts, 0.0) <= UNCLEAR_S
+
+    def _unclear(self, load_kw: float) -> bool:
+        """Whether a car or a load may be drawing power that no reading accounts for.
+
+        That power would pass for house use. A house that uses too little to hold it
+        rules it out, so a charger that is offline does not stop all learning.
+        """
+        return any(
+            x.is_on is None and x.control.ours and load_kw >= x.control.spec.kw / 2
+            for x in self.loads.values()
+            if x.kind != KIND_AC and x.controllable
+        ) or any(self._car_unclear(car, load_kw) for car in self.cars.values())
+
+    def _car_unclear(self, car: Car, load_kw: float) -> bool:
+        """Whether a car may be charging here at a power HECS cannot vouch for."""
+        state, data, spec = car.state, car.data, car.control.spec
+        if state.plugged is False or state.home is False:
+            return False
+        if state.plugged and state.home and state.charging is not None:
+            return False  # its power is known and taken out of house use
+        # The meter's last word counts, even one too old or too odd to act on.
+        meter = data.get(CONF_POWER)
+        kw = readings.power(self.hass, [meter]) if meter else None
+        if kw is None:
+            charging = readings.is_charging(self.hass, data.get(CONF_PLUGGED))
+            switch = data.get(CONF_SWITCH) or ""
+            if charging is None and switch.startswith(("switch.", "input_boolean.")):
+                # A car can be started at the charger, so off proves nothing.
+                charging = readings.on(self.hass, switch) or None
+            if charging is False or (charging is None and not meter):
+                return False
+            amps = readings.number(self.hass, data.get(CONF_CURRENT))
+            kw = spec.kw(amps or car.control.amps or spec.max_amps)
+        return kw >= CHARGING_KW and load_kw >= kw / 2
 
     def _shadow_hour(self, row: HourRow) -> None:
         """Play a finished hour in the test run. Never stops the house."""
@@ -2992,7 +3054,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if here.hour < SPLIT_HOUR:
             return 1.0
         start = dt_util.start_of_local_day(here.date()).timestamp()
-        good = [r for r in self.ledger.between(start, now) if r.complete]
+        rows = self.ledger.between(start, now)
+        good = [r for r in rows if r.complete and self.use_known(r)]
         hours = by_clock_hour(good, [r.base_load for r in good])
         if len([h for h in hours if h < SPLIT_HOUR]) < MORNING_HOURS:
             return 1.0
@@ -3034,8 +3097,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         good = [r for r in rows if r.complete]
         if len(good) < 20:
             return
-        hours = by_clock_hour(good, [r.base_load for r in good])
-        measured = [(r, r.t_out) for r in good if r.t_out is not None]
+        # Only house use is in doubt in an unclear hour. Its sun still counts.
+        clear = [r for r in good if self.use_known(r)]
+        hours = by_clock_hour(clear, [r.base_load for r in clear])
+        measured = [(r, r.t_out) for r in clear if r.t_out is not None]
         temps = by_clock_hour([r for r, _ in measured], [t for _, t in measured])
         # What the house was set to on that day counts, not what it is set to now.
         if sum(r.unusual_s for r in good) <= UNUSUAL_DAY_S:
@@ -3147,7 +3212,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             # An hour nobody measured is neither less sun nor less use.
             if solar > 2 and not throttled and self.sun_measured(day, rows):
                 sun_miss = sum(r.pv for r in good) / solar - 1
-            whole = {r.ts for r in good}.issuperset(day_hours(day))
+            known = {r.ts for r in good if self.use_known(r)}
+            whole = known.issuperset(day_hours(day))
             if load > 1 and usual and whole:
                 use_miss = sum(r.base_load for r in good) / load - 1
         self.review = {

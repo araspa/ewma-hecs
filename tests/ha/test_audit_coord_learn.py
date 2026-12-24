@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from typing import Any
@@ -13,12 +14,22 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.core.ledger import HourRow
 
-from .common import House, at
+from .common import House, at, part
+from .test_cars import CAR, PLUG, POWER, TRACKER, Charger, begin
 from .test_curtail import LIMIT, limits, prices, sunny
 from .test_learning import saved_day, start_with
 
 DAY = date(2026, 6, 10)
 SUN_HOURS = range(7, 17)  # ten hours
+
+
+@pytest.fixture
+async def charger(house: House) -> Charger:
+    """A charger in the house. The battery is full and stays out of it."""
+    result = Charger(house)
+    house.soc = 100
+    await result.add()
+    return result
 
 
 def hour_of(row: HourRow) -> int:
@@ -186,6 +197,142 @@ async def test_learn_02_the_owner_sees_the_panels_are_held_back(
     assert house.state("binary_sensor", "solar_limited") == "on"
 
 
+# ------------------------------- learn-04 and energy-03: a car nobody can see clearly
+
+
+async def an_hour_of_charging(
+    house: House, charger: Charger, lose: Callable[[], None] | None, **data: Any
+) -> float:
+    """Charge by hand for an hour at 7.36 kW, then what eleven o'clock is said to use."""
+    house.load = 0.5
+    charger.stuck_on = True  # started at the charger, 32 A x 230 V
+    usual = house.report
+
+    def report(seconds: float = 0.0) -> None:
+        usual(seconds)
+        if lose is not None:
+            lose()
+
+    house.report = report  # type: ignore[method-assign]
+    await begin(house, "2026-06-10T10:59:40", "off", **data)
+    await house.minutes(62)
+    hub = house.hub
+    ts = int(at("2026-06-10T11:00").timestamp())
+    real = [r for r in hub.ledger.between(ts, ts + 3600) if r.complete]
+    rows = [r for r in saved_day(DAY, load=0.5, grid_in=0.5) if r.ts != ts]
+    hub.learn_day(DAY, sorted(rows + real, key=lambda r: r.ts))
+    assert hub.load_model.work[12].value == pytest.approx(0.5)  # the day was learned
+    return hub.load_model.base(11, rest_day=False)
+
+
+@pytest.mark.parametrize("lost", ["nothing", POWER, PLUG, TRACKER])
+async def test_learn_04_a_car_charge_never_becomes_house_use(
+    hass: HomeAssistant, house: House, charger: Charger, lost: str
+) -> None:
+    """Car charging is taken out of house use, or the hour is not learned at all."""
+    hass.states.async_set(TRACKER, "home")
+
+    def lose() -> None:
+        hass.states.async_set(TRACKER, "home", force_update=True)
+        if lost != "nothing":
+            hass.states.async_set(lost, "unavailable")
+
+    kwh = await an_hour_of_charging(house, charger, lose, tracker=TRACKER)
+    # The house used 0.5. The car took 7.36. A new house assumes 18 / 24 = 0.75.
+    assert kwh < 1.0
+
+
+@pytest.mark.parametrize("why", ["quiet-tracker", "power-out-of-range"])
+async def test_energy_03_a_car_reading_that_is_not_trusted(
+    hass: HomeAssistant, house: House, charger: Charger, why: str
+) -> None:
+    """A charge HECS cannot vouch for is unknown, which is not the same as house use."""
+    hass.states.async_set(TRACKER, "home")
+
+    def odd() -> None:
+        # The tracker of a parked car says nothing for an hour. Or the meter reads
+        # 8.2 kW where 32 A x 230 V x 1.1 = 8.1 kW is the most HECS believes.
+        if why == "power-out-of-range":
+            hass.states.async_set(TRACKER, "home", force_update=True)
+            hass.states.async_set(POWER, "8200", {"unit_of_measurement": "W"})
+
+    kwh = await an_hour_of_charging(house, charger, odd, tracker=TRACKER)
+    assert kwh < 1.0
+
+
+async def test_a_lost_switch_of_a_running_load_is_not_house_use(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A heater HECS started still draws its power while its switch is out of reach."""
+    house.soc, house.load, house.pv = 100, 0.5, 0.0
+    switch = "input_boolean.test_heater"
+    await house.start(
+        None,
+        [
+            part(
+                "load",
+                "heater",
+                "Heater",
+                {"name": "Heater", "kw": 3, "entity": switch},
+            )
+        ],
+    )
+    heater = house.hub.loads["heater"]
+    hass.states.async_set(switch, "on")
+    house.load = 3.5
+    await house.tick()
+    assert house.hub.data.base_kw == pytest.approx(0.5)
+    heater.control.ours = True
+    hass.states.async_set(switch, "unavailable")
+    await house.tick()
+    assert house.hub.data.load_kw == pytest.approx(3.5)
+    assert house.hub.data.base_kw is None  # 0.5 or 3.5: nobody can tell
+    house.load = 0.5  # too little to hold the heater, so it is off
+    await house.tick()
+    assert house.hub.data.base_kw == pytest.approx(0.5)
+
+
+async def test_an_offline_charger_does_not_stop_learning(
+    hass: HomeAssistant, house: House, charger: Charger
+) -> None:
+    """A house that uses too little to hold a charge is measured as before."""
+    house.load = 1.5
+    usual = house.report
+
+    def report(seconds: float = 0.0) -> None:
+        usual(seconds)
+        for entity in (POWER, PLUG):
+            hass.states.async_set(entity, "unavailable")
+
+    house.report = report  # type: ignore[method-assign]
+    await begin(house, "2026-06-10T10:59:40", "off", tracker=TRACKER)
+    await house.minutes(10)
+    assert house.hub.data.base_kw == pytest.approx(1.5)
+    assert house.hub.unclear_s == {}
+
+
+async def test_unclear_hours_outlive_a_restart(
+    hass: HomeAssistant, house: House, charger: Charger
+) -> None:
+    """A restart in the middle of a charge does not turn it into house use."""
+    hass.states.async_set(TRACKER, "home")
+
+    def lose() -> None:
+        hass.states.async_set(TRACKER, "home", force_update=True)
+        hass.states.async_set(POWER, "unavailable")
+
+    await an_hour_of_charging(house, charger, lose, tracker=TRACKER)
+    hub = house.hub
+    before = dict(hub.unclear_s)
+    assert before[int(at("2026-06-10T11:00").timestamp())] == pytest.approx(
+        3600, abs=60
+    )
+    await hub.async_save()
+    hub.unclear_s = {}
+    await hub.async_load()
+    assert hub.unclear_s == before
+
+
 # ------------------------------------------------- learn-05: yesterday's explanation
 
 
@@ -229,3 +376,4 @@ def test_audit_helpers() -> None:
     assert sum(r.pv for r in sun_day(2.0)) == 20.0
     holed = with_hole(sun_day(2.0), {10, 11, 12, 13}, 600)
     assert sum(r.pv for r in holed if r.complete) == 12.0
+    assert CAR["max_amps"] == 32
