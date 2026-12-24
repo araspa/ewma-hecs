@@ -459,8 +459,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const paused = this.raw("stepped_aside") === "on";
         const warning = this.attr("health").problems;
         const problem = Array.isArray(warning) ? warning.join(" ") : "";
-        const stamp =
-          this.state("why")?.last_reported || this.state("why")?.last_updated;
+        // An entity the owner turned off has no state. It is no fault while
+        // another one still reports, and the picture then dates the plan.
+        const beat = ["stage", "health", "why"].find((k) => this.state(k));
+        const silent = !beat || !this.known(beat);
+        const plan = this.state("why") || this.state("plan");
+        const stamp = plan?.last_reported || plan?.last_updated;
         const remaining = Date.parse(stamp) + 15 * 60000 - Date.now();
         clearTimeout(this.expiry);
         if (this.isConnected && remaining > 0)
@@ -469,7 +473,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           off && "Disconnected. Showing last known readings.",
           remaining <= 0 &&
             "Plan data is over 15 minutes old. Check HECS before acting.",
-          !this.known("stage") &&
+          silent &&
             "HECS is not reporting. Check the integration.",
           problem ||
             (this.raw("problem") === "on" ? "HECS needs your attention." : ""),
@@ -512,7 +516,10 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               ? "Watch only"
               : this.known("stage")
                 ? this.value("stage")
-                : "Mode unavailable";
+                : this.ids.stage
+                  ? "Mode unavailable"
+                  : "";
+        mode.hidden = !mode.textContent;
         why.disabled = !this.state("why") && !test && !paused;
         why.textContent = test
           ? "The test can send battery commands even with Control off."
@@ -520,7 +527,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
             ? "HECS has stepped aside from battery control."
             : this.known("why")
               ? this.raw("why")
-              : "Waiting for a plan";
+              : !this.ids.why
+                ? ""
+                : this.state("why") || silent
+                  ? "Waiting for a plan"
+                  : "Plan and reason unavailable. It may be turned off in Home Assistant.";
+        why.hidden = !why.textContent;
         const help = test
           ? this.attr("control_test").pending_trial
             ? "Stop the test to cancel the pending 24-hour trial."
@@ -548,7 +560,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           .filter(Boolean)
           .join(" ");
         lead.hidden =
-          page === "cars" && !test && !paused && state !== "watching";
+          (page === "cars" && !test && !paused && state !== "watching") ||
+          (why.hidden && !detail.textContent);
       };
       const headerJobs = this.jobs.slice();
       const select = (tab) => {
@@ -968,6 +981,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         if (region.open) read();
       });
       this.onData(() => {
+        region.hidden = !this.state("why");
         if (region.open) read();
       });
       return region;
@@ -1024,13 +1038,15 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     plan() {
       const pic = this.source("plan", "picture");
       const img = el("img");
-      img.alt = "Open the forecast chart. Exact intervals follow.";
       pic.append(img);
       this.onData(() => {
         const url = this.attr("plan").entity_picture;
+        const why = !!this.state("why");
+        img.alt =
+          "Open the forecast chart." + (why ? " Exact intervals follow." : "");
         pic.hidden =
           this.ha.connected === false ||
-          !this.known("why") ||
+          (why && !this.known("why")) ||
           !this.known("plan") ||
           !url;
         if (!pic.hidden && url !== img.getAttribute("src"))
@@ -1285,13 +1301,19 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           return panel(
             g.title,
             control && this.row("control", "Automatic control", control.when),
-            this.row("battery_action", "Battery command", [
-              {
-                condition: "state",
-                entity: this.ids.stage,
-                state: ["learning", "ready", "control"],
-              },
-            ]),
+            this.row(
+              "battery_action",
+              "Battery command",
+              this.ids.stage
+                ? [
+                    {
+                      condition: "state",
+                      entity: this.ids.stage,
+                      state: ["learning", "ready", "control"],
+                    },
+                  ]
+                : [],
+            ),
             ...this.rows(g),
           );
         }

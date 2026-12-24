@@ -23,11 +23,13 @@ States = dict[str, tuple[str, dict[str, Any]]]
 FAILED: list[str] = []
 
 BLOCKED = "Home charging blocked"
+SILENT = "HECS is not reporting. Check the integration."
 NO_CHARGER = {
     "type": "markdown",
     "content": "No charger control is configured for this car.",
 }
 MODE = {"type": "tile", "entity": "select.example_a_mode", "features": []}
+PICTURE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='4'/%3E"
 
 
 def check(name: str, got: object, want: object) -> None:
@@ -92,6 +94,49 @@ async def shown(page: Page, selector: str) -> list[str]:
         for n in await found.all()
         if await n.is_visible()
     ]
+
+
+def energy(states: States, *, off: tuple[str, ...] = (), battery: bool = True) -> Any:
+    """The Energy page of a home. A key in off was turned off before it was built."""
+    ids = {
+        "stage": "sensor.example_mode",
+        "why": "sensor.example_why",
+        "health": "sensor.example_health",
+        "plan": "image.example_plan",
+        "plan_cost": "sensor.example_plan_cost",
+        "price": "sensor.example_price",
+        "battery_action": "sensor.example_battery_action",
+    }
+    for key in off:
+        states.pop(ids[key], None)
+    return {
+        "type": "custom:hecs-overview",
+        "page": "energy",
+        "entities": {k: v for k, v in ids.items() if k not in off},
+        "groups": [
+            {"title": "Now", "icon": "mdi:home-lightning-bolt", "items": []},
+            {"title": "Choices", "icon": "mdi:tune", "items": []},
+        ],
+        "cars": [],
+        "solar": True,
+        "battery": battery,
+    }
+
+
+def running(stage: str = "watching", **why: Any) -> States:
+    """A home in which HECS works."""
+    return {
+        "sensor.example_mode": (stage, {}),
+        "sensor.example_why": ("Battery runs the house", why),
+        "sensor.example_health": ("All good", {"problems": []}),
+        "image.example_plan": (
+            "2031-06-04T02:06:00+00:00",
+            {"entity_picture": PICTURE},
+        ),
+        "sensor.example_plan_cost": ("0.11", {"unit_of_measurement": "AUD"}),
+        "sensor.example_price": ("0.3", {"unit_of_measurement": "AUD/kWh"}),
+        "sensor.example_battery_action": ("hold", {}),
+    }
 
 
 def car_page(
@@ -196,7 +241,91 @@ async def cardsplan_02(page: Page) -> None:
         check(f"cardsplan-02 deadline, {name}", hints[1:], lines)
 
 
-CHECKS = (cardsplan_02,)
+async def cardshome_03(page: Page) -> None:
+    """An entity the owner turned off is no fault while HECS runs."""
+    reason = "Battery runs the house"
+    states = running()
+    await mount(page, energy(states), states)
+    check("cardshome-03 all on, fault", await shown(page, ".warn"), [])
+    check("cardshome-03 all on, mode", await shown(page, ".stage"), ["Watch only"])
+    check("cardshome-03 all on, reason", await shown(page, ".lead button"), [reason])
+
+    # Off before the card was made leaves no id. Off later leaves an id with no state.
+    for name, off, mode in (
+        ("no mode", ("stage",), []),
+        ("mode off later", (), ["Mode unavailable"]),
+    ):
+        gone = running()
+        config = energy(gone, off=off)
+        gone.pop("sensor.example_mode", None)
+        await mount(page, config, gone)
+        check(f"cardshome-03 {name}, fault", await shown(page, ".warn"), [])
+        check(f"cardshome-03 {name}, mode", await shown(page, ".stage"), mode)
+        lead = await shown(page, ".lead button")
+        check(f"cardshome-03 {name}, reason", lead, [reason])
+
+    later = "Plan and reason unavailable. It may be turned off in Home Assistant."
+    for name, off, text in (
+        ("no reason", ("why",), []),
+        ("reason off later", (), [later]),
+    ):
+        gone = running()
+        config = energy(gone, off=off)
+        gone.pop("sensor.example_why", None)
+        await mount(page, config, gone)
+        check(f"cardshome-03 {name}, fault", await shown(page, ".warn"), [])
+        lead = await shown(page, ".lead button")
+        check(f"cardshome-03 {name}, reason", lead, text)
+        check(f"cardshome-03 {name}, picture", len(await shown(page, ".picture")), 1)
+        folds = await shown(page, "summary")
+        check(
+            f"cardshome-03 {name}, intervals",
+            "Inspect forecast intervals" in folds,
+            False,
+        )
+        await mount(page, config, gone, 20)
+        warn = " ".join(await shown(page, ".warn"))
+        check(
+            f"cardshome-03 {name}, old plan",
+            "Plan data is over 15 minutes old." in warn,
+            True,
+        )
+
+    # The battery command does not need the mode entity.
+    for name, off, stage, count in (
+        ("no mode", ("stage",), "control", 1),
+        ("in control", (), "control", 1),
+        ("Watch only", (), "watching", 0),
+    ):
+        states = running(stage)
+        await mount(page, energy(states, off=off), states)
+        tabs = page.locator("hecs-overview nav button")
+        await tabs.get_by_text("Control", exact=True).click()
+        rows = await shown(page, ".metric")
+        check(
+            f"cardshome-03 command, {name}", rows.count("Battery command hold"), count
+        )
+        await tabs.get_by_text("Now", exact=True).click()
+
+    # A real fault still shows, also when one of those entities is off.
+    for off in ((), ("stage",), ("stage", "health"), ("why",)):
+        down: States = {k: ("unavailable", {}) for k in running()}
+        await mount(page, energy(down, off=off), down)
+        name = " and ".join(off) or "nothing"
+        warn = await shown(page, ".warn p")
+        check(f"cardshome-03 HECS down, {name} off", warn, [SILENT])
+    down = {k: ("unavailable", {}) for k in running()}
+    await mount(page, energy(down), down)
+    check("cardshome-03 down, mode", await shown(page, ".stage"), ["Mode unavailable"])
+    await mount(page, energy({}), {})
+    check("cardshome-03 HECS removed", await shown(page, ".warn p"), [SILENT])
+    states = {**running(), "sensor.example_why": ("unknown", {})}
+    await mount(page, energy(states), states)
+    lead = await shown(page, ".lead button")
+    check("cardshome-03 no plan yet", lead, ["Waiting for a plan"])
+
+
+CHECKS = (cardsplan_02, cardshome_03)
 
 
 async def run(name: str, engine: Any) -> None:
