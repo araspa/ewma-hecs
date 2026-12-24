@@ -1463,6 +1463,7 @@
             "supply": "Daily charge"
           },
           "data_description": {
+            "plan_name": "When two plans have the same name, the comparison adds a number to one of them, such as My plan (2).",
             "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there.",
             "live_export": "The same for power you sell.",
             "live_extra": "Network charges, fees and tax that the sensor leaves out.",
@@ -1482,6 +1483,7 @@
             "supply": "Daily charge"
           },
           "data_description": {
+            "plan_name": "When two plans have the same name, the comparison adds a number to one of them, such as My plan (2).",
             "base_rate": "What you pay outside the special hours.",
             "export_rate": "Check your bill. Selling periods override this price, even when it is zero.",
             "no_export_credit": "Select this to set the feed-in price to zero and remove all selling periods, including template defaults. Buying prices stay in place.",
