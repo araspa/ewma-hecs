@@ -65,7 +65,7 @@ usual causes:
 - A battery or car charger that sits on the other side of the grid meter
 - A sensor that updates far less often than the others
 
-Turn on one big thing, such as a kettle, and watch **House power**. It should rise by about two
+Turn on one big thing, such as a kettle, and watch **House usage now**. It should rise by about two
 kilowatts and nothing else should.
 
 ### The battery did not charge when asked
