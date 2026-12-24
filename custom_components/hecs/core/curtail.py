@@ -71,6 +71,11 @@ def _zero(value: float, owner: float) -> bool:
     return value <= max(ZERO_SHARE * abs(owner), CLOSE_ABS)
 
 
+def _other(value: float | None, owner: float) -> bool:
+    """True for a value that is neither the zero nor the owner's saved value."""
+    return value is not None and not _zero(value, owner) and not _close(value, owner)
+
+
 def _number(value: float | None) -> float | None:
     return value if value is not None and isfinite(value) else None
 
@@ -154,12 +159,33 @@ class Curtail:
     def _let_go(self, ts: float, current: float | None) -> Write | None:
         """Switched off or only watching: put back what HECS holds, until it reads back."""
         self.below_since = self.above_since = self.unknown_since = None
-        self.odd_since = None
         if self.active and self.saved is not None:
+            if _other(current, self.saved):
+                if ts - self.last_write >= SETTLE_S:
+                    self._hand_change(ts)
+                return None
             return self._give_back(ts, OFF, BACK_REASON, None)
+        self.odd_since = None
         if self._state != FAILED:
             self._state = OFF
         return self._restore(ts, current)
+
+    def close(self, ts: float, current: float | None) -> Write | None:
+        """HECS stops now: what to write back, as nobody is there to look again.
+
+        A value the owner may have set is left alone, and what HECS holds stays
+        saved, so the next start can find out whose it is.
+        """
+        current = _number(current)
+        if self.active and self.saved is not None:
+            if _other(current, self.saved) and ts - self.last_write >= SETTLE_S:
+                return None
+            return self._give_back(ts, OFF, BACK_REASON, None)
+        if self.pending is None:
+            return None
+        if current is not None and not _zero(current, self.pending):
+            return None  # already back, or the owner's own value
+        return Write(self.pending, BACK_REASON)
 
     def _watch_price(self, ts: float, sell: float | None) -> None:
         if sell is None:
@@ -204,20 +230,13 @@ class Curtail:
         if saved is None:  # cannot happen while active; never hold without a way back
             self._state = OFF
             return None
-        if current is not None:
-            if _zero(current, saved) or _close(current, saved):
-                self.odd_since = None
-            elif ts - self.last_write < SETTLE_S:
-                current = None  # just after a write the inverter may be on its way
-            else:
-                # Neither zero nor the owner's value, and it is not on its way: a
-                # value that stays is the owner's own change. Nothing is written
-                # while that is being found out, so their value is never undone.
-                if self.odd_since is None:
-                    self.odd_since = ts
-                if ts - self.odd_since >= HAND_S:
-                    self._hands_off()
+        if _other(current, saved):
+            if ts - self.last_write >= SETTLE_S:
+                self._hand_change(ts)
                 return None
+            current = None  # just after a write the inverter may be on its way
+        elif current is not None:
+            self.odd_since = None
         if self._ended(ts, sell):
             return self._give_back(ts, OFF, END_REASON, None)
         if current is not None and _close(current, saved):
@@ -226,7 +245,16 @@ class Curtail:
             return self._test(ts, grid_out)
         return None
 
-    def _hands_off(self) -> None:
+    def _hand_change(self, ts: float) -> None:
+        """Neither zero nor the saved value, and it is not on its way.
+
+        A value that stays is the owner's own change. Nothing is written while that
+        is being found out, so their value is never undone.
+        """
+        if self.odd_since is None:
+            self.odd_since = ts
+        if ts - self.odd_since < HAND_S:
+            return
         self.saved = None
         self.odd_since = None
         self.below_since = self.above_since = self.unknown_since = None
@@ -297,7 +325,10 @@ class Curtail:
                 if told:
                     self.message = None
                 return None
-            if not _zero(current, pending) and ts - self.last_write >= SETTLE_S:
+            if _other(current, pending):
+                # On its way back, or somebody's own value: never written over.
+                if ts - self.last_write < SETTLE_S:
+                    return None
                 # Somebody set a value of their own: theirs wins.
                 self.pending = None
                 if told:

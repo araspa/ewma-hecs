@@ -978,21 +978,17 @@ class Guard:
         """Put the export limit back when HECS stops.
 
         The value stays owed in the saved state, so the next start reads the
-        setting and writes it again if it did not take.
+        setting and writes it again if it did not take. A value the owner set in
+        the meantime is left alone.
         """
         entity_id = self.hub.options.get(CONF_EXPORT_CONTROL)
         if not isinstance(entity_id, str) or not entity_id:
             return
-        write = self.curtail.decide(
-            dt_util.utcnow().timestamp(),
-            enabled=False,
-            sell=None,
-            grid_out=None,
-            current=None,
+        write = self.curtail.close(
+            dt_util.utcnow().timestamp(), readings.number(self.hub.hass, entity_id)
         )
-        value = write.value if write is not None else self.curtail.pending
-        if value is not None:
-            await self._write(entity_id, value)
+        if write is not None:
+            await self._write(entity_id, write.value)
 
     # -------------------------------------------------------------- health
 
