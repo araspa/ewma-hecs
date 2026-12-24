@@ -1632,7 +1632,11 @@ class HouseSteps(PlanSteps):
         """The house right now in words, as a Markdown list."""
         m = read_meters(self.hass, self.options, link)
         lines = []
-        if m.grid_in is None or m.grid_out is None:
+        if m.grid_in is not None and m.grid_out is None:
+            lines.append(
+                f"- **Grid**: buying {_kw(m.grid_in)}, no sensor for what you sell"
+            )
+        elif m.grid_in is None or m.grid_out is None:
             lines.append("- **Grid**: no reading right now")
         elif m.grid_in == m.grid_out == 0:
             lines.append("- **Grid**: idle (0 kW)")

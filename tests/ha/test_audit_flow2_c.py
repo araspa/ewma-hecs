@@ -14,7 +14,7 @@ from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.core.savings import compare_plans
 from custom_components.hecs.core.tariff import Tariff
 
-from .common import BASE, GRID
+from .common import BASE, BATTERY, GRID, SOC
 from .test_config_flow import (  # noqa: F401
     EN,
     _do_not_start,
@@ -202,6 +202,20 @@ async def test_cardsflow_02_a_home_that_can_sell_is_asked_for_the_export_sensor(
     await walk.answer("grid", **_split(export))
     assert walk.errors == errors
     assert (walk.step == "grid") == bool(errors)
+
+
+async def test_cardsflow_02_the_check_page_shows_what_is_bought_without_export(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A missing export sensor does not hide the reading of the one for buying."""
+    _split_meters(hass)
+    # Saved by an older version: solar, and only the sensor for buying.
+    entry = _made(hass, grid_power=[], **_split(None))
+    walk = await (await settings(hass, entry)).choose("init", "battery")
+    await walk.answer("battery", battery_soc=SOC, battery_power=[BATTERY])
+    assert walk.step == "check"
+    readings = walk.result["description_placeholders"]["readings"]
+    assert "- **Grid**: buying 1.20 kW, no sensor for what you sell" in readings
 
 
 def test_cardsflow_02_the_export_field_says_when_it_is_needed() -> None:
