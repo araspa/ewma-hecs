@@ -2136,6 +2136,26 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return max(0.0, min(spec.max_discharge, room))
         return 0.0
 
+    def _limit_needs_battery(self, m: Meters) -> bool:
+        """Whether the house needs more than the import limit and the battery can help.
+
+        Both ways of measuring the house count, as in battery_room. One with an
+        unknown reading says nothing. Charge that is kept back is not used for this.
+        """
+        if m.soc is None or m.soc <= self.battery_spec().min_soc or self._at_reserve(m):
+            return False
+        needs = 0.0
+        if m.load is not None and m.pv is not None:
+            needs = m.load - m.pv
+        if (
+            m.grid_in is not None
+            and m.grid_out is not None
+            and m.batt_in is not None
+            and m.batt_out is not None
+        ):
+            needs = max(needs, m.grid_in - m.grid_out + m.batt_out - m.batt_in)
+        return needs > self.import_limit
+
     async def _run_battery(self, now: float, data: Data, m: Meters) -> None:
         if not self.has_battery:
             data.action, data.why = SELF_USE, data.plan.reason
@@ -2185,6 +2205,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 mode, reason = HOLD, f"Reached {target:.0f}%, holding it"
             elif kw < 0.2:
                 mode, reason = HOLD, "The house is near its power limit"
+        if mode == HOLD and self._limit_needs_battery(m):
+            # On hold the grid would run the whole house, above the owner's limit.
+            mode, kw = SELF_USE, 0.0
+            reason = "The house is above its import limit, so the battery helps"
         if (
             uncertain is not None
             and mode in (CHARGE, EXPORT)
