@@ -35,6 +35,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.loader import IntegrationNotFound
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
@@ -1656,6 +1657,17 @@ class HouseSteps(PlanSteps):
         errors: dict[str, str] = {}
         entries = await detect.forecast_entries(self.hass)
         names = {e.entry_id: await detect.label(self.hass, e) for e in entries}
+        wanted = {**self.found, **self.options}.get(CONF_FORECAST_ENTRIES)
+        # A forecast already chosen stays on the page while it is not loaded, or
+        # saving the page would drop it without a word.
+        for entry_id in wanted or ():
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry_id in names:
+                continue
+            try:
+                names[entry_id] = await detect.label(self.hass, entry)
+            except IntegrationNotFound:  # uninstalled, its entry left behind
+                names[entry_id] = entry.title
         arrays = [dict(a) for a in self.options.get(CONF_ARRAYS) or ()]
         fields: dict[Any, Any] = {
             vol.Required(CONF_OPEN_METEO, default=True): YES,
@@ -1690,12 +1702,10 @@ class HouseSteps(PlanSteps):
                 return await self._next()
             shown = user_input
         else:
-            known = set(names)
-            wanted = {**self.found, **self.options}.get(CONF_FORECAST_ENTRIES)
             shown = {
                 CONF_OPEN_METEO: self.options.get(CONF_OPEN_METEO, True),
                 CONF_FORECAST_ENTRIES: [
-                    e for e in (names if wanted is None else wanted) if e in known
+                    e for e in (names if wanted is None else wanted) if e in names
                 ],
                 **(arrays[0] if arrays else {}),
             }
