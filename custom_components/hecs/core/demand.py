@@ -186,12 +186,16 @@ class DemandTracker:
         """Close the running block and count it when it qualifies."""
         if self._start is None or not self._inside:
             return
-        if self._measured < MIN_MEASURED * self.spec.block_s:
+        self._count(self._used, self._measured)
+
+    def _count(self, used: float, measured: float) -> None:
+        """Count a finished block when most of it was measured."""
+        if measured < MIN_MEASURED * self.spec.block_s:
             return
         # The month rolls only after this, so a block from last month that
         # finishes after midnight on the 1st counts towards last month.
         # The average is over the measured time: the rest is unknown, not nothing.
-        self._peak = max(self._peak, self._used / (self._measured / 3600))
+        self._peak = max(self._peak, used / (measured / 3600))
         self._counted = True
 
     def _begin(self, start: datetime, key: datetime) -> None:
@@ -200,9 +204,15 @@ class DemandTracker:
         self._used = self._measured = 0.0
         self._guard, self._over, self._under = False, 0, 0
         saved, self._saved = self._saved, None
+        if saved is None:
+            return
+        block, used, measured = saved
         # Only the very block that was running before a restart is picked up again.
-        if saved is not None and saved[0] == key:
-            self._used, self._measured = saved[1], saved[2]
+        if block == key:
+            self._used, self._measured = used, measured
+        # One that ended meanwhile is closed as it was.
+        elif block < key and self.spec.covers_block(block.astimezone(start.tzinfo)):
+            self._count(used, measured)
 
     def _roll_month(self, month: str) -> tuple[str, float | None] | None:
         if self._peak_month == month:
