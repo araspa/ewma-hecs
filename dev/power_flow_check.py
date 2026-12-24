@@ -786,6 +786,33 @@ async def climate_words(page: Page) -> None:
     print("Climate words passed")
 
 
+async def arrow_note(page: Page) -> None:
+    """The note explains the battery arrows only where the card can draw them."""
+    # The arrows stand beside a charge level. Without one the circle says Charging.
+    for solar, battery, level, explained in (
+        (True, True, True, True),
+        (False, True, True, True),
+        (False, False, False, False),
+        (True, False, False, False),
+        (True, True, False, False),
+    ):
+        sample = fixture(solar=solar, battery=battery)
+        if battery and not level:
+            del sample["config"]["entities"]["level"]
+        card = await mount(page, sample)
+        note = await card.locator("details .note").first.text_content() or ""
+        home = f"solar {solar}, battery {battery}, level {level}: {note!r}"
+        require(note.startswith("Home already includes the devices"), home)
+        require(note.endswith("Select a reading for its source or largest path."), home)
+        for word in ("battery", "↓", "↑", "charging"):
+            require((word in note.lower()) == explained, f"{word} with {home}")
+        if battery and solar:
+            # 1.23 kW goes from solar to the battery.
+            text = await node(card, "battery").inner_text()
+            require(("↓" in text) == level, f"Battery arrow with {home}: {text!r}")
+    print("Battery arrow note passed")
+
+
 def gallery_sample(*, night: bool) -> dict[str, Any]:
     """Two independent car meters, a pool pump and a metered climate system."""
     sample = fixture("car", "pool", "hvac")
@@ -980,6 +1007,7 @@ async def main() -> None:
             await no_unit(page)
             await opened_reading(page)
             await climate_words(page)
+            await arrow_note(page)
             require(not errors, f"Browser errors: {errors}")
             if args.image:
                 await page.set_viewport_size({"width": 520, "height": 1200})

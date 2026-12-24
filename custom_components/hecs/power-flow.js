@@ -347,7 +347,12 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         el(
           "p",
           "note",
-          "Home already includes the devices drawing power here. HECS estimates the paths between meters. On the battery, ↓ means charging and ↑ means discharging. Select a reading for its source or largest path.",
+          "Home already includes the devices drawing power here. HECS estimates the paths between meters. " +
+            // The arrows stand only beside a charge level.
+            (battery && this.ids.level
+              ? "On the battery, ↓ means charging and ↑ means discharging. "
+              : "") +
+            "Select a reading for its source or largest path.",
         ),
       );
       this.totals = el("p", "note");
