@@ -197,3 +197,98 @@ async def test_setup_03_control_a_typed_tiny_price_is_still_questioned(
     await walk.answer("plan_rates", export_rate=5)
     await walk.answer("plan_window", rate=0.10)  # meant as 10 cents
     assert _errors(walk) == {"rate": "price_too_small"}
+
+
+@pytest.mark.parametrize(
+    ("unit", "typed", "problem"),
+    [
+        ("small", {"supply": 1.10}, {"supply": "price_too_small"}),  # dollars as c
+        ("whole", {"supply": 110}, {"supply": "price_too_big"}),  # cents as dollars
+        ("small", {"demand_rate": 0.30}, {"demand_rate": "price_too_small"}),
+        ("whole", {"demand_rate": 30}, {"demand_rate": "price_too_big"}),
+    ],
+)
+async def test_setup_04_daily_and_demand_charges_are_unit_checked(
+    hass: HomeAssistant,
+    place: str,
+    unit: str,
+    typed: dict[str, float],
+    problem: dict[str, str],
+) -> None:
+    """A daily or demand charge a hundred times too big or small is questioned."""
+    walk, _ = await _rates(hass, FLAT, unit)
+    await walk.answer("plan_rates", **typed)
+    assert _errors(walk) == problem
+
+
+@pytest.mark.parametrize(
+    ("unit", "typed", "stored"),
+    [
+        ("small", {"supply": 110, "demand_rate": 30}, (1.10, 0.30)),
+        ("whole", {"supply": 1.10, "demand_rate": 0.30}, (1.10, 0.30)),
+        ("small", {"supply": 0, "demand_rate": 8}, (0.0, 0.08)),
+    ],
+)
+async def test_setup_04_control_real_charges_are_saved(
+    hass: HomeAssistant,
+    place: str,
+    unit: str,
+    typed: dict[str, float],
+    stored: tuple[float, float],
+) -> None:
+    """Ordinary daily and demand charges pass in either unit."""
+    walk, entry = await _rates(hass, FLAT, unit)
+    await walk.answer("plan_rates", **typed)
+    assert _errors(walk) == {}
+    saved = entry.options["plan"]
+    assert (saved["supply"], saved["demand_rate"]) == stored
+
+
+async def test_setup_04_control_a_saved_charge_left_alone_is_kept(
+    hass: HomeAssistant, place: str
+) -> None:
+    """Saving an unchanged page is never refused for the charges already saved."""
+    walk, entry = await _rates(hass, {**FLAT, "supply": 0.011})
+    await walk.answer("plan_rates")
+    assert _errors(walk) == {}
+    assert entry.options["plan"]["supply"] == 0.011
+
+
+LIVE = {
+    "plan_type": "live",
+    "plan_name": "Live plan",
+    "live_import": "sensor.test_price",
+    "base_rate": 0.30,
+    "windows": [],
+}
+
+
+@pytest.mark.parametrize(
+    ("unit", "typed", "problem"),
+    [
+        ("small", {"export_rate": 0.05}, {"export_rate": "price_too_small"}),
+        ("small", {"supply": 1.10}, {"supply": "price_too_small"}),
+        ("whole", {"live_extra": 31}, {"live_extra": "price_too_big"}),
+    ],
+)
+async def test_setup_04_live_plan_prices_are_unit_checked(
+    hass: HomeAssistant,
+    place: str,
+    unit: str,
+    typed: dict[str, float],
+    problem: dict[str, str],
+) -> None:
+    """The fixed amounts of a plan with live prices get the same unit check."""
+    walk, _ = await _rates(hass, LIVE, unit)
+    await walk.answer("plan_live", **typed)
+    assert _errors(walk) == problem
+
+
+async def test_setup_04_control_a_small_extra_per_kwh_is_saved(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A fee of half a cent for each kWh is a real price."""
+    walk, entry = await _rates(hass, LIVE)
+    await walk.answer("plan_live", live_extra=0.5)
+    assert _errors(walk) == {}
+    assert entry.options["plan"]["live_extra"] == 0.005

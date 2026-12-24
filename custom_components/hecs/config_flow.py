@@ -259,6 +259,10 @@ BILL_STRUCTURE = vol.Schema(
 )
 DOLLARS = {"AUD", "CAD", "CHF", "EUR", "GBP", "NZD", "USD"}
 ARRAY_KEYS = ("kwp", "tilt", "azimuth")
+# For the unit check: the least a price can be in cents, the most in whole units.
+# A charge by the day is bigger than a price per kWh. An extra per kWh can be a
+# fee of a fraction of a cent, so only too big is caught.
+PRICE_LIMITS = {CONF_SUPPLY: (5.0, 20.0), CONF_LIVE_EXTRA: (0.0, 5.0)}
 MAX_ARRAYS = 6
 MAX_PLACES = 10  # places in the order of who gets the spare sun
 USUAL_ORDER = "usual"
@@ -588,8 +592,12 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """The demand charge as stored. Empty when there is none or it is wrong."""
         if not self._demand or not user_input.get(CONF_DEMAND_RATE):
             return {}
+        rate = user_input[CONF_DEMAND_RATE]
+        if problem := self._check_rate(rate, self.plan.get(CONF_DEMAND_RATE)):
+            errors[CONF_DEMAND_RATE] = problem
+            return {}
         found = {
-            CONF_DEMAND_RATE: self._stored(user_input[CONF_DEMAND_RATE]),
+            CONF_DEMAND_RATE: self._stored(rate),
             CONF_DEMAND_START: _hhmm(user_input.get(CONF_DEMAND_START) or DEMAND_START),
             CONF_DEMAND_END: _hhmm(user_input.get(CONF_DEMAND_END) or DEMAND_END),
             CONF_DEMAND_DAYS: user_input.get(CONF_DEMAND_DAYS) or "all",
@@ -622,7 +630,9 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     def _stored(self, rate: Any) -> float:
         return round(float(rate or 0) / (100 if self._unit == UNIT_SMALL else 1), 7)
 
-    def _check_rate(self, rate: Any, filled: Any = None) -> str | None:
+    def _check_rate(
+        self, rate: Any, filled: Any = None, least: float = 1.0, most: float = 5.0
+    ) -> str | None:
         """Catch dollars typed as cents, and the other way round.
 
         `filled` is the stored price HECS put in the box. Left as it was, it was
@@ -632,11 +642,22 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         if self.hass.config.currency not in DOLLARS or value == self._shown(filled):
             return None
         # A small negative price in cents is real: a few hours of paid-to-use power.
-        if self._unit == UNIT_SMALL and 0 < value < 1:
+        if self._unit == UNIT_SMALL and 0 < value < least:
             return "price_too_small"
-        if self._unit == UNIT_WHOLE and abs(value) > 5:
+        if self._unit == UNIT_WHOLE and abs(value) > most:
             return "price_too_big"
         return None
+
+    def _check_prices(
+        self, answers: Mapping[str, Any], keys: tuple[str, ...], errors: dict[str, str]
+    ) -> None:
+        """Run the unit check over the prices of one page."""
+        for key in keys:
+            limits = PRICE_LIMITS.get(key, ())
+            if problem := self._check_rate(
+                answers.get(key), self.plan.get(key), *limits
+            ):
+                errors[key] = problem
 
     def _data_tasks(self) -> dict[str, str]:
         """Only active tasks offering structured data. An unused task may be unknown."""
@@ -789,23 +810,16 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         if user_input is not None:
             user_input = _answers("plan_live", user_input)
             data = _clean(user_input)
+            amounts = (CONF_BASE_RATE, CONF_EXPORT_RATE, CONF_SUPPLY, CONF_LIVE_EXTRA)
+            self._check_prices(data, amounts, errors)
             if data.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
-            elif problem := self._check_rate(
-                data[CONF_BASE_RATE], self.plan.get(CONF_BASE_RATE)
-            ):
-                errors[CONF_BASE_RATE] = problem
             demand = self._demand_answer(data, errors)  # v2 X2
             if not errors:
                 for key in DEMAND_KEYS:
                     data.pop(key, None)
                 data.update(demand)
-                for key in (
-                    CONF_BASE_RATE,
-                    CONF_EXPORT_RATE,
-                    CONF_SUPPLY,
-                    CONF_LIVE_EXTRA,
-                ):
+                for key in amounts:
                     data[key] = self._stored(data.get(key))
                 self.plan = {
                     CONF_PLAN_TYPE: PLAN_LIVE,
@@ -857,9 +871,9 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 if self._no_export_credit
                 else user_input
             )
-            for key in (CONF_BASE_RATE, CONF_EXPORT_RATE):
-                if problem := self._check_rate(rates.get(key), self.plan.get(key)):
-                    errors[key] = problem
+            self._check_prices(
+                rates, (CONF_BASE_RATE, CONF_EXPORT_RATE, CONF_SUPPLY), errors
+            )
             if user_input.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
             demand = self._demand_answer(user_input, errors)  # v2 X2
