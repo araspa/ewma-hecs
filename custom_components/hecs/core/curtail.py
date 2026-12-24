@@ -230,7 +230,8 @@ class Curtail:
         if saved is None:  # cannot happen while active; never hold without a way back
             self._state = OFF
             return None
-        if _other(current, saved):
+        moving = _other(current, saved)
+        if moving:
             if ts - self.last_write >= SETTLE_S:
                 self._hand_change(ts)
                 return None
@@ -238,6 +239,8 @@ class Curtail:
         elif current is not None:
             self.odd_since = None
         if self._ended(ts, sell):
+            if moving:
+                return None  # or it is the owner's own value: wait until that is clear
             return self._give_back(ts, OFF, END_REASON, None)
         if current is not None and _close(current, saved):
             return self._stuck(ts)
