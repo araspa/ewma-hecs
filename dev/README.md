@@ -53,9 +53,9 @@ Actions** and watch what HECS does about it.
 | --- | --- | --- |
 | `soc` | `20` | The house battery jumps to 20%. |
 | `cloud` | `0.8` | The sky is 80% cloud. At midday the panels make about half as much, and the forecasts see it too. |
-| `plugged` | `false` | The car drives off. |
+| `plugged` | `false` | The charging cable comes out. The car still counts as at home, and its battery is still read. |
 | `car_soc` | `50` | The car's battery jumps to 50%. |
-| `meters` | `false` | Every meter goes dead, as when an inverter drops off the Wi-Fi. |
+| `meters` | `false` | Every power reading becomes unavailable. Battery levels, temperatures and controls still work, so this is not a whole inverter off the Wi-Fi. |
 
 The helper `input_number.demo_export_limit` stands in for the inverter's export limit, in
 watts. The panels are turned down so that the house never sells more than it says.

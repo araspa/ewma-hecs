@@ -58,3 +58,23 @@ async def test_sim_06_the_guide_says_the_forecast_sees_the_cloud(
     row = _row("cloud")
     assert "does not know" not in row
     assert "80% of the sun" not in row
+
+
+def test_sim_07_the_guide_says_what_stays_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dead meters and a pulled cable leave levels and "car at home" as they were."""
+    name = _sim_house(monkeypatch)
+    model = _part(name, "model")
+    sensor = _part(name, "sensor")
+    plugs = _part(name, "binary_sensor")
+    sim = SimpleNamespace(model=model.House(-35.31, 149.12))
+    sim.model.switches.meters = False
+    sim.model.switches.plugged = False
+    meters = {row[0]: sensor.SimSensor(sim, *row) for row in sensor.SENSORS}
+    assert not meters["grid_power"].available
+    assert meters["battery_level"].available
+    assert meters["car_level"].available
+    assert plugs.SimParked(sim, "charger", "car_home", "Car at home").is_on
+    assert "drives off" not in _row("plugged")
+    assert "Every meter goes dead" not in _row("meters")
