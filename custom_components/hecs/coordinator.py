@@ -1260,10 +1260,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         booked = [c for c in self.cars.values() if c.controllable or c.has_timer]
         car_kw = sum(c.state.home_kw for c in booked)
         watched_kw = sum(c.state.home_kw for c in self.cars.values()) - car_kw
+        # A load whose switch cannot be read still has the power its own meter reads.
         flex_kw = sum(
             x.kw
             for x in self.loads.values()
-            if x.is_on and x.kind != KIND_AC and x.controllable
+            if x.is_on is not False and x.kind != KIND_AC and x.controllable
         )
         snap = Snapshot(
             ts=now,

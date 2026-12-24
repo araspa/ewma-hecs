@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 
 import pytest
+from homeassistant.core import HomeAssistant
 
 from custom_components.hecs.core.ledger import HourRow
 
@@ -16,7 +18,10 @@ from .test_cars import CAR, Charger
 from .test_learning import saved_day
 
 DAY = date(2026, 6, 10)
+WATTS = {"unit_of_measurement": "W", "device_class": "power"}
 WATCHED = {"switch": "", "current": ""}
+HEATER = "input_boolean.test_hot_water"
+HEATER_METER = "sensor.test_hot_water_power"
 
 
 @pytest.fixture
@@ -26,6 +31,17 @@ async def charger(house: House) -> Charger:
     house.soc = 100
     await result.add()
     return result
+
+
+def each_report(house: House, extra: Callable[[], None]) -> None:
+    """Report some more sensors each time the meters report."""
+    usual = house.report
+
+    def report(seconds: float = 0.0) -> None:
+        usual(seconds)
+        extra()
+
+    house.report = report  # type: ignore[method-assign]
 
 
 def learned_at_11(house: House) -> float:
@@ -96,3 +112,45 @@ async def test_energy_07_a_watched_car_is_not_always_on(
     await house.minutes(120)
     # 02:00 to 03:00 held the last minutes of the car. 03:00 to 04:00 is clean.
     assert house.hub.insight.baseload.hours[DAY][3] == pytest.approx(1.0, abs=0.01)
+
+
+# --------------------------------------------- lead-07: a lost switch, a working meter
+
+
+@pytest.mark.parametrize("switch", ["on", "unavailable"])
+async def test_lead_07_a_metered_load_without_its_switch_is_not_house_use(
+    hass: HomeAssistant, house: House, switch: str
+) -> None:
+    """Hot water with its own meter is taken out while its switch cannot be read."""
+    house.freezer.move_to(at("2026-06-10T10:59:40"))
+    house.soc, house.load, house.battery = 100.0, 4.6, 0.0  # 1 kW + 3.6 kW hot water
+
+    def heater() -> None:
+        hass.states.async_set(HEATER, switch)
+        hass.states.async_set(HEATER_METER, "3600", WATTS, force_update=True)
+
+    each_report(house, heater)
+    data = {
+        "name": "Hot water",
+        "kind": "hot_water",
+        "kw": 3.6,
+        "entity": HEATER,
+        "power": HEATER_METER,
+    }
+    await house.start({"plan": FLAT}, [part("load", "water", "Hot water", data)])
+    await house.minutes(62)
+    # By hand: 4.6 kW in all, less the 3.6 kW on the heater's meter, is 1.0 kW.
+    assert learned_at_11(house) == pytest.approx(1.0, abs=0.05)
+    assert house.hub.data.base_kw == pytest.approx(1.0, abs=0.01)
+
+
+async def test_lead_07_control_a_load_nobody_can_see_is_not_guessed(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Without a switch or a meter nothing is taken out for a load."""
+    house.load, house.battery = 1.0, 0.0
+    each_report(house, lambda: hass.states.async_set(HEATER, "unavailable"))
+    data = {"name": "Hot water", "kind": "hot_water", "kw": 3.6, "entity": HEATER}
+    await house.start({"plan": FLAT}, [part("load", "water", "Hot water", data)])
+    await house.minutes(2)
+    assert house.hub.data.base_kw == pytest.approx(1.0)
