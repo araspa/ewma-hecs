@@ -1150,7 +1150,9 @@ def _flow_device(
             domains = ("binary_sensor.", "device_tracker.")
         elif field == "climate":
             domains = ("climate.",)
-        elif field in ("plugged", "status"):
+        elif field == "plugged":
+            domains = ("binary_sensor.", "sensor.", "input_boolean.")
+        elif field == "status":
             domains = ("binary_sensor.", "sensor.")
         if source.startswith(domains):
             device[field] = source

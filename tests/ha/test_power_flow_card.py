@@ -189,7 +189,9 @@ async def test_power_flow_climate_without_a_meter(
     )
     card = yaml.safe_load((await house.call("hecs.get_power_flow_card"))["yaml"])
     car, air, ac = card["devices"]
-    assert set(car) == set(ac) == {"key", "name", "kind", "status"}
+    assert set(ac) == {"key", "name", "kind", "status"}
+    assert set(car) == {*ac, "plugged"}
+    assert car["plugged"] == "input_boolean.test_plug"
     assert air == {
         "key": "air",
         "name": "Air",
