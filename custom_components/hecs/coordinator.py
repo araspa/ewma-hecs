@@ -503,8 +503,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         self._offer_ai = bool(saved) and not self.ai_invited
         self._restore_ai(saved)
-        if isinstance(saved.get("morning"), dict):
-            self.morning = saved["morning"]
+        morning = part("morning")
+        tables = morning.get("tables")
+        if (
+            isinstance(tables, dict)
+            and all(isinstance(table, dict) for table in tables.values())
+            and isinstance(morning.get("total"), int | float)
+        ):
+            self.morning = morning
         self.trim.load(saved.get("trim"))
         looks = saved.get("hindsight")
         self.hindsight = [
@@ -695,8 +701,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 continue  # nothing saved yet
             if chosen == car.set_grid_soc:  # a new setting in the car's options wins
                 car.grid_soc = grid
+        modes = data.get("loads")
         for key, load in self.loads.items():
-            mode = (data.get("loads") or {}).get(key)
+            mode = modes.get(key) if isinstance(modes, dict) else None
             if mode in loads.MODES and load.controllable:
                 load.mode = mode
         self.foresight.restore_settings(data.get("foresight"))  # v2 X2

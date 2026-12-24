@@ -9,8 +9,12 @@ from typing import Any
 import pytest
 from homeassistant.core import ServiceCall, SupportsResponse
 
+from custom_components.hecs.const import DOMAIN
+
 from .common import House, at
 from .insight_helpers import reload, restart_with, saved_day
+from .test_audit_coord_life import stop
+from .test_loads import add_pump, pump
 
 WORKDAY = "binary_sensor.test_workday"
 MONDAY = date(2026, 6, 8)
@@ -142,3 +146,53 @@ async def test_life_07_a_holiday_earlier_in_the_month_keeps_its_price(
     assert month.no_battery - month.supply == pytest.approx(energy, abs=0.01)
 
 
+# ------------------------------------------------------------------ life-11
+
+
+@pytest.mark.parametrize(
+    ("loads", "mode"),
+    [
+        pytest.param({"pump": "cheap"}, "cheap", id="good_control"),
+        pytest.param(["x"], "solar", id="list"),
+        pytest.param("x", "solar", id="text"),
+        pytest.param({"pump": ["cheap"]}, "solar", id="wrong_mode"),
+    ],
+)
+async def test_life_11_a_damaged_loads_setting_is_ignored(
+    house: House, hass_storage: dict[str, Any], loads: Any, mode: str
+) -> None:
+    """A saved part with the wrong shape is ignored, and the rest is still used."""
+    await add_pump(house)
+    entry = await house.start(parts=[pump(mode="solar")])
+    await stop(house)
+    settings = hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["settings"]
+    settings.update({"loads": loads, "reserve": 35.0})
+    await house.hass.config_entries.async_setup(entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.state.name == "LOADED"
+    assert house.hub.reserve_soc == 35.0
+    assert house.hub.loads["pump"].mode == mode
+
+
+@pytest.mark.parametrize(
+    "morning",
+    [
+        pytest.param({"tables": {}, "total": 0.0}, id="good_control"),
+        pytest.param({}, id="no_tables"),
+        pytest.param({"tables": ["x"], "total": 1.0}, id="list"),
+        pytest.param({"tables": {"x": 3}, "total": 1.0}, id="table_of_numbers"),
+        pytest.param({"tables": {}, "total": None}, id="no_total"),
+    ],
+)
+async def test_life_11_a_damaged_morning_forecast_does_not_spoil_the_day(
+    house: House, hass_storage: dict[str, Any], morning: dict[str, Any]
+) -> None:
+    """The day is closed at midnight, also when the saved forecast was damaged."""
+    house.freezer.move_to(at("2026-06-10T23:58:10"))
+    day = {"day": "2026-06-10", "fair": True, **morning}
+    rows = saved_day(date(2026, 6, 10), load=1.0, grid_in=1.0)
+    await restart_with(house, hass_storage, rows=rows, store={"morning": day})
+    closed: list[str] = []
+    house.hub.day_listeners.append(lambda: closed.append("closed"))
+    await house.minutes(3)
+    assert closed == ["closed"]
