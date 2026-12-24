@@ -370,7 +370,7 @@ entity uses, and reads it back to check.
 | Sungrow SHx Modbus package | Yes |
 | GoodWe (built in) | Yes |
 | SolarEdge Modbus (HACS) | Yes, as the site limit, with power control turned on |
-| Fronius (built in) | No. It cannot write to the inverter |
+| Fronius (built in) | No. It has no export limit |
 | Tesla Powerwall | No. Export is a choice of three, not a number |
 | Enphase Envoy | No |
 | Huawei Solar (HACS) | Not as a plain number. Use an `input_number` and your own automation |

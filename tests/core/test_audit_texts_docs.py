@@ -91,3 +91,12 @@ def test_control_16_the_actions_guide_lists_every_action() -> None:
     text = _doc("docs/automations.md")
     assert [n for n in names if f"### `hecs.{n}`" not in text] == []
     assert "HECS has thirteen actions." in text
+
+
+# ---- hardware-14
+def test_hardware_14_the_reason_for_no_export_limit_is_true() -> None:
+    """A guide does not say HECS cannot write to an inverter that it writes to."""
+    assert "| Hold |" in _row("docs/inverters.md", "| Fronius GEN24, hold only")
+    row = _row("docs/inverters.md", "| Fronius (built in) |")
+    assert "cannot write" not in row
+    assert "No. It has no export limit" in row
