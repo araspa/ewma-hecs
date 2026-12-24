@@ -118,6 +118,8 @@ class Ledger:
     # verified seconds may qualify the hour for a live tariff comparison.
     kept_s: dict[int, float] = field(default_factory=dict, repr=False)
     live_s: dict[int, float] = field(default_factory=dict, repr=False)
+    # Seconds with a known outside temperature, for the open hour only. Not saved.
+    temp_s: dict[int, float] = field(default_factory=dict, repr=False)
 
     def add(self, snap: Snapshot) -> list[HourRow]:
         """Add a reading. Returns hours that have just closed."""
@@ -165,9 +167,12 @@ class Ledger:
                 elif name == "grid_out":
                     row.credit += mean * hours * rate.price_out
             if b.t_out is not None:
-                total = row.seconds + seconds
+                # Only the time the temperature was known has a weight. That time is
+                # not saved, so after a restart the measured time stands in for it.
                 old = b.t_out if row.t_out is None else row.t_out
-                row.t_out = (old * row.seconds + b.t_out * seconds) / total
+                known = self.temp_s.get(hour, 0.0 if row.t_out is None else row.seconds)
+                row.t_out = (old * known + b.t_out * seconds) / (known + seconds)
+                self.temp_s = {hour: known + seconds}
             row.soc = b.soc
             if end < b.ts and a.soc is not None and b.soc is not None:
                 row.soc = a.soc + (b.soc - a.soc) * (end - a.ts) / (b.ts - a.ts)
@@ -223,6 +228,7 @@ class Ledger:
                 self.rows[ts] = row
                 self.kept_s.pop(ts, None)
                 self.live_s.pop(ts, None)
+                self.temp_s.pop(ts, None)
                 coverage = kept_s.get(str(ts)) if isinstance(kept_s, dict) else None
                 if (
                     row.price_in is None
