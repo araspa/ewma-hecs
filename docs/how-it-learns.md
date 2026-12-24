@@ -17,7 +17,7 @@ Almost everything HECS knows is an *exponentially weighted moving average*, EWMA
 With a small part of one seventh, last week counts most, last month a little, and last winter not
 at all. HECS adds a few rules that a real house needs:
 
-- **The first days are a plain average**, so one odd first day does not set the tone.
+- **The first days count for more than later ones**, so a new house learns fast. The limit on how far one day can move the guess holds then too, so an odd first day can take about a week to wear off.
 - **Silly readings are capped** before they are used. A sensor that jumps to 999 teaches nothing.
 - **One day can only move the guess so far.** A holiday does not erase your habits.
 - **Score first, learn second.** HECS writes down how wrong it was *before* it learns from the
