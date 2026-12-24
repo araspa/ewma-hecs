@@ -68,6 +68,8 @@ MOST_DISCHARGE = 33047
 OWN_WORK, FORCED = 0, 2
 DO_CHARGE, DO_DISCHARGE, DO_STOP = 0xAA, 0xBB, 0xCC
 LEAST = 1  # 10 W, the smallest limit it takes
+WAYS = {0x2: 1, 0x4: -1}  # what the two battery bits of 13000 mean, one at a time
+REST_W = 50  # a battery at rest can show a few watts and no direction
 
 
 class SungrowLink(ModbusLink):
@@ -123,9 +125,11 @@ class SungrowLink(ModbusLink):
             level = u16(regs, 22)
             soc = None if level is None else level / 10
             if power is not None:
-                flows = regs[0]
-                way = 1 if flows & 0x2 else -1 if flows & 0x4 else 0
-                battery = kw(abs(power) * way)
+                way = WAYS.get(regs[0] & 0x6)
+                if way is not None:
+                    battery = kw(abs(power) * way)
+                elif abs(power) <= REST_W:
+                    battery = 0.0  # more than this without a direction is unknown
         return Reading(
             pv=pv,
             grid=flip(kw(s32(regs, 9, low_first=True))),
