@@ -57,6 +57,26 @@ def test_gapdev_09_a_cold_tank_heats_at_full_power(
 
 
 @pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (8.0, 8.0),
+        (20.1, 20.0),
+        # A minute of 14 percent an hour is 0.2333 percent.
+        (50.0, 50.0 - 14 / 60),
+    ],
+)
+def test_gapdev_10_driving_never_charges_the_car(
+    monkeypatch: pytest.MonkeyPatch, before: float, after: float
+) -> None:
+    """The noon drive takes energy from the car or leaves it, and never adds any."""
+    model = _model(monkeypatch)
+    house = model.House(-35.31, 149.12)
+    house.car_soc = before
+    model.habits(house, NOON, 60)
+    assert house.car_soc == pytest.approx(after)
+
+
+@pytest.mark.parametrize(
     ("soc", "mode", "kw"),
     [
         (100.0, "charge_from_grid", 0.0),

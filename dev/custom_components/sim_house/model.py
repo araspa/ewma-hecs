@@ -227,7 +227,8 @@ def habits(house: House, when: datetime, seconds: float) -> None:
     s.hot_water = 17 <= when.hour < 20
     s.plugged = when.hour >= 18 or when.hour < 7
     if when.hour == 12:
-        house.car_soc = max(house.car_soc - 14 * seconds / 3600, 20)  # driving
+        used = 14 * seconds / 3600  # driving, which stops at 20 percent
+        house.car_soc = max(house.car_soc - used, min(house.car_soc, 20))
     s.car_on, s.car_amps = s.plugged, 32
     if house.indoor > 26.5:
         s.ac = "cool"
