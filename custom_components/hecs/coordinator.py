@@ -49,6 +49,7 @@ from .const import (
     CONF_INVERTER_ROLES,
     CONF_LIVE_EXPORT,
     CONF_LIVE_IMPORT,
+    CONF_LOAD_POWER,
     CONF_MAX_CHARGE,
     CONF_MAX_DISCHARGE,
     CONF_MIN_SOC,
@@ -83,6 +84,7 @@ from .const import (
     PLAN_LIVE,
     SAVE_EVERY_S,
     SLOT_MINUTES,
+    STALE_AFTER_S,
     STORE_INSIGHT,
     SUB_APPLIANCE,
     SUB_CAR,
@@ -2877,6 +2879,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "sums",
             "battery_sign",
             "outdoor",
+            "house_meter",
             "alarm",
             "export_limit",
         ):
@@ -2896,6 +2899,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             problems["outdoor"] = (
                 f"The outside temperature has not been reported for {old / 3600:.0f} "
                 "hours, so the forecast is used instead"
+            )
+        quiet = readings.age(self.hass, self.options.get(CONF_LOAD_POWER), oldest=True)
+        if quiet is not None and quiet > STALE_AFTER_S:
+            problems["house_meter"] = (
+                f"The house power sensor has not reported for {quiet / 60:.0f} minutes, "
+                "so the other meters are used to work out what the house uses"
             )
         if self.alarm:
             problems["alarm"] = (

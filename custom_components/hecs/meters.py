@@ -124,6 +124,9 @@ def read_meters(
             soc = None
             missing.append("battery charge level")
     load = readings.power(hass, o.get(CONF_LOAD_POWER))
+    quiet = readings.age(hass, o.get(CONF_LOAD_POWER), oldest=True)
+    if quiet is not None and quiet > STALE_AFTER_S:
+        load = None  # a sensor that fell silent: the other meters say more
     if link and not o.get(CONF_LOAD_POWER):
         load = link.load
     independent_load = load is not None and bool(o.get(CONF_LOAD_POWER))
