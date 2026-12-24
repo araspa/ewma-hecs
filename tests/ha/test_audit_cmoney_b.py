@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Where the day starts for the money."""
+"""Where the day starts for the money, and sun that no forecast speaks of."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from custom_components.hecs.coordinator import Data
 from custom_components.hecs.core.ledger import HourRow
 
 from .common import FLAT, TOU, House, at
+from .conftest import Sky
 
 # ------------------------------------- money-18 and lead-05: midnight inside an hour
 
@@ -134,3 +135,59 @@ async def test_money_18_cost_today_just_after_midnight(house: House) -> None:
     # seconds of the hour were not measured, which moves this by 0.001 at most.
     assert float(house.state("sensor", "cost_today")) == pytest.approx(1.12, abs=0.002)
     assert house.attributes("sensor", "cost_today")["supply_charge"] == 1.0
+
+
+# -------------------------------------------------- gapmoney-02: no forecast at all
+
+
+@pytest.mark.parametrize("measured", [False, True])
+async def test_gapmoney_02_no_forecast_is_not_a_day_without_sun(
+    house: House, sky: Sky, measured: bool
+) -> None:
+    """Without a forecast for today, the sun still to come is unknown and not 0."""
+    sky.status = 500
+    house.freezer.move_to(at("2026-06-10T08:05"))
+    await house.start()
+    if measured:
+        # One hour of sun this morning says nothing about the hours to come.
+        start = int(at("2026-06-10T07:00").timestamp())
+        house.hub.ledger.rows[start] = HourRow(
+            ts=start, pv=1.0, load=0.5, grid_out=0.5, seconds=3600.0
+        )
+        house.hub._replan = True
+        await house.tick()
+    assert house.state("sensor", "solar_left") == "unknown"
+    assert house.state("sensor", "solar_today") == "unknown"
+    # The evening review must not judge the day against 0 kWh either.
+    assert house.hub.expect["solar"] is None
+
+
+async def test_gapmoney_02_a_forecast_gives_numbers(house: House) -> None:
+    """Control: the same morning with a forecast shows the sun to come."""
+    house.freezer.move_to(at("2026-06-10T08:05"))
+    await house.start()
+    assert float(house.state("sensor", "solar_left")) > 5
+    assert float(house.state("sensor", "solar_today")) > 5
+
+
+async def test_gapmoney_02_after_sunset_nothing_is_left(house: House) -> None:
+    """Control: a forecast that ends at sunset still says 0 in the evening."""
+    house.freezer.move_to(at("2026-06-10T20:05"))
+    await house.start()
+    hub = house.hub
+    # Some forecasters only list the hours with sun: 7:00 to 17:00, today and tomorrow.
+    hub.forecasts.solar = {
+        "test": {
+            int(at(f"2026-06-{day}T{hour:02}:00").timestamp()) + half: 0.5
+            for day in (10, 11)
+            for hour in range(7, 17)
+            for half in (0, 1800)
+        }
+    }
+    # 3 kWh were made today.
+    noon = int(at("2026-06-10T12:00").timestamp())
+    hub.ledger.rows[noon] = HourRow(ts=noon, pv=3.0, grid_out=3.0, seconds=3600.0)
+    hub._replan = True
+    await house.tick()
+    assert float(house.state("sensor", "solar_left")) == 0.0
+    assert float(house.state("sensor", "solar_today")) == pytest.approx(3.0)

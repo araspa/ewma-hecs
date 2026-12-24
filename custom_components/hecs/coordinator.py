@@ -3045,8 +3045,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for slot, kwh in solar.items():
                 if slot + SLOT_S > now and slot < today.timestamp():
                     left += kwh * min((slot + SLOT_S - now) / SLOT_S, 1.0)
-            data.solar_left = left
-            data.solar_today = made + left
+            # After sunset, a forecast that only spoke of this morning still counts.
+            dawn = midnight(here).timestamp()
+            known = any(dawn <= slot < today.timestamp() for slot in solar)
+            data.solar_left = left if known else None
+            data.solar_today = made + left if known else None
             next_solar = [
                 kwh
                 for slot, kwh in solar.items()
