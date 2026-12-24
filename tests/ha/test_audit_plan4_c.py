@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The nightly safety margin on a plan with cheap and dear hours."""
+"""The nightly safety margin, and peak protection in zones between whole hours."""
 
 from __future__ import annotations
 
@@ -134,3 +134,37 @@ async def test_gapplan_02_a_margin_that_was_not_needed_comes_down(
         await night(house, morning, levels)
         # The fifth easy night in a row takes off 1.2% of 10 kWh.
         assert hub.margin.value == pytest.approx(3.38 if index == 9 else 3.5)
+
+
+@pytest.mark.parametrize(
+    ("zone", "by"),
+    [
+        ("Australia/Perth", "2026-06-10T15:00"),
+        ("Australia/Adelaide", "2026-06-10T15:00"),
+        # The last half hour that is cheap to its end finishes at 14:45 there.
+        ("Asia/Kathmandu", "2026-06-10T14:45"),
+    ],
+)
+async def test_gapplan_05_peak_protection_works_between_whole_hours(
+    house: House, sky: Any, zone: str, by: str
+) -> None:
+    """The switch does the same for a house in Adelaide or Kathmandu as in Perth."""
+    await house.hass.config.async_update(time_zone=zone)
+    when = at("2026-06-10T12:00:10")
+    house.freezer.move_to(when)
+    own = {**TOU, "export_rate": 0, "base_rate": 0.10}
+    await house.start({"watch_only": True, "plan": own})
+    hub = house.hub
+    last = int(when.timestamp()) // 3600 * 3600
+    for ts in range(last - 15 * 86400, last, 3600):
+        hub.ledger.rows[ts] = HourRow(ts, load=1.0, seconds=3600)
+    await house.call("switch.turn_on", house.entity("switch", "protect_peak"))
+    await house.tick(2)
+    found = house.attributes("sensor", "why")["peak_protection"]
+    assert found is not None
+    assert found["sample_days"] == 14
+    assert found["by"].startswith(by)
+    # Six dear hours at 1 kW, and the square root of 90% is lost on the way out.
+    assert found["history_kwh"] == pytest.approx(6 / 0.9**0.5, abs=0.01)
+    assert not hub.control
+    assert not house.sent()
