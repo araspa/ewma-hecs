@@ -508,6 +508,7 @@ class Care:
             entity_id = item.entity_id
             state = self.hass.states.get(entity_id)
             if state is None:
+                left.append(item)  # it can come later than HECS after a restart
                 continue
             current = readings.number(self.hass, entity_id)
             if (

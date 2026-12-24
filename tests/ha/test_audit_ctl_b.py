@@ -12,9 +12,11 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.setup import async_setup_component
 
+from . import test_car_limit as car_limit
 from . import test_load_boost as boost
 from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, House, at, part
-from .test_cars import CAR, SWITCH, Charger, begin
+from .test_car_limit import LIMIT, LimitCharger
+from .test_cars import CAR, SWITCH, TRACKER, Charger, begin, choose
 from .test_loads import PUMP, device, pump
 from .test_safety_net import charging, running_pump
 
@@ -320,3 +322,50 @@ async def test_control_11_a_number_has_to_be_a_number(house: House, key: str) ->
         refused = True
     await house.tick()
     assert (refused, house.state("number", key)) == (True, "60.0")
+
+
+# -------------------------------------- control-15: a limit whose entity comes late
+
+
+@pytest.fixture
+async def limited(house: House) -> LimitCharger:
+    """A charger, and a car with its own charge limit at 80%."""
+    charger = LimitCharger(house)
+    house.soc = 100
+    await charger.add()
+    return charger
+
+
+@pytest.mark.parametrize("late", [False, True])
+async def test_control_15_a_raised_limit_waits_for_a_late_entity(
+    hass: HomeAssistant, house: House, limited: LimitCharger, late: bool
+) -> None:
+    """The owner's limit stays owed while its entity is not there yet."""
+    assert limited
+    hass.states.async_set(TRACKER, "home")
+    await begin(house, "2026-06-10T20:00", limit_entity=LIMIT, tracker=TRACKER)
+    await car_limit.target(house, 92)
+    await choose(house, "solar")
+    await house.minutes(2)
+    assert car_limit.writes(house) == [95.0]  # 92, up to the limit's own step
+    # Deleted while the car is away, so its 80 is still owed.
+    hass.states.async_set(TRACKER, "not_home")
+    await delete(house, "car")
+    assert car_limit.writes(house) == [95.0]
+    # Home Assistant starts again, and the car's own integration comes last.
+    there = hass.states.get(LIMIT)
+    assert there is not None
+    assert house.entry is not None
+    assert await hass.config_entries.async_unload(house.entry.entry_id)
+    if late:
+        hass.states.async_remove(LIMIT)
+    assert await hass.config_entries.async_setup(house.entry.entry_id)
+    await settle(hass)
+    await house.minutes(1)
+    hass.states.async_set(LIMIT, there.state, there.attributes)
+    hass.states.async_set(TRACKER, "home")
+    await house.minutes(2)
+    assert car_limit.writes(house) == [95.0, 80.0]
+    assert car_limit.limit(house) == 80
+    await house.minutes(10)
+    assert car_limit.writes(house) == [95.0, 80.0]  # once, then forgotten
