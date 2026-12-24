@@ -103,6 +103,7 @@ class House:
     volts: float = 230.0
     car_kwh: float = 60.0
     car_limit: float = 80.0
+    export_kw: float | None = None  # the most the inverter may sell, if limited
 
     @property
     def pv(self) -> float:
@@ -173,6 +174,18 @@ class House:
         )
         self._battery(hours)
         self.grid = self.load + self.battery - self.pv
+        self._keep_to_export_limit()
+
+    def _keep_to_export_limit(self) -> None:
+        """Turn the panels down, as an inverter at its export limit does."""
+        if self.export_kw is None:
+            return
+        cut = min(-self.grid - self.export_kw, self.pv)
+        if cut > 0:
+            keep = 1 - cut / self.pv
+            self.north *= keep
+            self.west *= keep
+            self.grid += cut
 
     def _climate(self, hours: float) -> None:
         s = self.switches

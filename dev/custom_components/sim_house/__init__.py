@@ -22,7 +22,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from .history import async_seed
-from .house import DOMAIN, SimHouse
+from .house import DOMAIN, EXPORT_LIMIT, SimHouse
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [
@@ -34,10 +34,6 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.WEATHER,
 ]
-# The owner's export limit is a Home Assistant helper, but it is the house's too.
-EXPORT_LIMIT = "input_number.demo_export_limit"
-
-
 def written(domain: str, service: str, data: Mapping[str, Any]) -> list[str]:
     """The devices of the house that a service call writes to."""
     if domain == "weather" or service == "update_entity":

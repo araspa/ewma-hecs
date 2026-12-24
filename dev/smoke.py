@@ -755,13 +755,22 @@ async def check_demand_guard(s: Smoke) -> None:
 
 async def check_negative_price(s: Smoke) -> None:
     """Selling at a loss sets the export limit to 0, and it comes back after."""
-    await s.sim(cloud=1, soc=50)  # the battery takes all the sun, so nothing is sold
+    # A full battery, no car and a tank that is already hot: spare sun is sold.
+    await s.sim(cloud=0, soc=100, plugged=False, tank=0)
+
+    async def selling() -> bool:
+        return await s.number("sensor.sim_grid_power") < -500  # negative sells
+
+    await s.until("spare sun is being sold", selling, 2)
     before = await s.reconfigure(plan={"export_rate": -0.05})
     try:
 
         async def stopped() -> bool:
             limit = await s.number(EXPORT_LIMIT)
-            return limit == 0 and await s.state("selling_stopped") == "on"
+            # HECS calls it stopped under 0.15 kW (core/curtail.py STOPPED_KW).
+            sold = -await s.number("sensor.sim_grid_power")
+            said = await s.state("selling_stopped")
+            return limit == 0 and sold < 150 and said == "on"
 
         await s.until("the export limit is 0 and tested", stopped, 6)
     finally:

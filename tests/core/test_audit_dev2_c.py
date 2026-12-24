@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -246,3 +247,93 @@ async def test_sim_10_control_smoke_clears_a_folder_of_its_own(
         await smoke.prepare_house(folder)
     assert "configuration.yaml" in seen[-1]
     assert "left-over" not in seen[-1]
+
+
+# --- sim-08: the export limit check -----------------------------------------
+
+
+def _sold_house(
+    smoke: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: Clock,
+    *,
+    obeyed: bool,
+) -> Any:
+    """The simulated house at noon, and a HECS that says selling stopped.
+
+    With `obeyed` False the limit it writes does not stop the selling.
+    """
+    model = _load(
+        monkeypatch,
+        "sim_model",
+        ROOT / "dev" / "custom_components" / "sim_house" / "model.py",
+    )
+    noon = datetime(2026, 1, 15, 2, tzinfo=UTC)  # about noon at this place
+
+    class Sold(smoke.Smoke):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            self.home = model.House(-35.31, 149.12)
+            self.limit = float(smoke.EXPORT_LIMIT_W)
+            self.price = 0.04
+            self.since = 0
+            self.sold_before = 0.0
+            self.sold_at_the_end: float | None = None
+
+        def step(self) -> None:
+            self.home.export_kw = self.limit / 1000 if obeyed else None
+            self.home.step(noon, 5)
+
+        def second(self) -> None:
+            wanted = 0.0 if self.price < 0 else float(smoke.EXPORT_LIMIT_W)
+            if clock.now - self.since >= 90 and wanted != self.limit:
+                self.limit = wanted
+                self.step()
+
+        async def state(self, name: str) -> str:
+            found = {"selling_stopped": "on" if self.limit == 0 else "off", "why": ""}
+            return found[name]
+
+        async def number(self, name: str) -> float:
+            if name == smoke.EXPORT_LIMIT:
+                return self.limit
+            assert name == "sensor.sim_grid_power"
+            if self.limit == 0:
+                self.sold_at_the_end = -self.home.grid
+            return float(self.home.grid * 1000)
+
+        async def sim(self, **data: Any) -> None:
+            for key, value in data.items():
+                switches = self.home.switches
+                setattr(switches if hasattr(switches, key) else self.home, key, value)
+            self.step()
+
+        async def reconfigure(self, **changes: Any) -> dict[str, Any]:
+            before = {"plan": {"export_rate": self.price}}
+            price = changes["plan"]["export_rate"]
+            if price < 0:
+                self.sold_before = -self.home.grid
+            self.price, self.since = price, clock.now
+            return before
+
+    house = Sold()
+    clock.every_second = house.second
+    return house
+
+
+async def test_sim_08_a_limit_that_does_not_stop_the_selling_fails(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, clock: Clock
+) -> None:
+    """The check holds the meter against the limit, not only HECS's own words."""
+    house = _sold_house(smoke, monkeypatch, clock, obeyed=False)
+    with pytest.raises(AssertionError, match="export limit is 0"):
+        await smoke.check_negative_price(house)
+
+
+async def test_sim_08_the_check_has_something_to_stop(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, clock: Clock
+) -> None:
+    """A right HECS passes, with sun that was being sold before the price fell."""
+    house = _sold_house(smoke, monkeypatch, clock, obeyed=True)
+    await smoke.check_negative_price(house)
+    assert house.sold_before > 0.5  # kW: several from the panels, under one used
+    assert house.sold_at_the_end == pytest.approx(0, abs=1e-9)

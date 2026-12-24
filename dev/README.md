@@ -47,6 +47,9 @@ Actions** and watch what HECS does about it.
 | `car_soc` | `50` | The car's battery jumps to 50%. |
 | `meters` | `false` | Every meter goes dead, as when an inverter drops off the Wi-Fi. |
 
+The helper `input_number.demo_export_limit` stands in for the inverter's export limit, in
+watts. The panels are turned down so that the house never sells more than it says.
+
 `sim_house.seed_history` writes made-up history for the number of days you ask for.
 `sim_house.writes` answers with every write to the house's devices since Home Assistant
 started, with its time.
