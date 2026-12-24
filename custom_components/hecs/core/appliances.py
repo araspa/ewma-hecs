@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from math import isnan, nan
+from math import inf, isnan, nan
 from typing import Any
 
 from .ewma import Ewma, saved_number
+
+GAP_S = 300.0  # a longer time without a reading leaves energy out
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,8 @@ class ApplianceTracker:
     kwh: float = 0.0
     cost: float = 0.0
     last: tuple[float, float, float] | None = None
+    seen: float | None = None  # the last time with a reading
+    unseen_s: float = 0.0  # the part of this run that nobody saw
     runs: int = 0
     last_run: Run | None = None
     typical_kwh: Ewma = field(default_factory=lambda: Ewma(alpha=0.2, low=0.0, high=50))
@@ -47,15 +51,21 @@ class ApplianceTracker:
         previous, self.last = self.last, None if watts is None else (ts, watts, price)
         if watts is None:
             return None
+        silent_s = inf if self.seen is None else max(ts - self.seen, 0.0)
+        self.seen = ts
         if self.running_since is None:
             if watts >= self.start_w:
                 self.running_since, self.quiet_since = ts, None
                 self.kwh = self.cost = 0.0
+                # After a long silence the run can have begun much earlier.
+                self.unseen_s = 0.0 if silent_s <= GAP_S else inf
             return None
-        if previous is not None and 0 < ts - previous[0] <= 300:
+        if previous is not None and 0 < ts - previous[0] <= GAP_S:
             kwh = (watts + previous[1]) / 2 * (ts - previous[0]) / 3_600_000
             self.kwh += kwh
             self.cost += kwh * previous[2]
+        else:
+            self.unseen_s += silent_s
         if watts >= self.start_w:
             self.quiet_since = None
             return None
@@ -69,8 +79,9 @@ class ApplianceTracker:
             return None
         self.runs += 1
         self.last_run = run
-        self.typical_kwh.update(run.kwh)
-        self.typical_s.update(run.end - run.start)
+        if self.unseen_s <= GAP_S:  # part of a run is not what a run uses
+            self.typical_kwh.update(run.kwh)
+            self.typical_s.update(run.end - run.start)
         return run
 
     def dump(self) -> dict[str, Any]:

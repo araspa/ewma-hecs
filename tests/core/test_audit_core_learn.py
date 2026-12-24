@@ -8,6 +8,7 @@ from collections.abc import Callable
 import pytest
 
 from custom_components.hecs.core import ewma, loads
+from custom_components.hecs.core.appliances import ApplianceTracker
 from custom_components.hecs.core.health import StringWatch
 from custom_components.hecs.core.load import LoadModel
 from custom_components.hecs.core.loads import LoadController, LoadSpec
@@ -345,3 +346,52 @@ def test_learn_09_the_first_days_are_what_the_rules_say() -> None:
 def test_learn_09_control_ordinary_first_days_are_averaged() -> None:
     """Two ordinary days are averaged: (1.0 + 0.9) / 2."""
     assert _second_day(1.0, 0.9) == pytest.approx(0.95, abs=0.001)
+
+
+def _wash(tracker: ApplianceTracker, silent: Callable[[int], bool]) -> None:
+    """A 3-hour run at 1 kW, one reading every 30 s, then quiet."""
+    for ts in range(0, 4 * HOUR, 30):
+        watts = 1000.0 if 600 <= ts < 600 + 3 * HOUR else 0.0
+        tracker.update(ts, None if silent(ts) else watts, 0.30)
+
+
+def test_learn_11_run_with_missing_readings_does_not_teach() -> None:
+    """A run whose energy is only partly known does not change the usual run energy."""
+    tracker = ApplianceTracker()
+    for _ in range(5):
+        _wash(tracker, lambda ts: False)
+        tracker.last = None
+    assert tracker.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.02)
+    _wash(tracker, lambda ts: 1800 <= ts < 9000)
+    # The run used 3 kWh. 2 of the 3 hours were not seen, so only about 1 kWh was
+    # added up. Learning that gives 3 - 0.2 x 2 = 2.6 kWh.
+    assert tracker.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.05)
+
+
+def test_learn_11_control_whole_runs_teach() -> None:
+    """A run that was seen from start to end teaches its energy and its length."""
+    tracker = ApplianceTracker()
+    _wash(tracker, lambda ts: False)
+    assert tracker.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.02)
+    assert tracker.typical_s.get(0.0) == pytest.approx(3 * HOUR, abs=60)
+
+
+def test_learn_11_the_second_half_of_a_run_does_not_teach() -> None:
+    """A restart halfway a run leaves only the second half to see."""
+    before = ApplianceTracker()
+    _wash(before, lambda ts: False)
+    after = ApplianceTracker()
+    after.load(before.dump())
+    for ts in range(7200, 4 * HOUR, 30):
+        after.update(ts, 1000.0 if ts < 600 + 3 * HOUR else 0.0, 0.30)
+    assert after.runs == 2  # the run itself is still reported
+    assert after.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.02)
+    assert after.typical_s.get(0.0) == pytest.approx(3 * HOUR, abs=60)
+
+
+def test_learn_11_a_short_gap_still_teaches() -> None:
+    """Two minutes without a reading hardly change the energy of a run."""
+    tracker = ApplianceTracker()
+    _wash(tracker, lambda ts: 1800 <= ts < 1920)
+    assert tracker.typical_kwh.n == 1
+    assert tracker.typical_kwh.get(0.0) == pytest.approx(3.0, abs=0.05)
