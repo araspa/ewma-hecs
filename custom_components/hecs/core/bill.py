@@ -139,7 +139,9 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
         # An export price is put in whole units below, once the import side is known.
         rate = _money(item.get("rate"), None if export else rate_most)
         start, end = _clock(item.get("start")), _clock(item.get("end"))
-        if rate is None or start is None or end is None or start == end:
+        if rate is None or start is None or end is None:
+            continue
+        if start == end != "00:00":  # midnight to midnight is all day
             continue
         days = item.get("days")
         if not export:
@@ -155,6 +157,8 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
                 "direction": "export" if export else "import",
             }
         )
+    # The first period that fits sets the price, so one for every hour goes last.
+    windows.sort(key=lambda w: w["days"] == "all" and w["start"] == w["end"])
     bought = [w["rate"] for w in windows if w["direction"] == "import"]
     if not base or base < 0:
         if not bought:

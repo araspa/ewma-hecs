@@ -91,3 +91,39 @@ def test_money_05_the_guard_does_not_let_go_on_an_unknown_reading(
     for second in (60, 90, 120):
         read(tracker, second, then)
     assert tracker.guard is held
+
+
+# ------------------------------------------------------------ prices on a bill
+
+
+def on_the_bill(base: float, *periods: dict[str, Any], sold: float = 0) -> Any:
+    """What HECS charges and pays once an AI has read these prices."""
+    plan = read_plan({"base_rate": base, "export_rate": sold, "periods": list(periods)})
+    assert plan is not None
+    return build_tariff(plan)
+
+
+WEEKEND = {"name": "Weekend", "rate": 0.20, "start": "00:00", "days": "weekends"}
+PEAK = {"name": "Peak", "rate": 0.55, "start": "15:00", "end": "21:00"}
+SATURDAY = datetime(2026, 6, 13, 10, 0, tzinfo=UTC)
+MONDAY = datetime(2026, 6, 15, 10, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("end", ["23:59", "24:00", "00:00"])
+def test_money_08_a_price_for_the_whole_weekend_is_kept(end: str) -> None:
+    """A price from midnight to midnight is a price for the whole day."""
+    plan = on_the_bill(0.40, WEEKEND | {"end": end}, PEAK | {"days": "weekdays"})
+    assert plan.import_rate(SATURDAY) == 0.20
+    assert plan.import_rate(SATURDAY.replace(hour=16)) == 0.20
+    assert plan.import_rate(MONDAY) == 0.40
+    assert plan.import_rate(MONDAY.replace(hour=16)) == 0.55
+
+
+def test_money_08_a_price_for_every_hour_does_not_hide_the_timed_ones() -> None:
+    """The price for a set time beats a price for all hours, in any order."""
+    always = {"name": "Anytime", "rate": 0.30, "start": "00:00", "end": "24:00"}
+    sell = {"name": "Solar", "rate": 0.05, "direction": "export"}
+    plan = on_the_bill(0.30, always, PEAK, sell | {"start": "00:00", "end": "24:00"})
+    assert plan.import_rate(MONDAY) == 0.30
+    assert plan.import_rate(MONDAY.replace(hour=16)) == 0.55
+    assert plan.export_price(MONDAY) == 0.05
