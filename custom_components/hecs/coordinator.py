@@ -3494,19 +3494,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         return added
 
     async def _refresh_holidays(self, today: date) -> None:
-        """Ask the Workday sensor about the coming days."""
+        """Ask the Workday sensor about the coming days, then about the past ones."""
         # Bills look back two months at most, so older days are dropped.
         oldest = today - timedelta(days=HOLIDAY_KEEP_DAYS)
         self.holidays = {d: v for d, v in self.holidays.items() if d >= oldest}
         entity_id = self.options.get(CONF_WORKDAY)
         if not entity_id or not self.hass.services.has_service("workday", "check_date"):
             return
-        for offset in range(-1, 3):
-            day = today + timedelta(days=offset)
-            if day in self.holidays:
-                continue
-            try:
-                async with asyncio.timeout(SEND_WITHIN_S):
+        try:
+            async with asyncio.timeout(SEND_WITHIN_S):
+                for offset in (*range(-1, 3), *range(-2, -HOLIDAY_KEEP_DAYS - 1, -1)):
+                    day = today + timedelta(days=offset)
+                    if day in self.holidays or day.weekday() >= 5:
+                        continue
                     answer = await self.hass.services.async_call(
                         "workday",
                         "check_date",
@@ -3514,12 +3514,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                         blocking=True,
                         return_response=True,
                     )
-            except Exception as err:  # a fault in Workday must never stop the start
-                _LOGGER.debug("Workday did not answer: %s", err)
-                return
-            found: Any = (answer or {}).get(entity_id)
-            if isinstance(found, dict) and "workday" in found:
-                self.holidays[day] = not found["workday"] and day.weekday() < 5
+                    found: Any = (answer or {}).get(entity_id)
+                    if isinstance(found, dict) and "workday" in found:
+                        self.holidays[day] = not found["workday"]
+        except Exception as err:  # a fault in Workday must never stop the start
+            _LOGGER.debug("Workday did not answer: %s", err)
 
     # ------------------------------------------------------ things people ask
 

@@ -10,7 +10,7 @@ import pytest
 from homeassistant.core import ServiceCall, SupportsResponse
 
 from .common import House, at
-from .insight_helpers import reload
+from .insight_helpers import reload, restart_with, saved_day
 
 WORKDAY = "binary_sensor.test_workday"
 MONDAY = date(2026, 6, 8)
@@ -116,3 +116,29 @@ async def test_life_07_a_workday_with_a_fault_does_not_stop_the_start(
     await house.start({**NO_BATTERY, "plan": WEEKDAYS, "workday": WORKDAY})
     await house.tick()
     assert float(house.state("sensor", "price")) == 0.60
+
+
+@pytest.mark.parametrize(
+    ("off", "energy"),
+    [
+        # 24 hours of 1 kWh: 9 at 0.20 and 15 at 0.60, or all 24 at 0.20.
+        pytest.param([], 10.80, id="ordinary_monday_control"),
+        pytest.param([MONDAY], 4.80, id="holiday"),
+    ],
+)
+async def test_life_07_a_holiday_earlier_in_the_month_keeps_its_price(
+    house: House, hass_storage: dict[str, Any], off: list[date], energy: float
+) -> None:
+    """After a restart on Friday, Monday's holiday still has weekend prices.
+
+    The battery ran the house on that day, so what it saved depends on the price.
+    """
+    house.freezer.move_to(at("2026-06-12T00:05:10"))
+    add_workday(house, *off)
+    house.load = 0.0
+    monday = saved_day(MONDAY, load=1.0, batt_out=1.0)
+    await restart_with(house, hass_storage, rows=monday, plan=WEEKDAYS, workday=WORKDAY)
+    month = house.hub.data.month
+    assert month.no_battery - month.supply == pytest.approx(energy, abs=0.01)
+
+
