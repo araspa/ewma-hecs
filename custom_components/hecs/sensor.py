@@ -140,6 +140,11 @@ def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     }
 
 
+def _plain(value: float, digits: int) -> float:
+    """Round. A rounding rest below zero is nothing, not minus nothing."""
+    return round(value, digits) + 0.0
+
+
 def _plan(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     # A plan made without a battery level started from a guess: its levels and
     # the money that follows from them are not known.
@@ -184,12 +189,12 @@ def _plan(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
                 ),
                 "action": s.action,
                 "battery": None if blind else round(s.soc),
-                "solar": round(s.pv / s.hours, 2),
-                "house": round(s.load / s.hours, 2),
-                "cars_and_loads": round(s.flex / s.hours, 2),
-                "grid_in": round(s.grid_in / s.hours, 2),
-                "grid_out": round(s.grid_out / s.hours, 2),
-                "price": round(s.buy, 4),
+                "solar": _plain(s.pv / s.hours, 2),
+                "house": _plain(s.load / s.hours, 2),
+                "cars_and_loads": _plain(s.flex / s.hours, 2),
+                "grid_in": _plain(s.grid_in / s.hours, 2),
+                "grid_out": _plain(s.grid_out / s.hours, 2),
+                "price": _plain(s.buy, 4),
             }
             for s in data.plan.slots
         ],
@@ -383,12 +388,12 @@ def _field(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     spec = hub.battery_spec()
     return {
         "measured_cost": round(r.paid, 4) if r.matched else None,
-        "modelled_cost": round(r.simulated - r.credit + r.wear, 4)
+        "modelled_cost": _plain(r.simulated - r.credit + r.wear, 4)
         if r.matched
         else None,
         "raw_modelled_cost": round(r.simulated, 4) if r.matched else None,
         "stock_credit": round(r.credit, 4) if r.matched else None,
-        "wear_difference": round(r.wear, 4) if r.matched else None,
+        "wear_difference": _plain(r.wear, 4) if r.matched else None,
         "matched_intervals": r.matched,
         "rejected_intervals": r.rejected,
         "hours": round(r.matched / 12, 2),
@@ -455,7 +460,7 @@ def _test_run(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
         "days_compared": total.days,
         "paid_in_those_days": total.paid,
         "hecs_in_those_days": total.hecs,
-        "saved_in_those_days": round(total.saved, 2),
+        "saved_in_those_days": _plain(total.saved, 2),
         "days_hecs_cheaper": total.hecs_cheaper,
     }
 
@@ -603,7 +608,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         native_unit_of_measurement=MONEY,
         value=lambda _h, d: d.today.saved_total if d.today and d.today.days else None,
         attrs=lambda _h, d: (
-            {"by_battery": round(d.today.saved_battery, 2)}
+            {"by_battery": _plain(d.today.saved_battery, 2)}
             if d.today and d.today.days
             else {}
         ),
@@ -628,7 +633,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         native_unit_of_measurement=MONEY,
         value=lambda _h, d: d.month.saved_total if d.month and d.month.days else None,
         attrs=lambda _h, d: (
-            {"by_battery": round(d.month.saved_battery, 2)}
+            {"by_battery": _plain(d.month.saved_battery, 2)}
             if d.month and d.month.days
             else {}
         ),
@@ -1239,6 +1244,13 @@ class _Base(HecsEntity, SensorEntity):
         elif description.native_unit_of_measurement == PRICE:
             self._attr_native_unit_of_measurement = f"{currency}/kWh"
 
+    def _no_minus_nil(self, value: Any) -> Any:
+        """A rounding rest of money is nothing: it must not read as a loss."""
+        money = self.entity_description.native_unit_of_measurement == MONEY
+        if money and value is not None and round(value, 6) == 0:
+            return 0.0
+        return value
+
 
 class Sensor(_Base):
     """A sensor of the house."""
@@ -1248,7 +1260,9 @@ class Sensor(_Base):
     @property
     def native_value(self) -> Any:
         """The value."""
-        return self.entity_description.value(self.hub, self.hub.data)
+        return self._no_minus_nil(
+            self.entity_description.value(self.hub, self.hub.data)
+        )
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
@@ -1277,7 +1291,7 @@ class PartEntity(_Base):
     @property
     def native_value(self) -> Any:
         """The value."""
-        return self.entity_description.value(self.source)
+        return self._no_minus_nil(self.entity_description.value(self.source))
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
