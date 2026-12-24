@@ -75,6 +75,16 @@ _NOT = re.compile(
 _OVER = re.compile(
     r"\b(?:cancel|no longer|expired|all clear|final warning)", re.IGNORECASE
 )
+# "The flood watch has been cancelled" says nothing about a storm in the same text.
+# Only a plain sentence about one other warning is left out: "this warning and the
+# flood watch are cancelled" still ends the storm warning.
+_SENTENCES = re.compile(r"(?<=[.;!?])\s+|\n+")
+_OTHER = re.compile(
+    r"(?!.*\b(?:this|these|it|both|all|and)\b)\W*"
+    r"(?:(?!(?:warnings?|alerts?)\b)[\w'-]+\s+){0,4}"
+    r"(?:floods?|flooding|fires?|bushfires?|marine|coastal|surf)\b",
+    re.IGNORECASE,
+)
 _MARINE = re.compile(
     r"\b(?:marine|coastal waters|local waters|waters|surf)\b", re.IGNORECASE
 )
@@ -108,6 +118,14 @@ def _named(attributes: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _is_over(item: Mapping[Any, Any]) -> bool:
+    """True when a warning in a list says itself that it is cancelled or expired."""
+    return any(
+        isinstance(text, str) and _wanted(key, ("phase",)) and _OVER.search(text)
+        for key, text in item.items()
+    )
+
+
 def _listed(attributes: Mapping[str, Any]) -> list[str]:
     out: list[str] = []
     for value in attributes.values():
@@ -116,7 +134,7 @@ def _listed(attributes: Mapping[str, Any]) -> list[str]:
         for item in value:
             if isinstance(item, str):
                 out.append(item)
-            elif isinstance(item, Mapping):
+            elif isinstance(item, Mapping) and not _is_over(item):
                 out.extend(
                     text
                     for key, text in item.items()
@@ -157,6 +175,15 @@ def warning_texts(
     return _tidy([word])
 
 
+def _without_other_ends(text: str) -> str:
+    """The text without the sentences that say another kind of warning is over."""
+    return " ".join(
+        part
+        for part in _SENTENCES.split(text)
+        if not (_OVER.search(part) and _OTHER.match(part) and not _STORM.search(part))
+    )
+
+
 def storm_in(texts: Iterable[str]) -> str | None:
     """The first text that means a storm that can cut the power, or None."""
     for text in texts:
@@ -166,7 +193,7 @@ def storm_in(texts: Iterable[str]) -> str | None:
         if clean.lower() in _WEATHER_WORDS:
             return clean[:MAX_FOUND]
         said = _NOT.sub(" ", clean)  # what is left once the good news is taken out
-        if not _STORM.search(said) or _OVER.search(clean):
+        if not _STORM.search(said) or _OVER.search(_without_other_ends(clean)):
             continue
         if _MARINE.search(clean) and not _LAND.search(said):
             continue
