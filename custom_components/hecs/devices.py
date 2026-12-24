@@ -429,7 +429,21 @@ class Car:
         self.pack.update(
             ts, self.raw_soc, state.home_kw, bool(state.home_kw and state.charging)
         )
-        self.match.update(ts, house_kw, state.home_kw)
+        # A missing or remote vehicle has no confirmed idle reading. Estimated
+        # power from a requested current cannot independently check the meter.
+        valid = (
+            state.location_ok
+            and state.plugged is True
+            and state.ready
+            and state.charging is not None
+            and self.data.get(CONF_POWER)
+        )
+        self.match.update(
+            ts,
+            house_kw if valid else None,
+            state.home_kw,
+            sent_at=self.sent_at if self.control.ours else None,
+        )
 
     def read(self, ts: float | None = None) -> CarState:
         """Read the car. Unknown stays unknown.

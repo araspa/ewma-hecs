@@ -169,10 +169,12 @@ gained. After three such charges that agree with each other, it uses its own num
 
 ### Does the car's power sensor tell the truth?
 
-When a charge starts, HECS compares what the car reports with how much the house use rose. After
-six charges it shows the result on the car's status sensor as `house_meters_see`, in percent.
-Near 100 is right. Under 50 or over 180 gives a message under **Health**, because every sum about
-this car is then wrong. See [troubleshooting](troubleshooting.md).
+HECS compares a steady charge with the house reading before it started.
+After six qualifying starts, the car status shows `house_meters_see` in percent.
+Below 50% or above 180% gives a **Health** message. A delay, another load or a
+meter boundary can affect the result. The comparison cannot calibrate a meter.
+Version 2.1.9 archives the old diagnostic score and starts a fresh count.
+See [troubleshooting](troubleshooting.md).
 
 ### Manners
 

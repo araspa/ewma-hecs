@@ -68,6 +68,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool
     entry.async_on_unload(entry.add_update_listener(_reload))
     Alerts(coordinator).start()
     entry.async_on_unload(assist.async_start(hass))
+    coordinator.offer_ai_setup()
     if coordinator.ai_entity:
         SecondOpinion(coordinator, coordinator.ai_entity).start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

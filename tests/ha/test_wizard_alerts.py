@@ -55,6 +55,7 @@ async def test_skipping_still_finishes_setup(hass: HomeAssistant, place: str) ->
     """Skip for now: set up as a house from before phone alerts."""
     walk = await to_alerts(hass, skip_house=True)
     await walk.answer("alerts", skip=True)
+    await walk.answer("ai")
     saved = walk.done
     assert "push_topics" not in saved
     assert "weather" not in saved
@@ -69,8 +70,9 @@ async def test_one_phone_is_ticked_for_you(hass: HomeAssistant, place: str) -> N
     assert offered["notify"] == ["notify.mobile_app_pixel"]
     assert offered["push_topics"] == list(DEFAULT_TOPICS)
     assert offered["report_at"] == "20:00"
-    assert walk.result["last_step"] is None
+    assert walk.result["last_step"] is False
     await walk.answer("alerts")
+    await walk.answer("ai")
     saved = walk.done
     assert saved["notify"] == ["notify.mobile_app_pixel"]
     assert saved["push_topics"] == list(DEFAULT_TOPICS)
@@ -83,6 +85,7 @@ async def test_two_phones_wait_for_a_choice(hass: HomeAssistant, place: str) -> 
     walk = await to_alerts(hass)
     assert "notify" not in walk.offered()
     await walk.answer("alerts", push_topics=[])
+    await walk.answer("ai")
     assert walk.done["push_topics"] == []
 
 

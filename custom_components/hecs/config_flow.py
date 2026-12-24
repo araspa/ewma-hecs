@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import Any, Literal, cast, override
 
 import probatio as vol
+from homeassistant.components.ai_task.const import AITaskEntityFeature
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -19,6 +20,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.const import (
+    ATTR_SUPPORTED_FEATURES,
     PERCENTAGE,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
@@ -29,19 +31,26 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowHandler, section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from . import detect, plan_lookup, readings
+from . import detect, plan_lookup, readings, second_opinion
 from .care import car_mapping_conflicts
 from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     ALERT_SUN_LOST,
     ALERTS,
     ALL_DAY_TIME,
     CDR_KIND_WORDS,
+    CONF_AI_BUDGET,
     CONF_AI_CALENDAR,
+    CONF_AI_CALL_COST,
+    CONF_AI_FREE,
+    CONF_AI_MONTHLY_CALLS,
+    CONF_AI_REVIEW,
+    CONF_AI_SEEN,
     CONF_AI_TASK,
     CONF_AI_VOTE,
     CONF_ALARMS,
@@ -373,6 +382,28 @@ def _boost_without_thermostat(data: Mapping[str, Any]) -> bool:
     )
 
 
+_AI_SHARING = (CONF_AI_REVIEW, CONF_AI_CALENDAR)
+_AI_COSTS = (CONF_AI_MONTHLY_CALLS, CONF_AI_FREE, CONF_AI_CALL_COST, CONF_AI_BUDGET)
+_AI_KEYS = (CONF_AI_TASK, CONF_AI_VOTE, *_AI_SHARING, *_AI_COSTS)
+
+
+def _ai_cost_errors(data: Mapping[str, Any]) -> dict[str, str]:
+    """A monetary cap needs a price. Never count unknown charges as free."""
+    calls = data[CONF_AI_MONTHLY_CALLS]
+    price = data[CONF_AI_CALL_COST]
+    budget = data[CONF_AI_BUDGET]
+    errors: dict[str, str] = {}
+    if not 0 <= calls <= 100 or int(calls) != calls:
+        errors[CONF_AI_MONTHLY_CALLS] = "ai_calls"
+    if not 0 <= price <= 1_000_000 or (price and data.get(CONF_AI_FREE)):
+        errors[CONF_AI_CALL_COST] = "ai_price"
+    if not 0 <= budget <= 1_000_000 or (
+        budget and not price and not data.get(CONF_AI_FREE)
+    ):
+        errors[CONF_AI_BUDGET] = "ai_budget"
+    return errors
+
+
 _DEMAND_GROUP = {"demand": DEMAND_KEYS}
 _RUN_GROUP = {"schedule": (CONF_FROM, CONF_TO, CONF_MIN_ON, CONF_MIN_OFF)}
 _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
@@ -395,7 +426,10 @@ _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
     },
     "alerts": {
         "timing": (CONF_QUIET_START, CONF_QUIET_END, CONF_REPORT_AT, CONF_PLUG_AT),
-        "prediction": (CONF_AI_TASK, CONF_AI_VOTE, CONF_AI_CALENDAR),
+    },
+    "ai_settings": {
+        "sharing": _AI_SHARING,
+        "costs": _AI_COSTS,
     },
     "plan_rates": _DEMAND_GROUP,
     "plan_live": _DEMAND_GROUP,
@@ -540,6 +574,22 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             return "price_too_big"
         return None
 
+    def _data_tasks(self) -> dict[str, str]:
+        """Only active tasks offering structured data. An unused task may be unknown."""
+        registry = er.async_get(self.hass)
+        tasks: dict[str, str] = {}
+        for state in self.hass.states.async_all("ai_task"):
+            entity = registry.async_get(state.entity_id)
+            flags = state.attributes.get(ATTR_SUPPORTED_FEATURES)
+            if (
+                state.state != STATE_UNAVAILABLE
+                and (entity is None or not entity.disabled)
+                and isinstance(flags, int)
+                and flags & AITaskEntityFeature.GENERATE_DATA
+            ):
+                tasks[state.entity_id] = f"{state.name} ({state.entity_id})"
+        return tasks
+
     async def async_step_plan(self, user_input: Input = None) -> Any:
         """Pick a plan to start from."""
         plan = getattr(self, "plan", {})
@@ -576,7 +626,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 return await self.async_step_plan_live()
             return await self.async_step_plan_rates()
         options = list(TEMPLATES)
-        if self.hass.states.async_entity_ids("ai_task"):
+        if self._data_tasks():
             options.append(BILL_PLAN)  # only offered when there is an AI to read it
         if self.hass.config.country == FIND_COUNTRY:  # v2 Y2: published plans
             options.append(FIND_PLAN)
@@ -610,7 +660,12 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     async def async_step_plan_bill(self, user_input: Input = None) -> Any:
         """Paste a bill and let an AI find the prices. The person checks them next."""
         errors: dict[str, str] = {}
-        if user_input is not None:
+        tasks = self._data_tasks()
+        if not tasks:
+            return await self.async_step_plan()
+        if user_input is not None and user_input[CONF_AI_TASK] not in tasks:
+            errors[CONF_AI_TASK] = "bill_unread"
+        elif user_input is not None:
             lines = bill.rate_lines(user_input["bill"])
             found = await self._read_bill(user_input[CONF_AI_TASK], lines)
             if found is None:
@@ -624,7 +679,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 return await self.async_step_plan_rates()
         schema = vol.Schema(
             {
-                vol.Required(CONF_AI_TASK): _entity("ai_task"),
+                vol.Required(CONF_AI_TASK): _labelled(tasks),
                 vol.Required("bill"): sel.TextSelector(
                     sel.TextSelectorConfig(multiline=True)
                 ),
@@ -634,7 +689,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         # The provider may have rejected sensitive input. Never echo a full
         # bill back in the form response, even as a suggested value.
         chosen = (user_input or {}).get(CONF_AI_TASK, chosen)
-        shown = {CONF_AI_TASK: chosen} if chosen else {}
+        shown = {CONF_AI_TASK: chosen} if chosen in tasks else {}
         return self.async_show_form(
             step_id="plan_bill",
             data_schema=self.add_suggested_values_to_schema(schema, shown),
@@ -1857,11 +1912,6 @@ class HouseSteps(PlanSteps):
         }
         if not first:
             fields[vol.Required(CONF_PLUG_AT, default=DEFAULT_PLUG_AT)] = TIME
-        fields |= {
-            vol.Optional(CONF_AI_TASK): _entity("ai_task"),
-            vol.Optional(CONF_AI_VOTE, default=False): sel.BooleanSelector(),
-            vol.Optional(CONF_AI_CALENDAR): _entity("calendar"),
-        }
         if first:
             fields[vol.Optional(CONF_SKIP, default=False)] = YES
         return vol.Schema(fields)
@@ -1885,6 +1935,111 @@ class HouseSteps(PlanSteps):
             CONF_PLUG_AT: DEFAULT_PLUG_AT,
             **self.options,
         }
+
+    _ai_selected: str
+    _ai_tested: bool
+
+    async def async_step_ai(self, user_input: Input = None) -> Any:
+        """Offer an optional comparison without selecting a provider for anyone."""
+        tasks = self._data_tasks()
+        current = self.options.get(CONF_AI_TASK)
+        default = "keep" if current else "skip"
+        choices = (
+            {"keep": f"Keep current settings ({current})", "off": "Turn off AI"}
+            if current
+            else {"skip": "Continue without AI"}
+        )
+        choices.update(tasks)
+        choices["refresh"] = "Check again for AI tasks"
+        errors: dict[str, str] = {}
+        choice = default
+        if user_input is not None:
+            choice = user_input["ai_choice"]
+            test = user_input.get("ai_test", False)
+            if test and choice not in tasks:
+                errors["ai_choice"] = "ai_test_task"
+            elif choice in (default, "off"):
+                if choice == "off":
+                    for key in _AI_KEYS:
+                        self.options.pop(key, None)
+                self.options[CONF_AI_SEEN] = True
+                return await self._next()
+            elif choice in tasks:
+                if not test or await second_opinion.async_test_ai_task(
+                    self.hass, choice
+                ):
+                    self._ai_selected = choice
+                    self._ai_tested = test
+                    return await self.async_step_ai_settings()
+                errors["ai_test"] = "ai_test_failed"
+            elif choice != "refresh":
+                errors["ai_choice"] = "ai_unavailable"
+        fields: dict[Any, Any] = {
+            vol.Required("ai_choice", default=default): _labelled(choices)
+        }
+        if tasks:
+            fields[vol.Optional("ai_test", default=False)] = YES
+        # Failed tests never retry or commit changes on the next submit.
+        shown = {"ai_choice": choice} if errors and choice in tasks else {}
+        return self._form(
+            "ai", vol.Schema(fields), shown, errors, count=str(len(tasks))
+        )
+
+    async def async_step_ai_settings(self, user_input: Input = None) -> Any:
+        """Obtain consent for the selected task and each optional data source."""
+        task = self._ai_selected
+        previous = self.options if self.options.get(CONF_AI_TASK) == task else {}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _answers("ai_settings", user_input)
+            if data.pop("ai_back", False):
+                return await self.async_step_ai()
+            if task not in self._data_tasks():
+                errors["base"] = "ai_unavailable"
+            if not data.pop("ai_consent", False):
+                errors["ai_consent"] = "ai_consent"
+            calendar = data.get(CONF_AI_CALENDAR)
+            if calendar and (
+                not calendar.startswith("calendar.")
+                or not self.hass.states.get(calendar)
+            ):
+                errors[CONF_AI_CALENDAR] = "ai_bad_calendar"
+            errors.update(_ai_cost_errors(data))
+            if not errors:
+                data[CONF_AI_MONTHLY_CALLS] = int(data[CONF_AI_MONTHLY_CALLS])
+                for key in _AI_KEYS:
+                    self.options.pop(key, None)
+                self.options.update(_clean(data))
+                self.options[CONF_AI_TASK] = task
+                self.options[CONF_AI_SEEN] = True
+                return await self._next()
+            previous = data
+        currency = self.hass.config.currency
+        schema = vol.Schema(
+            {
+                vol.Optional("ai_consent", default=False): YES,
+                vol.Optional(CONF_AI_VOTE, default=False): YES,
+                vol.Optional(CONF_AI_REVIEW, default=False): YES,
+                vol.Optional(CONF_AI_CALENDAR): _entity("calendar"),
+                vol.Required(CONF_AI_MONTHLY_CALLS, default=31): _number(0, 100, 1),
+                vol.Optional(CONF_AI_FREE, default=False): YES,
+                vol.Required(CONF_AI_CALL_COST, default=0): _number(
+                    0, 1_000_000, unit=currency
+                ),
+                vol.Required(CONF_AI_BUDGET, default=0): _number(
+                    0, 1_000_000, unit=currency
+                ),
+                vol.Optional("ai_back", default=False): YES,
+            }
+        )
+        return self._form(
+            "ai_settings",
+            schema,
+            dict(previous),
+            errors,
+            task=task,
+            check="Connection test passed. " if self._ai_tested else "",
+        )
 
     def _notify_targets(self) -> dict[str, str]:
         """Every notify action and entity, phones first, and any saved before."""
@@ -1957,6 +2112,7 @@ def _steps_for(options: Mapping[str, Any], *, first: bool = False) -> list[str]:
         "plan",
         "house",
         "alerts",
+        "ai",
     ]
 
 
@@ -2015,7 +2171,7 @@ class HecsConfigFlow(HouseSteps, ConfigFlow, domain=DOMAIN):
     @override
     def async_show_form(self, **form: Any) -> ConfigFlowResult:
         """Label the button Next until the last page."""
-        if form["step_id"] != "alerts":
+        if form["step_id"] not in ("ai", "ai_settings"):
             form["last_step"] = False
         return super().async_show_form(**form)
 

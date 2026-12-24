@@ -327,19 +327,6 @@
               "report_at": "A short report on the day: sun, use, cost and the battery.",
               "plug_at": "If a car has a charge planned and is not plugged in by then, HECS reminds you."
             }
-          },
-          "prediction": {
-            "name": "AI forecast and calendar access",
-            "data": {
-              "ai_task": "AI second opinion",
-              "ai_vote": "Let the AI adjust the forecast once it has earned it",
-              "ai_calendar": "Calendar the AI may read"
-            },
-            "data_description": {
-              "ai_task": "Optional. Sends forecast data to the AI provider you choose. Calendar details are only included if you select a calendar below.",
-              "ai_vote": "After 10 scored days, HECS can adjust the forecast by up to 20% while the AI performs better.",
-              "ai_calendar": "Selecting a calendar sends tomorrow's event names and times to the AI provider. Leave blank to keep events private."
-            }
           }
         }
       },
@@ -480,6 +467,58 @@
         "data_description": {
           "plan": "The name on your bill. The network is the company that owns the poles and wires."
         }
+      },
+      "ai": {
+        "title": "AI second opinion (optional)",
+        "description": "HECS can compare tomorrow’s solar and usage forecasts with a second estimate. It works locally without AI. You can change your choice in Configure.\n\n**Available AI tasks · {count}**\n\nTo add one, set up [Ollama](https://www.home-assistant.io/integrations/ollama/) locally or use your own paid API key with [OpenAI](https://www.home-assistant.io/integrations/openai_conversation/) or [Anthropic](https://www.home-assistant.io/integrations/anthropic/). [Gemini](https://www.home-assistant.io/integrations/google_generative_ai_conversation/) has [eligibility and data restrictions](https://ai.google.dev/gemini-api/terms). Keep personal data out of unpaid services. Add keys in Home Assistant, then check again here.",
+        "data": {
+          "ai_choice": "Choose how to continue",
+          "ai_test": "Test the selected task before setup"
+        },
+        "data_description": {
+          "ai_choice": "Select a task to review its permissions and limits. Only available tasks that can generate data appear here.",
+          "ai_test": "Sends one fictional example. Your provider may charge for it outside the scheduled request limits."
+        }
+      },
+      "ai_settings": {
+        "title": "AI permissions and limits",
+        "description": "{check}**{task}**\n\nEach evening, HECS sends this task up to seven days of daily energy and weather totals, tomorrow’s weather and its own forecast. A cloud provider receives these details even in Watch only.\n\nBy default, HECS only compares forecasts. The cost estimate tests a 50/50 blend, with changes capped at 20%. Actual savings can differ. The default limit is 31 scheduled requests a month. Provider charges may apply.",
+        "data": {
+          "ai_consent": "Allow recurring forecast requests to this task",
+          "ai_vote": "Let a more accurate forecast adjust the plan",
+          "ai_back": "Return to task selection without saving"
+        },
+        "data_description": {
+          "ai_vote": "After 10 scored days the AI can influence a forecast by up to 20% while it beats HECS. A net loss over at least 10 comparable days suspends adjustments. The AI cannot operate devices."
+        },
+        "sections": {
+          "sharing": {
+            "name": "Optional reviews and calendar access",
+            "data": {
+              "ai_review": "Request a nightly review",
+              "ai_calendar": "Share a calendar"
+            },
+            "data_description": {
+              "ai_review": "Sends hourly house and car use, solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
+              "ai_calendar": "Selecting a calendar sends tomorrow’s event titles and times. Leave blank to keep them private."
+            }
+          },
+          "costs": {
+            "name": "Monthly limits and cost estimates",
+            "data": {
+              "ai_monthly_calls": "Scheduled requests per month",
+              "ai_free": "I pay nothing per request",
+              "ai_call_cost": "Estimated cost per request",
+              "ai_budget": "Estimated monthly spending limit"
+            },
+            "data_description": {
+              "ai_monthly_calls": "From 0 to 100. Zero pauses scheduled requests. Allow up to 62 for daily forecasts and reviews.",
+              "ai_free": "Choose this only if additional requests cost nothing. Leave the cost per request at zero.",
+              "ai_call_cost": "Enter a conservative estimate in your tariff currency. Zero means unknown unless you confirm requests are free.",
+              "ai_budget": "Zero uses the request limit alone. HECS estimates spending from the cost above. Set billing limits with your provider for actual charges."
+            }
+          }
+        }
       }
     },
     "error": {
@@ -502,7 +541,15 @@
       "no_plans": "No plans found for this retailer and postcode",
       "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
       "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
-      "demand_bad": "These demand charge settings do not work. Check the times and the numbers."
+      "demand_bad": "These demand charge settings do not work. Check the times and the numbers.",
+      "ai_test_task": "Choose an available task to test, or turn off the test.",
+      "ai_test_failed": "The task did not return a valid forecast. Check its setup and quota. Turn on the test again to retry.",
+      "ai_unavailable": "That AI task is no longer available. Return to task selection and check again.",
+      "ai_bad_calendar": "Choose an existing calendar or leave this blank.",
+      "ai_consent": "Allow recurring requests to save, or return to task selection.",
+      "ai_price": "Enter a non-negative cost. If requests are free, enter zero.",
+      "ai_budget": "Enter an estimated cost per request before setting a spending limit, or confirm requests are free.",
+      "ai_calls": "Enter a whole number from 0 to 100."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -527,7 +574,8 @@
           "order": "Who gets the spare sun",
           "plan": "Power plan and prices",
           "house": "Your house and Watch only",
-          "alerts": "Phone alerts and AI options"
+          "alerts": "Phone alerts",
+          "ai": "AI second opinion"
         }
       },
       "parts": {
@@ -878,19 +926,6 @@
               "report_at": "A short report on the day: sun, use, cost and the battery.",
               "plug_at": "If a car has a charge planned and is not plugged in by then, HECS reminds you."
             }
-          },
-          "prediction": {
-            "name": "AI forecast and calendar access",
-            "data": {
-              "ai_task": "AI second opinion",
-              "ai_vote": "Let the AI adjust the forecast once it has earned it",
-              "ai_calendar": "Calendar the AI may read"
-            },
-            "data_description": {
-              "ai_task": "Optional. Sends forecast data to the AI provider you choose. Calendar details are only included if you select a calendar below.",
-              "ai_vote": "After 10 scored days, HECS can adjust the forecast by up to 20% while the AI performs better.",
-              "ai_calendar": "Selecting a calendar sends tomorrow's event names and times to the AI provider. Leave blank to keep events private."
-            }
           }
         }
       },
@@ -1031,6 +1066,58 @@
         "data_description": {
           "plan": "The name on your bill. The network is the company that owns the poles and wires."
         }
+      },
+      "ai": {
+        "title": "AI second opinion (optional)",
+        "description": "HECS can compare tomorrow’s solar and usage forecasts with a second estimate. It works locally without AI. You can change your choice in Configure.\n\n**Available AI tasks · {count}**\n\nTo add one, set up [Ollama](https://www.home-assistant.io/integrations/ollama/) locally or use your own paid API key with [OpenAI](https://www.home-assistant.io/integrations/openai_conversation/) or [Anthropic](https://www.home-assistant.io/integrations/anthropic/). [Gemini](https://www.home-assistant.io/integrations/google_generative_ai_conversation/) has [eligibility and data restrictions](https://ai.google.dev/gemini-api/terms). Keep personal data out of unpaid services. Add keys in Home Assistant, then check again here.",
+        "data": {
+          "ai_choice": "Choose how to continue",
+          "ai_test": "Test the selected task before setup"
+        },
+        "data_description": {
+          "ai_choice": "Select a task to review its permissions and limits. Only available tasks that can generate data appear here.",
+          "ai_test": "Sends one fictional example. Your provider may charge for it outside the scheduled request limits."
+        }
+      },
+      "ai_settings": {
+        "title": "AI permissions and limits",
+        "description": "{check}**{task}**\n\nEach evening, HECS sends this task up to seven days of daily energy and weather totals, tomorrow’s weather and its own forecast. A cloud provider receives these details even in Watch only.\n\nBy default, HECS only compares forecasts. The cost estimate tests a 50/50 blend, with changes capped at 20%. Actual savings can differ. The default limit is 31 scheduled requests a month. Provider charges may apply.",
+        "data": {
+          "ai_consent": "Allow recurring forecast requests to this task",
+          "ai_vote": "Let a more accurate forecast adjust the plan",
+          "ai_back": "Return to task selection without saving"
+        },
+        "data_description": {
+          "ai_vote": "After 10 scored days the AI can influence a forecast by up to 20% while it beats HECS. A net loss over at least 10 comparable days suspends adjustments. The AI cannot operate devices."
+        },
+        "sections": {
+          "sharing": {
+            "name": "Optional reviews and calendar access",
+            "data": {
+              "ai_review": "Request a nightly review",
+              "ai_calendar": "Share a calendar"
+            },
+            "data_description": {
+              "ai_review": "Sends hourly house and car use, solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
+              "ai_calendar": "Selecting a calendar sends tomorrow’s event titles and times. Leave blank to keep them private."
+            }
+          },
+          "costs": {
+            "name": "Monthly limits and cost estimates",
+            "data": {
+              "ai_monthly_calls": "Scheduled requests per month",
+              "ai_free": "I pay nothing per request",
+              "ai_call_cost": "Estimated cost per request",
+              "ai_budget": "Estimated monthly spending limit"
+            },
+            "data_description": {
+              "ai_monthly_calls": "From 0 to 100. Zero pauses scheduled requests. Allow up to 62 for daily forecasts and reviews.",
+              "ai_free": "Choose this only if additional requests cost nothing. Leave the cost per request at zero.",
+              "ai_call_cost": "Enter a conservative estimate in your tariff currency. Zero means unknown unless you confirm requests are free.",
+              "ai_budget": "Zero uses the request limit alone. HECS estimates spending from the cost above. Set billing limits with your provider for actual charges."
+            }
+          }
+        }
       }
     },
     "error": {
@@ -1055,7 +1142,15 @@
       "no_plans": "No plans found for this retailer and postcode",
       "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
       "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
-      "demand_bad": "These demand charge settings do not work. Check the times and the numbers."
+      "demand_bad": "These demand charge settings do not work. Check the times and the numbers.",
+      "ai_test_task": "Choose an available task to test, or turn off the test.",
+      "ai_test_failed": "The task did not return a valid forecast. Check its setup and quota. Turn on the test again to retry.",
+      "ai_unavailable": "That AI task is no longer available. Return to task selection and check again.",
+      "ai_bad_calendar": "Choose an existing calendar or leave this blank.",
+      "ai_consent": "Allow recurring requests to save, or return to task selection.",
+      "ai_price": "Enter a non-negative cost. If requests are free, enter zero.",
+      "ai_budget": "Enter an estimated cost per request before setting a spending limit, or confirm requests are free.",
+      "ai_calls": "Enter a whole number from 0 to 100."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."

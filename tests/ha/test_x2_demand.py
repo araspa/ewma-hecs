@@ -266,6 +266,7 @@ async def test_the_wizard_asks_for_it(
     )
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     plan = walk.done["plan"]
     assert plan["demand_rate"] == 0.5
     assert plan["demand_start"] == "16:00"
@@ -287,4 +288,5 @@ async def test_the_wizard_without_it(
     await walk.answer("plan_rates", base_rate=31)
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     assert "demand_rate" not in walk.done["plan"]

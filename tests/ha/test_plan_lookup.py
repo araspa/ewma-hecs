@@ -199,6 +199,7 @@ async def test_find_my_plan_fills_the_prices(
     assert walk.step == "house"
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     plan = walk.done["plan"]
     assert plan["plan_name"] == "Test Saver"
     (window,) = plan["windows"]

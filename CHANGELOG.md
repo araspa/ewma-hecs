@@ -2,6 +2,39 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.9
+
+### Compare AI forecasts before relying on them
+
+- Choose **Continue without AI** to keep forecasts local. To compare a second
+  forecast, choose a Home Assistant AI Task and explicitly allow recurring
+  requests. You can try a fictional example first. Existing installations
+  without a task get one invitation inside Home Assistant.
+- **Energy → Control → Learning and accuracy** shows separate solar and house
+  errors, comparable cost days and the modelled difference after estimated
+  fees when known. Actual savings are unproven until measured.
+- Limit scheduled attempts by count and estimated cost. Failed requests count.
+  Tests and bill reading are separate. Set a provider limit for actual charges.
+  An existing AI task can still send forecasts. To receive a nightly review,
+  enable it separately. Check any previously selected calendar on upgrade.
+- Optional forecast adjustments keep the ten-day accuracy check and the 20%
+  ceiling. HECS now checks each forecast separately and pauses adjustments
+  after ten or more priced days with no cost advantage. Upgrades require ten
+  fresh paired days because earlier scores could include incomplete days.
+
+### More reliable meter checks
+
+- Charging reports can lag the meter. HECS now checks the baseline before
+  the rise, waits for steady power and skips ambiguous household changes.
+  A short dropout no longer counts as a new charge.
+- The old car meter score is archived. This diagnostic needs six new
+  qualifying starts. The change does not reset other learning or change
+  charging permissions.
+- Load forecasts account for days with clock changes. Incomplete days no
+  longer count towards the AI comparison.
+
+[Setup and limits](https://github.com/araspa/ewma-hecs/blob/v2.1.9/docs/ai-comparison.md)
+
 ## 2.1.8
 
 ### Before peak prices

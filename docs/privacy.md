@@ -30,15 +30,18 @@ tilt and direction of your panels. It has no name, account or key. Like any webs
 see your internet address. You can turn this off in the settings if you have another solar
 forecast.
 
-**The AI, only if you set it up.** HECS talks only to the AI Task entity that *you* chose. If
+**AI requests are optional.** Watch only prevents HECS from controlling devices. It does not prevent requests you enabled. Forecasts, hourly reviews and calendar access have separate choices. Scheduled requests share a monthly allowance. [Check the limits and data choices](ai-comparison.md).
+
+HECS talks only to the AI Task entity that *you* chose. If
 that AI runs in the cloud, its maker sees what is sent. If it runs at home, nobody does. This is
 everything that can be sent:
 
 | When | What is in it |
 | --- | --- |
 | Each evening, for the second opinion | The solar and house energy for each of the last seven days, with the weekday and the warmest hour. Tomorrow's temperature range and sunlight. What HECS itself expects. |
-| Each night, for the note on yesterday | The finished day, hour by hour: solar energy, energy used by the house and the cars, energy bought and sold, the battery level and the price. What the day cost, the least it could have cost, and how far the forecasts were off. |
+| Each night, **only if you enable reviews** | The finished day, hour by hour: solar energy, energy used by the house and the cars, energy bought and sold, the battery level and the price. What the day cost, the least it could have cost, and how far the forecasts were off. |
 | Each evening, **only if you picked a calendar** | The names and times of tomorrow's events from that one calendar. Event names can say a lot: pick a calendar you are happy to share, or leave the field empty. |
+| When you choose the connection test | A fixed, fictional question. The provider may charge for it. |
 | When you paste a bill | Only the lines that talk about prices and times. A filter then throws away lines that look personal: an account, a payment, a web address, a street, a postcode, a phone number, or any number of eight digits or more. It works on words and patterns, so it cannot know a name: a name that sits on a price line can get through. At most 60 lines go out. Read what you paste, and delete what you do not want to send. |
 
 Apart from the calendar, there are no names, addresses or entity names in any of it. The AI's

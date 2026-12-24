@@ -245,9 +245,6 @@ Anything you skip here, or on the alerts page, can be set later under **Configur
 | **Quiet from** and **quiet until** | 21:30 to 06:30 unless you change it. Messages in quiet hours wait and arrive together in the morning. Urgent safety messages do not wait. Use the same time twice for no quiet hours. |
 | **Evening report at** | 20:00 unless you change it. A short report on the day: sun, use, cost and the battery. Needs the reports topic. |
 | **Skip for now** | Goes on with no phone: messages stay in Home Assistant's notifications, with the alerts marked *On if skipped* below. |
-| **AI second opinion** (optional) | If you have an AI Task entity, HECS asks it to guess tomorrow, scores it, and lets it write a short note on each finished day. See [privacy](privacy.md) for what is sent. |
-| **Let the AI adjust the forecast once it has earned it** | Off at first. On: after 10 scored days, and only while its guesses beat the forecast made here, it may move tomorrow's forecast by up to a fifth. |
-| **Calendar the AI may read** (optional) | The names and times of tomorrow's events are sent with the evening question, so the AI can tell a day away from a day at home. Leave it empty to send nothing. |
 
 Two more answers are only under **Configure**, not in the wizard:
 
@@ -282,6 +279,16 @@ decide what is sent.
 
 A house set up before topics existed keeps hearing what it heard before. Its old list of alerts
 still decides. See [automations](automations.md#messages) for how messages are sent.
+
+## 13. AI second opinion (optional)
+
+Choose **Continue without AI**, or select an available Home Assistant AI Task.
+Testing the task sends a fictional example and may incur a fee. Allow recurring
+forecasts only after reviewing the data and request limits. Calendar access,
+nightly reviews and forecast adjustments each have their own settings.
+Existing users can open **Configure → AI second opinion** at any time.
+
+[Provider setup, permissions and the cost comparison](ai-comparison.md)
 
 ## After the wizard
 

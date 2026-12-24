@@ -263,8 +263,9 @@ async def test_whole_wizard(hass: HomeAssistant, place: str) -> None:
     await walk.answer("plan_window", rate=15)
     assert walk.result["last_step"] is False
     await walk.answer("house", import_limit=14)
-    assert walk.result["last_step"] is None
+    assert walk.result["last_step"] is False
     await walk.answer("alerts", quiet_start="22:00:00")
+    await walk.answer("ai")
     saved = walk.done
     assert saved["grid_power"] == [GRID]
     assert saved["inverter"] == "none"
@@ -292,6 +293,7 @@ async def test_no_solar_no_battery(hass: HomeAssistant, place: str) -> None:
     await walk.answer("plan_rates", base_rate=0.31)
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     assert walk.done["plan"]["plan_type"] == "flat"
 
 
@@ -429,7 +431,7 @@ async def test_plan_from_a_bill(
         }
     )
     monkeypatch.setattr("homeassistant.components.ai_task.async_generate_data", reader)
-    hass.states.async_set("ai_task.test", "unknown")
+    hass.states.async_set("ai_task.test", "unknown", {"supported_features": 1})
     walk = await to_plan(hass)
     await walk.answer("plan", template="bill", price_unit="small")
     await walk.answer("plan_bill", ai_task="ai_task.test", bill=BILL)
@@ -464,7 +466,7 @@ async def test_a_bill_that_cannot_be_read(
 ) -> None:
     reader = Reader(answer)
     monkeypatch.setattr("homeassistant.components.ai_task.async_generate_data", reader)
-    hass.states.async_set("ai_task.test", "unknown")
+    hass.states.async_set("ai_task.test", "unknown", {"supported_features": 1})
     walk = await to_plan(hass)
     await walk.answer("plan", template="bill", price_unit="small")
     await walk.answer("plan_bill", ai_task="ai_task.test", bill=BILL)
@@ -487,6 +489,7 @@ async def test_ready_made_plan(hass: HomeAssistant, place: str) -> None:
         await walk.answer("plan_window")
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     windows = walk.done["plan"]["windows"]
     rates = [w["rate"] for w in windows]
     assert rates == [0.08852, 0.553253, 0.199172, 0.1]  # privacy: ok
@@ -507,6 +510,7 @@ async def test_no_export_credit_keeps_template_imports(
     await _bare_windows(walk, len(imports))
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     assert walk.done["plan"] == {
         **template,
         "price_unit": unit,
@@ -525,6 +529,7 @@ async def test_no_export_credit_custom_period(hass: HomeAssistant, place: str) -
     await walk.answer("plan_window", name="Night", rate=12, start="01:00", end="06:00")
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     assert walk.done["plan"]["export_rate"] == 0
     assert walk.done["plan"]["windows"][0]["direction"] == "import"
 
@@ -549,6 +554,7 @@ async def test_price_mistakes(hass: HomeAssistant, place: str) -> None:
     assert walk.step == "house"
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     plan = walk.done["plan"]
     assert plan["plan_type"] == "tou"
     assert plan["windows"][1]["months"] == [12, 1]
@@ -618,6 +624,7 @@ async def test_live_prices(hass: HomeAssistant, place: str) -> None:
     )
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     plan = walk.done["plan"]
     assert plan["plan_type"] == "live"
     assert plan["live_import"] == "sensor.price"
@@ -653,6 +660,7 @@ async def test_a_company_fills_in_its_own_sensors(
     await walk.answer("plan_live", base_rate=30)
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     plan = walk.done["plan"]
     assert plan["plan_type"] == "live"
     assert plan["live_export"] == "sensor.feed_in_forecast"
@@ -677,6 +685,7 @@ async def test_period_can_be_removed(hass: HomeAssistant, place: str) -> None:
     await walk.answer("plan_window", rate=12)
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     assert [w["name"] for w in walk.done["plan"]["windows"]] == ["Off-peak"]
 
 
@@ -862,6 +871,7 @@ async def test_scan_connects_and_skips_the_meters(
     await walk.answer("plan_rates", base_rate=30)
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     link = walk.done["links"][0]
     assert link["host"] == "10.0.0.20"
     assert sorted(link["reads"]) == ["battery", "grid", "load", "pv", "soc"]
@@ -1139,6 +1149,7 @@ async def test_a_period_left_alone_keeps_its_direction(
     await _bare_windows(walk, 4)
     await walk.answer("house")
     await walk.answer("alerts")
+    await walk.answer("ai")
     windows = walk.done["plan"]["windows"]
     assert windows[-1]["name"] == "Evening buyback"
     assert windows[-1]["direction"] == "export"
@@ -1376,6 +1387,7 @@ async def test_watch_only_survives_skipping_optional_details(
     await walk.answer("plan_rates", base_rate=0.27)
     await walk.answer("house", watch_only=True, skip=True)
     await walk.answer("alerts", skip=True)
+    await walk.answer("ai")
     assert walk.done["watch_only"] is True
     assert "weather" not in walk.done
     assert "skip" not in walk.done

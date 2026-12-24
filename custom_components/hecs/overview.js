@@ -34,6 +34,10 @@ h3{font-size:1rem;font-weight:550}
 small,.muted,.hint{font-size:.89rem;line-height:1.45;color:var(--quiet)}
 small{display:block}
 header,nav,.line,.metric,.barlabel,.readout,.meter{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.forecast-test{display:grid;gap:10px;background:var(--wash);padding:14px;border-radius:12px;margin-block:12px}
+.forecast-test .line{flex-wrap:wrap;gap:4px 10px}
+.forecast-test progress{accent-color:var(--sea);width:100%;height:10px}
+.forecast-test details p{margin-bottom:8px}
 header{flex-wrap:wrap;gap:8px 16px;margin-block-end:14px}
 nav{flex-wrap:wrap;justify-content:start;gap:4px;background:var(--paper);border:1px solid var(--rule);padding:4px;border-radius:13px}
 nav button{padding:5px 18px;text-align:center;border-radius:9px;font-size:.95rem;font-weight:550;flex:auto}
@@ -1071,6 +1075,81 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       });
       return level;
     }
+    forecastComparison() {
+      const key = "second_opinion";
+      if (!this.ids[key]) return null;
+      const title = el("h3", "", "AI second opinion");
+      const mode = el("small", "stage");
+      const balance = el("p");
+      const coverage = el("small");
+      const allowance = el("p");
+      const advice = el("p");
+      const details = el("small");
+      const progress = el("progress");
+      progress.max = 10;
+      progress.setAttribute("aria-label", "Paired days towards the ten-day forecast check");
+      const errors = [
+        ["local_solar_mae_kwh", "Local solar", "sea"],
+        ["ai_solar_mae_kwh", "AI solar", "cell"],
+        ["local_load_mae_kwh", "Local demand", "sea"],
+        ["ai_load_mae_kwh", "AI demand", "cell"],
+      ].map(([field, label, colour]) => ({ field, bar: this.bar(key, label, colour) }));
+      const figure = div(
+        "forecast-errors",
+        el("small", "", "Mean daily error in kWh · shorter is better"),
+        ...errors.map((e) => e.bar.n),
+      );
+      const more = fold(
+        "Cost model and requests",
+        allowance,
+        advice,
+        details,
+        el("small", "", "Both battery schedules use the same metered demand and prices. The test blends forecasts equally, with a 20% change limit. It accounts for stored energy. Actual bills can differ."),
+        this.row(key, "Forecast and source readings"),
+      );
+      this.onData(() => {
+        const a = this.attr(key);
+        const ready = this.known(key) && a.usage && a.comparison_mode;
+        progress.hidden = more.hidden = figure.hidden = !ready;
+        if (!ready) {
+          mode.textContent = "";
+          coverage.textContent = "";
+          balance.textContent = "Waiting for comparison data";
+          return;
+        }
+        const amount = (x) => this.fmt(x, 4) + " " + this.ha.config.currency;
+        const usage = a.usage;
+        mode.textContent = a.comparison_mode;
+        const days = a.days_scored || 0;
+        progress.value = Math.min(days, 10);
+        progress.hidden = days >= 10;
+        const net = a.estimated_net_saving;
+        const gross = a.gross_modelled_saving;
+        const value = Number.isFinite(net) ? net : gross;
+        balance.textContent = !Number.isFinite(value)
+          ? "No complete cost comparison yet"
+          : (value === 0 ? "Same modelled cost" : amount(Math.abs(value)) +
+            (value > 0 ? " less" : " more") + " in the AI model") +
+            (Number.isFinite(net) ? " after estimated fees" : " before fees");
+        coverage.textContent = (days < 10 ? days + " of 10 forecast days scored · " : "") +
+          (a.comparison_days ?? 0) + " paired days · " + (a.cost_days ?? 0) + " cost days in the last 30";
+        const max = Math.max(0, ...errors.map(({field}) => number(a[field]) ?? 0));
+        figure.hidden = !a.comparison_days;
+        for (const {field, bar} of errors) {
+          const v = number(a[field]);
+          bar.show(v, max, this.fmt(v, 2) + " kWh");
+        }
+        allowance.textContent = usage.calls + " of " + usage.call_limit + " scheduled requests this month. " +
+          (Number.isFinite(usage.estimated_cost)
+            ? "Estimated cost " + amount(usage.estimated_cost) + "."
+            : "Provider fees unknown.") +
+          (usage.cost_limit > 0 ? " Estimated limit " + amount(usage.cost_limit) + "." : "");
+        advice.textContent = [usage.blocked_reason, a.forecast_hold, a.demand_pattern, a.comparison_advice].filter(Boolean).join(" ");
+        details.textContent = "Current forecast weight " + this.fmt(a.say_in_the_forecast, 1) +
+          "%. " + (Number.isFinite(gross) ? "Modelled difference before fees " + amount(gross) + "." : "");
+      });
+      return div("forecast-test", wrap("div", "line", title, mode), balance, coverage, progress, figure, more);
+    }
     comparison(group) {
       const key = "field_comparison";
       const paid = this.bar(key, "Metered", "grid"),
@@ -1216,7 +1295,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         if (g.icon === "mdi:school")
           return panel(
             "Learning and accuracy",
-            fold("Forecast quality and reviews", ...this.rows(g)),
+            this.forecastComparison(),
+            fold("Forecast quality and reviews", ...this.rows(g, ["second_opinion"])),
           );
         if (g.icon === "mdi:home-thermometer-outline")
           return panel(

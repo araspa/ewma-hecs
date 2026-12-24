@@ -225,6 +225,7 @@ def _ai(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     ai = hub.ai
     share, sun, use = hub.ai_vote()
     return {
+        **hub.comparison.status(),
         "for_day": ai.get("day"),
         "ai_solar": ai.get("solar"),
         "ai_house": ai.get("load"),
@@ -762,7 +763,7 @@ SENSORS: tuple[HecsSensor, ...] = (
     ),
     HecsSensor(
         key="second_opinion",
-        value=lambda h, _d: h.ai.get("note"),
+        value=lambda h, _d: h.ai.get("note") or "Waiting for a forecast",
         attrs=_ai,
         when=lambda h: bool(h.ai_entity),
     ),

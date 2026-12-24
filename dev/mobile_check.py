@@ -115,6 +115,63 @@ async def inspect(page: Page, width: int, *, home: bool) -> None:
     await expect(page.get_by_text(ERROR)).to_have_count(0)
 
 
+async def ai_comparison(page: Page) -> None:
+    """Exercise the real comparison with simulated fees, stale data and no controls."""
+    await page.evaluate("""() => {
+      const shell = document.querySelector("home-assistant");
+      const card = document.createElement("hecs-overview");
+      const key = "sensor.example_ai";
+      card.setConfig({
+        type:"custom:hecs-overview", page:"energy", cars:[],
+        entities:{second_opinion:key,why:"sensor.example_why",stage:"sensor.example_stage"},
+        groups:[{title:"Learning",icon:"mdi:school",items:[{key:"second_opinion"}]}],
+        solar:true,battery:true,
+      });
+      const a = {
+        usage:{calls:10,call_limit:31,estimated_cost:0.20,cost_limit:1},
+        comparison_mode:"Compare only", days_scored:10,comparison_days:10,cost_days:9,
+        local_solar_mae_kwh:1.6,ai_solar_mae_kwh:1.1,
+        local_load_mae_kwh:2.4,ai_load_mae_kwh:1.3,
+        gross_modelled_saving:1.25,estimated_net_saving:1.05,
+        comparison_advice:"Check the tariff.",say_in_the_forecast:0
+      };
+      window.score = (patch={},status="Forecast ready") => {
+        const entity={entity_id:key,state:status,attributes:{...a,...patch}};
+        card.hass = {...shell.hass,config:{...shell.hass.config,currency:"AUD"},
+                      states:{...shell.hass.states,[key]:entity}};
+      };
+      shell.replaceChildren(card);
+      score();
+    }""")
+    card = page.locator("hecs-overview")
+    await card.get_by_role("button", name="Control", exact=True).click()
+    box = card.locator(".forecast-test")
+    await expect(box).to_contain_text("Compare only")
+    await expect(box).to_contain_text("1.05 AUD less")
+    await expect(box.locator(".bar")).to_have_count(4)
+    await box.locator("summary").first.click()
+    await expect(box).to_contain_text("10 of 31")
+    await page.evaluate(
+        'score({estimated_net_saving:-0.4,comparison_advice:"<img src=bad>"})'
+    )
+    await expect(box).to_contain_text("0.4 AUD more")
+    await expect(box.locator("img")).to_have_count(0)
+    await page.evaluate("score({estimated_net_saving:null})")
+    await expect(box).to_contain_text("before fees")
+    await page.evaluate(
+        "score({comparison_days:0,cost_days:0,days_scored:0,estimated_net_saving:null,gross_modelled_saving:null})"
+    )
+    await expect(box).to_contain_text("No complete cost comparison yet")
+    await expect(box.locator("progress")).to_be_visible()
+    require(
+        await box.evaluate("e=>e.scrollWidth<=e.clientWidth+1"),
+        "AI comparison overflow",
+    )
+    await page.evaluate("score({}, 'unavailable')")
+    await expect(box).to_contain_text("Waiting for comparison data")
+    await expect(box.locator("details")).to_be_hidden()
+
+
 async def peak_advice(page: Page) -> None:
     """Check optional forecast evidence with synthetic data, including updates."""
     await page.get_by_role("tab", name="Energy").click()
@@ -247,6 +304,7 @@ async def exercise(browser: Browser, *, late: bool) -> None:
         await page.evaluate("mount(true)")
         await inspect(page, width, home=True)
         await peak_advice(page)
+        await ai_comparison(page)
         require(
             await page.evaluate("requests.join() === 'hecs/home,hecs/home'"),
             "Unexpected layout requests",

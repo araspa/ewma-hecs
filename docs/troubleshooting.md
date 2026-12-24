@@ -103,11 +103,15 @@ breaker or a broken part. Look at the inverter's own app before you climb on the
 
 ### The house meters see ...% of the power this car reports
 
-HECS compared what the car's power sensor said with how much the house use rose when charging
-started, six times or more. They do not agree. Under half usually means a wrong number of phases
-or volts in the car's settings, or a power sensor in the wrong unit. Far over 100 % usually means
-the sensor reads one phase of three. Fix the car's settings and the message clears after the next
-few charges. HECS only reports this. It changes nothing by itself.
+HECS saw a repeated difference between the charger reading and the rise in
+whole-house demand. Check the source, its W or kW unit and whether the house meter
+includes the charger. Compare steady readings with an independent charger meter
+if one is available. A large appliance stopping or a delayed car update can
+distort this estimate. Do not infer phase count or change wiring from this score.
+
+HECS waits for stable power, skips uncertain starts and requires a sustained
+idle period before counting again. The diagnostic starts fresh on upgrading
+to 2.1.9 and needs six qualifying observations. It sends no control commands.
 
 ### The outside temperature has not been reported for ... hours
 

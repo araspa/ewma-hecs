@@ -27,6 +27,13 @@ jobs:
           python-version: "3.14"
       # The test package is published for every beta and pins that beta.
       - run: pip install pytest-homeassistant-custom-component
+      # The current test harness patches recover_adapter, removed in habluetooth 10.
+      # Keep testing the newest harness when a new version arrives.
+      - name: Match the Bluetooth dependency to the test harness
+        run: |
+          if pip freeze | grep -Fx 'pytest-homeassistant-custom-component==0.13.375'; then
+            pip install habluetooth==9.0.0
+          fi
       # What the AI assistant part of Home Assistant needs, in the versions it asks for.
       - run: >-
           pip install gazetteer-matcher hassil home-assistant-intents PyTurboJPEG

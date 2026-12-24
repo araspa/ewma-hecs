@@ -28,9 +28,11 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import readings
+from .ai_comparison import Comparison
 from .care import Care, car_mapping_conflicts
 from .const import (
     CONF_AI_CALENDAR,
+    CONF_AI_SEEN,
     CONF_AI_TASK,
     CONF_AI_VOTE,
     CONF_ALARMS,
@@ -86,6 +88,7 @@ from .const import (
     TICK_S,
 )
 from .core import ev, loads, opinion
+from .core.ai_usage import AIUsage
 from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import BatteryControl
@@ -358,6 +361,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.lowest_soc: float | None = None
         self.since: float | None = None  # when HECS first ran in this house
         self.ai: dict[str, Any] = {}
+        self.ai_usage = AIUsage()
+        self.comparison = Comparison(self)
+        self.ai_invited = False
+        self._offer_ai = False
         # The latest display answer changes before today's meters close.
         self.ai_pending: dict[str, dict[str, float]] = {}
         self.ai_error = Ewma(alpha=0.2, low=0.0, high=5.0)
@@ -460,6 +467,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.margin.load(saved.get("margin"))
         self.strings.load(saved.get("strings"))
         self.battery.load(saved.get("battery"))
+        self.ai_usage = AIUsage.load(saved.get("ai_usage"))
+        self.ai_invited = bool(
+            saved.get("ai_invited") or self.ai_entity or self.options.get(CONF_AI_SEEN)
+        )
+        self._offer_ai = bool(saved) and not self.ai_invited
         self._restore_ai(saved)
         if isinstance(saved.get("morning"), dict):
             self.morning = saved["morning"]
@@ -532,6 +544,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "strings": self.strings.dump(),
             "battery": self.battery.dump(),
             "ai": self.ai,
+            "ai_invited": self.ai_invited,
+            "ai_usage": self.ai_usage.dump(),
+            "ai_comparison": self.comparison.dump(),
             "ai_source": [self.ai_entity, self.ai_calendar],
             "ai_pending": self.ai_pending,
             "ai_error": self.ai_error.dump(),
@@ -2720,6 +2735,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     # ----------------------------------------------------- numbers for people
 
+    def _day_load(self, start: datetime, end: datetime) -> float:
+        """Count elapsed hours, including time changes and partial hours."""
+        stop = int(end.timestamp())
+        return sum(
+            self.expected_load(local(ts)) * min(3600, stop - ts) / 3600
+            for ts in range(int(start.timestamp()), stop, 3600)
+        )
+
     def _outlook_numbers(self, here: datetime, data: Data) -> None:
         if self.has_solar:
             solar = self.solar.live(here.timestamp(), self.solar_slots())
@@ -2734,15 +2757,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     left += kwh * min((slot + SLOT_S - now) / SLOT_S, 1.0)
             data.solar_left = left
             data.solar_today = made + left
-            data.solar_tomorrow = sum(
+            next_solar = [
                 kwh
                 for slot, kwh in solar.items()
                 if today.timestamp() <= slot < tomorrow.timestamp()
-            )
+            ]
+            data.solar_tomorrow = sum(next_solar) if next_solar else None
         day = midnight(here, 1)
-        data.load_tomorrow = sum(
-            self.expected_load(day + timedelta(hours=h)) for h in range(24)
-        )
+        data.load_tomorrow = self._day_load(day, midnight(here, 2))
         today_key = here.date().isoformat()
         if self.expect.get("day") != today_key:
             start = midnight(here)
@@ -2750,9 +2772,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 "day": today_key,
                 "fair": here.hour < 7,
                 "solar": data.solar_today,
-                "load": sum(
-                    self.expected_load(start + timedelta(hours=h)) for h in range(24)
-                ),
+                "load": self._day_load(start, day),
                 "control": self.control,
             }
 
@@ -3359,6 +3379,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.ai = {"day": current["day"]}
         if saved.get("ai_source") != [self.ai_entity, self.ai_calendar]:
             return
+        # Older accuracy scores could include partial days. Requalify on
+        # complete pairs, retaining the request marker above across upgrades.
+        if not self.comparison.restore(saved.get("ai_comparison")):
+            return
         self.ai_error.load(saved.get("ai_error"))
         self.own_error.load(saved.get("own_error"))
         pending = saved.get("ai_pending")
@@ -3384,6 +3408,53 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if isinstance(note, str):
                 self.ai["note"] = note[:250]
 
+    def offer_ai_setup(self) -> None:
+        """One local, dismissible invitation after upgrading an existing setup."""
+        if not self._offer_ai or self.ai_invited:
+            return
+        persistent_notification.async_create(
+            self.hass,
+            "HECS can compare an optional AI forecast with its own. "
+            "Open [Devices & services](/config/integrations/integration/hecs), "
+            "then select Configure and AI second opinion. "
+            "You can keep using HECS locally. Nothing is sent unless you opt in.",
+            title="Compare energy forecasts",
+            notification_id="hecs_ai_setup",
+        )
+        self.ai_invited = True
+        self.save_soon()
+
+    async def async_save_ai_usage(self) -> None:
+        """Write and confirm a reservation before contacting an external provider."""
+        expected = self.ai_usage.dump()
+        await self.store.async_save(self._dump())
+        # Storage can log a write error without raising it to the caller.
+        check: Store[dict[str, Any]] = Store(
+            self.hass, 1, f"{DOMAIN}.{self.config_entry.entry_id}"
+        )
+        data = await check.async_load()
+        if not isinstance(data, dict) or data.get("ai_usage") != expected:
+            raise OSError("Could not confirm AI request allowance")
+
+    def reset_ai_evidence(self) -> None:
+        """A different model has to earn its score again."""
+        self.ai_error = Ewma(alpha=0.2, low=0.0, high=5.0)
+        self.own_error = Ewma(alpha=0.2, low=0.0, high=5.0)
+        self.ai_pending.clear()
+        self.ai.clear()
+        self.comparison = Comparison(self)
+        self.save_soon()
+
+    def record_ai_baseline(self, tomorrow: str) -> None:
+        """Freeze both policy inputs before the external request."""
+        self.comparison.capture(tomorrow)
+
+    def record_ai_result(
+        self, day: str, ai: dict[str, float], pv: float, used: float
+    ) -> None:
+        """Use the measured day exactly once."""
+        self.comparison.record(day, ai, pv, used)
+
     def ai_vote(self) -> tuple[float, float, float]:
         """The say the AI has earned, and what it does to the sun and the use.
 
@@ -3392,17 +3463,28 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """
         if (
             not self.ai_entity
-            or not self.options.get(CONF_AI_VOTE)
+            or self.options.get(CONF_AI_VOTE) is not True
+            or self.ai.get("day")
+            not in {
+                dt_util.now().date().isoformat(),
+                (dt_util.now().date() + timedelta(days=1)).isoformat(),
+            }
             or "load" not in self.ai
             or self.ai_error.n != self.own_error.n
+            or self.comparison.suspension() is not None
         ):
             return 0.0, 1.0, 1.0
         share = opinion.weight(
             self.ai_error.value, self.own_error.value, self.ai_error.n
         )
         ai = self.ai
+        solar_ok, load_ok = self.comparison.channels()
         return (
-            share,
-            opinion.factor(share, ai.get("solar"), ai.get("own_solar")),
-            opinion.factor(share, ai.get("load"), ai.get("own_load")),
+            share if solar_ok or load_ok else 0.0,
+            opinion.factor(
+                share if solar_ok else 0.0, ai.get("solar"), ai.get("own_solar")
+            ),
+            opinion.factor(
+                share if load_ok else 0.0, ai.get("load"), ai.get("own_load")
+            ),
         )

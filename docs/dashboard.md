@@ -139,7 +139,7 @@ for rooms and appliances, and **Control** for choices, safety and learning.
 | **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |
 | **Each load** | Status, mode, minutes today, run now |
 | **Each appliance** | Running or not, cost and energy of the last run |
-| **How well it knows the house** | Confidence score, health, forecast errors, estimated battery size and measured efficiency, where charging slows near full, how careful it is with the sun, always-on use, the plan score, the missed saving and the latest review, and the AI second opinion if you set one up |
+| **How well it knows the house** | Confidence score, health, forecast errors, estimated battery size and measured efficiency, where charging slows near full, how careful it is with the sun, always-on use, the plan score, the missed saving and the latest review, and the [AI second opinion](ai-comparison.md) if you set one up |
 
 Entities that you have turned off are left out. So is a tile with nothing to say yet: the time the
 battery runs low when it will not run low, or a forecast error before HECS has measured one.

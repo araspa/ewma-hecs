@@ -121,6 +121,22 @@ Open **Cars** to check the target against actual charging progress.
 [Use the compact controls](docs/dashboard.md#the-control-card) ·
 [Compare the layouts](docs/ux-review/progress.md)
 
+## Does an AI forecast actually help?
+
+Choose **AI second opinion** during setup or under **Configure**. Keep HECS local,
+or try an existing Home Assistant AI Task in **Compare only**. See solar and
+demand errors separately, then check whether a different battery schedule would
+have cost less after estimated provider fees. Both forecasts face the same
+meter readings.
+
+<p align="center">
+  <img src="docs/images/ai-comparison.png" width="490" alt="Simulated comparison of local and AI forecasts. Solar and demand errors are shown separately, with estimated fees and coverage.">
+  <br><em>Simulated example. Results depend on your tariff, meters and forecast quality.</em>
+</p>
+
+[Choose a provider, set limits and read the results](docs/ai-comparison.md) ·
+[Check what leaves Home Assistant](docs/privacy.md)
+
 ## What makes HECS V2 different?
 
 ### One plan for the whole home

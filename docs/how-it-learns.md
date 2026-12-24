@@ -268,27 +268,18 @@ HECS keeps 400 days of hourly history for this, in its own file.
 
 ## Why not let AI do it?
 
-A language model is slow, costs money, and cannot tell you why it chose a number. The sums above
-take a moment on a small computer and always give the same answer to the same question.
+HECS calculates the plan locally. A language model can offer a second estimate
+of tomorrow's solar and base demand. Compare them with your meters before
+deciding whether to allow a small adjustment. The AI has no device controls.
 
-So an AI never controls the battery, and HECS works the same without one. But an AI is good at
-other things. If you pick an AI Task entity in the settings, HECS uses it for these:
+On each complete day, HECS adds the absolute solar error and absolute base
+demand error. It divides that total by measured solar plus base demand, with
+a 1 kWh minimum denominator. Each new error has a 20% weight after warm-up.
+After ten paired days the relative improvement can earn up to half the
+forecast weight. Each component can move up or down by at most 20%.
+The dashboard also shows separate mean errors in kWh over the previous
+30 completed days. A cost replay checks whether a forecast change helped.
 
-- **A second opinion.** Each evening it guesses tomorrow's sun and use. The next day both guesses
-  are scored. The **AI second opinion** sensor shows who has been closer.
-- **A say, if it earns one.** This is off until you turn it on. After 10 scored days, and only
-  while the AI's guesses are closer than the forecast made here, its guess pulls tomorrow's
-  forecast part of the way. It never counts for more than HECS's own guess and never moves a day
-  by more than a fifth. When it stops being the better guesser, its say drops back to nothing.
-  The sensor shows how much say it has and how far it moved the forecast.
-- **Your calendar, if you pick one.** A day away looks nothing like a day at home, and no meter
-  knows which one tomorrow is. With a calendar, the AI sees tomorrow's events before it guesses.
-- **A note on yesterday.** After the nightly look back it gets the day's numbers and writes two
-  sentences: what happened, and one thing to try. They are on the **Latest review** sensor.
-- **Reading a bill.** In the power plan step you can paste the text of a bill. The AI turns the
-  price lines into a plan, and you check every number before it is saved.
-- **Answering questions.** Home Assistant's Assist can ask HECS why the battery is doing what it
-  does. See [automations](automations.md#ask-by-voice).
-
-The AI's guess goes into the forecast, never into the battery. The plan is still made by the sums
-above, and you can read why on the **What is happening and why** sensor.
+[Choose a provider, compare costs and see the limits](ai-comparison.md).
+[Bill reading](wizard.md) and [voice questions](automations.md#ask-by-voice)
+are separate features.

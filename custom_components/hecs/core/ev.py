@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from math import floor
+from math import floor, isfinite
+from statistics import median
 from typing import Any
 
 from .ewma import Ewma, clamp
@@ -720,44 +721,131 @@ class PackLearner:
         self.size.load(data)
 
 
+# A whole-house rise can precede the car's power report by a minute.
+# Keep several samples on each side of that uncertain interval.
+METER_DELAY_S = 60.0
+METER_SETTLE_S = 120.0
+METER_GAP_S = 90.0
+METER_IDLE_S = 60.0
+METER_VERSION = 2
+
+
 @dataclass
 class MeterMatch:
-    """Checks that the house meters see a car's power when it starts to charge.
+    """Compare one quiet baseline and one settled reading per home charge.
 
-    A car reading in the wrong unit, a charger on a circuit the house meter does
-    not cover, or three phases typed as one all look the same from here: the house
-    load does not rise by what the car says it takes. Then the car's power hides in
-    the house load, or is counted twice, and every forecast is a little wrong.
+    A gap, overlapping appliance change or interrupted session is not evidence
+    of a wiring fault. Only the score survives a restart, never a partial start.
     """
 
-    share: Ewma = field(default_factory=lambda: Ewma(alpha=0.25, low=-1.0, high=4.0))
+    share: Ewma = field(default_factory=lambda: Ewma(alpha=0.25, low=0.0, high=4.0))
     base: float | None = None
     base_ts: float = 0.0
-    since: float | None = None
     counted: bool = False
+    previous: dict[str, float | int] | None = None
+    _last: float | None = None
+    _quiet: list[tuple[float, float]] = field(default_factory=list)
+    _active: list[tuple[float, float, float]] = field(default_factory=list)
 
-    def update(self, ts: float, house_kw: float | None, car_kw: float) -> None:
-        """Feed one reading. house_kw is everything the house uses, car included."""
-        if house_kw is None:
-            self.since = None
+    def _close(self) -> None:
+        self.counted = True
+        self.base = None
+        self._active.clear()
+        self._quiet.clear()
+
+    def _idle(self, ts: float, house: float) -> None:
+        if self.base is not None:
+            self._close()
+        if self._quiet and ts - self._quiet[-1][0] < 5:
+            return
+        self._quiet = [(t, kw) for t, kw in self._quiet if ts - t <= 180]
+        self._quiet.append((ts, house))
+        # A single false zero must never count the same session twice.
+        if len(self._quiet) >= 3 and ts - self._quiet[0][0] >= METER_IDLE_S:
+            self.counted = False
+
+    def _baseline(self, ts: float, sent_at: float | None) -> None:
+        # Ignore the last minute of apparent idle, even when the car says zero.
+        before = [(t, kw) for t, kw in self._quiet if ts - t > METER_DELAY_S]
+        if len(before) < 2 or before[-1][0] - before[0][0] < 15:
+            # An immediate HECS start can have a shorter history. Its own
+            # pre-command reading still predates any load from that request.
+            if sent_at is None or not 0 <= ts - sent_at <= METER_GAP_S:
+                self._close()
+                return
+            before = [(t, kw) for t, kw in self._quiet if t <= sent_at]
+        baseline = [kw for _, kw in before]
+        if not baseline or max(baseline) - min(baseline) > 0.4:
+            self._close()
+            return
+        self.base, self.base_ts = median(baseline), before[-1][0]
+        self._quiet.clear()
+
+    def update(
+        self,
+        ts: float,
+        house_kw: float | None,
+        car_kw: float | None,
+        *,
+        sent_at: float | None = None,
+    ) -> None:
+        """Take an ordered pair of house and vehicle readings in kW."""
+        if not isfinite(ts) or (self._last is not None and ts <= self._last):
+            return
+        if self._last is not None and ts - self._last > METER_GAP_S:
+            self._close()
+        self._last = ts
+        if (
+            house_kw is None
+            or isinstance(house_kw, bool)
+            or not 0 <= house_kw < 1e6
+            or car_kw is None
+            or isinstance(car_kw, bool)
+            or not 0 <= car_kw < 1e6
+        ):
+            self._close()
+            return
+        if car_kw < 0.1:
+            self._idle(ts, house_kw)
+            return
+        if self.counted:
+            self._quiet.clear()  # interrupted idle does not add up
+            return
+        if self.base is None:
+            self._baseline(ts, sent_at)
+        if self.base is None or ts - self.base_ts > 900:
+            self._close()
             return
         if car_kw < 1.0:
-            if car_kw < 0.1:
-                old = (
-                    house_kw
-                    if self.base is None or ts - self.base_ts > 900
-                    else self.base
-                )
-                self.base, self.base_ts = 0.5 * old + 0.5 * house_kw, ts
-            self.since, self.counted = None, False
+            self._active.clear()
             return
-        if self.since is None:
-            self.since = ts
-        settled = ts - self.since >= 120
-        fresh = self.base is not None and ts - self.base_ts <= 900
-        if settled and fresh and not self.counted and self.base is not None:
-            self.counted = True
-            self.share.update(min(max((house_kw - self.base) / car_kw, -1.0), 4.0))
+        self._measure(ts, house_kw, car_kw, self.base)
+
+    def _measure(self, ts: float, house: float, car: float, base: float) -> None:
+        if self._active and abs(car - self._active[0][2]) > 0.05 * car:
+            self._active.clear()  # a ramp needs a new steady window
+        if self._active and ts - self._active[-1][0] < 5:
+            return
+        self._active.append((ts, house, car))
+        if ts - self._active[0][0] < METER_SETTLE_S:
+            return
+        # Allow the site meter time to catch up, too. A large drop while
+        # charging is steady means another load changed during this start.
+        final = [(kw, power) for t, kw, power in self._active if ts - t <= 60]
+        demand = [kw for kw, _ in final]
+        high = max(kw for _, kw, _ in self._active)
+        self._close()
+        if len(final) < 2 or high - min(demand) > max(0.4, 0.1 * car):
+            return
+        rise = median(demand) - base
+        power = median(kw for _, kw in final)
+        # A simultaneous large appliance stopping can look exactly like a
+        # low ratio. If the entire charge fits in the new total, abstain.
+        if rise < -0.15 or (
+            rise < power / 2 and power - rise >= 2 and median(demand) >= power
+        ):
+            return
+        self.share.update(clamp(rise / power, 0.0, 4.0))
 
     @property
     def seen(self) -> float | None:
@@ -778,12 +866,28 @@ class MeterMatch:
         )
 
     def dump(self) -> dict[str, Any]:
-        """State worth keeping."""
-        return self.share.dump()
+        """Preserve the pre-upgrade score separately from qualified samples."""
+        return {
+            **self.share.dump(),
+            "version": METER_VERSION,
+            "previous": self.previous,
+        }
 
     def load(self, data: Any) -> None:
-        """Restore it."""
-        self.share.load(data)
+        """Requalify the old timing-sensitive score once, without losing it."""
+        if not isinstance(data, dict):
+            return
+        if data.get("version") == METER_VERSION:
+            self.share.load(data)
+            prior = data.get("previous")
+        elif "version" not in data:
+            prior = data
+        else:
+            return
+        old = Ewma(low=-1.0, high=4.0)
+        old.load(prior)
+        if old.value is not None:
+            self.previous = {"value": old.value, "n": old.n}
 
 
 def car_order(cars: Sequence[tuple[str, float | None, bool]]) -> list[str]:
