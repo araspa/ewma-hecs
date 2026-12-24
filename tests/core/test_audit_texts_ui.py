@@ -56,3 +56,15 @@ def test_setup_07_menu_names_in_messages_and_guides_exist() -> None:
     assert MENU["battery"] in text
     assert STRINGS["options"]["step"]["check"]["data"]["battery_flip"] in text
     assert "two battery sensors" in text
+
+
+# ---- ai-09
+def test_ai_09_the_voice_list_names_the_review_note_and_costs() -> None:
+    """The privacy page lists the review text a voice answer carries."""
+    code = (HECS / "assist.py").read_text(encoding="utf-8")
+    assert '"ai_note": review.get("ai_note")' in code
+    voice = _between("docs/privacy.md", "**Questions by voice", "**Messages,")
+    assert "note and tip" in voice
+    night = _between("docs/privacy.md", "| Each night,", "| Each evening,")
+    assert "with no planning" in night
+    assert "running short" in night
