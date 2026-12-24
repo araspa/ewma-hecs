@@ -2590,11 +2590,11 @@
   "issues": {
     "battery_sign": {
       "title": "The battery direction looks wrong",
-      "description": "{detail}.\n\nHECS cannot plan well until this is fixed. Open HECS in the integrations list, choose Configure, then the meters, and tick the box that flips the battery direction."
+      "description": "{detail}.\n\nHECS cannot plan well until this is fixed. Open HECS in the integrations list, choose Configure, then Battery meters and limits, and press Submit. On the next page, tick Flip the battery direction. If you picked two battery sensors, check that they are not swapped."
     },
     "export_limit": {
       "title": "HECS cannot read the export limit sensor",
-      "description": "{detail}.\n\nPick a sensor that gives the limit as power, in W, kW or MW. Open HECS in the integrations list, choose Configure, then House, weather and limits, and pick another export limit sensor or clear it."
+      "description": "{detail}.\n\nPick a sensor that gives the limit as power, in W, kW or MW. Open HECS in the integrations list, choose Configure, then Your house and Watch only, and pick another Export limit sensor or clear it."
     },
     "inverter": {
       "title": "HECS could not control the inverter",
@@ -2602,7 +2602,7 @@
     },
     "sums": {
       "title": "The energy meters do not add up",
-      "description": "{detail}.\n\nWhat comes in from solar, the grid and the battery should match what the house uses. Open HECS in the integrations list, choose Configure, then the meters. Check that the right sensors are picked and that buying and selling are not swapped."
+      "description": "{detail}.\n\nWhat comes in from solar, the grid and the battery should match what the house uses. Open HECS in the integrations list, choose Configure, then Grid meter, Solar meters or Battery meters and limits. Check that the right sensors are picked and that buying and selling are not swapped."
     }
   },
   "services": {

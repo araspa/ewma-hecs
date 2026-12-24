@@ -29,3 +29,30 @@ def test_entities_11_the_kettle_check_names_the_sensor_on_screen() -> None:
     text = _flat("docs/troubleshooting.md")
     assert "watch **House usage now**" in text
     assert "watch **House power**" not in text
+
+
+# ---- setup-07 and inventory-02
+def test_setup_07_menu_names_in_messages_and_guides_exist() -> None:
+    """A message or guide that names a settings menu item uses a real one."""
+    labels = tuple(MENU.values())
+    wrong = []
+    for key, issue in STRINGS["issues"].items():
+        for after in issue["description"].split("choose Configure, then ")[1:]:
+            if not after.startswith(labels):
+                wrong.append(f"{key}: {after[:30]}")
+    guides = [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]
+    for guide in guides:
+        text = " ".join(guide.read_text(encoding="utf-8").split())
+        named = re.findall(r"\*\*Configure > ([^*]+)\*\*", text)
+        named += re.findall(r"\*\*Configure\*\*, then \*\*([^*]+)\*\*", text)
+        named += re.findall(r"\*\*Configure\*\*, choose \*\*([^*]+)\*\*", text)
+        wrong += [f"{guide.name}: {name}" for name in named if name not in labels]
+    assert wrong == []
+    # Cars and loads are their own entries, never a part of the settings menu.
+    assert "Under **Configure**, open the load" not in _flat("docs/loads.md")
+    assert "open the load under **Configure**" not in _flat("docs/loads.md")
+    # The flip box is on the page after the battery page, and only for one sensor.
+    text = STRINGS["issues"]["battery_sign"]["description"]
+    assert MENU["battery"] in text
+    assert STRINGS["options"]["step"]["check"]["data"]["battery_flip"] in text
+    assert "two battery sensors" in text

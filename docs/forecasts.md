@@ -33,7 +33,7 @@ HECS. Two common ones:
 - **Solcast PV Forecast**, through HACS. Very good, and free for home use with an account.
 - **Forecast.Solar**, built into Home Assistant.
 
-Install it, then go to **Configure > Forecast** and tick it. If you have one entry for each group
+Install it, then go to **Configure > Panels and solar forecast** and tick it. If you have one entry for each group
 of panels, tick them all. HECS adds entries of the same integration together and treats them as
 one forecast.
 

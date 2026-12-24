@@ -58,8 +58,8 @@ none. **Control** must be on.
 ### Extra heat on spare sun
 
 A hot water system or a thermostat can store more sun if it is set a little hotter while the sun
-is spare. Under **Configure**, open the load and set **Extra heat on spare sun**, for example
-5 °C. While HECS runs the load on spare sun, it raises the set temperature by that much. When the
+is spare. On the HECS integration page, choose **Change spare sun load** for the load and set
+**Extra heat on spare sun**, for example 5 °C. While HECS runs the load on spare sun, it raises the set temperature by that much. When the
 sun is gone it puts your own setting back.
 
 - It needs a `water_heater` or `climate` entity as the switch. A plain switch has no temperature
@@ -85,8 +85,8 @@ Add the load, leave **What to switch** empty and pick the **power sensor**. HECS
 There is no mode and no **Run now** button for it, because HECS cannot switch it. You do that, by
 hand or on its own timer. A notification when the status changes is a three-line automation.
 
-Put a smart switch or a relay on it later, open the load under **Configure**, pick the switch, and
-HECS can run it for you.
+Put a smart switch or a relay on it later, choose **Change spare sun load** for the load on the
+integration page, pick the switch, and HECS can run it for you.
 
 ## Pool pump
 

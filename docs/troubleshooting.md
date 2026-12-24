@@ -39,7 +39,7 @@ a few minutes. If not:
 
 - Close the maker's app and anything else that uses the inverter. Many accept one program only.
 - Its address may have changed. Give it a fixed address in your router. Then forget the
-  connection under **Configure > Connect your inverter**, and look for it again.
+  connection under **Configure > Inverter connection**, and look for it again.
 - If the password was changed, do the same and type the new one.
 
 [Connect your inverter directly](connect.md#if-it-is-not-found) has more.

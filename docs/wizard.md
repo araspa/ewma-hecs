@@ -108,7 +108,7 @@ When you change a box, the wizard shows the readings again so that you can check
 do not add up to a house that uses power, it says so.
 
 It is easiest to check in daylight with the battery charging or discharging. If the battery is
-doing nothing, come back later: **Configure**, then **Battery**.
+doing nothing, come back later: **Configure**, then **Battery meters and limits**.
 
 ## 8. Sun forecast
 
