@@ -88,6 +88,32 @@ async def test_learn_01_midnight_skips_a_day_without_its_morning(
     assert house.hub.foresight.caution.days == 0
 
 
+# ---------------------------------------------------------- money-07: last month
+
+
+# 1 kW until 23:30 on 30 June, then 6 kW until midnight. 6 kW x 0.50 x 30 days is 90.
+@pytest.mark.parametrize(
+    ("until", "kw", "cost"),
+    [("00:00", 6.0, 90.0), pytest.param("23:30", 1.0, 15.0, id="control-window-over")],
+)
+async def test_money_07_the_last_half_hour_counts_for_last_month(
+    house: House, until: str, kw: float, cost: float
+) -> None:
+    """The half hour that ends at midnight on the last day belongs to that month."""
+    house.freezer.move_to(at("2026-06-30T22:50"))
+    await house.start(with_demand(demand_start="18:00", demand_end=until))
+    watch(house, "2026-06-30T23:00", 29, 1.0)
+    watch(house, "2026-06-30T23:30", 31, 6.0)
+    await house.jump(at("2026-07-01T00:05"))
+    assert house.attributes("sensor", "demand_peak")["last_month_kw"] == pytest.approx(
+        kw
+    )
+    last = house.hub.foresight.last_month
+    assert last is not None
+    assert last["month"] == "2026-06"
+    assert last["cost"] == pytest.approx(cost)
+
+
 # ------------------------------------------------------- money-14: public holidays
 
 

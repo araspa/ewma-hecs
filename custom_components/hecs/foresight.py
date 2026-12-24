@@ -246,13 +246,11 @@ class Foresight:
         tracker = self.demand
         if tracker is None:
             return
-        before = tracker.dump()
         here = dt_util.as_local(dt_util.utc_from_timestamp(now))
-        tracker.update(now, here, m.grid_in)
-        month = before.get("month")
-        if month and tracker.dump().get("month") != month:
-            kw = float(before.get("peak") or 0.0)
-            year, number = (int(x) for x in str(month).split("-"))
+        ended = tracker.update(now, here, m.grid_in)
+        if ended is not None:
+            month, kw = ended
+            year, number = (int(x) for x in month.split("-"))
             days = calendar.monthrange(year, number)[1]
             self.last_month = {
                 "month": month,

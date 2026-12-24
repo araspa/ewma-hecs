@@ -140,8 +140,13 @@ class DemandTracker:
         default=None, init=False, repr=False
     )
 
-    def update(self, ts: float, local: datetime, grid_in: float | None) -> None:
-        """Feed one reading of power bought from the grid, in kW."""
+    def update(
+        self, ts: float, local: datetime, grid_in: float | None
+    ) -> tuple[str, float] | None:
+        """Feed one reading of power bought from the grid, in kW.
+
+        Returns the month that ended with this reading and its peak, if one did.
+        """
         kw = _reading(grid_in)
         start, into = _floor(self.spec, local)
         key = start.astimezone(UTC)
@@ -155,10 +160,11 @@ class DemandTracker:
                 self._add(min(into, step))
         elif step is not None:
             self._add(step)
-        self._roll_month(_month(local))
+        ended = self._roll_month(_month(local))
         self._into = into
         self._last_ts, self._last_kw = ts, kw
         self._watch()
+        return ended
 
     def _step(self, ts: float) -> float | None:
         """Seconds since the last reading, when that reading may carry on."""
@@ -194,9 +200,13 @@ class DemandTracker:
         if saved is not None and saved[0] == key:
             self._used, self._measured = saved[1], saved[2]
 
-    def _roll_month(self, month: str) -> None:
-        if self._peak_month != month:
-            self._peak, self._peak_month = 0.0, month
+    def _roll_month(self, month: str) -> tuple[str, float] | None:
+        if self._peak_month == month:
+            return None
+        last = self._peak_month
+        ended = None if last is None else (last, self._peak)
+        self._peak, self._peak_month = 0.0, month
+        return ended
 
     def _watch(self) -> None:
         """Move the guard on two updates in a row, either way."""
