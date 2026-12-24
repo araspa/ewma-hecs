@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs import coordinator
@@ -25,6 +25,8 @@ from .test_audit_coord_life import (
     wrap,
 )
 from .test_cars import SWITCH, Charger, begin
+from .test_load_boost import TANK, add_tank, setting, tank, writes
+from .test_loads import PUMP, add_pump, device, pump
 
 
 @pytest.fixture(autouse=True)
@@ -133,3 +135,56 @@ async def test_disabling_leaves_a_car_started_by_hand(house: House) -> None:
     await house.hass.async_block_till_done(wait_background_tasks=True)
     assert car.on
     assert house.sent() == []
+
+
+# --------------------------------------------------------- lead-39, lead-09
+
+
+@pytest.mark.parametrize(
+    "hangs", [pytest.param(False, id="answers_control"), pytest.param(True, id="hangs")]
+)
+async def test_lead_39_a_switch_that_never_answers_holds_up_nothing(
+    hass: HomeAssistant,
+    house: House,
+    caplog: pytest.LogCaptureFixture,
+    hangs: bool,
+) -> None:
+    """The other loads still go off, and a hotter tank is still put back."""
+    await add_pump(house)
+    add_tank(hass, house)
+    house.extra = lambda: float(
+        hass.states.is_state(TANK, "eco") + hass.states.is_state(PUMP, "on")
+    )
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.soc, house.pv = 100, 5.0
+    await house.start(parts=[pump(), tank()])
+    await house.control()
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=300)
+    await house.minutes(8)
+    assert hass.states.is_state(PUMP, "on")
+    assert hass.states.is_state(TANK, "eco")
+    assert setting(hass) == 70
+
+    waiting = asyncio.Event()
+
+    async def never(call: ServiceCall) -> None:
+        if hangs and PUMP in targets(call):
+            waiting.set()
+            await asyncio.Event().wait()
+
+    wrap(house, OFF, never)
+    house.calls.clear()
+    stopping = hass.async_create_task(disable(house))
+    for _ in range(50000):
+        if stopping.done():
+            break
+        await asyncio.sleep(0)
+        if waiting.is_set():
+            house.freezer.tick(1)  # the clock of the simulated house
+    assert stopping.done()
+    await stopping
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (hass.states.is_state(TANK, "off"), setting(hass)) == (True, 60)
+    assert writes(house) == [60]
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
+    assert ("Could not stop" in caplog.text) is hangs
