@@ -893,7 +893,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """Most the house may send to the grid now, in kW.
 
         Networks with flexible exports change the limit through the day. A sensor
-        that follows it wins over the fixed number while it reads.
+        that follows it wins over the fixed number while it reads. A sensor that
+        does not read, with no fixed number behind it, is not "no limit": see
+        `_export_limit_unknown`.
         """
         fixed = self.options.get(CONF_EXPORT_LIMIT)
         live = self._export_limit_now()
@@ -913,6 +915,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return None
         scale = POWER_UNITS.get(self._export_limit_unit() or "")
         return None if scale is None else value * scale
+
+    @property
+    def _export_limit_unknown(self) -> bool:
+        """There is a limit, but nothing says how much. The battery does not sell."""
+        return (
+            bool(self.options.get(CONF_EXPORT_LIMIT_ENTITY))
+            and self.options.get(CONF_EXPORT_LIMIT) is None
+            and self._export_limit_now() is None
+        )
 
     def _export_limit_unit(self) -> str | None:
         """The unit the export-limit sensor reports in, if it has one."""
@@ -943,7 +954,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             import_kw=self.import_limit,
             export_kw=self.export_limit,
             allow_grid_charge=self.allow_grid_charge and (none or inverter.can(CHARGE)),
-            allow_export=self.allow_export and inverter.can(EXPORT),
+            allow_export=self.allow_export
+            and inverter.can(EXPORT)
+            and not self._export_limit_unknown,
             allow_hold=none or inverter.can(HOLD),
             wear=float(self.options.get(CONF_WEAR) or 0),
             reserve_soc=self.reserve_soc,
@@ -2212,7 +2225,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 - sum(cars_due.values())
             )
             return max(0.0, min(spec.max_charge, room))
-        if mode == EXPORT:
+        if mode == EXPORT and not self._export_limit_unknown:
             room = self.export_limit + min(net, metered)
             return max(0.0, min(spec.max_discharge, room))
         return 0.0
@@ -2286,6 +2299,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 mode, reason = SELF_USE, no_sale
             elif kw < 0.2:
                 mode, reason = SELF_USE, "The sun already fills the export limit"
+                if self._export_limit_unknown:
+                    reason = (
+                        "The export limit cannot be read, so the battery does not sell"
+                    )
             elif (m.soc is not None and m.soc <= floor) or (
                 uncertain is not None and uncertain <= floor
             ):
@@ -3065,12 +3082,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             problems.pop(key, None)
         limit_sensor = self.options.get(CONF_EXPORT_LIMIT_ENTITY)
         unit = self._export_limit_unit()
+        instead = "so the fixed export limit is used instead"
+        if self._export_limit_unknown:
+            instead = (
+                "and no fixed export limit is set, so HECS does not sell from the "
+                "battery"
+            )
+            problems["export_limit"] = (
+                f"The export limit sensor gives no usable reading {instead}"
+            )
         if readings.number(self.hass, limit_sensor) is not None and (
             unit not in POWER_UNITS
         ):
             problems["export_limit"] = (
                 f"The export limit sensor reads in {unit or 'no unit'}, not W, kW "
-                "or MW, so the fixed export limit is used instead"
+                f"or MW, {instead}"
             )
         outdoor = self.options.get(CONF_OUTDOOR)
         old = readings.age(self.hass, [outdoor] if outdoor else None)
