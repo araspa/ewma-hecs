@@ -157,8 +157,9 @@ playwright install chromium
 python dev/demo.py --ready --fresh
 ```
 
-Wait for the simulator to print its login instructions. In a second terminal,
-activate the same virtual environment and run the full check.
+Wait for the simulator to print its login instructions: with `--ready` it prints them
+once HECS has learned the history and made a plan. In a second terminal, activate the
+same virtual environment and run the full check.
 
 ```bash
 python dev/visual_check.py --port 8199 --axe /path/to/axe.min.js --images docs/images

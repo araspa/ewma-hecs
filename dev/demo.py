@@ -212,6 +212,13 @@ def add_hecs(config: Path, options: Path, *, demand: bool = True) -> None:
     path.write_text(json.dumps(stored, indent=2))
 
 
+def ready(states: list[dict[str, Any]], *, learned: bool) -> bool:
+    """Whether HECS's pages have a plan to show, made after learning if `learned`."""
+    said = [s["attributes"] for s in states if s["entity_id"].startswith("sensor.")]
+    planned = any(len(a.get("plan") or []) > 1 for a in said)
+    return planned and (not learned or any(a.get("days_learned") for a in said))
+
+
 class Api:
     """Just enough of Home Assistant's API."""
 
@@ -310,6 +317,18 @@ class Api:
             await asyncio.sleep(0.5)
         raise RuntimeError("HECS did not add its battery goal")
 
+    async def planned(self, *, learned: bool) -> bool:
+        """Wait until HECS has a plan to show. False after three minutes.
+
+        HECS learns the history after it has started, and looks again every 30
+        seconds (TICK_S in const.py), so three minutes is six of its looks.
+        """
+        for _ in range(360):
+            if ready(await self.call("GET", "/api/states"), learned=learned):
+                return True
+            await asyncio.sleep(0.5)
+        return False
+
 
 def listen_on(config: Path, port: int, *, network: bool) -> None:
     """Say where Home Assistant listens: this computer only, unless `network`.
@@ -407,7 +426,14 @@ async def main() -> None:
                 await api.wait()
                 await api.login()
                 await api.set_goal(80)
-        print(f"\n  Open http://localhost:{args.port} and log in as demo / demo\n")
+            # The next line says the house is ready; the visual check starts on it.
+            # Less than two days of made-up history hold no whole day to learn.
+            if args.ready and not await api.planned(learned=args.days > 1):
+                print(
+                    "\n  HECS still has no plan: its pages may look empty.", flush=True
+                )
+        where = f"http://localhost:{args.port}"
+        print(f"\n  Open {where} and log in as demo / demo\n", flush=True)
         while await process.wait() == RESTART:
             process = await start(args.config, args.port, network=args.network)
     finally:

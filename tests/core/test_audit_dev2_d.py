@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -121,3 +122,105 @@ async def test_sim_11_a_new_house_and_a_named_city_still_move(
     assert _zone(tmp_path / "house") == "Pacific/Honolulu"
     await _run(demo, monkeypatch, *house, "--fresh")
     assert _zone(tmp_path / "house") == "Australia/Sydney"
+
+
+# --- lead-13: the login line means the house is ready ------------------------
+
+
+async def _login_line(
+    demo: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: Path,
+    *,
+    plan_at: int,
+    learned_at: int,
+) -> list[tuple[int, str, bool]]:
+    """Run `demo.py --ready` on a house whose HECS needs a while.
+
+    Time only passes when the demo sleeps. Returns every printed text with the
+    second it was printed at and whether it was flushed.
+    """
+    now = 0.0
+    printed: list[tuple[int, str, bool]] = []
+
+    async def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    class House(demo.Api):  # type: ignore[misc, name-defined]
+        async def wait(self) -> None:
+            return None
+
+        async def login(self) -> None:
+            return None
+
+        async def entries(self) -> set[str]:
+            return {"sim_house", "hecs"}
+
+        async def set_goal(self, level: float) -> None:
+            return None
+
+        async def call(self, method: str, path: str, body: Any = None) -> Any:
+            assert (method, path) == ("GET", "/api/states")
+            plan = [{}, {}] if now >= plan_at else []
+            days = 59 if now >= learned_at else 0
+            return [
+                {"entity_id": "sensor.hecs_why", "attributes": {"plan": plan}},
+                {"entity_id": "sensor.hecs_how", "attributes": {"days_learned": days}},
+            ]
+
+    async def wait() -> int:
+        return 0
+
+    async def start(*_args: Any, **_options: Any) -> Any:
+        return SimpleNamespace(wait=wait, returncode=0)
+
+    def say(text: str, *, flush: bool = False) -> None:
+        printed.append((int(now), text, flush))
+
+    monkeypatch.setattr(demo, "Api", House)
+    monkeypatch.setattr(demo, "start", start)
+    monkeypatch.setattr(demo, "asyncio", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(demo, "print", say, raising=False)
+    monkeypatch.setattr(
+        sys, "argv", ["demo.py", "--ready", "--config", str(folder / "house")]
+    )
+    with contextlib.suppress(SystemExit):
+        await demo.main()
+    return printed
+
+
+@pytest.mark.parametrize(
+    ("plan_at", "learned_at"),
+    [(12, 12), (0, 25), (40, 25)],
+    ids=["together", "plan-first", "learned-first"],
+)
+async def test_lead_13_the_login_line_waits_until_hecs_has_learned_and_planned(
+    demo: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    plan_at: int,
+    learned_at: int,
+) -> None:
+    """The login line is printed, and flushed, only when HECS has its first plan."""
+    printed = await _login_line(
+        demo, monkeypatch, tmp_path, plan_at=plan_at, learned_at=learned_at
+    )
+    ((second, text, flushed),) = printed
+    assert "log in as demo / demo" in text
+    # Not before both are there, and no dawdling once they are.
+    assert second >= max(plan_at, learned_at)
+    assert second <= max(plan_at, learned_at) + 1
+    assert flushed
+
+
+async def test_lead_13_a_house_that_never_plans_still_gets_its_login_line(
+    demo: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """After three minutes the demo says there is no plan and shows the address."""
+    printed = await _login_line(
+        demo, monkeypatch, tmp_path, plan_at=10_000, learned_at=0
+    )
+    assert [second for second, _, _ in printed] == [180, 180]
+    assert "no plan" in printed[0][1]
+    assert "log in as demo / demo" in printed[1][1]

@@ -17,6 +17,8 @@ from homeassistant.components.http.config import (
 )
 from homeassistant.core import HomeAssistant
 
+from .common import House
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -101,3 +103,24 @@ async def test_sim_13_a_used_folder_takes_the_port_and_address_of_this_start(
     conf = await _boot(hass, hass_storage, tmp_path, 8200)
     assert conf["server_port"] == 8200
     assert conf.get("server_host") == ["127.0.0.1"]
+
+
+async def test_lead_13_a_real_hecs_shows_its_plan_where_the_demo_looks(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The demo reads the plan and the learned days from the states HECS writes."""
+    demo = _demo()
+
+    def states() -> list[dict[str, Any]]:
+        return [
+            {"entity_id": s.entity_id, "attributes": dict(s.attributes)}
+            for s in hass.states.async_all()
+        ]
+
+    assert not demo.ready(states(), learned=False)  # no HECS yet
+    await house.start()
+    assert demo.ready(states(), learned=False)
+    assert not demo.ready(states(), learned=True)  # a new house has learned nothing
+    learned = [s for s in states() if "days_learned" in s["attributes"]]
+    assert learned
+    assert all(s["entity_id"].startswith("sensor.") for s in learned)
