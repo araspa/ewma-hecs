@@ -273,3 +273,40 @@ async def test_planner_03_an_unknown_meter_says_nothing_about_the_limit(
     assert not hub._limit_needs_battery(replace(known, pv=None, grid_in=None))
     # An unknown level cannot promise help.
     assert not hub._limit_needs_battery(replace(known, soc=None))
+
+
+# ------------------------------------------------------------------- lead-16
+
+
+async def test_lead_16_a_storm_fill_that_waits_says_so(house: House, sky: Any) -> None:
+    """The reason does not say the battery fills while no order has gone out."""
+    # The battery went back to normal less than five minutes ago, so the storm
+    # fill has to wait for its turn. In that time nothing charges.
+    warning = "binary_sensor.test_storm_warning"
+    house.hass.states.async_set(warning, "off")
+    sky.peak = 100
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": FLAT, "storm": warning})
+    await house.control()
+    await house.minutes(10)
+    assert "waiting" not in house.state("sensor", "why")  # nothing to wait for
+    await house.call("hecs.charge_battery", target=90, power=3)
+    await house.minutes(2)
+    await house.call("hecs.back_to_auto")
+    await house.tick()
+    assert house.mode == NORMAL
+    before = len(orders(house))
+    house.hass.states.async_set(warning, "on")
+    house.hub.replan()  # as it does by itself within minutes
+    await house.minutes(2)
+    assert house.mode == NORMAL
+    assert orders(house)[before:] == []
+    why = house.state("sensor", "why")
+    assert "Filling to at least 80% for the storm reserve" in why
+    assert "waiting a few minutes after the last change" in why
+    # Its turn comes: the order goes out, and the reason no longer says it waits.
+    await house.minutes(5)
+    assert house.mode == CHARGING
+    why = house.state("sensor", "why")
+    assert "storm" in why.lower()
+    assert "waiting" not in why

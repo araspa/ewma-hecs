@@ -2358,6 +2358,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             else None,
         )
         if order is None:
+            if permitted and mode not in (SELF_USE, self.battery.mode):
+                data.why = f"{reason} (waiting a few minutes after the last change)"
             return
         _LOGGER.debug("Battery: %s %.1f kW, %s", order.mode, order.kw, order.reason)
         aside = not test and self.guard.aside(now) is not None
