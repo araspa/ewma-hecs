@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
+from math import isfinite
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -149,7 +150,7 @@ def parse_table(source: Any, scale: float = 1.0, extra: float = 0.0) -> Table:
                     price = None
             if start is None or isinstance(price, bool):
                 continue
-            if isinstance(price, int | float):
+            if isinstance(price, int | float) and isfinite(price):
                 found.setdefault(
                     start, (moment(_pick(item, END_KEYS)), price * factor + extra)
                 )

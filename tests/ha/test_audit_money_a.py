@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Live prices in small coins."""
+"""Live prices in small coins, and prices that are not numbers."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from .common import House
+from .common import House, at
 
 PRICE = "sensor.test_price"
 LIVE: dict[str, Any] = {
@@ -47,3 +47,23 @@ async def test_money_19_small_coins_are_not_read_as_whole_ones(
     hass.states.async_set(PRICE, "25", {"unit_of_measurement": unit})
     await house.start({"plan": LIVE})
     assert float(house.state("sensor", "price")) == pytest.approx(price)
+
+
+@pytest.mark.parametrize("word", ["nan", "inf", float("nan"), "unknown"])
+async def test_money_19_a_price_that_is_no_number_is_no_price(
+    hass: HomeAssistant, house: House, word: str | float
+) -> None:
+    """An hour listed without a real number is left out, never priced."""
+    # It is just past 01:00.
+    listed = [
+        {
+            "start": at(f"2026-06-10T{hour:02d}:00").isoformat(),
+            "end": at(f"2026-06-10T{hour + 1:02d}:00").isoformat(),
+            "price": price,
+        }
+        for hour, price in ((1, 0.11), (2, word), (3, 0.13))
+    ]
+    hass.states.async_set(PRICE, "0.11", {"prices": listed})
+    await house.start({"plan": LIVE})
+    table = house.hub.tariff.dynamic_import
+    assert [round(price, 4) for _, _, price in table] == [0.11, 0.13]
