@@ -256,3 +256,12 @@ async def test_entities_08_diagnostics_number_each_entity_once(
     found, _ = await diagnostics(hass, house)
     assert found["options"]["battery_soc"] in found["entities"]
     assert found["options"]["grid_power"][0] in found["entities"]
+
+
+def test_entities_15_every_setting_name_is_used() -> None:
+    """const.py holds no setting name that nothing uses."""
+    package = Path(const.__file__).parent
+    text = "".join(p.read_text(encoding="utf-8") for p in package.rglob("*.py"))
+    names = [n for n in vars(const) if n.startswith("CONF_")]
+    # One mention is the definition itself.
+    assert [n for n in names if len(re.findall(rf"\b{n}\b", text)) < 2] == []

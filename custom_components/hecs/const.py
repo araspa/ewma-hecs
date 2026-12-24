@@ -185,9 +185,6 @@ KIND_AC: Final = "ac"
 KIND_OTHER: Final = "other"
 KINDS: Final = (KIND_POOL, KIND_HOT_WATER, KIND_AC, KIND_OTHER)
 
-CONF_KWH: Final = "kwh"
-CONF_MINUTES: Final = "minutes"
-
 HOUSE_NORMAL: Final = "normal"
 HOUSE_AWAY: Final = "away"
 HOUSE_GUESTS: Final = "guests"
