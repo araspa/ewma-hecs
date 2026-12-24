@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from math import isfinite, nan, sqrt
 from statistics import median, stdev
@@ -390,15 +391,32 @@ class Margin:
     since_raise: int = 99
     history: Ewma = field(default_factory=lambda: Ewma(alpha=0.15, low=0, high=100))
 
-    def night(self, lowest: float, floor: float, clean: bool) -> float:
-        """Apply one night's lowest SoC. Returns the change in kWh."""
+    def night(
+        self,
+        lowest: float,
+        floor: float,
+        clean: bool,
+        dear: Sequence[float | None] | None = None,
+    ) -> float:
+        """Apply one night's lowest SoC. Returns the change in kWh.
+
+        `dear` holds the levels in the hours when power was not at its cheapest, with
+        None for time nobody measured. Only those say whether the battery ran out: a
+        battery emptied on cheap power is the plan working. Without `dear`, as on one
+        price all day, the lowest level counts whenever it was.
+        """
         self.since_change += 1
         self.since_raise += 1
         self.history.update(lowest)
+        short: float | None = lowest
+        if dear is not None:
+            short = min((level for level in dear if level is not None), default=None)
+            if short is not None and None not in dear:
+                lowest = short
         step = 0.0
-        if lowest <= floor + 2:
+        if short is not None and short <= floor + 2:
             step = 0.07 * self.capacity
-        elif lowest <= floor + 6:
+        elif short is not None and short <= floor + 6:
             step = 0.035 * self.capacity
         if step:
             self.calm = 0

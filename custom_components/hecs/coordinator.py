@@ -1504,7 +1504,43 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
         rows = self.ledger.between(now - 16 * 3600, now)
         clean = len([r for r in rows if r.complete]) >= 14
-        self.margin.night(lowest, max(self.reserve_soc, 5.0), clean)
+        floor = max(self.reserve_soc, 5.0)
+        self.margin.night(lowest, floor, clean, self._dear_levels(now))
+
+    def _dear_levels(self, now: float) -> list[float | None] | None:
+        """The battery level after each dear hour of the night, None when not measured.
+
+        Dear means above the cheapest price of the day, by the same rule that says when
+        the battery runs low. None instead of a list when the week had one price.
+        """
+
+        def price(ts: int) -> float | None:
+            row = self.ledger.rows.get(ts) or HourRow(ts)
+            live_s = self.ledger.live_s.get(ts, 0.0)
+            if self.tariff.live and live_s + 0.001 < max(row.seconds, 1.0):
+                return None  # a price nobody could read
+            return row_rates(row, self.tariff, local)[0]
+
+        end = int(now // 3600) * 3600
+        # A whole week, so that a weekend on one low price is not taken for a flat plan.
+        prices = {ts: price(ts) for ts in range(end - 7 * DAY_S, end, 3600)}
+        day = range(end - DAY_S, end, 3600)
+        cheapest = min((p for ts in day if (p := prices[ts]) is not None), default=None)
+        if cheapest is None:
+            return None
+        cheap = cheapest + abs(cheapest) * 0.15 + 0.005
+        if all(p is None or p <= cheap for p in prices.values()):
+            return None
+        levels: list[float | None] = []
+        for ts in day:
+            cost = prices[ts]
+            if 9 <= local(ts).hour < 17 or (cost is not None and cost <= cheap):
+                continue
+            row = self.ledger.rows.get(ts)
+            levels.append(row.soc if row else None)
+            if row and not row.complete:
+                levels.append(None)
+        return levels
 
     def _learn_house(self, now: float, data: Data) -> None:
         """Fit the house physics from stretches where the air-con did one thing."""
