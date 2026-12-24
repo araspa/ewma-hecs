@@ -1714,6 +1714,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             booking = self.bookings.get(car.key)
             car.next_start = booking.starts(slots) if booking else None
             car.short_kwh = booking.short if booking else 0.0
+            if car.mode == ev.SMART and car.control.power_fault and car.state.plugged:
+                # Nothing is booked until a person unplugs it, so all of it is short.
+                level = min(car.grid_soc, car.target_soc)
+                car.short_kwh = ev.energy_needed(car.pack_kwh, car.state.soc, level)
         for load in self.loads.values():
             booking = self.bookings.get(load.key)
             load.next_start = booking.starts(slots) if booking else None
@@ -3065,6 +3069,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 )
             elif car.problem:
                 problems[f"car_{car.key}"] = f"{car.name}: {car.problem}"
+            elif car.control.power_fault and car.state.plugged is not False:
+                problems[f"car_{car.key}"] = (
+                    f"{car.name}: charging is blocked because its power could not be checked. Check the charger, then unplug the car and plug it in again."
+                )
             problems.pop(f"carmeter_{car.key}", None)
             if words := car.match.problem:
                 problems[f"carmeter_{car.key}"] = f"{car.name}: {words}"

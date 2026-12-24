@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from .common import GRID, TOU, House
+from .test_alerts import Phone, want
 from .test_audit_ev_b import PLACE, Wallbox
 from .test_cars import LEVEL, PLUG, POWER, Charger, begin, choose
 
@@ -22,6 +23,12 @@ async def box(house: House) -> Wallbox:
     house.soc = 100
     await charger.add()
     return charger
+
+
+@pytest.fixture
+def phone(house: House) -> Phone:
+    """A phone."""
+    return Phone(house.hass)
 
 
 def mode(house: House) -> str:
@@ -125,3 +132,57 @@ async def test_ev_04_unknown_power_is_stopped_without_house_meters_too(
     await house.minutes(2)
     assert not box.on
     assert box.said() == STOP
+
+
+# ------------------------------------------------------------------------- ev-10
+
+
+async def booked_night(house: House, box: Charger) -> None:
+    """A smart car at 50 % charges on cheap power, to be at 80 % by 07:00."""
+    await begin(
+        house, "2026-06-11T00:02", "smart", plan=TOU, options=want("health", "car")
+    )
+    await house.minutes(6)
+    assert box.said() == START
+    house.calls.clear()
+
+
+async def test_ev_10_a_blocked_charge_is_told(
+    house: House, box: Wallbox, phone: Phone
+) -> None:
+    """Only a person can clear a power fault, so Health and a message say so.
+
+    From 50 % to 80 % of 60 kWh is 18 kWh, 20 kWh with a tenth lost. Six and a
+    half minutes at 7.36 kW are 0.8 kWh of that, so about 19 kWh are missing.
+    """
+    await booked_night(house, box)
+    box.missing = (POWER,)
+    await house.tick()
+    box.missing = ()
+    await house.minutes(10)
+    assert box.said() == STOP
+    assert "Test car: charging is blocked" in house.state("sensor", "health")
+    assert house.state("binary_sensor", "problem") == "on"
+    assert house.hub.cars["car"].short_kwh == pytest.approx(19.2, abs=0.2)
+    assert phone.got == ["Test car will be about 19 kWh short by 07:00."]
+    await house.minutes(30)
+    assert len(phone.got) == 2
+    assert "unplug the car and plug it in again" in phone.got[1]
+    box.plugged = False
+    await house.minutes(1)
+    assert house.state("sensor", "health") == "All good"
+    assert house.hub.cars["car"].short_kwh == 0
+    assert box.said() == STOP
+
+
+async def test_ev_10_a_charge_that_runs_is_not_reported(
+    house: House, box: Wallbox, phone: Phone
+) -> None:
+    """With every report there, the same night has no Health entry and no message."""
+    await booked_night(house, box)
+    await house.minutes(41)
+    assert box.on
+    assert box.said() == []
+    assert house.state("binary_sensor", "problem") == "off"
+    assert house.hub.cars["car"].short_kwh == 0
+    assert phone.got == []
