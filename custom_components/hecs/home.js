@@ -121,7 +121,9 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
     }
     status(message, retry = false) {
       this.notice.hidden = !message;
-      this.message.textContent = message;
+      // A screen reader reads out every change, even to the same words.
+      if (this.message.textContent !== message)
+        this.message.textContent = message;
       this.retry.hidden = !retry;
     }
     setConfig(config) {
@@ -153,6 +155,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       for (const card of this.cards) card.hass = ha;
       if (!ha.connected) {
         this.cancel();
+        this.wait = 0;
         this.status(this.layout ? "" : "Waiting for Home Assistant…");
       } else if (reconnect || (!this.layout && !this.failed)) this.load();
     }
@@ -177,8 +180,12 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         "HECS could not load. Check the integration and try again.",
         true,
       );
+      // After a restart HECS starts later than the connection. Ask again after
+      // 5 seconds, then less often, up to once a minute.
+      this.wait = Math.min(60000, this.wait ? this.wait * 2 : 5000);
+      this.timer = setTimeout(() => this.load(true), this.wait);
     }
-    async load() {
+    async load(quiet = false) {
       if (
         !this.isConnected ||
         !this.ha?.connected ||
@@ -189,7 +196,8 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       const request = ++this.request;
       this.pending = true;
       this.failed = false;
-      this.status(this.layout ? "" : "Loading HECS…");
+      if (!quiet) this.status(this.layout ? "" : "Loading HECS…");
+      clearTimeout(this.timer);
       this.timer = setTimeout(() => this.fail(), 15000);
       try {
         const [layout] = await Promise.all([
@@ -209,6 +217,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
           this.active === "cars" && !layout.cars ? "overview" : this.active,
           true,
         );
+        if (this.layout) this.wait = 0;
       } catch {
         if (request === this.request) this.fail();
       }

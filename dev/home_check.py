@@ -298,6 +298,66 @@ async def turned_off(page: Page) -> None:
     print("A turned off Home sensor leaves the other cards working")
 
 
+async def restart(page: Page) -> None:
+    """An open tab must come back by itself after Home Assistant restarts."""
+    app = page.locator("hecs-home")
+    retry = app.get_by_role("button", name="Try again")
+    await page.clock.install()
+    await page.clock.pause_at(
+        await page.evaluate("new Date(Date.now() + 1000).toISOString()")
+    )
+
+    async def waits(ms: int, requests: int, why: str) -> None:
+        await page.clock.run_for(ms)
+        found = await page.evaluate("responses.length")
+        require(found == requests, f"{why}: {found} requests, not {requests}")
+
+    # The connection returns before HECS has registered its command, then before
+    # HECS has finished its own start.
+    await page.evaluate("""() => {
+        update({connected:false});
+        update({connected:true});
+        responses.shift().reject({code:"unknown_command"});
+    }""")
+    await expect(retry).to_be_visible()
+    message = await app.get_by_role("status").text_content()
+    await waits(4000, 0, "Asked again too soon")
+    await waits(1500, 1, "Did not ask again after a restart")
+    await expect(retry).to_be_visible()
+    await expect(app.get_by_role("status")).to_have_text(message or "missing")
+    await page.evaluate("responses.shift().reject({code:'not_running'})")
+    await waits(9000, 0, "Did not slow down")
+    await waits(1500, 1, "Gave up after one retry")
+    await page.evaluate("responses.shift().resolve(layout)")
+    await expect(app.get_by_role("tab")).to_have_count(3)
+    await expect(retry).to_be_hidden()
+    await expect(app.locator("hecs-power-flow")).to_be_visible()
+    await waits(120_000, 0, "Kept asking after it loaded")
+
+    # The button still asks at once, and leaves no second request behind it.
+    # Nothing may ask while the connection is down or the tab is closed.
+    for leave, back in (
+        ("", "app.shadowRoot.querySelector('.notice button').click()"),
+        ("update({connected:false})", "update({connected:true})"),
+        ("app.remove()", "document.body.append(app)"),
+    ):
+        await page.evaluate("""() => {
+            update({connected:false});
+            update({connected:true});
+            responses.shift().reject({code:"not_running"});
+        }""")
+        await expect(retry).to_be_visible()
+        if leave:
+            await page.evaluate(leave)
+            await waits(120_000, 0, "Asked while away")
+        await page.evaluate(back)
+        await waits(0, 1, "Did not load on return")
+        await page.evaluate("responses.shift().resolve(layout)")
+        await expect(app.get_by_role("tab")).to_have_count(3)
+        await waits(120_000, 0, "Kept asking after it returned")
+    print("An open tab returns by itself after a restart")
+
+
 async def main() -> None:
     """Run without HA or network access."""
     async with async_playwright() as pw:
@@ -314,6 +374,7 @@ async def main() -> None:
             await exercise(page)
             await recovery(page)
             await turned_off(page)
+            await restart(page)
             require(not errors, f"Browser errors: {errors}")
         finally:
             await browser.close()

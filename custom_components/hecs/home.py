@@ -17,6 +17,7 @@ from homeassistant.components.websocket_api.decorators import (
     websocket_command,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
@@ -94,7 +95,13 @@ def _home(
     hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Use the same definitions as the dashboard actions. HA supplies permitted states."""
-    hub = _hub(hass)
+    try:
+        hub = _hub(hass)
+    except ServiceValidationError as err:
+        # An open tab asks again until HECS is back. Raising here would make Home
+        # Assistant log every one of those requests as an error.
+        connection.send_error(msg["id"], "not_running", str(err))
+        return
     connection.send_result(
         msg["id"],
         {
