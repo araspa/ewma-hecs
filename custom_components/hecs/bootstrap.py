@@ -48,6 +48,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DAYS = 60
 SUN_DOWN = -0.833  # degrees: the top of the sun is just under the horizon
+CAR_MARGIN = 1.1
 
 type Means = dict[str, dict[int, float]]
 
@@ -149,7 +150,10 @@ def build_rows(
         if load is None:
             load = pv + grid[0] + battery[1] - grid[1] - battery[0]
         load = max(load, 0.0)
-        car = min(sum(means.get(i, {}).get(hour, 0.0) for i in ev_ids), load)
+        car = sum(means.get(i, {}).get(hour, 0.0) for i in ev_ids)
+        # More than the whole house used was charged somewhere else. Meters differ a
+        # little, so a tenth more still counts as here.
+        car = 0.0 if car > load * CAR_MARGIN else min(car, load)
         flex = min(sum(means.get(i, {}).get(hour, 0.0) for i in flex_ids), load - car)
         rows.append(
             HourRow(
@@ -174,12 +178,14 @@ def use_unknown(hub: HecsCoordinator, means: Means, row: HourRow) -> bool:
     """Whether a car or a load may be in this hour's house use, with nothing to say so.
 
     A house that used too little to hold it rules it out. A car's meter that never
-    kept averages leaves every hour open. For a load only a hole in its history
-    counts: one that nobody metered yet was always part of the house.
+    kept averages leaves every hour open, and so does one that says more than the
+    house used: a part of it may have been here. For a load only a hole in its
+    history counts: one that nobody metered yet was always part of the house.
     """
     for car in hub.cars.values():
         meter, spec = car.data.get(CONF_POWER), car.control.spec
-        unknown = meter and row.ts not in means.get(meter, {})
+        kw = means.get(meter, {}).get(row.ts) if meter else 0.0
+        unknown = kw is None or (kw > 0 and not row.ev)
         if unknown and row.load >= spec.kw(spec.max_amps) / 2:
             return True
     for load in hub.loads.values():
