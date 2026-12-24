@@ -7,8 +7,9 @@ import sys
 from typing import Any
 
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.util import dt as dt_util
 
-from custom_components.hecs.core.planner import SELF_USE
+from custom_components.hecs.core.planner import HOLD, SELF_USE
 from custom_components.hecs.guard import Guard
 from custom_components.hecs.inverters import InverterError, Request
 
@@ -77,22 +78,35 @@ async def test_a_failed_release_is_repeated_and_still_owed_on_stop(
     await house.tick(60, seconds=120)
     assert house.mode == HOLDING
     hub = house.hub
-    tries: list[str] = []
+    tries: list[tuple[int, str]] = []
     original = hub.inverter.send
+    began = dt_util.utcnow()
+    assert began.timestamp() - hub.battery.sent_at == 240  # the last hold order
 
     async def broken(request: Request, _context: Context | None = None) -> None:
-        tries.append(request.mode)
+        seconds = round((dt_util.utcnow() - began).total_seconds())
+        tries.append((seconds, request.mode))
         raise InverterError("The inverter is away")
 
     hub.inverter.send = broken  # type: ignore[method-assign]
     await something_else_charges(house)
     assert house.state("binary_sensor", "stepped_aside") == "on"
-    assert tries[-1] == SELF_USE
-    count = len(tries)
-    # The battery is still on hold, so HECS asks again every minute, and for
-    # nothing else, however long it stays aside.
+    house.calls.clear()
     await house.minutes(90)
-    assert tries[count:] == [SELF_USE] * 90
+    # lead-74: this once wanted an order every minute. Since 898a71d "Slow down when
+    # giving the battery back cannot be sent" (judge-08) five tries go out a minute
+    # apart, and then one every ten minutes, as docs/safety.md says under "It
+    # believes the meter, not the order". (The guide counts six quick tries, one more
+    # than HECS makes: see lead-74.) By hand, in seconds: a hold is renewed every
+    # 600, so at 600 - 240 = 360. The first update that shows the other controller is
+    # at 30, and ten minutes of it are over at 630. Then every 60 to 870, and every
+    # 600 to 5670. The next, 6270, is after the end: 26 updates of 30 seconds and 90
+    # minutes are 6180 seconds.
+    minute_apart = [630, 690, 750, 810, 870]
+    ten_apart = [1470, 2070, 2670, 3270, 3870, 4470, 5070, 5670]
+    releases = [(second, SELF_USE) for second in minute_apart + ten_apart]
+    assert tries == [(360, HOLD), *releases]
+    assert house.sent() == []  # nothing else reached the inverter
     hub.inverter.send = original  # type: ignore[method-assign]
     # Stopping HECS hands the battery back: no order to do so ever arrived.
     assert house.mode == HOLDING

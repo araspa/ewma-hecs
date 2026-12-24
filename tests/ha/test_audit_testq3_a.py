@@ -10,6 +10,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import readings
+from custom_components.hecs.coordinator import HAND_BACK
+from custom_components.hecs.inverters import InverterError
 
 from .common import FLAT, TICK, TOU, House, at, part
 from .test_audit_cctl_b import STOP, charge_now, mode
@@ -18,6 +20,7 @@ from .test_audit_ctl_b import PLUG_AWAY, PUMP_OFF, complaints, lost
 from .test_audit_ev_b import Wallbox
 from .test_cars import SWITCH, begin, choose
 from .test_loads import CLIMATE, INDOOR, PUMP, add_pump, pump
+from .test_outside import holding, something_else_charges
 
 HEATER = "input_boolean.test_hot_water"
 METER = "sensor.test_unit_power"
@@ -174,3 +177,33 @@ async def test_lead_75_a_car_that_drives_off_leaves_the_charger_on_until_it_is_b
     await house.tick()
     assert box.said() == STOP
     assert not box.on
+
+
+# ------------------------------------------- lead-74: a battery not given back
+
+
+async def test_lead_74_a_battery_that_cannot_be_given_back_is_told(
+    house: House, sky: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Health says so at the first try, and a notification comes at the third."""
+    await holding(house, sky, {})
+    await house.control()
+    await house.call("number.set_value", house.entity("number", "reserve"), value=40)
+    await house.tick(60, seconds=120)
+
+    async def broken(*_args: Any) -> None:
+        raise InverterError("The inverter is away")
+
+    monkeypatch.setattr(house.hub.inverter, "send", broken)
+    notes = house.hass.data["persistent_notification"]
+    # By hand: 30 seconds to the first sight of it and ten minutes to be sure are 21
+    # updates. That is the first try. The second and third come one and two minutes on.
+    await something_else_charges(house, 21)
+    assert house.state("binary_sensor", "stepped_aside") == "on"
+    told = "The inverter did not take the order: The inverter is away"
+    assert told in house.state("sensor", "health")
+    await house.minutes(1.5)
+    assert HAND_BACK not in notes
+    await house.tick()
+    assert "could not put the battery back to normal" in notes[HAND_BACK]["message"]
+    assert "HECS keeps trying" in notes[HAND_BACK]["message"]
