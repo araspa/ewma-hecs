@@ -3,11 +3,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from custom_components.hecs.core import loads
+from custom_components.hecs.core.health import StringWatch
 from custom_components.hecs.core.load import LoadModel
 from custom_components.hecs.core.loads import LoadController, LoadSpec
+
+DAY = 86400
+HOUR = 3600
 
 COLD = dict.fromkeys(range(24), 5.0)
 USED = dict.fromkeys(range(24), 1.5)
@@ -152,3 +158,132 @@ def test_life_03_a_damaged_start_time_does_not_claim_the_load(awaiting: object) 
     controller.observe(7200, False)
     controller.observe(7230, True)
     assert controller.decide(loads.OFF, 7230, True, 0.0).on is None
+
+
+def _roof(hour: float) -> dict[str, float | None]:
+    """Healthy panels: east makes 2 kW before noon, west makes 2 kW after noon.
+
+    Each string makes 6 h x 2 kW + 6 h x 0.5 kW = 15 kWh, so half of 30 kWh.
+    """
+    if not 6 <= hour < 18:
+        return {"east": 0.0, "west": 0.0}
+    return {"east": 2.0, "west": 0.5} if hour < 12 else {"east": 0.5, "west": 2.0}
+
+
+def _watch_day(
+    watch: StringWatch,
+    day: int,
+    roof: Callable[[float], dict[str, float | None]] = _roof,
+    first: float = 0.0,
+    last: float = 24.0,
+    counted: Callable[[float], bool] = lambda hour: True,
+) -> None:
+    """One reading a minute between two hours of a day."""
+    for second in range(round(first * HOUR), round(last * HOUR), 60):
+        hour = second / HOUR
+        watch.update(day * DAY + second, roof(hour), counted(hour))
+
+
+def _knows_the_roof() -> StringWatch:
+    watch = StringWatch()
+    for day in range(12):
+        _watch_day(watch, day)
+        assert watch.end_day() == []
+    return watch
+
+
+def test_learn_07_part_day_after_a_restart_is_not_a_fault() -> None:
+    """Healthy panels are not reported as weak when only the afternoon was seen."""
+    before = _knows_the_roof()
+    _watch_day(before, 12, last=12.0)
+    after = StringWatch()
+    after.load(before.dump())
+    _watch_day(after, 12, first=12.0)
+    # Seen: east 6 x 0.5 = 3 kWh, west 6 x 2 = 12 kWh. East is 3/15 = 20%, not 50%.
+    # That is the time of day, not a fault.
+    assert after.end_day() == []
+
+
+def test_learn_07_throttled_afternoon_is_not_a_fault() -> None:
+    """Healthy panels are not reported as weak when the afternoon did not count."""
+    watch = _knows_the_roof()
+    _watch_day(watch, 12, counted=lambda hour: hour < 12)
+    # Counted: west 6 x 0.5 = 3 kWh of 15 kWh, 20% where 50% is usual.
+    assert watch.end_day() == []
+
+
+def test_learn_07_string_without_a_reading_is_not_a_fault() -> None:
+    """Hours in which one string has no reading do not count as hours of no power."""
+
+    def three(hour: float) -> dict[str, float | None]:
+        return dict.fromkeys(("a", "b", "c"), 1.0 if 6 <= hour < 18 else 0.0)
+
+    def one_missing(hour: float) -> dict[str, float | None]:
+        return {**three(hour), "c": None if hour < 12 else three(hour)["c"]}
+
+    watch = StringWatch()
+    for day in range(12):
+        _watch_day(watch, day, three)
+        assert watch.end_day() == []
+    _watch_day(watch, 12, one_missing)
+    # a and b: 12 kWh each. c: 6 kWh seen, 6 h unknown. 6/30 = 20% where 33% is usual.
+    assert watch.end_day() == []
+
+
+def test_learn_07_control_whole_days_are_judged() -> None:
+    """A whole day still clears healthy panels and still finds a weak string."""
+    watch = _knows_the_roof()
+    _watch_day(watch, 12)
+    assert watch.end_day() == []
+
+    def weak_east(hour: float) -> dict[str, float | None]:
+        roof = _roof(hour)
+        return {"east": (roof["east"] or 0.0) * 0.4, "west": roof["west"]}
+
+    _watch_day(watch, 13, weak_east)
+    # East 15 x 0.4 = 6 kWh of 21 kWh = 28.6%, which is 43% below its usual 50%.
+    ((name, drop),) = watch.end_day()
+    assert name == "east"
+    assert drop == pytest.approx(0.43, abs=0.02)
+
+
+def test_learn_07_a_day_that_is_not_whole_does_not_teach() -> None:
+    """The usual shares do not move on a day of which only the afternoon was seen."""
+    watch = StringWatch()
+    _watch_day(watch, 0, first=12.0)
+    assert watch.end_day() == []
+    assert watch.share == {}
+
+
+@pytest.mark.parametrize("asleep", [0.0, None])
+def test_learn_07_short_gaps_and_the_night_do_not_spoil_a_day(
+    asleep: float | None,
+) -> None:
+    """A weak string is still found with a short restart, and with strings that
+    have no reading at night."""
+
+    def weak_east(hour: float) -> dict[str, float | None]:
+        if not 6 <= hour < 18:
+            return {"east": asleep, "west": asleep}
+        if not 6.5 <= hour < 17.5:  # the first and last light are weak
+            return {"east": 0.05, "west": 0.05}
+        roof = _roof(hour)
+        return {"east": (roof["east"] or 0.0) * 0.4, "west": roof["west"]}
+
+    watch = _knows_the_roof()
+    _watch_day(watch, 12, weak_east, last=10.0)
+    _watch_day(watch, 12, weak_east, first=10.2)
+    assert [name for name, _ in watch.end_day()] == ["east"]
+
+
+def test_learn_07_a_long_silence_in_daylight_spoils_the_day() -> None:
+    """Hours without any reading are missed, whether or not HECS was running."""
+
+    def silent(hour: float) -> dict[str, float | None]:
+        return _roof(hour) if hour >= 11 else {"east": None, "west": None}
+
+    for first, roof in ((0.0, silent), (11.0, _roof)):
+        watch = _knows_the_roof()
+        _watch_day(watch, 12, roof, first=first)
+        assert watch.end_day() == []
+        assert watch.share["east"].n == 12

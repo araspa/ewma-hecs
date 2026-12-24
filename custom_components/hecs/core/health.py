@@ -14,6 +14,8 @@ from .ledger import HourRow
 DEAD_KW = 0.02
 OTHERS_KW = 1.0
 DEAD_AFTER_S = 5400.0
+LIT_KW = 0.5  # all strings together: this is daylight, not dawn or dusk
+MISSED_SHARE = 0.1
 
 
 @dataclass
@@ -22,12 +24,18 @@ class StringWatch:
 
     Only counts minutes when the inverter is making all it can. A full battery or an
     export limit throttles strings unevenly, which looks exactly like a fault.
+
+    Strings that face different ways make their power at different times of the day,
+    so the shares of a day mean something only when nearly all of it was counted.
     """
 
     dead_since: dict[str, float] = field(default_factory=dict)
     share: dict[str, Ewma] = field(default_factory=dict)
     today: dict[str, float] = field(default_factory=dict)
     last_ts: float | None = None
+    lit: bool = False
+    seen_s: float = 0.0
+    missed_s: float = 0.0
 
     def update(
         self, ts: float, strings: Mapping[str, float | None], counted: bool
@@ -35,10 +43,12 @@ class StringWatch:
         """Feed one reading in kW. Returns the names of strings that look dead."""
         previous, self.last_ts = self.last_ts, ts
         known = {name: kw for name, kw in strings.items() if kw is not None}
+        fair = counted and 2 <= len(known) == len(strings)
+        self._cover(previous, ts, known, counted, fair)
         if not counted or len(known) < 2:
             self.dead_since.clear()
             return []
-        if previous is not None and 0 < ts - previous <= 180:
+        if fair and previous is not None and 0 < ts - previous <= 180:
             for name, kw in known.items():
                 self.today[name] = (
                     self.today.get(name, 0.0) + kw * (ts - previous) / 3600
@@ -53,11 +63,40 @@ class StringWatch:
                 self.dead_since.pop(name, None)
         return dead
 
+    def _cover(
+        self,
+        previous: float | None,
+        ts: float,
+        known: Mapping[str, float],
+        counted: bool,
+        fair: bool,
+    ) -> None:
+        """Add up how much of the daylight was counted and how much was missed."""
+        was_lit = self.lit
+        if known:
+            # Power is held back only while there is sun, however little is left.
+            self.lit = not counted or sum(known.values()) >= LIT_KW
+        elif not was_lit:
+            self.last_ts = previous  # judge this gap when the power is known again
+            return
+        if previous is None:
+            if self.lit:  # nobody saw the start of the day
+                self.missed_s = 86400.0
+        elif fair and ts - previous <= 180:
+            if self.lit:
+                self.seen_s += max(ts - previous, 0.0)
+        elif self.lit or was_lit:
+            self.missed_s += max(ts - previous, 0.0)
+
     def end_day(self) -> list[tuple[str, float]]:
-        """Close the day. Returns strings well below their usual share."""
+        """Close the day. Returns strings well below their usual share.
+
+        A day with too much of its daylight missing is neither judged nor learned.
+        """
         total = sum(self.today.values())
         weak = []
-        if total >= 3 and len(self.today) >= 2:
+        whole = self.missed_s <= MISSED_SHARE * self.seen_s
+        if whole and total >= 3 and len(self.today) >= 2:
             for name, kwh in self.today.items():
                 learner = self.share.setdefault(name, _share())
                 now = kwh / total
@@ -67,6 +106,7 @@ class StringWatch:
                 else:  # a weak day must not become the new normal
                     learner.update(now)
         self.today.clear()
+        self.lit, self.seen_s, self.missed_s = False, 0.0, 0.0
         return weak
 
     def dump(self) -> dict[str, Any]:

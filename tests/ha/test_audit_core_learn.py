@@ -6,9 +6,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from .common import House, at
 from .test_loads import PUMP, add_pump, pump
+
+EAST = "sensor.test_string_east"
+WEST = "sensor.test_string_west"
 
 ON = ("input_boolean.turn_on", {"entity_id": PUMP})
 
@@ -23,6 +27,53 @@ async def restart(house: House, while_down: Any = None) -> None:
         await while_down()
     assert await entries.async_setup(house.entry.entry_id)
     await house.hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def sunny_day(house: House, restart_at_noon: bool) -> list[str]:
+    """East makes 2 kW before noon and west after noon, each 15 kWh in all."""
+    house.freezer.move_to(at("2026-06-10T05:50:10"))
+    report = house.report
+
+    def with_strings(seconds: float = 0.0) -> None:
+        now = dt_util.now()
+        east, west = 0.0, 0.0
+        if 6 <= now.hour < 18:
+            east, west = (2.0, 0.5) if now.hour < 12 else (0.5, 2.0)
+        house.pv = east + west
+        report(seconds)
+        for name, kw in ((EAST, east), (WEST, west)):
+            house.hass.states.async_set(
+                name,
+                str(round(kw * 1000)),
+                {"unit_of_measurement": "W", "device_class": "power"},
+                force_update=True,
+            )
+
+    object.__setattr__(house, "report", with_strings)
+    await house.start({"solar_strings": [EAST, WEST]})
+    # Twenty days on which each string made half of the energy.
+    learned = {"value": 0.5, "n": 20, "rejected": 0}
+    house.hub.strings.load({EAST: learned, WEST: learned})
+    await house.tick(186, 120)  # to 12:02
+    if restart_at_noon:
+        await restart(house)
+    await house.tick(184, 120)  # to 18:10
+    await house.jump(at("2026-06-10T23:58:10"))
+    await house.minutes(4)
+    assert dt_util.now().day == 11
+    assert house.hub.strings.share[EAST].n >= 20
+    return [str(v) for k, v in house.hub.data.problems.items() if k == "panels"]
+
+
+async def test_life_08_restart_at_noon_does_not_blame_the_panels(house: House) -> None:
+    """Healthy panels are not reported after a normal day with a restart in it."""
+    # Seen after noon: east 3 kWh of 15 kWh, 20% where 50% is usual.
+    assert await sunny_day(house, restart_at_noon=True) == []
+
+
+async def test_life_08_control_day_without_a_restart(house: House) -> None:
+    """The same day without a restart gives no panel warning."""
+    assert await sunny_day(house, restart_at_noon=False) == []
 
 
 async def _pump_is_running_for_hecs(house: House, **options: Any) -> None:
