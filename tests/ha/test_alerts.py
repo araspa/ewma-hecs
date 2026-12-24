@@ -209,7 +209,9 @@ async def test_appliance(hass: HomeAssistant, house: House, phone: Phone) -> Non
     house.extra = lambda: 2.0
     await house.minutes(1)
     assert house.state("binary_sensor", "wash_running") == "on"
-    await house.minutes(29)
+    for _ in range(29):  # a plug that measures power keeps reporting it
+        hass.states.async_set(washer, "2000", watts, force_update=True)
+        await house.minutes(1)
     hass.states.async_set(washer, "1", watts)
     house.extra = None
     await house.minutes(4)

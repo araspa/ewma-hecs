@@ -22,6 +22,7 @@ WATTS = {"unit_of_measurement": "W", "device_class": "power"}
 WATCHED = {"switch": "", "current": ""}
 HEATER = "input_boolean.test_hot_water"
 HEATER_METER = "sensor.test_hot_water_power"
+WASHER = "sensor.test_washer"
 
 
 @pytest.fixture
@@ -154,3 +155,88 @@ async def test_lead_07_control_a_load_nobody_can_see_is_not_guessed(
     await house.start({"plan": FLAT}, [part("load", "water", "Hot water", data)])
     await house.minutes(2)
     assert house.hub.data.base_kw == pytest.approx(1.0)
+
+
+# ------------------------------------------------- lead-02: a plug that stops reporting
+
+
+async def washer_run(house: House, reports: int, silent: int) -> None:
+    """2 kW for some minutes with a report each tick, then silence, then off."""
+    put = house.hass.states.async_set
+    house.battery = 0.0
+    put(WASHER, "1", WATTS)
+    await house.start(
+        {"plan": FLAT}, [part("appliance", "wash", "Test washer", {"power": WASHER})]
+    )
+    await house.minutes(2)
+    for _ in range(reports * 2):
+        put(WASHER, "2000", WATTS, force_update=True)
+        await house.tick()
+    await house.minutes(silent)
+    for _ in range(16):
+        put(WASHER, "1", WATTS, force_update=True)
+        await house.tick()
+    assert house.state("binary_sensor", "wash_running") == "off"
+
+
+@pytest.mark.parametrize(
+    ("reports", "silent", "kwh"),
+    [
+        # Known: 10 minutes and the 15 a report may be old. 2 kW x 25 / 60 = 0.83.
+        # The other 25 minutes at 2 kW, 0.83 kWh, were never measured.
+        (10, 40, 0.83),
+        pytest.param(50, 0, 1.67, id="control-it-kept-reporting"),
+    ],
+)
+async def test_lead_02_a_silent_plug_does_not_go_on_counting(
+    house: House, reports: int, silent: int, kwh: float
+) -> None:
+    """A plug that has not reported for 15 minutes is unknown, not still running."""
+    await washer_run(house, reports, silent)
+    used = float(house.state("sensor", "wash_last_run_energy"))
+    assert used == pytest.approx(kwh, abs=0.05)
+    # Half a measurement says nothing about what a run usually takes.
+    learned = house.hub.appliances["wash"][2].typical_kwh.n
+    assert learned == (0 if silent else 1)
+
+
+async def test_lead_02_control_an_idle_plug_may_be_quiet(house: House) -> None:
+    """A plug that only reports changes still has its next run learned."""
+    put = house.hass.states.async_set
+    house.battery = 0.0
+    put(WASHER, "1", WATTS)
+    await house.start(
+        {"plan": FLAT}, [part("appliance", "wash", "Test washer", {"power": WASHER})]
+    )
+    await house.minutes(30)  # idle, and not one report
+    for _ in range(60):
+        put(WASHER, "2000", WATTS, force_update=True)
+        await house.tick()
+    put(WASHER, "1", WATTS)
+    await house.minutes(8)
+    # 2 kW for half an hour is 1 kWh.
+    usual = float(house.state("sensor", "wash_usual_run_energy"))
+    assert usual == pytest.approx(1.0, abs=0.05)
+
+
+@pytest.mark.parametrize("silent", [True, False], ids=["silent", "control"])
+async def test_lead_02_a_silent_string_does_not_accuse_the_others(
+    house: House, silent: bool
+) -> None:
+    """A string sensor stuck at noon power does not make the dark ones look broken."""
+    put = house.hass.states.async_set
+    east, west = "sensor.test_string_east", "sensor.test_string_west"
+    house.freezer.move_to(at("2026-06-10T16:00:10"))
+    put(west, "2000", WATTS)
+
+    def strings() -> None:
+        # The sun is gone for both. Only one of the two sensors says so.
+        put(east, "0", WATTS, force_update=True)
+        if not silent:
+            put(west, "0", WATTS, force_update=True)
+
+    each_report(house, strings)
+    await house.start({"solar_strings": [east, west]})
+    await house.tick(62, seconds=120)  # over the 90 minutes that make a dead string
+    assert house.state("binary_sensor", "panel_fault") == "off"
+    assert "panels" not in house.hub.data.problems

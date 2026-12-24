@@ -1222,20 +1222,29 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 high=band[1] if band else None,
             )
         data.throttled = self._throttled(m)
+
+        def confirmed(entity_id: str) -> float | None:
+            """A reading in kW, where power nobody confirmed for 15 minutes is unknown.
+
+            A plug or a string at rest, under 10 W, may stay quiet until that changes.
+            """
+            kw = readings.power(self.hass, [entity_id])
+            quiet = readings.age(self.hass, [entity_id])
+            old = quiet is None or quiet > STALE_AFTER_S
+            return None if kw is not None and kw >= 0.01 and old else kw
+
         # While power is sold, what an appliance takes is only not sold.
         worth = data.price
         if m.grid_in is not None and m.grid_out is not None and data.sell is not None:
             worth = data.sell if m.grid_out > m.grid_in else data.price
         for key, (_, entity_id, tracker) in self.appliances.items():
-            kw = readings.power(self.hass, [entity_id])
+            kw = confirmed(entity_id)
             watts = None if kw is None else kw * 1000
             if run := tracker.update(now, watts, worth or 0.0):
                 for listener in self.run_listeners:
                     listener(key, run)
         self._learn_house(now, data)
-        strings = {
-            e: readings.power(self.hass, [e]) for e in o.get(CONF_SOLAR_STRINGS) or ()
-        }
+        strings = {e: confirmed(e) for e in o.get(CONF_SOLAR_STRINGS) or ()}
         self._dead = self.strings.update(now, strings, not data.throttled)
         data.flows = split(
             pv=m.pv if self.has_solar else 0.0,
