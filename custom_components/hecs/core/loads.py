@@ -89,9 +89,8 @@ class LoadController:
             return
         if self._restored:
             self._restored = False
-            if not is_on and self.awaiting_on is None:
-                # Our run ended while nobody watched. The next start can be a person's.
-                self.ours = self._asked_off = False
+            # A load of ours was on when we left. Off now is a stop we did not see.
+            self.last_on = self.ours and self.awaiting_on is None
         if (
             self.last_ts is not None
             and self.last_on
