@@ -121,6 +121,39 @@ def test_ev_06_control_a_stop_after_the_asked_run_is_only_a_stop(restart: bool) 
     assert _orders(controller, False, 7200, 9000, SUN) == [(7800, True)]
 
 
+# ----------------------------------------------------------------------- ev-07
+
+
+def test_ev_07_hand_start_after_a_restart_is_left_on() -> None:
+    """A load found off after a restart is no longer HECS's to stop."""
+    again = _restarted(_by_hecs())
+    assert _orders(again, False, 1200, 1800, 0.0) == []  # off, and no sun
+    # A person switches it on at 1800 s. No sun for the next two hours.
+    assert _orders(again, True, 1800, 9000, 0.0) == []
+
+
+def test_ev_07_stop_by_hand_during_a_restart_lasts_the_day() -> None:
+    """A stop by hand while HECS restarts is kept, however much sun there is."""
+    again = _restarted(_by_hecs())
+    assert _orders(again, False, 1200, 1200 + 5 * HOUR, SUN) == []
+
+
+# ----------------------------------------------------------------------- ev-13
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_ev_13_the_shortest_rest_survives_a_restart(restart: bool) -> None:
+    """A pump that HECS stopped rests its 10 minutes, also over a restart."""
+    controller = _by_hecs()
+    assert _orders(controller, True, 600, 1200, SUN) == []
+    controller.observe(1200, True)
+    assert controller.decide(loads.OFF, 1200, True, SUN).on is False
+    if restart:
+        controller = _restarted(controller)
+    # Off since 1200 s, so with 600 s of rest it may start again at 1800 s.
+    assert _orders(controller, False, 1230, 2400, SUN) == [(1800, True)]
+
+
 # --------------------------------------------------------------------- lead-12
 
 
