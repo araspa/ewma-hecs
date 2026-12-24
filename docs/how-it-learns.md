@@ -79,9 +79,10 @@ compare the two scores.
 | **The building** | See [house physics](physics.md) |
 | **How wrong it all is** | This decides how careful the plan is |
 
-Only *your* use is learned. Car charging, pool pumps, hot water and air conditioning that HECS
-knows about are taken out first. Days when the house is set to **Away** or **Guests** do not
-change your normal pattern.
+Only *your* use is learned. Car charging, and pool pumps, hot water and other loads that HECS can
+switch, are taken out first. Air conditioning stays in: HECS learns how much more you use when it
+is cold or hot. A load HECS only watches stays in too. Days when the house is set to **Away** or
+**Guests** do not change your normal pattern.
 
 ### Seven days, not two
 
