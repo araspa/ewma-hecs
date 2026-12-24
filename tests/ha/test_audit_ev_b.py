@@ -4,9 +4,12 @@
 from __future__ import annotations
 
 import pytest
+from homeassistant.core import HomeAssistant
+
+from custom_components.hecs.devices import Car
 
 from .common import TOU, House
-from .test_cars import AMPS, CAR, POWER, Charger, begin, choose
+from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, Charger, begin, choose
 
 PLACE = CAR["tracker"]
 
@@ -89,3 +92,39 @@ async def test_ev_08_a_slow_charge_is_not_a_stop(house: House, box: Wallbox) -> 
     await house.minutes(10)
     assert not box.on
     assert box.amps == before
+
+
+# ------------------------------------------------------------------------- ev-11
+
+
+@pytest.mark.parametrize(
+    ("word", "cable"),
+    [
+        ("Preparing", True),
+        ("Finishing", True),
+        ("SuspendedEV", True),  # control
+        ("awaiting_start", True),
+        ("Ready to charge", True),
+        ("completed", True),
+        ("Paused", True),
+        ("Not connected", False),
+        ("Not plugged in", False),
+        ("EV Disconnected", False),
+        ("Disconnected", False),  # control
+        ("Faulted", None),  # controls: these say nothing about the cable
+        ("Reserved", None),
+        ("unavailable", None),
+    ],
+)
+async def test_ev_11_the_chargers_status_text_works_as_plug_sensor(
+    hass: HomeAssistant, word: str, cable: bool | None
+) -> None:
+    """The status text says whether the cable is in, or that HECS cannot tell."""
+    hass.states.async_set(PLACE, "home")
+    hass.states.async_set(PLUG, word)
+    hass.states.async_set(POWER, "0", {"unit_of_measurement": "W"})
+    hass.states.async_set(LEVEL, "50", {"unit_of_measurement": "%"})
+    car = Car(hass, "car", CAR)
+    state = car.read(1000.0)
+    assert state.plugged is cable
+    assert car.can_start is (cable is True)

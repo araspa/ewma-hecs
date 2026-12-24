@@ -146,6 +146,8 @@ def _plugged(
     if not value or readings.plugged(hass, entity_id) is not True:
         return False if value else None
     known = value.strip().lower().replace("-", "_").replace(" ", "_")
+    if known in readings.NOT_PLUGGED or known == "ev_disconnected":
+        return False  # the same words, written with spaces
     if known in readings.CHARGING or known in {
         "on",
         "connected",
@@ -153,8 +155,14 @@ def _plugged(
         "plugged_in",
         "ev_connected",
         "vehicle_connected",
+        "preparing",
+        "awaiting_start",
+        "ready_to_charge",
+        "paused",
         "stopped",
+        "finishing",
         "complete",
+        "completed",
         "charging_complete",
         "suspended_ev",
         "suspended_evse",
