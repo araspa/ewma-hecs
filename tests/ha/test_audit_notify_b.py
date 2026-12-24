@@ -216,3 +216,43 @@ async def test_platform_07_backup_time_records_one_set_of_attributes(
     assert second["above_reserve_ac_kwh"] > first["above_reserve_ac_kwh"]
     assert second["assumed_load_kw"] is not None
     assert second_kept == first_kept
+
+
+async def diagnostics(hass: HomeAssistant, house: House) -> tuple[dict[str, Any], str]:
+    """The diagnostics, and the same as text."""
+    assert house.entry
+    found = await async_get_config_entry_diagnostics(hass, house.entry)
+    return found, json.dumps(found, cls=ExtendedJSONEncoder)
+
+
+async def test_entities_08_diagnostics_hide_the_words_a_sensor_says(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The text a chosen sensor shows is not in the diagnostics."""
+    hass.states.async_set("sensor.storm_note", "12 Example Street, Sampletown")
+    await house.start({"warning_entities": ["sensor.storm_note"]})
+    found, text = await diagnostics(hass, house)
+    assert "Example Street" not in text
+    # Numbers still help to find a bug.
+    states = [v["state"] for v in found["entities"].values()]
+    assert any(re.fullmatch(r"-?\d+(\.\d+)?", s) for s in states)
+
+
+async def test_entities_08_diagnostics_mask_a_name_in_any_case(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A name somebody typed is masked however it is written."""
+    await house.start(None, [part("car", "c1", "Red Car", {"name": "Red Car"})])
+    house.hub.data.why = "Red Car waits. The red car is full. RED CAR."
+    _, text = await diagnostics(hass, house)
+    assert "red car" not in text.lower()
+
+
+async def test_entities_08_diagnostics_number_each_entity_once(
+    hass: HomeAssistant, house: House
+) -> None:
+    """An entity has one number in the whole diagnostics file."""
+    await house.start()
+    found, _ = await diagnostics(hass, house)
+    assert found["options"]["battery_soc"] in found["entities"]
+    assert found["options"]["grid_power"][0] in found["entities"]
