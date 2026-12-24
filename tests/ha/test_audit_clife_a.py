@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from . import test_load_boost as boost
 from .common import FLAT, House, at
-from .test_audit_coord_life import OFF, ON, start_again, stop
+from .test_audit_coord_life import OFF, ON, crash, start_again, stop
 from .test_audit_ctl_b import OTHER, sunny_pump
 from .test_loads import PUMP, add_pump, device, pump
 
@@ -155,3 +155,24 @@ async def test_control_08_another_tank_keeps_its_own_temperature(
     await house.minutes(5)
     heater = [f"water_heater.{x}" for x in ("turn_on", "turn_off", "set_temperature")]
     assert house.sent(*heater) == []
+
+
+# --------------------------------------------------------------- control-06
+
+
+@pytest.mark.parametrize(
+    "waited",
+    [pytest.param(16, id="after_a_save_control"), pytest.param(2, id="soon")],
+)
+async def test_control_06_a_run_that_still_waits_survives_a_power_cut(
+    house: House, hass_storage: dict[str, Any], waited: int
+) -> None:
+    """A run somebody asked for starts after a power cut, if it could not before."""
+    await waiting_run(house)
+    await house.minutes(waited)
+    assert house.sent() == []
+    await crash(house, hass_storage)
+    house.load = 0.0  # now there is room
+    await start_again(house)
+    await house.minutes(3)
+    assert house.sent() == [(ON, {"entity_id": PUMP})]

@@ -3483,6 +3483,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             raise HomeAssistantError("Turn on HECS control first")
         usual = load.control.spec.daily_minutes or 60
         load.control.run_for(dt_util.utcnow().timestamp(), minutes or usual)
+        self.save_soon()
         self.replan()
 
     async def async_back_to_auto(self) -> None:
