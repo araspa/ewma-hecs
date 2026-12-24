@@ -700,10 +700,10 @@ class Guard:
             self.released = False
 
     def give_back(self) -> bool:
-        """Whether the one order that gives the battery back is still to be sent.
+        """Whether HECS has only now stepped aside and still has to give the battery back.
 
-        Stepping aside sends that order once and then nothing at all: a second
-        controller is steering, and every later write would fight it.
+        The order goes out once. The battery step repeats it only while it has not
+        arrived: a second controller is steering, and any other write would fight it.
         """
         if self.released:
             return False
