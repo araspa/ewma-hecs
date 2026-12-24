@@ -325,8 +325,9 @@ async def test_huawei_hold_then_restart_then_charge(start: Start) -> None:
     await link.close()
     fake.writes.clear()
     link = await connect(fake)  # does not know what the limit was
+    link.set_up_kw = 4.5
     await say(link, CHARGE, 1)
-    assert fake.orders[0] == (47077, [0, 4500])  # the most the battery allows
+    assert fake.orders[0] == (47077, [0, 4500])  # the most the battery did at set-up
     assert fake.orders[-1] == (47100, [1])
     await link.close()
 

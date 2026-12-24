@@ -100,6 +100,7 @@ class Link(ABC):
 
     config: LinkConfig
     found: Found
+    set_up_kw: float | None = None  # the most the battery could give at set-up
 
     @abstractmethod
     async def read(self) -> Reading:

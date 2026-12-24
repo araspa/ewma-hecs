@@ -187,6 +187,7 @@ class Links:
         if link is None:
             link = await open_link(LinkConfig.from_dict(self.saved[index]))
             link.restore(self._kept.get(self._place(index), {}))
+            link.set_up_kw = self.saved[index].get("max_discharge")
             self.links[index] = link
         return link
 

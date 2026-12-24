@@ -263,7 +263,7 @@ class HuaweiLink(ModbusLink):
                 self._before = now
                 await self.client.write_many(self.config.unit, MOST_DISCHARGE, [0, 0])
         elif now == 0:
-            back = self._before or await self._two(37048)
+            back = self._before or await self._usual()
             if not back:
                 raise LinkError(
                     "The inverter does not say how fast its battery may discharge. Set "
@@ -272,6 +272,16 @@ class HuaweiLink(ModbusLink):
             await self.client.write_many(
                 self.config.unit, MOST_DISCHARGE, split32(back)
             )
+
+    async def _usual(self) -> int | None:
+        """Say in watts what the battery could do at set-up, or more if it can now.
+
+        What it allows now is not used on its own. A cold battery allows less for a
+        while, and as a saved setting that would stay when it is warm again.
+        """
+        if not self.set_up_kw:
+            return None
+        return round(max(self.set_up_kw, (await self.limits())[1] or 0) * 1000)
 
 
 def _div(value: int | None) -> float | None:

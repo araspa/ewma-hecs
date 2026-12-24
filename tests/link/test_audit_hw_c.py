@@ -251,3 +251,49 @@ async def test_lead_30_victron_without_a_limit_to_write(start: Start) -> None:
     await say(link, SELF_USE)
     assert fake.orders == [(2704, NO_LIMIT), (2702, [100])]
     await link.close()
+
+
+# ---- lead-31: a limit of the moment does not become the lasting one -------------------
+
+
+async def test_lead_31_huawei_limit_of_now_does_not_become_lasting(
+    start: Start,
+) -> None:
+    """When nobody knows the old limit, the owner is told and none is made up."""
+    fake = brands.huawei()
+    # A hold was cut off, and a cold battery allows 600 W for now.
+    fake.units[1].holding.put(47077, wide(0)).put(37048, wide(600))
+    link = await connect(await start(fake))
+    problem = None
+    try:
+        await say(link, SELF_USE)
+    except LinkError as err:
+        problem = str(err)
+    assert fake.orders == [(47100, [0])]
+    assert problem is not None
+    assert "maximum discharge power in its app" in problem
+    # Control: once the owner has set it, it is left alone and all is well.
+    fake.units[1].holding.put(47077, wide(3500))
+    await say(link, SELF_USE)
+    assert fake.units[1].holding[47078] == 3500
+    await link.close()
+
+
+@pytest.mark.parametrize(
+    ("found", "now", "back"),
+    [
+        (5.0, 600, 5000),  # set up on a warm day, cold now
+        (0.6, 5000, 5000),  # the other way around
+        (5.0, 0, 5000),  # asleep
+    ],
+)
+async def test_lead_31_huawei_uses_what_it_could_do_at_set_up(
+    start: Start, found: float, now: int, back: int
+) -> None:
+    """Without the old limit, the battery may do again what it is known to do."""
+    fake = brands.huawei()
+    fake.units[1].holding.put(47077, wide(0)).put(37048, wide(now))
+    house = Links(options(await start(fake), "huawei", max_discharge=found))
+    await order(house, SELF_USE)
+    assert fake.orders == [(47100, [0]), (47077, wide(back))]
+    await house.async_close()
