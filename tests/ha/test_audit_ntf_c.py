@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from .common import House
+from custom_components.hecs.diagnostics import async_get_config_entry_diagnostics
+
+from .common import FRONIUS, House
 from .test_push import PHONE, Mobile, chosen, notes, push_of, settle
 
 GONE = "notify.mobile_app_old_phone"
@@ -66,3 +70,26 @@ async def test_gapsetup_01_control_an_entity_never_used_counts_as_reached(
     await settle(hass)
     assert "hecs_x" not in notes(hass)
     assert notify_calls(house) == [("notify.send_message", TABLET)]
+
+
+@pytest.mark.parametrize("control", [True, False])
+async def test_gapsetup_02_diagnostics_hold_no_place_from_a_warning(
+    hass: HomeAssistant, house: House, control: bool
+) -> None:
+    """The downloaded file never carries the words of a weather warning."""
+    hass.states.async_set(
+        "sensor.test_warning", "Severe Thunderstorm Warning for Wallaby Creek"
+    )
+    house.soc = 30.0
+    await house.add_inverter()
+    await house.start({**FRONIUS, "warning_entities": ["sensor.test_warning"]})
+    if control:
+        await house.control()
+    await house.minutes(2)
+    assert "Wallaby Creek" in house.hub.data.why  # the owner still reads it at home
+    assert house.entry is not None
+    found = await async_get_config_entry_diagnostics(hass, house.entry)
+    assert "Wallaby" not in json.dumps(found, default=str)
+    # What HECS did, and that a storm was why, stay readable.
+    assert "storm reserve" in found["why"]
+    assert found["why"].endswith(". Storm reserve: [warning]")

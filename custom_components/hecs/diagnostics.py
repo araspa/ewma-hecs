@@ -122,6 +122,12 @@ def _shown(state: State) -> str:
     return state.state
 
 
+def _without_warning(why: str) -> str:
+    """The reason without the words of a warning, which can name a place."""
+    head, mark, _ = why.partition(". Storm reserve: ")
+    return f"{head}{mark}[warning]" if mark else why
+
+
 def _names(hass: HomeAssistant, entry: HecsConfigEntry) -> Iterator[str]:
     """Everything that could tell whose house this is."""
     yield entry.title
@@ -186,7 +192,7 @@ async def async_get_config_entry_diagnostics(
         "battery": hub.battery.dump(),
         "control": hub.control,
         "action": data.action,
-        "why": data.why,
+        "why": _without_warning(data.why),
         "plan": [
             [s.start.strftime("%H:%M"), s.action, round(s.soc, 1), round(s.buy, 4)]
             for s in data.plan.slots
