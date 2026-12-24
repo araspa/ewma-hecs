@@ -7,9 +7,9 @@ import asyncio
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.hecs import coordinator
 from custom_components.hecs.const import DOMAIN
@@ -246,7 +246,9 @@ async def test_damaged_settings_do_not_stop_the_start(
 @pytest.mark.parametrize("price", ["nan", "inf", "-inf"])
 async def test_a_price_is_a_number(house: House, price: str) -> None:
     await house.start()
-    with pytest.raises((ServiceValidationError, ValueError, Exception), match="number"):
+    # The action's own check refuses it. A crash that happens to say "number"
+    # is not a refusal.
+    with pytest.raises(vol.Invalid, match=r"expected a normal number .*'price'"):
         await house.call("hecs.set_event", price=price, hours=1)
 
 
