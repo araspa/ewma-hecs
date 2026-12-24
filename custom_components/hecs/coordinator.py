@@ -1181,10 +1181,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 high=band[1] if band else None,
             )
         data.throttled = self._throttled(m)
+        # While power is sold, what an appliance takes is only not sold.
+        worth = data.price
+        if m.grid_in is not None and m.grid_out is not None and data.sell is not None:
+            worth = data.sell if m.grid_out > m.grid_in else data.price
         for key, (_, entity_id, tracker) in self.appliances.items():
             kw = readings.power(self.hass, [entity_id])
             watts = None if kw is None else kw * 1000
-            if run := tracker.update(now, watts, data.price or 0.0):
+            if run := tracker.update(now, watts, worth or 0.0):
                 for listener in self.run_listeners:
                     listener(key, run)
         self._learn_house(now, data)

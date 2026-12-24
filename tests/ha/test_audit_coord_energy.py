@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
-from .common import FLAT, House
+from .common import FLAT, House, part
 
 HOUSE_SENSOR = "sensor.test_house_power"
+WASHER = "sensor.test_washer"
 WATTS = {"unit_of_measurement": "W", "device_class": "power"}
 
 
@@ -48,3 +51,32 @@ async def test_a_silent_house_sensor_is_named(house: House) -> None:
     put(HOUSE_SENSOR, "500", WATTS, force_update=True)
     await house.tick()
     assert "house_meter" not in problems
+
+
+@pytest.mark.parametrize(
+    ("sun", "price"), [(0.0, 0.30), (6.0, 0.05)], ids=["control", "exporting"]
+)
+async def test_learn_06_run_cost_while_exporting(
+    house: House, sun: float, price: float
+) -> None:
+    """A run on spare sun costs the feed-in money it gave up, not the grid price."""
+    put: Any = house.hass.states.async_set
+    house.battery = 0.0
+    house.pv = sun
+    put(WASHER, "1", WATTS)
+    await house.start(
+        {"plan": FLAT}, [part("appliance", "wash", "Test washer", {"power": WASHER})]
+    )
+    house.load = 1.5
+    for _ in range(120):  # one hour at 1 kW is 1 kWh
+        put(WASHER, "1000", WATTS, force_update=True)
+        await house.tick()
+    house.load = 0.5
+    put(WASHER, "1", WATTS)
+    await house.minutes(8)
+    energy = float(house.state("sensor", "wash_last_run_energy"))
+    assert energy == pytest.approx(1.0, abs=0.05)
+    # By hand: 6.0 - 1.5 = 4.5 kW goes out all hour. Without the run 1 kWh more
+    # is sold for 0.05. Without sun that 1 kWh is bought for 0.30.
+    cost = float(house.state("sensor", "wash_last_run_cost"))
+    assert cost == pytest.approx(1.0 * price, abs=0.02)
