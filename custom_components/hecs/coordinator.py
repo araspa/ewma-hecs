@@ -2846,7 +2846,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if not load.controllable:
             if load.kind == KIND_AC:
                 self._advise(load, spare, data)
-            tip = self._tip(load, spare, data)
+            not_now = ""
+            if satisfied:
+                not_now = loads.DONE
+            elif self._house_blocks(load):
+                not_now = "Not needed while the house is empty"
+            elif not allowed:
+                not_now = "Outside its allowed hours"
+            tip = self._tip(load, spare, data, not_now)
             if self.watch_only:
                 tip = f"{WATCHING_ONLY}. {tip}"
             load.command = loads.LoadCommand(None, tip)
@@ -2911,8 +2918,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         return spare
 
     @staticmethod
-    def _tip(load: Load, spare: float, data: Data) -> str:
-        """What to tell the owner of a load HECS can watch but not switch."""
+    def _tip(load: Load, spare: float, data: Data, not_now: str = "") -> str:
+        """What to tell the owner of a load HECS can watch but not switch.
+
+        `not_now` says why this is no time to run it, whatever the sun and the
+        price do.
+        """
         if load.is_on is None:
             return "No reading from its power sensor"
         if load.kind == KIND_AC:
@@ -2920,10 +2931,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if advice is None:
                 return NO_ADVICE
             if advice.action == "run" and not load.is_on:
-                return f"Worth switching on now. {advice.reason}"
+                return not_now or f"Worth switching on now. {advice.reason}"
             return str(advice.reason)
         if load.is_on:
             return f"Running, {load.kw:.1f} kW"
+        if not_now:
+            return not_now
         if spare >= load.control.spec.kw:
             return "There is enough spare solar power to run it now"
         if data.cheap:

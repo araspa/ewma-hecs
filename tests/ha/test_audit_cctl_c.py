@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""An export limit that nobody can read."""
+"""An export limit nobody can read, and loads HECS can only watch."""
 
 from __future__ import annotations
 
@@ -11,11 +11,16 @@ from homeassistant.helpers import issue_registry as ir
 
 from custom_components.hecs.const import DOMAIN
 
-from .common import DISCHARGE_POWER, FLAT, FRONIUS, NORMAL, SELLING, House, at
+from .common import DISCHARGE_POWER, FLAT, FRONIUS, NORMAL, SELLING, House, at, part
+from .test_variations import AIR_METER, AIR_METER_ONLY, INDOOR, WATTS
 
 LIMIT = "sensor.test_export_limit"
 KW = {"unit_of_measurement": "kW"}
 PERCENT = {"unit_of_measurement": "%"}
+
+TANK_POWER = "sensor.test_tank_power"
+TANK_DONE = "binary_sensor.test_tank_done"
+RUN_NOW = "There is enough spare solar power to run it now"
 
 
 # ------------------------------------------------------------------- gapcoord-01
@@ -106,3 +111,77 @@ async def test_gapcoord_01_the_fixed_limit_still_stands_in_for_the_sensor(
     # 3 kW less the 1 kW of sun.
     assert 1500 <= sold(house) <= 2000
     assert "export_limit" not in house.hub.data.problems
+
+
+# ------------------------------------------------------------------- gapcoord-07
+
+
+async def tank(house: House, **more: Any) -> None:
+    """A 2 kW tank with only a power meter, off, at noon with 5.5 kW of spare sun."""
+    house.pv, house.load, house.soc = 6.0, 0.5, 100
+    house.freezer.move_to(at("2026-06-10T12:00:10"))
+    house.hass.states.async_set(TANK_POWER, "0", WATTS)
+    data = {"name": "Tank", "kind": "hot_water", "kw": 2.0, "power": TANK_POWER}
+    await house.start({"plan": FLAT}, [part("load", "tank", "Tank", {**data, **more})])
+
+
+@pytest.mark.parametrize(
+    ("more", "done", "text"),
+    [
+        ({"from": "22:00", "to": "06:00"}, "off", "Outside its allowed hours"),
+        ({"done": TANK_DONE}, "on", "Already done"),
+        # Good neighbours: the same sun, inside its hours and not done yet.
+        ({"from": "10:00", "to": "16:00"}, "off", RUN_NOW),
+        ({"done": TANK_DONE}, "off", RUN_NOW),
+        ({"done": TANK_DONE}, "unavailable", RUN_NOW),
+    ],
+)
+async def test_gapcoord_07_a_watched_load_keeps_its_hours_and_done_sensor(
+    hass: HomeAssistant,
+    house: House,
+    sky: Any,
+    more: dict[str, str],
+    done: str,
+    text: str,
+) -> None:
+    """HECS does not tell the owner to run a load outside its hours or when it is done."""
+    hass.states.async_set(TANK_DONE, done)
+    await tank(house, **more)
+    await house.tick(2)
+    assert house.state("sensor", "tank_load_status") == text
+    assert house.sent() == []
+
+
+async def test_gapcoord_07_no_hot_water_tip_for_an_empty_house(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """In Away HECS heats no water, so it does not tell the owner to either."""
+    await tank(house)
+    await house.tick(2)
+    assert house.state("sensor", "tank_load_status") == RUN_NOW
+    await house.call(
+        "select.select_option", house.entity("select", "household"), option="away"
+    )
+    await house.tick(2)
+    status = house.state("sensor", "tank_load_status")
+    assert status == "Not needed while the house is empty"
+    # A tank that is on is still shown as running.
+    hass.states.async_set(TANK_POWER, "2000", WATTS)
+    await house.tick(2)
+    assert house.state("sensor", "tank_load_status") == "Running, 2.0 kW"
+
+
+async def test_gapcoord_07_no_air_con_tip_outside_its_hours(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """A hot house at 11:00, and air conditioning that may only run from 14:00."""
+    sky.warm = 34.0
+    house.freezer.move_to(at("2026-06-10T11:00:10"))
+    house.pv, house.soc = 6.0, 100
+    hass.states.async_set(AIR_METER, "0", WATTS)
+    hass.states.async_set(INDOOR, "28", {"unit_of_measurement": "°C"})
+    data = {**AIR_METER_ONLY["data"], "from": "14:00", "to": "20:00"}
+    await house.start({"indoor_temp": [INDOOR]}, [part("load", "air", "Air", data)])
+    await house.minutes(5)
+    assert house.attributes("sensor", "air_comfort_advice")["action"] == "run"
+    assert house.state("sensor", "air_load_status") == "Outside its allowed hours"
