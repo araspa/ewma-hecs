@@ -926,11 +926,11 @@ class Guard:
         try:
             await self._curtail(now, here, data)
         except Exception:
-            self._log_once("curtail", "Stopping sales went wrong")
+            self._fault_once("curtail", "Stopping sales went wrong")
         try:
             self._negative_price(here, data)
         except Exception:
-            self._log_once("negative", "Telling of a price below zero went wrong")
+            self._fault_once("negative", "Telling of a price below zero went wrong")
 
     # v2 W
     def _negative_price(self, here: datetime, data: Data) -> None:
@@ -1013,6 +1013,13 @@ class Guard:
             return
         self._logged.add(key)
         _LOGGER.warning(text, *args)
+
+    def _fault_once(self, key: str, text: str) -> None:
+        """A mistake in HECS itself: an error in the log, with where it happened."""
+        if key in self._logged:
+            return
+        self._logged.add(key)
+        _LOGGER.exception(text)
 
     def new_day(self) -> None:
         """Local midnight: a failed stop of sales may be tried again."""

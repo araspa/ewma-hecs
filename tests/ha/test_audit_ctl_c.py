@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
@@ -97,3 +98,54 @@ async def test_inventory_07_only_a_steered_car_has_a_grid_limit(
     assert (found is not None) == steered
     # Messages about a car that is not full enough use the target, so it stays.
     assert house.state("number", "car_car_target")
+
+
+# ------------------------------------- tests-10: a fault in HECS has to be findable
+
+
+@pytest.mark.parametrize(
+    ("step", "words"),
+    [
+        ("_curtail", "Stopping sales went wrong"),
+        ("_negative_price", "Telling of a price below zero went wrong"),
+    ],
+)
+async def test_tests_10_a_fault_is_logged_once_with_its_cause(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    step: str,
+    words: str,
+) -> None:
+    """A fault in HECS itself is an error in the log, once, with where it happened."""
+    await house.start({"plan": FLAT})
+
+    def broken(*_args: Any) -> None:
+        raise TypeError("a made-up fault")
+
+    monkeypatch.setattr(type(house.hub.guard), step, broken)
+    caplog.clear()
+    await house.minutes(5)
+    seen = [
+        (r.levelno, r.exc_info[0] if r.exc_info else None)
+        for r in caplog.records
+        if r.getMessage() == words
+    ]
+    caplog.clear()  # expected here, so the check for a clean log must not see it
+    assert seen == [(logging.ERROR, TypeError)]
+
+
+async def test_tests_10_a_device_that_refuses_is_only_a_warning(
+    house: House, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A device that does not take a write is no fault in HECS."""
+    await house.start({"plan": FLAT})
+    caplog.clear()
+    for _ in range(2):  # nothing here offers input_number.set_value
+        await house.hub.guard._write("input_number.not_there", 0.0)
+    seen = [
+        (r.levelno, r.exc_info)
+        for r in caplog.records
+        if r.getMessage().startswith("Could not set the export limit")
+    ]
+    assert seen == [(logging.WARNING, None)]
