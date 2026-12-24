@@ -208,10 +208,11 @@ class House:
         else:
             wanted = spare
         wanted = min(max(wanted, -self.limit), self.limit)
-        if hours:
-            room = (100 - self.soc) / 100 * self.capacity / self.one_way / hours
-            left = (self.soc - self.floor) / 100 * self.capacity * self.one_way / hours
-            wanted = min(max(wanted, -max(left, 0.0)), max(room, 0.0))
+        # A step that takes no time (the first one) still has a full or empty battery.
+        span = hours or 1 / 3600
+        room = (100 - self.soc) / 100 * self.capacity / self.one_way / span
+        left = (self.soc - self.floor) / 100 * self.capacity * self.one_way / span
+        wanted = min(max(wanted, -max(left, 0.0)), max(room, 0.0))
         self.battery = wanted
         stored = wanted * self.one_way if wanted > 0 else wanted / self.one_way
         self.soc += stored * hours / self.capacity * 100
