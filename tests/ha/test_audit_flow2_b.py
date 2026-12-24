@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import MappingProxyType
 from typing import Any
 
@@ -12,17 +13,21 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hecs import second_opinion
 from custom_components.hecs.const import DOMAIN
 
 from .common import BASE, BATTERY, FLAT, GRID, SOC, SOLAR
 from .test_config_flow import (  # noqa: F401
+    BILL,
     EN,
     PLACE,
+    Reader,
     Walk,
     meters,
     network,
     part,
     settings,
+    to_plan,
 )
 
 
@@ -303,3 +308,52 @@ async def test_setup_10_control_a_meter_another_link_reads_is_not_asked(
     walk = await _forget_first(hass, entry)
     # The other inverter still controls the battery, so only that page follows.
     assert walk.step == "inverter"
+
+
+# ---------------------------------------------------------------------- ai-07
+
+
+async def _ask_for_bill(hass: HomeAssistant) -> Walk:
+    """The page where the bill lines are pasted."""
+    hass.states.async_set("ai_task.test", "unknown", {"supported_features": 1})
+    walk = await to_plan(hass)
+    return await walk.answer("plan", template="bill", price_unit="small")
+
+
+@pytest.mark.parametrize("failure", [ValueError("odd"), TimeoutError()])
+async def test_ai_07_any_provider_error_leads_back_to_the_form(
+    hass: HomeAssistant,
+    place: str,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+) -> None:
+    """Whatever the AI provider raises, the page says the bill could not be read."""
+    monkeypatch.setattr(
+        "homeassistant.components.ai_task.async_generate_data", Reader(failure)
+    )
+    walk = await _ask_for_bill(hass)
+    await walk.answer("plan_bill", ai_task="ai_task.test", bill=BILL)
+    assert walk.step == "plan_bill"
+    assert walk.errors == {"base": "bill_unread"}
+
+
+async def test_ai_07_a_silent_provider_is_given_up_on(
+    hass: HomeAssistant, place: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page does not wait for ever for an AI that never answers."""
+    never = asyncio.Event()
+
+    async def silent(_hass: HomeAssistant, **_question: Any) -> None:
+        await never.wait()
+
+    monkeypatch.setattr("homeassistant.components.ai_task.async_generate_data", silent)
+    monkeypatch.setattr(second_opinion, "PROVIDER_WAIT_S", 0.05)
+    walk = await _ask_for_bill(hass)
+    waiting = asyncio.ensure_future(
+        walk.answer("plan_bill", ai_task="ai_task.test", bill=BILL)
+    )
+    done, _ = await asyncio.wait({waiting}, timeout=5)
+    if not done:
+        waiting.cancel()
+    assert done, "still waiting for the AI after 5 seconds"
+    assert walk.errors == {"base": "bill_unread"}

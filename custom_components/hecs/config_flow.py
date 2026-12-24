@@ -30,7 +30,6 @@ from homeassistant.const import (
 )
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowHandler, section
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector as sel
@@ -790,14 +789,15 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         )
 
         try:
-            result = await async_generate_data(
-                self.hass,
-                task_name="HECS power plan",
-                entity_id=entity_id,
-                instructions=bill.question(lines),
-                structure=BILL_STRUCTURE,
-            )
-        except HomeAssistantError as err:
+            async with asyncio.timeout(second_opinion.PROVIDER_WAIT_S):
+                result = await async_generate_data(
+                    self.hass,
+                    task_name="HECS power plan",
+                    entity_id=entity_id,
+                    instructions=bill.question(lines),
+                    structure=BILL_STRUCTURE,
+                )
+        except Exception as err:  # a provider can raise its own errors
             _LOGGER.warning("The AI could not read the bill (%s)", type(err).__name__)
             return None
         if not isinstance(result.data, Mapping):
