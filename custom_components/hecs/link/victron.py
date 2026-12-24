@@ -164,13 +164,19 @@ class VictronLink(ModbusLink):
         Zero reads the same for "stopped" and for "no limit", so the first order after
         a start also clears a zero that an earlier run may have left behind.
         """
-        if self._blocked is None:
-            now = await self._get(MOST_POWER, 1)
-            self._blocked = now is not None and now[0] == 0
-        if not self._blocked:
+        if self._blocked is False:
             return
-        with contextlib.suppress(RefusedError):
+        now = await self._get(MOST_POWER, 1)
+        if (now is None and not self._blocked) or (now is not None and now[0]):
+            # An older GX device without it, or somebody already gave a limit back.
+            self._blocked, self._power = False, NO_LIMIT
+            return
+        try:
             await self.client.write(self.config.unit, MOST_POWER, self._power)
+        except RefusedError:
+            if self._blocked:  # the battery is still held, so say so and try again
+                raise
+            return  # only a guess: some systems read zero and take no limit at all
         self._blocked, self._power = False, NO_LIMIT
 
 
