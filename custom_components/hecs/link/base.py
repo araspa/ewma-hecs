@@ -125,6 +125,7 @@ class ModbusLink(Link):
         self.client = client
         self.config = config
         self.found = Found(config, "")
+        self._seen: dict[str, set[int]] = {}  # which parts of a sum ever had a value
         self._busy = asyncio.Lock()
 
     async def start(self) -> None:
@@ -144,6 +145,17 @@ class ModbusLink(Link):
     @abstractmethod
     async def take(self) -> Reading:
         """Read the values."""
+
+    def whole(self, name: str, *parts: float | None) -> float | None:
+        """Add the parts this inverter has, such as its strings or phases.
+
+        A part that never had a value is not there. One that had a value before and is
+        silent now is not zero, so then the sum is not known.
+        """
+        known = {i for i, part in enumerate(parts) if part is not None}
+        seen = self._seen.setdefault(name, set())
+        seen |= known
+        return total(*parts) if seen == known else None
 
     async def limits(self) -> tuple[float | None, float | None]:
         """Say how fast the battery may charge and discharge, in kW.

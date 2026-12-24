@@ -38,7 +38,6 @@ from .base import (
     flip,
     kw,
     some,
-    total,
 )
 from .modbus import INPUT, RefusedError, s16, s32, split32, text, u16, u32
 
@@ -206,11 +205,12 @@ class SolaxLink(ModbusLink):
         if kind.generation >= 5:
             if kind.phases == 3:
                 power = await self.client.read(unit, 0x6C, 9, INPUT)
-                inverter = total(*(kw(s16(power, at)) for at in (0, 4, 8)))
+                phases = (kw(s16(power, at)) for at in (0, 4, 8))
+                inverter = self.whole("inverter", *phases)
             third, second = await self._extras()
-            battery = total(battery, second)
+            battery = self.whole("battery", battery, second)
             level = await self._level(level)
-        pv = total(kw(u16(regs, 0x0A)), kw(u16(regs, 0x0B)), third)
+        pv = self.whole("pv", kw(u16(regs, 0x0A)), kw(u16(regs, 0x0B)), third)
         grid = flip(kw(s32(regs, 0x46, low_first=True)))
         if kind is UNKNOWN:
             inverter = None  # where this series keeps it is not known

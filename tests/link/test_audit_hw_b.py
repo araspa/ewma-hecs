@@ -157,3 +157,126 @@ async def test_hardware_07_huawei_uses_the_limit_of_now(
     await say(link, mode, 3)
     assert dict(fake.orders)[power] == wide(sent)
     await link.close()
+
+
+# ---- hardware-09: a part that is silent is not zero -----------------------------------
+
+
+async def test_hardware_09_fronius_parts(start: Start) -> None:
+    """A solar input or battery side without a value makes the sum unknown."""
+    fake = await start(brands.fronius())
+    link = await connect(fake)
+    h = fake.units[1].holding
+    at = next(a for a in range(40002, 41000) if h[a] == 160 and h[a + 1] == 88)
+    first = await link.read()
+    assert (first.pv, first.battery) == (3.0, -0.8)
+    h[at + 10 + 60 + 11] = NO_VALUE  # what the battery gives
+    assert (await link.read()).battery is None
+    # The input has a name, so also a new connection knows that a value is missing.
+    other = await connect(fake)
+    assert (await other.read()).battery is None
+    await other.close()
+    h[at + 10 + 60 + 11] = 8000
+    h[at + 10 + 11] = NO_VALUE  # the first solar input: 2 of the 3 kW
+    now = await link.read()
+    assert (now.pv, now.battery) == (None, -0.8)
+    h[at + 10 + 11] = 20000
+    assert (await link.read()).pv == 3.0
+    await link.close()
+
+
+async def test_hardware_09_solaredge_solar(start: Start) -> None:
+    """Solar is the direct current plus the battery: without one it is not known."""
+    fake = await start(brands.solaredge())
+    link = await connect(fake)
+    assert (await link.read()).pv == 3.5
+    h = fake.units[1].holding
+    at = next(a for a in range(40002, 41000) if h[a] == 103 and h[a + 1] == 50)
+    h[at + 31] = 0x8000
+    now = await link.read()
+    assert (now.pv, now.battery) == (None, 1.0)
+    await link.close()
+
+
+async def test_hardware_09_goodwe_house(start: Start) -> None:
+    """The house is worked out from solar, so it is unknown without solar."""
+    fake = await start(brands.goodwe())
+    link = await connect(fake)
+    first = await link.read()
+    assert (first.pv, first.load) == (2.2, 2.5)  # 2.2 - 0.6 + 0.9
+    h = fake.units[247].holding
+    h.put(35105, [NO_VALUE] * 2)  # the first input: 1.2 of the 2.2 kW
+    now = await link.read()
+    assert (now.pv, now.load) == (None, None)
+    h.put(35109, [NO_VALUE] * 2)  # and the second one
+    now = await link.read()
+    assert (now.pv, now.load) == (None, None)
+    await link.close()
+
+
+async def test_hardware_09_goodwe_that_never_gave_solar(start: Start) -> None:
+    """Also at the first reading a house without its solar is not known."""
+    fake = brands.goodwe()
+    fake.units[247].holding.put(35105, [NO_VALUE] * 14)
+    await start(fake)
+    link = await connect(fake)
+    now = await link.read()
+    assert (now.pv, now.load) == (None, None)
+    await link.close()
+
+
+@pytest.mark.parametrize(
+    ("address", "value", "name"),
+    [
+        (817, NO_VALUE, "load"),
+        (820, 0x8000, "grid"),
+        (850, NO_VALUE, "pv"),
+        (808, NO_VALUE, "pv"),
+    ],
+)
+async def test_hardware_09_victron_parts(
+    start: Start, address: int, value: int, name: str
+) -> None:
+    """A phase that spoke before and is silent now is not a phase without power."""
+    fake = await start(brands.victron())
+    link = await connect(fake)
+    first = (
+        await link.read()
+    )  # phases 2 and 3 of the solar were never there: that is fine
+    assert (first.pv, first.load, first.grid) == (1.5, 2.7, 0.2)
+    fake.units[100].holding.put(address, value)
+    assert getattr(await link.read(), name) is None
+    await link.close()
+
+
+async def test_hardware_09_victron_order_without_solar(start: Start) -> None:
+    """An order must not be worked out as if silent panels gave nothing."""
+    fake = await start(brands.victron())
+    link = await connect(fake)
+    await link.read()
+    fake.units[100].holding.put(850, NO_VALUE)  # 1 of the 1.5 kW is not seen any more
+    await say(link, CHARGE, 3)
+    # What the house takes beyond the sun is what the grid and the battery give:
+    # 0.2 + 1.0 = 1.2 kW. Charging with 3 kW needs 4.2 kW from the grid.
+    assert dict(fake.orders)[2700] == [4200]
+    await link.close()
+
+
+async def test_hardware_09_solax_strings(start: Start) -> None:
+    """One silent string makes the solar power unknown."""
+    fake = await start(brands.solax())
+    link = await connect(fake)
+    assert (await link.read()).pv == 3.0
+    fake.units[1].input.put(0x0A, NO_VALUE)
+    assert (await link.read()).pv is None
+    await link.close()
+
+
+async def test_hardware_09_sigenergy_other_solar(start: Start) -> None:
+    """Solar of another make that goes silent makes the solar power unknown."""
+    fake = await start(brands.sigenergy())
+    link = await connect(fake)
+    assert (await link.read()).pv == 6.0
+    fake.units[247].input.put(30194, 0x7FFF, 0xFFFF)
+    assert (await link.read()).pv is None
+    await link.close()

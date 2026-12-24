@@ -31,7 +31,7 @@ from dataclasses import replace
 from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
-from .base import Driver, Found, LinkError, ModbusLink, Reading, kw, total
+from .base import Driver, Found, LinkError, ModbusLink, Reading, kw
 from .modbus import RefusedError, s16, text, u16
 
 SETPOINT, MOST_DISCHARGE, MOST_POWER, MANAGEMENT = 2700, 2702, 2704, 2902
@@ -91,12 +91,13 @@ class VictronLink(ModbusLink):
         battery = await self._get(840, 4)
         direct = await self._get(850, 1)
         return Reading(
-            pv=total(
+            pv=self.whole(
+                "pv",
                 *(kw(u16(regs, at)) for at in range(9)),
                 kw(u16(direct)) if direct else None,
             ),
-            load=total(*(kw(u16(regs, at)) for at in range(9, 12))),
-            grid=total(*(kw(s16(regs, at)) for at in range(12, 15))),
+            load=self.whole("load", *(kw(u16(regs, at)) for at in range(9, 12))),
+            grid=self.whole("grid", *(kw(s16(regs, at)) for at in range(12, 15))),
             battery=kw(s16(battery, 2)) if battery else None,
             soc=u16(battery, 3) if battery else None,
         )
@@ -125,8 +126,14 @@ class VictronLink(ModbusLink):
         reading = await self.take()
         if reading.load is None:
             raise LinkError("The system does not say what the house uses")
-        rest = round((reading.load - (reading.pv or 0.0)) * 1000)
-        wanted = rest + (watts if mode == CHARGE else -watts)
+        beyond = reading.load - (reading.pv or 0.0)
+        if reading.pv is None and self._seen["pv"]:
+            # Silent panels may still give power. What the house takes beyond the sun is
+            # also what the grid and the battery give together.
+            if reading.grid is None or reading.battery is None:
+                raise LinkError("The system does not say what its solar panels give")
+            beyond = reading.grid - reading.battery
+        wanted = round(beyond * 1000) + (watts if mode == CHARGE else -watts)
         if self._before is None and abs(now) <= FAR_OFF:
             self._before = now
         await self._free_power()

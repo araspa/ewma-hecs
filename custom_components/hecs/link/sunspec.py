@@ -216,7 +216,7 @@ class SunspecLink(ModbusLink):
             regs = await self.client.read(self.config.unit, 0xE174, 18)
             battery = kw(f32(regs, 0, low_first=True))
             soc = f32(regs, 16, low_first=True)
-            pv = total(direct, battery) if battery is not None else None
+            pv = None if direct is None or battery is None else direct + battery
         elif self.found.has_battery:
             pv, battery = await self._strings()
             regs = await self._model(124, 26)
@@ -262,19 +262,18 @@ class SunspecLink(ModbusLink):
         regs = await self._model(STRINGS, 110)
         scale = s16(regs, 4)
         solar: list[float | None] = []
-        charge = discharge = None
+        flows: list[float | None] = []  # of the battery, positive when charging
         for at in range(10, len(regs) - 19, 20):
             name = text(regs[at + 1 : at + 9]).lower()
             power = kw(scaled(u16(regs, at + 11), scale))
             if "stcha" in name:
-                charge = power
+                flows.append(power)
             elif "stdis" in name:
-                discharge = power
+                flows.append(flip(power))
             else:
                 solar.append(power)
-        if charge is None and discharge is None:
-            return total(*solar), None
-        return total(*solar), (charge or 0.0) - (discharge or 0.0)
+        battery = None if None in flows else total(*flows)
+        return self.whole("pv", *solar), battery
 
     async def order(
         self, mode: str, watts: int, soc_target: float, soc_min: float, minutes: float

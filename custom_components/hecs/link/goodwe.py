@@ -73,7 +73,7 @@ class GoodweLink(ModbusLink):
         """Read the values."""
         unit, client = self.config.unit, self.client
         regs = await client.read(unit, 35105, 14)
-        pv = total(*(kw(u32(regs, at)) for at in (0, 4, 8, 12)))
+        pv = self.whole("pv", *(kw(u32(regs, at)) for at in (0, 4, 8, 12)))
         meter = await self._get(36017, 10)
         grid = flip(kw(s32(meter, 8))) if meter else None
         battery = soc = None
@@ -82,8 +82,10 @@ class GoodweLink(ModbusLink):
             level = await self._get(37007, 1)
             soc = u16(level) if level else None
         load = None
-        if grid is not None and (battery is not None or not self.found.has_battery):
-            load = (pv or 0.0) + grid - (battery or 0.0)
+        if None not in {pv, grid} and (
+            battery is not None or not self.found.has_battery
+        ):
+            load = total(pv, grid, -(battery or 0.0))
         return Reading(pv=pv, grid=grid, battery=battery, soc=soc, load=load)
 
     async def order(
