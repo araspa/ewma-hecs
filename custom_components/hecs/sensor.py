@@ -109,8 +109,8 @@ def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:
     name = hub.tariff.name
     own = [c for n, c in data.plans if n == name]
     others = [c for n, c in data.plans if n != name and c is not None]
-    # Costs are only known by plan name: two plans with the house's name leave
-    # its own cost unknown.
+    # Plan names are unique. Without one cost under the house's own name there
+    # is nothing to compare with.
     if len(own) != 1 or own[0] is None or not others:
         return None
     return max(own[0] - min(others), 0.0)
