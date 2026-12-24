@@ -3,23 +3,29 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
-from homeassistant.core import ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from custom_components.hecs import coordinator
 from custom_components.hecs.inverters import InverterError
 
-from .common import BATTERY, CHARGING, GRID, MODE, NORMAL, House
+from .common import BATTERY, CHARGING, GRID, MODE, NORMAL, House, at
 from .test_audit_coord_life import (
+    FIRST,
     OFF,
     ON,
+    SECOND,
     charging,
     disable,
     start_again,
     stop,
+    targets,
+    two_loads,
     wrap,
 )
 from .test_audit_cstop_a import ignores
@@ -262,3 +268,69 @@ async def test_lead_63_an_order_that_arrived_is_no_problem_any_more(
     await house.minutes(2)
     assert house.mode == NORMAL
     assert house.hub.battery.problem is None
+
+
+# ----------------------------------------------------------------- lead-39
+
+
+@pytest.mark.parametrize("hangs", [False, True], ids=["answers_control", "hangs"])
+async def test_lead_39_one_hanging_switch_does_not_hold_up_an_update(
+    hass: HomeAssistant,
+    house: House,
+    caplog: pytest.LogCaptureFixture,
+    hangs: bool,
+) -> None:
+    """Two runs end at once. The second pump goes off though the first never answers."""
+    house.freezer.move_to(at("2026-06-10T19:00:10"))
+    await house.start(parts=await two_loads(house))
+    await house.control()
+    hub = house.hub
+    for key in ("first", "second"):  # as the action hecs.run_load does
+        hub.loads[key].control.run_until = dt_util.utcnow().timestamp() + 600
+    await house.minutes(9)
+    assert [hass.states.is_state(e, "on") for e in (FIRST, SECOND)] == [True, True]
+
+    waiting = asyncio.Event()
+
+    async def never(call: ServiceCall) -> None:
+        if hangs and FIRST in targets(call):
+            waiting.set()
+            await asyncio.Event().wait()
+
+    wrap(house, OFF, never)
+    house.calls.clear()
+    house.freezer.tick(90)
+    house.report(90)
+    update = hass.async_create_task(hub.async_refresh())
+    waited = 0
+    for _ in range(50000):
+        if update.done():
+            break
+        await asyncio.sleep(0)
+        if waiting.is_set():
+            house.freezer.tick(1)  # the clock of the simulated house
+            waited += 1
+    assert update.done()
+    await update
+    await hass.async_block_till_done(wait_background_tasks=True)
+    first, second = hub.loads["first"], hub.loads["second"]
+    logged = caplog.text
+    caplog.clear()
+    assert hass.states.is_state(SECOND, "off"), f"after {waited} seconds"
+    assert house.sent() == [(OFF, {"entity_id": FIRST}), (OFF, {"entity_id": SECOND})]
+    assert waited <= 45
+    assert hub.last_update_success
+    # The one that did not answer is still on, still HECS's to stop, and it is told.
+    assert hass.states.is_state(FIRST, "on") is hangs
+    assert first.control.ours
+    assert first.problem == ("Could not switch it: no answer" if hangs else None)
+    assert ("Test first: Could not switch it: no answer" in logged) is hangs
+    assert second.problem is None
+    # It answers again: HECS asks once more after its shortest run of 15 minutes, as
+    # after a stop that was refused, and then it is off.
+    again, hangs = hangs, False
+    house.calls.clear()
+    await house.minutes(20)
+    assert hass.states.is_state(FIRST, "off")
+    assert house.sent() == ([(OFF, {"entity_id": FIRST})] if again else [])
+    assert first.problem is None

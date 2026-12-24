@@ -2204,9 +2204,20 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     @staticmethod
     async def _send(device: Car | Load, work: Awaitable[None]) -> None:
-        """Carry out one device's command. Its error never stops the other devices."""
+        """Carry out one device's command. Its error never stops the other devices.
+
+        A load that does not answer is left after a while, so the others get their
+        turn. It is asked again. Half the time for letting go of everything, because
+        one load must not use all of that. A car follows its own steps after a failed
+        write, and cutting those short could leave its charge current too high.
+        """
+        limit = None if isinstance(device, Car) else SEND_WITHIN_S / 2
         try:
-            await work
+            async with asyncio.timeout(limit):
+                await work
+        except TimeoutError:
+            device.problem = "Could not switch it: no answer"
+            _LOGGER.warning("%s: %s", device.name, device.problem)
         except Exception as err:
             device.problem = f"Could not switch it: {str(err) or type(err).__name__}"
             _LOGGER.exception("%s: %s", device.name, device.problem)
