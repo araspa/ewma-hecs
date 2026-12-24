@@ -60,6 +60,11 @@ def _round(value: float | None, places: int = 1) -> float | None:
 # ----------------------------------------------------------------- answers
 
 
+def _per_kwh(hub: HecsCoordinator) -> str:
+    """What a price is in, so it is not said as a bare number."""
+    return f"{hub.hass.config.currency}/kWh"
+
+
 def right_now(hub: HecsCoordinator) -> dict[str, Any]:
     """What the battery is doing this minute, and the reason."""
     data = hub.data
@@ -68,6 +73,7 @@ def right_now(hub: HecsCoordinator) -> dict[str, Any]:
         "reason": data.why,
         "price_to_buy": _round(data.price, 4),
         "price_to_sell": _round(data.sell, 4),
+        "price_unit": _per_kwh(hub),
         "price_period": data.period,
         "solar_kw": _round(data.meters.pv, 2),
         "house_kw": _round(data.load_kw, 2),
@@ -195,6 +201,7 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
         "for_hours": hours,
         "price_then": round(price, 4),
         "price_now": _round(hub.data.price, 4),
+        "price_unit": _per_kwh(hub),
         "on_spare_sun": sunny,
         "basis": "Estimated price per extra kWh. Exported sun is valued at the sale price. Appliance power is unknown.",
     }
@@ -214,6 +221,7 @@ def yesterday(hub: HecsCoordinator) -> dict[str, Any]:
     review = hub.review if hub.review.get("day") == look.day else {}
     return {
         "day": look.day,
+        "currency": hub.hass.config.currency,
         "paid_for_energy": round(look.paid, 2),
         "best_possible": round(look.perfect, 2),
         "with_no_planning": round(look.simple, 2),

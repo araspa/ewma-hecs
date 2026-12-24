@@ -73,3 +73,22 @@ async def test_entities_05_reminder_gives_the_time_the_plan_uses(
     await house.minutes(20)
     (reminder,) = phone.got
     assert reminder["message"].endswith(f"by {told}.")
+
+
+async def test_entities_14_voice_money_says_which_money(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A price or cost told by voice says its currency."""
+    await hass.config.async_update(currency="AUD")
+    await house.start({"plan": FLAT})
+    now = assist.right_now(house.hub)
+    assert now["price_to_buy"] == 0.3
+    assert now.get("price_unit") == "AUD/kWh"
+    assert "AUD/kWh" in assist.spoken(now)
+    cheap = assist.cheapest_hours(house.hub)
+    assert cheap.get("price_unit") == "AUD/kWh"
+    day = (dt_util.now().date() - timedelta(days=1)).isoformat()
+    house.hub.hindsight = [Hindsight(day, 4.2, 3.0, 5.0, 0.4, 0.2)]
+    before = assist.yesterday(house.hub)
+    assert before["paid_for_energy"] == 4.2
+    assert before.get("currency") == "AUD"
