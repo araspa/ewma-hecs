@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -100,3 +102,18 @@ def test_hardware_14_the_reason_for_no_export_limit_is_true() -> None:
     row = _row("docs/inverters.md", "| Fronius (built in) |")
     assert "cannot write" not in row
     assert "No. It has no export limit" in row
+
+
+# ---- hardware-15
+def test_hardware_15_openevse_offers_what_the_guide_names() -> None:
+    """The charger table names what Home Assistant's OpenEVSE really offers."""
+    spec = find_spec("homeassistant")
+    assert spec is not None
+    assert spec.origin is not None
+    openevse = Path(spec.origin).parent / "components/openevse"
+    entities = json.loads((openevse / "strings.json").read_text("utf-8"))["entity"]
+    assert not (openevse / "services.yaml").exists()
+    row = _row("docs/chargers.md", "| **OpenEVSE**")
+    assert "actions" not in row
+    assert entities["select"]["override_state"]["name"] in row
+    assert entities["switch"]["manual_override"]["name"] in row

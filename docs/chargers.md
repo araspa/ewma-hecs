@@ -201,7 +201,7 @@ chose that one.
 | **Zappi** (myenergi, HACS) | Zappi has its own solar modes. Use one or the other. For HECS, use actions, see below. |
 | **Wallbox** (built in) | Switch *Pause/resume* and number *Maximum charging current* |
 | **go-e** (HACS) | The charging current number, and actions that set the force state |
-| **OpenEVSE** (built in) | Number for the charge rate, and actions that set the override |
+| **OpenEVSE** (built in) | Number for the charge rate, the select *Override state* and the switch *Manual override* |
 | **KEBA** (built in) | Use actions: `keba.set_current`, `keba.enable`, `keba.disable` |
 | **Ohme** (built in) | Ohme plans charging by itself. Check for schedule conflicts before using charge-mode actions. |
 | **BYD cars** | The community *BYD Vehicle* integration from HACS gives the battery level and whether the car is charging. For control, also provide a vehicle-specific home signal and separate plug status. |
