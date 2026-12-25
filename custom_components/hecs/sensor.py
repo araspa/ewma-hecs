@@ -104,6 +104,16 @@ def _spare(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     }
 
 
+def _compared_days(hub: HecsCoordinator) -> int:
+    """Full days of recorded use behind the plan costs, counted as they were."""
+    at = hub._plans_at  # when the costs were worked out, and 0 before that
+    first, last = at - 30 * 86400, at - 3600
+    rows = [r for r in hub.priced_rows(31) if first <= r.ts <= last]
+    if len(rows) < 24:  # too few live prices: the other plans use every hour
+        rows = [r for r in hub.ledger.between(first, last + 1) if r.complete]
+    return len(rows) // 24
+
+
 def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:
     """What the cheapest other plan would have saved over the house's own plan."""
     name = hub.tariff.name
@@ -121,6 +131,8 @@ def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
     priced = [n for n, c in data.plans if c is not None]
     if len(priced) < 2:
         return None  # with only one plan that can be priced, nothing to compare
+    if not _compared_days(hub):
+        return None  # use that was not recorded is unknown, it did not cost nothing
     saving = _switch_saving(hub, data)
     if saving is None:
         return None  # without the house's own cost, nothing is known to be cheaper
@@ -139,6 +151,30 @@ def _own_plan_note(hub: HecsCoordinator, data: Data) -> str | None:
     if not (foresight.demand_problem or (foresight.demand and not hub.tariff.live)):
         return None  # with live prices, a missing price can be the reason too
     return "The demand charge of your own plan is not known for all of these days"
+
+
+def _plan_costs(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    """What each plan would have cost, and the days of use this rests on."""
+    days = _compared_days(hub)
+    saving = _switch_saving(hub, data) if days else None
+    plans = data.plans if days else []
+    retimed = data.plans_retimed if days else {}
+    return {
+        "switch_would_save": None if saving is None else round(saving, 2),
+        "last_30_days": {
+            n: "not comparable" if c is None else round(c, 2) for n, c in plans
+        },
+        "days_compared": days,
+        "waiting_note": None
+        if days
+        else "HECS needs one full day of recorded use before it can compare plans",
+        "own_plan_note": _own_plan_note(hub, data),
+        "battery_retimed_best_case": {
+            n: round(c, 2) for n, c in retimed.items() if c is not None
+        },
+        "added_by_hecs": data.plans_added,
+        "complete_periods": hub.seasons,
+    }
 
 
 def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
@@ -658,20 +694,7 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="cheapest_plan",
         value=_cheapest_plan,
-        attrs=lambda h, d: {
-            "switch_would_save": (
-                None if (s := _switch_saving(h, d)) is None else round(s, 2)
-            ),
-            "last_30_days": {
-                n: "not comparable" if c is None else round(c, 2) for n, c in d.plans
-            },
-            "own_plan_note": _own_plan_note(h, d),
-            "battery_retimed_best_case": {
-                n: round(c, 2) for n, c in d.plans_retimed.items() if c is not None
-            },
-            "added_by_hecs": d.plans_added,
-            "complete_periods": h.seasons,
-        },
+        attrs=_plan_costs,
         when=lambda h: bool(h.other_plans or h.company_plans),
     ),
     HecsSensor(

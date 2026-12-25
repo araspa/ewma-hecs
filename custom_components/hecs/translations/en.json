@@ -1913,6 +1913,9 @@
           "battery_retimed_best_case": {
             "name": "Best case with the battery timed for each plan"
           },
+          "days_compared": {
+            "name": "Days compared"
+          },
           "last_30_days": {
             "name": "Cost over the last 30 days"
           },
@@ -1921,6 +1924,9 @@
           },
           "switch_would_save": {
             "name": "Switching would have saved"
+          },
+          "waiting_note": {
+            "name": "Why no plan is named yet"
           }
         }
       },
