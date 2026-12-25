@@ -1381,7 +1381,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               "test_run_saving",
               "replay_saving",
             ]),
-            this.planNote(),
+            // The page has this row only while there are other plans to compare.
+            g.items.some((i) => i.key === "cheapest_plan") && this.planNote(),
             items.length &&
               fold(
                 "Test run and replay",
@@ -1483,7 +1484,6 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     }
     // What the costs of the plans rest on, or why there are none yet.
     planNote() {
-      if (!this.ids.cheapest_plan) return null;
       const note = el("small", "hint");
       this.onData(() => {
         const a = this.attr("cheapest_plan");
