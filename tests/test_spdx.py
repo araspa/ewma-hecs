@@ -74,6 +74,8 @@ def test_release_includes_licence_attribution_and_policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(build_release, "ROOT", tmp_path)
+    # Overdue prices stop a release, not this test: that refusal has its own tests.
+    monkeypatch.setattr(build_release, "stale_prices", lambda today: [])
     footer = Path(".github/release-licence.md")
     (tmp_path / footer.parent).mkdir()
     for path in (footer, Path("hacs.json"), Path("LICENSE"), Path("NOTICE")):
