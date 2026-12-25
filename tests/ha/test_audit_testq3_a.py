@@ -110,7 +110,8 @@ async def test_lead_58_a_plug_that_stays_away_is_told(
     # apart, and then every ten minutes.
     assert asked == [15, 16, 17, 18, 19, 29, 39, 49, 59]
     assert house.sent() == [PUMP_OFF] * 9
-    assert complaints(caplog) == [PLUG_AWAY] * 9
+    # The log tells of the failure once. Health and the notification keep telling.
+    assert complaints(caplog) == [PLUG_AWAY]
     assert house.state("sensor", "health") == PLUG_AWAY[1]
     notes = house.hass.data["persistent_notification"]
     assert [n["message"] for n in notes.values()] == [f"- {PLUG_AWAY[1]}"]
