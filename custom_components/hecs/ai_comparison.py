@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from functools import partial
 from math import isfinite
 from statistics import median
 from typing import TYPE_CHECKING, Any
@@ -201,11 +202,13 @@ class Comparison:
             or "price" in hub.data.problems
         ):
             return
+        stops = hub.foresight.selling_stops(dt_util.now().timestamp())
+        evaluate = partial(forecast_trial.evaluate, sales_stop=stops)
 
         async def price() -> None:
             try:
                 result = await hub.hass.async_add_executor_job(
-                    forecast_trial.evaluate, snap, pair["solar"], pair["load"], rows
+                    evaluate, snap, pair["solar"], pair["load"], rows
                 )
             except (ArithmeticError, ValueError, TypeError, KeyError, IndexError):
                 return

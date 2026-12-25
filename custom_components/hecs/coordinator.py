@@ -3836,9 +3836,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if start_soc is None:
             return None
 
+        stops = self.foresight.selling_stops(dt_util.utcnow().timestamp())
+
         def as_slot(row: HourRow) -> Slot:
             buy, sell = row_rates(row, self.tariff, local)
-            return Slot(local(row.ts), 1.0, row.pv, row.load, buy, sell)
+            lossy = stops and sell < 0  # not sold, so it costs nothing
+            return Slot(local(row.ts), 1.0, row.pv, row.load, buy, sell, stopped=lossy)
 
         # What came after midnight: the hours already measured, then the forecast.
         after: list[HourRow] = []
