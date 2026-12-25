@@ -716,6 +716,23 @@ async def lead_125(page: Page) -> None:
     check("lead-125 number style", await plan_notes(page), want)
 
 
+async def lead_170(page: Page) -> None:
+    """Where another plan is named, the tab says to ask the company first."""
+    ask = "Ask the power company whether your home can have this plan"
+    figures: dict[str, Any] = {"days_compared": 12, "switch_would_save": 4.2}
+    rest = (
+        "Plan costs are an estimate from your use over the last 12 full days, not a"
+        " promise of your next bill. The cheapest other plan would have cost 4.2 AUD"
+        " less."
+    )
+    for name, plan, note, want in (
+        ("another plan", "Synergy EV Add-On", ask, [f"{rest} {ask}."]),
+        ("own plan", "Example plan", None, [rest]),
+    ):
+        await costs(page, compared(plan, **figures, switch_note=note))
+        check(f"lead-170 {name}", await plan_notes(page), want)
+
+
 async def cardsplan_09(page: Page) -> None:
     """One interval and one hour are not in the plural.
 
@@ -1123,6 +1140,7 @@ CHECKS = (
     cardshome_05,
     cardsplan_10,
     lead_125,
+    lead_170,
     cardsplan_09,
     cardsplan_08,
 )
