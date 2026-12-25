@@ -174,6 +174,16 @@ class Links:
         """Nothing is opened until the first reading."""
         self.saved = inverters(options)
         self.sizes = battery_sizes(options)
+        # The typed size that no battery accounts for, shared out evenly over those
+        # that do not say how big they are. Only good enough for levels close together.
+        self.silent = sum(
+            size is None and has_battery(s)
+            for s, size in zip(self.saved, self.sizes, strict=True)
+        )
+        known = sum(size for size in self.sizes if size is not None)
+        rest = float(options.get(CONF_CAPACITY) or 0) - known
+        share = self.silent and rest >= SMALLEST_KWH
+        self.even = rest / self.silent if share else None
         self.links: list[Link | None] = [None] * len(self.saved)
         self.reading: Reading | None = None
         self.problem = ""
@@ -249,7 +259,7 @@ class Links:
                         value is not None and not isfinite(value)
                     ):
                         unknown.add(quantity)
-                good.append((answer, size or 1))
+                good.append((answer, size or self.even or 1))
                 if answer.soc is not None:
                     levels.append(size)
                     charge.append(answer.soc)
@@ -266,7 +276,11 @@ class Links:
                     _LOGGER.warning("%s", problem, exc_info=answer)
             elif isinstance(answer, BaseException):
                 raise answer
-        if None in levels and any(levels):
+        unsized = [
+            soc for size, soc in zip(levels, charge, strict=True) if size is None
+        ]
+        shared = self.even is not None and len(unsized) == self.silent
+        if unsized and any(levels) and not shared:
             # Sizes that are known and one that is not: how full the batteries are
             # together cannot be worked out.
             unknown.add("soc")
@@ -274,12 +288,12 @@ class Links:
                 "One battery does not say how big it is. In the battery settings, type "
                 "the size of all your batteries together"
             )
-        elif None in levels and max(charge) - min(charge) > CLOSE_LEVELS:
+        elif unsized and max(unsized) - min(unsized) > CLOSE_LEVELS:
             unknown.add("soc")
             problem = problem or (
-                "Your batteries do not say how big they are, and one is much fuller "
-                "than another. How full they are together is not known until they are "
-                "closer"
+                "Some batteries do not say how big they are, and one of them is much "
+                "fuller than another. How full your batteries are together is not "
+                "known until they are closer"
             )
         if problem and problem != self.problem:
             _LOGGER.warning("%s", problem)

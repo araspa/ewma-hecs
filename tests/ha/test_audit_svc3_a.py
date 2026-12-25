@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The what-if answer, and a price service that breaks on tomorrow."""
+"""The what-if answer, a price service that breaks on tomorrow, and battery sizes."""
 
 from __future__ import annotations
 
@@ -12,9 +12,12 @@ from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.hecs import price_feed
 from custom_components.hecs.core import savings
+from custom_components.hecs.link import Reading
+from custom_components.hecs.links import Links
 
 from .common import FLAT, TOU, House, at
 from .test_audit_cmoney_a import BARE, measured
+from .test_links import SAVED, Pretend
 from .test_prices import LIVE, PRICE, curve, owned, rate, remember
 
 # ------------------------------------------------- the what-if answer and a stop
@@ -142,3 +145,87 @@ async def test_lead_154_todays_prices_survive_any_fault_for_tomorrow(
     assert rate(house, at("2026-06-10T09:30")) == pytest.approx(0.02)
     odd = ["Asking nordpool for prices went wrong"]
     assert told == (odd if fault == "odd" else [])  # told once, not at each try
+
+
+# ---------------------------------------------------------------------- lead-173
+
+
+def _three(typed: float | None, *levels: float) -> tuple[Links, list[Pretend]]:
+    """A 10 kWh battery, and two that do not say how big they are."""
+    silent = [{**SAVED, "host": f"10.0.0.{n}", "capacity": None} for n in (21, 22)]
+    options: dict[str, Any] = {"links": [SAVED, *silent]}
+    if typed is not None:
+        options["capacity"] = typed
+    house = Links(options)
+    pretend = [Pretend(Reading(battery=0.0, soc=level)) for level in levels]
+    house.links = list(pretend)
+    return house, pretend
+
+
+@pytest.mark.parametrize(
+    ("levels", "lowest", "highest"),
+    [
+        # 10 kWh at 100 % and 20 kWh at 40 %: (10 + 8) / 30, whatever each of the two is.
+        pytest.param((100.0, 40.0, 40.0), 60.0, 60.0, id="the-same"),
+        # The 20 kWh is somewhere from 35 to 45 %: (10 + 7) / 30 to (10 + 9) / 30.
+        pytest.param((100.0, 45.0, 35.0), 56.6, 63.4, id="close"),
+    ],
+)
+async def test_lead_173_typing_the_size_of_all_brings_the_level_back(
+    levels: tuple[float, ...], lowest: float, highest: float
+) -> None:
+    """The owner does what the message asks, and the level is known again."""
+    before, _ = _three(None, *levels)
+    reading = await before.async_read()
+    assert reading is not None
+    assert reading.soc is None
+    assert "type the size of all your batteries together" in before.problem
+
+    after, pretend = _three(30.0, *levels)
+    reading = await after.async_read()
+    assert reading is not None
+    assert reading.soc is not None
+    assert lowest <= round(reading.soc, 6) <= highest
+    assert after.problem == ""
+    # The size of each one is still not known, so an order is shared out evenly.
+    await after.async_send("charge", 6.0, 90, 10, 20)
+    assert [p.sent for p in pretend] == [[("charge", 2.0, 90, 10, 20)]] * 3
+
+
+async def test_lead_173_far_apart_the_message_asks_for_nothing_in_vain() -> None:
+    """With 80 and 20 % in 20 kWh of unknown parts, no typed size gives the level.
+
+    Of 2 and 18 kWh it is (10 + 1.6 + 3.6) / 30 = 51 %, of 18 and 2 kWh
+    (10 + 14.4 + 0.4) / 30 = 83 %.
+    """
+    house, _ = _three(30.0, 100.0, 80.0, 20.0)
+    reading = await house.async_read()
+    assert reading is not None
+    assert reading.soc is None
+    assert "type the size" not in house.problem
+    assert "until they are closer" in house.problem
+
+
+async def test_lead_173_a_silent_battery_without_a_level_keeps_it_unknown() -> None:
+    """Control: 20 kWh over two batteries says nothing when only one shows a level.
+
+    The one at 0 % can be 1 kWh or 19 kWh, so the level is 91 % or 34 %.
+    """
+    house, pretend = _three(30.0, 100.0, 0.0, 0.0)
+    house.saved[2] = {**house.saved[2], "reads": ["battery"]}
+    pretend[2].reading = Reading(battery=0.0)
+    reading = await house.async_read()
+    assert reading is not None
+    assert reading.soc is None
+
+
+@pytest.mark.parametrize("typed", [10.0, 10.4], ids=["only the first", "rounded"])
+async def test_lead_173_a_typed_size_without_the_others_does_not_count(
+    typed: float,
+) -> None:
+    """Control: a total that leaves nothing for the other two is not a total."""
+    house, _ = _three(typed, 100.0, 40.0, 40.0)
+    reading = await house.async_read()
+    assert reading is not None
+    assert reading.soc is None
+    assert "type the size of all your batteries together" in house.problem
