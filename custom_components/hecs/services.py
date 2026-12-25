@@ -186,10 +186,22 @@ async def _what_if(call: ServiceCall) -> ServiceResponse:
         )
     limits = replace(hub.limits(), storm_soc=0.0)
     tariff = replace(hub.tariff, events=[], dynamic_import=[], dynamic_export=[])
+    # On a fixed plan only a special price is kept, and never as a live one. These
+    # hours keep the price that was paid, as they do when plans are compared.
+    kept, live = hub.ledger.kept_s, hub.ledger.live_s
+    special = {
+        r.ts for r in rows if not tariff.live and r.ts in kept and not live.get(r.ts)
+    }
 
     def work() -> tuple[float, float]:
         return what_if(
-            rows, tariff, spec, limits, local, solar_scale=call.data["solar_scale"]
+            rows,
+            tariff,
+            spec,
+            limits,
+            local,
+            solar_scale=call.data["solar_scale"],
+            special=special,
         )
 
     self_use, simulated = await hub.hass.async_add_executor_job(work)
