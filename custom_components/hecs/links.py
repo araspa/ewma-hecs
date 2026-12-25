@@ -167,12 +167,26 @@ def combine(readings: Iterable[tuple[Reading, float]]) -> Reading:
     )
 
 
+def _no_level(names: Iterable[str]) -> str:
+    """Say which batteries keep the level of all of them from being known."""
+    return (
+        f"No battery level from: {', '.join(names)}. Without it, how full your "
+        "batteries are together is not known"
+    )
+
+
 class Links:
     """Every direct connection of one house."""
 
     def __init__(self, options: Mapping[str, Any]) -> None:
         """Nothing is opened until the first reading."""
         self.saved = inverters(options)
+        # What each one should read. A battery has a level, even when it gave none at
+        # set-up: without it, how full all of them are is not known.
+        self.reads = [
+            {*s["reads"], "soc"} if has_battery(s) else set(s["reads"])
+            for s in self.saved
+        ]
         self.sizes = battery_sizes(options)
         # The typed size that no battery accounts for, shared out evenly over those
         # that do not say how big they are. Only good enough for levels close together.
@@ -248,15 +262,19 @@ class Links:
         levels: list[float | None] = []  # the sizes of the batteries with a level
         charge: list[float] = []  # and how full each of them is
         blank: list[str] = []  # batteries that show neither a size nor a level
+        never: list[str] = []  # batteries without a level since they were connected
         problem = ""
         unknown: set[str] = set()
-        for saved, size, answer in zip(self.saved, self.sizes, answers, strict=True):
+        for saved, reads, size, answer in zip(
+            self.saved, self.reads, self.sizes, answers, strict=True
+        ):
+            name = str(saved.get("model") or saved.get("driver"))
             if isinstance(answer, Reading):
                 # Partial replies must not let a single working pack stand
                 # in for all the packs in a sum or weighted charge level.
                 for quantity in QUANTITIES:
                     value = getattr(answer, quantity)
-                    if (value is None and quantity in saved["reads"]) or (
+                    if (value is None and quantity in reads) or (
                         value is not None and not isfinite(value)
                     ):
                         unknown.add(quantity)
@@ -264,17 +282,18 @@ class Links:
                 if answer.soc is not None:
                     levels.append(size)
                     charge.append(answer.soc)
-                elif size is None and has_battery(saved):
-                    blank.append(str(saved.get("model") or saved.get("driver")))
+                elif "soc" in reads:
+                    if size is None:
+                        blank.append(name)
+                    if "soc" not in saved["reads"]:
+                        never.append(name)
             elif isinstance(answer, LinkError | TimeoutError | OSError):
-                name = saved.get("model") or saved.get("driver")
                 problem = f"{name} did not answer: {str(answer) or 'it took too long'}"
-                unknown |= set(saved["reads"])
+                unknown |= reads
             elif isinstance(answer, Exception):
                 # Never let one odd answer stop the rest of the house.
-                name = saved.get("model") or saved.get("driver")
                 problem = f"{name} gave an unexpected answer ({type(answer).__name__})"
-                unknown |= set(saved["reads"])
+                unknown |= reads
                 if problem != self.problem:
                     _LOGGER.warning("%s", problem, exc_info=answer)
             elif isinstance(answer, BaseException):
@@ -288,14 +307,13 @@ class Links:
             # together cannot be worked out.
             unknown.add("soc")
             if self.even is not None and blank:  # the size of all is typed already
-                problem = problem or (
-                    f"No battery level from: {', '.join(blank)}. Without it, how full "
-                    "your batteries are together is not known"
-                )
+                problem = problem or _no_level(blank)
             problem = problem or (
                 "One battery does not say how big it is. In the battery settings, type "
                 "the size of all your batteries together"
             )
+        elif never and charge:  # the others alone do not say how full all of them are
+            problem = problem or _no_level(never)
         elif unsized and max(unsized) - min(unsized) > CLOSE_LEVELS:
             unknown.add("soc")
             problem = problem or (
