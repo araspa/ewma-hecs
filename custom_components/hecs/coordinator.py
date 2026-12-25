@@ -816,7 +816,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         for key, car in self.cars.items():
             if car.control.ours:
                 kept = car.dump()
-                started[key] = kept["session"], kept["applied_amps"]
+                amps = kept["applied_amps"], kept["ordered_amps"]
+                started[key] = kept["session"], *amps
         started["links"] = self.links.kept()  # what an order replaced
         return started
 

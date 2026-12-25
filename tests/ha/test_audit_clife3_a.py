@@ -19,7 +19,9 @@ from .test_audit_clife2_a import (  # noqa: F401 - one of them is a fixture
     power_cut,
     registers,
 )
-from .test_audit_coord_life import start_again
+from .test_audit_coord_life import OFF, crash, start_again
+from .test_audit_ev2_b import Slow, fast_night, slow  # noqa: F401 - a fixture
+from .test_cars import SWITCH, choose
 from .test_links import direct
 
 # ------------------------------------------------------- lead-139 and hardware-03
@@ -91,3 +93,46 @@ async def test_lead_139_a_hold_that_goes_on_is_written_once(
     # Each order is written down before it goes out. The first one found the limit.
     assert done == ["saved", "sent", "saved", *["saved", "sent"] * again]
     assert registers.limits == [1]
+
+
+# ----------------------------------------------------------------- platform-01
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [pytest.param(False, id="on_its_way"), pytest.param(True, id="seen_control")],
+)
+async def test_platform_01_a_power_cut_just_after_a_lower_current(
+    house: House,
+    hass_storage: dict[str, Any],
+    slow: Slow,  # noqa: F811 - the fixture
+    shown: bool,
+) -> None:
+    """HECS still stops its charge when the new current was not shown yet.
+
+    It went from 21 A to 10 A. After the power cut the charger shows 10 A, which HECS
+    ordered, so the charge is its own and ends when the owner turns charging off.
+    """
+    await fast_night(house, slow, 12)
+    slow.poll_s, slow.waited = 0 if shown else 3600, 0.0
+    house.load = 3.5
+    for _ in range(4):
+        await house.tick()
+        if slow.said():
+            break
+    assert slow.said() == [("amps", 10.0)]
+    assert slow.shown == (10 if shown else 21)
+    if shown:
+        await house.tick()
+    await crash(house, hass_storage)
+    slow.leave()
+    house.freezer.tick(60)
+    slow.back()  # each entity is new and shows the 10 A by now
+    assert slow.shown == 10
+    await start_again(house)
+    await house.minutes(2)
+    house.calls.clear()
+    await choose(house, "off")
+    await house.minutes(1)
+    assert house.sent(OFF) == [(OFF, {"entity_id": SWITCH})]
+    assert not slow.on
