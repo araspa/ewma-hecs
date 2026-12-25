@@ -25,6 +25,7 @@ from .const import (
     CONF_PLUGGED,
     CONF_POWER,
     DOMAIN,
+    HOUSE_NORMAL,
     INSIGHT_DAYS,
     KIND_AC,
     MORNING_HOUR,
@@ -86,6 +87,9 @@ class Insight:
         # one hour of the figure.
         self.watched = Ledger(keep_hours=48)
         self._elsewhere: set[str] = set()  # loads seen to run while switched off
+        # When the house was last set to normal, away or guests. Not saved: after a
+        # restart all hours of today count as lived in the setting of now.
+        self._lived: dict[str, float] = {}
         self.rising_told = False  # the always-on alert has been said for this rise
         self.replay_told = False  # the replay notification has been sent, ever
         self.found: list[Finding] = []
@@ -144,6 +148,7 @@ class Insight:
         The plan needs that use, as HECS cannot move it. It is not always on, though.
         `before` is the reading that the main ledger measures from.
         """
+        self._lived[self.hub.house] = snap.ts
         kw = self._watched_kw()
         if before is None or kw is None:
             self.watched.last = None  # nobody knows what this time held
@@ -151,6 +156,11 @@ class Insight:
             use = min(kw, snap.base_load)
             # `grid_in` holds what the meters said, also when the house used less.
             self.watched.add(Snapshot(snap.ts, pv=0, load=use, grid_in=kw, grid_out=0))
+
+    def other_until(self) -> float:
+        """When Away ended in a house that is set to Guests, or the other way round."""
+        now = (HOUSE_NORMAL, self.hub.house)
+        return max((ts for h, ts in self._lived.items() if h not in now), default=0.0)
 
     def _watched_cars(self) -> list[Car]:
         """The cars that HECS can neither start nor time."""

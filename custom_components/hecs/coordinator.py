@@ -3670,6 +3670,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             # An hour does not say whether it was Away or Guests, so once that is
             # over there is nothing to compare it with.
             good = [r for r in good if not r.unusual_s]
+        else:
+            # Nor can hours of the other one be compared with the setting of now.
+            other = self.insight.other_until()
+            good = [r for r in good if not r.unusual_s or r.ts >= other]
         hours = by_clock_hour(good, [r.base_load for r in good])
         if len([h for h in hours if h < SPLIT_HOUR]) < MORNING_HOURS:
             return 1.0
