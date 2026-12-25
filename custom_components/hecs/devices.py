@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -108,6 +109,8 @@ CHARGE_KEYS = (
 # Any other error is not a refusal: the device may have done what it was asked.
 REFUSED = (HomeAssistantError, vol.Invalid, ValueError, TypeError)
 NO_ANSWER = (OSError, ClientError)  # a time-out is an OSError too
+# No device may hold up the others for longer. A sleeping car needs time to wake.
+ANSWER_WITHIN_S = 60.0
 # v2 W: the charger still shows no power after every try to start it
 NOT_STARTING = "The car did not start charging when asked"
 UNCONFIRMED = "Waiting for the charger to confirm its current limit"
@@ -206,7 +209,8 @@ async def run_actions(
         if not allowed():
             return
         script = Script(hass, [step], name, DOMAIN)
-        await script.async_run(variables, context)
+        async with asyncio.timeout(ANSWER_WITHIN_S):
+            await script.async_run(variables, context)
 
 
 async def switch(
@@ -216,9 +220,11 @@ async def switch(
     domain = entity_id.partition(".")[0]
     service = "press" if domain in ("button", "input_button") else None
     service = service or ("turn_on" if on else "turn_off")
-    await hass.services.async_call(
-        domain, service, {ATTR_ENTITY_ID: entity_id}, blocking=True, context=context
-    )
+    data = {ATTR_ENTITY_ID: entity_id}
+    async with asyncio.timeout(ANSWER_WITHIN_S):
+        await hass.services.async_call(
+            domain, service, data, blocking=True, context=context
+        )
 
 
 def _failed(device: Car | Load, what: str, err: Exception) -> None:
@@ -1206,13 +1212,14 @@ class Car:
 
     async def _write(self, amps: float, context: Context | None) -> None:
         entity_id = self.data[CONF_CURRENT]
-        await self.hass.services.async_call(
-            entity_id.partition(".")[0],
-            "set_value",
-            {ATTR_ENTITY_ID: entity_id, "value": amps},
-            blocking=True,
-            context=context,
-        )
+        async with asyncio.timeout(ANSWER_WITHIN_S):
+            await self.hass.services.async_call(
+                entity_id.partition(".")[0],
+                "set_value",
+                {ATTR_ENTITY_ID: entity_id, "value": amps},
+                blocking=True,
+                context=context,
+            )
 
 
 @dataclass
@@ -1384,7 +1391,8 @@ class Load:
         self.started = None if on else False
         try:
             if self.kind == KIND_AC and entity_id.startswith("climate."):
-                await self._climate(entity_id, on, context)
+                async with asyncio.timeout(ANSWER_WITHIN_S):
+                    await self._climate(entity_id, on, context)
             else:
                 await switch(self.hass, entity_id, on, context)
             self.problem, self.started = None, False

@@ -144,3 +144,96 @@ async def test_gapcar_05_the_last_level_counts_only_while_the_car_is_here(
     size = house.hub.cars["car"].pack.size
     assert size.n == 1
     assert size.value == pytest.approx(counted if leaves else 60, rel=0.01)
+
+
+# ----------------------------------------------- lead-39, request of fix-coordsafe
+
+
+async def seconds_taken(house: House, work: Awaitable[Any]) -> int | None:
+    """How long this takes on the clock of the house. None: not within 100 s."""
+    await house.hub.async_shutdown()  # no update of its own while this one waits
+    task = asyncio.ensure_future(work)
+    for second in range(100):
+        for _ in range(100):
+            if task.done():
+                await task
+                return second
+            await asyncio.sleep(0)
+        house.freezer.tick(1.001)  # a hair over, or a rounding error hides a second
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    return None
+
+
+@pytest.fixture
+async def silent(house: House) -> AsyncIterator[Callable[[str], None]]:
+    """Makes an action that does not come back until the test is over."""
+    over = asyncio.Event()
+
+    async def never(call: ServiceCall) -> None:
+        await over.wait()
+
+    def silence(name: str) -> None:
+        domain, _, service = name.partition(".")
+        house.hass.services.async_register(domain, service, never)
+
+    yield silence
+    over.set()
+
+
+@pytest.mark.parametrize(
+    ("kind", "action"),
+    [
+        ("pump", ON),
+        ("air", "climate.set_hvac_mode"),
+        ("air", "climate.set_temperature"),
+    ],
+)
+async def test_lead_39_a_load_that_never_answers_is_given_a_minute(
+    hass: HomeAssistant,
+    house: House,
+    silent: Callable[[str], None],
+    kind: str,
+    action: str,
+) -> None:
+    """One silent device cannot hold up the update of the whole house."""
+    await add_pump(house)
+    Air(hass)
+    await house.start(parts=[pump(), air()])
+    load = house.hub.loads[kind]
+    assert load.data["entity"] == {"pump": PUMP, "air": CLIMATE}[kind]
+    load.command, load.cooling = LoadCommand(True, "Testing"), True
+    assert await seconds_taken(house, load.apply(None)) == 0  # control: it answers
+    assert load.problem is None
+    silent(action)
+    assert await seconds_taken(house, load.apply(None)) == 60
+    what = "set its temperature" if "temperature" in action else "switch it"
+    assert load.problem == f"Could not {what}: no answer"
+
+
+async def test_lead_39_a_start_action_that_never_answers_is_given_a_minute(
+    house: House, box: Wallbox, silent: Callable[[str], None]
+) -> None:
+    """The owner's own charger actions get no more time than a switch."""
+    start = [{"action": ON, "target": {"entity_id": SWITCH}}]
+    await begin(house, "2026-06-10T11:00", start_actions=start)
+    car = house.hub.cars["car"]
+    silent(ON)
+    car.command = CarCommand(True, 32, "Testing")
+    now = house.freezer().timestamp()
+    assert await seconds_taken(house, car.apply(now, None)) == 60
+    assert car.problem == "Could not reach the charger: no answer"
+
+
+async def test_lead_39_a_current_that_is_never_confirmed_ends_the_charge(
+    house: House, box: Wallbox, silent: Callable[[str], None]
+) -> None:
+    """A charge that must slow down is stopped when the charger does not answer."""
+    await cheap_night(house, box, soc=30)  # at 32 A
+    silent("input_number.set_value")
+    car = house.hub.cars["car"]
+    car.command = CarCommand(True, 10, "Less room")
+    now = house.freezer().timestamp()
+    assert await seconds_taken(house, car.apply(now, None)) == 60
+    assert box.said() == [("amps", 10.0), ("off", None)]
+    assert not box.on
