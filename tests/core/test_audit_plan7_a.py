@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Which storm warnings are over."""
+"""Which storm warnings are over, and an owner's limit set around a restart."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from custom_components.hecs.core.raised import Raised
 from custom_components.hecs.core.storm import storm_in
 
 STORM = "Severe Thunderstorm Warning for the city."
@@ -181,3 +184,98 @@ def test_lead_214_a_storm_that_goes_on_counts(text: str) -> None:
 def test_lead_214_a_storm_that_is_over_does_not_count(text: str) -> None:
     """Control: the last word on the storm is that it is over."""
     assert storm_in([text]) is None
+
+
+# ------------------------------------ lead-215: the owner's limit over a restart
+
+
+def missed_raise(*, wanted_after: float | None = None) -> Raised:
+    """A limit of 80: HECS wrote 95, the car never showed it, and the wish ended."""
+    raised = Raised()
+    assert raised.decide(0, current=80, wanted=95) == 95
+    assert raised.decide(30, current=80, wanted=95) is None
+    assert raised.decide(60, current=80, wanted=wanted_after) is None
+    return raised
+
+
+def restarted(raised: Raised, *, drop: tuple[str, ...] = ()) -> Raised:
+    """The same state after it was saved as text and read again."""
+    data = json.loads(json.dumps(raised.dump()))
+    for key in drop:
+        data.pop(key, None)
+    again = Raised()
+    again.load(data)
+    return again
+
+
+def answers(raised: Raised, current: float, start: int, end: int) -> list[float | None]:
+    """What HECS wants written, once every half minute."""
+    return [
+        raised.decide(ts, current=current, wanted=None) for ts in range(start, end, 30)
+    ]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_lead_215_a_limit_set_by_the_owner_stays_after_a_restart(restart: bool) -> None:
+    """The owner sets 92 while HECS restarts after the wish ended, and 92 stays."""
+    raised = missed_raise()
+    if restart:
+        raised = restarted(raised)
+    assert set(answers(raised, 92, 90, 900)) == {None}
+    assert not raised.held
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_lead_215_a_late_raise_is_still_put_back_after_a_restart(restart: bool) -> None:
+    """Control: the exact 95 HECS wrote is its own, and the owner's 80 comes back."""
+    raised = missed_raise()
+    if restart:
+        raised = restarted(raised)
+    assert answers(raised, 95, 90, 150) == [80, None]
+
+
+def test_lead_215_a_restart_does_not_start_the_hour_again() -> None:
+    """The wish ended at 60 s, so from 3660 s on even 95 belongs to the owner."""
+    raised = restarted(missed_raise())
+    assert raised.decide(3630, current=80, wanted=None) is None
+    assert raised.held  # 3570 s after the end
+    assert raised.decide(3660, current=80, wanted=None) is None
+    assert not raised.held
+    assert raised.decide(3690, current=95, wanted=None) is None
+
+
+def test_lead_215_an_end_noted_while_the_clock_was_ahead_counts_as_now() -> None:
+    """A clock that ran a year ahead makes the hour start now, not in a year."""
+    year = 365 * 86400
+    raised = Raised()
+    assert raised.decide(year, current=80, wanted=95) == 95
+    assert raised.decide(year + 30, current=80, wanted=None) is None
+    raised = restarted(raised)
+    assert raised.decide(1000, current=80, wanted=None) is None
+    assert raised.held
+    assert raised.decide(4600, current=80, wanted=None) is None
+    assert not raised.held
+
+
+def test_lead_215_a_rounded_raise_is_still_known_while_it_is_wanted() -> None:
+    """Control: while the wish lasts, a car that shows 92 for 95 is not the owner."""
+    raised = restarted(missed_raise(wanted_after=95))
+    assert raised.decide(90, current=92, wanted=95) is None
+    assert raised.decide(120, current=92, wanted=None) == 80
+
+
+@pytest.mark.parametrize("bad", ["soon", None, float("nan"), True, [60]])
+def test_lead_215_a_saved_time_that_makes_no_sense_is_left_out(bad: object) -> None:
+    """A broken time is read as no time at all, and the owner's 80 is still known."""
+    data = missed_raise().dump()
+    raised = Raised()
+    raised.load({**data, "over_at": bad})
+    assert raised.over_at is None
+    assert raised.saved == 80
+
+
+def test_lead_215_an_old_record_without_the_time_still_loads() -> None:
+    """A record of an older version behaves as it did there: the owner's 80 is kept."""
+    raised = restarted(missed_raise(), drop=("over_at",))
+    assert raised.saved == 80
+    assert answers(raised, 95, 90, 150) == [80, None]

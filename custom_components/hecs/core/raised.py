@@ -219,7 +219,7 @@ class Raised:
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping, so the owner's value is put back after a restart."""
-        return {
+        data: dict[str, Any] = {
             "saved": self.saved,
             "written": self.written,
             "before": self.before,
@@ -227,6 +227,9 @@ class Raised:
             "confirmed": self.confirmed,
             "hands_off": self.hands_off,
         }
+        if self.over_at is not None:
+            data["over_at"] = self.over_at
+        return data
 
     def load(self, data: Any) -> None:
         """Restore saved state, ignoring anything malformed."""
@@ -237,8 +240,11 @@ class Raised:
         if self.saved is None:
             self.written = self.before = self.shown = None
             self.confirmed = False
+            self.over_at = None
             return
         self.written = _value(data.get("written"))
         self.before = _value(data.get("before"))
         self.shown = _value(data.get("shown"))
         self.confirmed = data.get("confirmed") is True
+        # Without it, a limit the owner set close by would be taken for a rounded one.
+        self.over_at = _value(data.get("over_at"))
