@@ -3153,7 +3153,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         await self._send(load, load.apply(Context()))
         if load.command.on is False:
             self.save_soon()  # or a crash makes our stop look like one by hand
-        if load.command.on and load.problem:
+        if load.command.on and load.problem and load.started is False:
             load.control.ours = False
             load.control.awaiting_on = None
         if load.command.on or (load.is_on and load.control.ours):
