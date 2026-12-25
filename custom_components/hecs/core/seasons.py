@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, tzinfo
 from math import isfinite
 from typing import Any
@@ -60,6 +60,7 @@ def seasonal_comparison(
     *,
     own: Tariff,
     kept_s: Mapping[int, float] | None = None,
+    covered: Collection[int] | None = None,
     demand: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Reprice complete shared local days through yesterday. Supply is included.
@@ -67,7 +68,9 @@ def seasonal_comparison(
     Pass verified live seconds from Ledger.live_s. The current plan must be
     the same object as its entry in plans. No load or battery is rescheduled.
     On a fixed plan, an hour that kept a price without live seconds had a special
-    price, and there the current plan costs what was paid.
+    price, and there the current plan costs what was paid. Pass in `covered` the hours
+    whose kept price has a saved coverage: the price of any other hour can also be a
+    live price from an older version, so it is no special price.
     """
     today = now.date()
     month = today.replace(day=1)
@@ -105,6 +108,7 @@ def seasonal_comparison(
         and kept_s is not None
         and row.price_in is not None
         and not kept_s.get(row.ts)
+        and (covered is None or row.ts in covered)
     }
     result = {}
     for key, (start, end) in windows.items():

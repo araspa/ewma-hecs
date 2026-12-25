@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Money: traces of battery power, and days without readings."""
+"""Money: traces of battery power, days without readings, prices of old hours."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import pytest
 
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.savings import bill, compare_plans
+from custom_components.hecs.core.seasons import seasonal_comparison
 from custom_components.hecs.core.tariff import Tariff, Window
 
 HOUR = 3600
@@ -120,3 +121,35 @@ def test_lead_154_a_day_without_hours_carries_no_supply_charge(
     assert compare_plans(rows, [plan], clock) == [
         ("Supply only", pytest.approx(float(charges)))
     ]
+
+
+@pytest.mark.parametrize(
+    ("known", "cost"),
+    [
+        # 24 kWh at the 0.30 of the plan and 1.00 for the day: 7.20 + 1.00.
+        pytest.param(False, 8.20, id="unknown-origin"),
+        # 24 kWh at the 0.05 that was paid and 1.00 for the day: 1.20 + 1.00.
+        pytest.param(True, 2.20, id="control-special-price"),
+    ],
+)
+def test_lead_152_a_price_of_unknown_origin_is_no_special_price(
+    known: bool, cost: float
+) -> None:
+    """Without a saved coverage, a kept price can be a live price of long ago."""
+    midnight = int(datetime(2024, 3, 1, tzinfo=UTC).timestamp())
+    rows = {
+        ts: HourRow(
+            ts, seconds=HOUR, grid_in=1.0, cost=0.05, price_in=0.05, price_out=0.05
+        )
+        for ts in range(midnight, midnight + 24 * HOUR, HOUR)
+    }
+    own = Tariff("Own", 0.30, supply_per_day=1.0)
+    report = seasonal_comparison(
+        rows,
+        [own],
+        datetime(2024, 3, 2, 15, tzinfo=UTC),
+        own=own,
+        kept_s={},
+        covered=rows if known else {},
+    )
+    assert report["this_month"]["costs"][0]["cost"] == pytest.approx(cost)
