@@ -15,9 +15,12 @@ from custom_components.hecs.coordinator import HecsCoordinator
 from .common import FLAT, House, at, part
 from .insight_helpers import notes
 from .test_audit_clife2_b import breakable, charging_car
+from .test_audit_clife3_b import drop_car
+from .test_audit_clife_a import edit
 from .test_audit_coord_life import OFF, ON, start_again, stop
 from .test_audit_ctl_b import change, delete
 from .test_audit_ev2_b import Slow
+from .test_audit_ev3_b import pull_out
 from .test_audit_ev4_a import reload
 from .test_audit_ev_b import Wallbox
 from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, SWITCH, Charger, choose
@@ -60,6 +63,15 @@ async def night(house: House, monkeypatch: pytest.MonkeyPatch) -> Wallbox:
     charger = Wallbox(house)
     await charger.add()
     sure_sun(monkeypatch)
+    return charger
+
+
+@pytest.fixture
+async def box(house: House) -> Wallbox:
+    """A charger in the house. The battery is full and stays out of it."""
+    charger = Wallbox(house)
+    house.soc = 100
+    await charger.add()
     return charger
 
 
@@ -344,3 +356,57 @@ async def test_lead_278_control_a_real_fault_still_ends_the_top_up(
     assert "forecast" in house.hub.data.problems
     assert not slow.on
     assert slow.said()[0] == ("off", None)
+
+
+# ------------------------------------------------------------------ lead-276
+
+
+@pytest.mark.parametrize("change", ["deleted", "another_charger"])
+async def test_lead_276_a_lowered_current_is_told_after_the_charge_ended(
+    house: House, box: Wallbox, change: str
+) -> None:
+    """HECS set 10 A, the owner had 32 A, and the car goes while HECS is off.
+
+    The cable was out, so the 32 A could not be put back yet. HECS writes nothing to a
+    charger that is no longer in its settings. The owner reads about it once.
+    """
+    await pull_out(house, box)
+    await stop(house)
+    if change == "deleted":
+        drop_car(house)
+    else:
+        edit(house, "car", current="input_number.other_amps")
+    await start_again(house)
+    await house.minutes(3)
+    assert box.said() == []
+    assert box.amps == 10
+    assert notes(house.hass)[LEFT_ON] == left(f"the car at {AMPS}")
+
+
+@pytest.mark.parametrize("case", ["changed", "same_charger", "kept"])
+async def test_lead_276_control_nothing_is_told_without_need(
+    house: House, box: Wallbox, case: str
+) -> None:
+    """The owner chose 16 A, or the charger is still in the settings: no note."""
+    await pull_out(house, box)
+    await stop(house)
+    if case == "changed":
+        house.hass.states.async_set(AMPS, "16", {"min": 5, "max": 32, "step": 1})
+        drop_car(house)
+    elif case == "same_charger":
+        edit(house, "car", plugged="binary_sensor.other_plug")
+    await start_again(house)
+    await house.minutes(3)
+    assert box.said() == []
+    assert LEFT_ON not in notes(house.hass)
+
+
+async def test_lead_276_control_the_note_is_not_replaced_by_a_second_one(
+    house: House, box: Wallbox
+) -> None:
+    """Deleted while HECS runs, the car is named by its own name, as before."""
+    await pull_out(house, box)
+    await delete(house, "car")
+    await house.minutes(3)
+    assert box.said() == []
+    assert notes(house.hass)[LEFT_ON] == left("Test car")

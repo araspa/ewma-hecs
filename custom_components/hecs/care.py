@@ -781,6 +781,9 @@ class Care:
             same = sub is not None and all(
                 sub.data.get(field) == car.data.get(field) for field in _CHARGER
             )
+            gone = sub is None or sub.data.get(CONF_CURRENT) != car.data.get(
+                CONF_CURRENT
+            )
             if (car.control.ours or car.stopping) and not same:
                 stop = self._stop_car if car.control.ours else self._stop_again
                 done = await self._let_go(car.name, stop(now, car))
@@ -788,10 +791,10 @@ class Care:
                 if not done or self._current_left(car):
                     left.append(car.name)
                 car.control.ours, car.stopping = False, 0
-            elif car.owes_current and (
-                sub is None or sub.data.get(CONF_CURRENT) != car.data[CONF_CURRENT]
-            ):
+            elif car.owes_current and gone:
                 left.append(car.name)  # unplugged before it could be put back
+            if gone:
+                car.original_amps = None  # told by now, so the next start need not
         for load in self.hub.loads.values():
             sub = subs.get(load.key)
             if sub and sub.data.get(CONF_ENTITY) == load.data.get(CONF_ENTITY):

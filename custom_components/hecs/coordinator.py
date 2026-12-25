@@ -707,10 +707,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         for key, row in rows.items():
             session = row.get("session") if isinstance(row, dict) else None
             if not isinstance(session, dict):
+                lowered.extend(self._lowered(key, row))
                 continue
             names = {f: e for f, _, e in (str(item).partition(":") for item in session)}
             place = names.get(CONF_SWITCH) or names.get(CONF_PLUGGED)
             if row.get("ours") is not True or not place:
+                lowered.extend(self._lowered(key, row))
                 continue
             car = self.cars.get(key) if key in self._mapping_conflicts else None
             own = (car.data.get(f) for f in (CONF_SWITCH, CONF_PLUGGED)) if car else ()
@@ -733,6 +735,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             old.restore(row)
             old.read(now)
             if not old.control.ours and old.returning is None:
+                lowered.extend(self._lowered(key, row))
                 continue  # it has ended, or is somebody else's by now
             care, stopped = self.care, False
             if old.control.ours and CONF_SWITCH in names and not self.watch_only:
@@ -766,6 +769,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 "Check what was left charging",
                 "hecs_shared_charging",
             )
+
+    def _lowered(self, key: str, row: Any) -> list[str]:
+        """A charger that no car has any more, still at a current that HECS had set.
+
+        Its charge had ended already, so HECS only names it and sends it nothing.
+        """
+        current = row.get("current") if isinstance(row, dict) else None
+        if not isinstance(current, str) or self.care._in_use(current):
+            return []
+        name = f"the car at {current}"
+        old = Car(self.hass, key, {const.CONF_NAME: name, const.CONF_CURRENT: current})
+        old._owe(row)
+        return [name] if old.owes_current else []
 
     def _dump(self) -> dict[str, Any]:
         # What the long file may lack. Home Assistant only logs a write that failed,
