@@ -15,6 +15,10 @@ keeps using the last good forecast.
 It is free for private use. Your position is rounded to about one kilometre before it is sent. See
 [privacy](privacy.md).
 
+Nothing is sent until you have agreed. With solar, you choose **Use the built-in forecast** on the
+**Sun forecast** page, where it is already on when the page opens. Without solar, turn it on under
+**Your house**.
+
 ### Getting it close on day one
 
 | Setting | Tip |

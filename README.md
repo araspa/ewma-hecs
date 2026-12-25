@@ -434,8 +434,9 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - No HECS account, no tracking, no HECS server.
 - What it learns stays in your own Home Assistant and its backups.
 - The plan finder never sends your postcode, and sends nothing about you or your house.
-- The weather forecast asks Open-Meteo for a position rounded to about a kilometre. You can turn
-  it off.
+- The weather forecast asks Open-Meteo for a position rounded to about a kilometre. You choose this
+  on the **Sun forecast** page if you have solar, or on **Your house** if you do not, and you can
+  turn it off there.
 - The optional AI gets your energy figures, plus tomorrow's event names if you pick a calendar for
   it, and the price lines of a bill if you paste one. A name or an address on such a line can get
   through (see [privacy](docs/privacy.md)). The AI never controls the battery.

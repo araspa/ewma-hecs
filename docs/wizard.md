@@ -223,6 +223,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | Question | Why it is asked |
 | --- | --- |
 | **Weather** | Used for temperature and the sky when the built-in forecast is off or not answering. In Australia the wizard suggests the Bureau of Meteorology integration. |
+| **Use the built-in forecast** | Only asked here if you have no solar. Off until you turn it on. It asks Open-Meteo for the weather and sends your location, rounded to about a kilometre. |
 | **Outdoor temperature** | Heating and cooling are a big part of most homes. Your own sensor is better than a forecast. |
 | **Indoor temperature** | Needed for the air conditioning advice. Pick a few rooms and HECS uses the average. |
 | **Workday** | Knows your public holidays |
@@ -237,7 +238,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Forecast for strong wind** | A weather service with an hourly forecast. Gusts of 90 km/h or more, thunderstorms or hail in the next 36 hours also count as a storm. |
 | **Setting that limits selling** | The inverter's own export limit, as a number HECS can change. Only needed for the next question. See [export limits](inverters.md#export-limits). |
 | **Stop selling when the price to sell is below zero** | HECS sets the limit to 0, checks for two minutes that selling stops, and puts your value back after. Needs **Control** on. See [negative prices](safety.md#negative-prices). |
-| **Skip for now** | Goes on with none of the answers on this page. |
+| **Skip for now** | Goes on with none of the answers on this page, except **Watch only** and the built-in forecast if you turned them on. |
 
 Anything you skip here, or on the alerts page, can be set later under **Configure**.
 
