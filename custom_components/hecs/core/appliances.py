@@ -99,6 +99,7 @@ class ApplianceTracker:
         return {
             "runs": self.runs,
             "last": [last.start, last.end, last.kwh, last.cost] if last else None,
+            "partly": bool(last and last.partly),
             "typical_kwh": self.typical_kwh.dump(),
             "typical_s": self.typical_s.dump(),
         }
@@ -114,6 +115,7 @@ class ApplianceTracker:
             values = [saved_number(v, nan) for v in last]
             if not any(isnan(v) for v in values):
                 start, end, kwh, cost = values
-                self.last_run = Run(start, end, kwh, cost)
+                partly = data.get("partly") is True
+                self.last_run = Run(start, end, kwh, cost, partly)
         self.typical_kwh.load(data.get("typical_kwh"))
         self.typical_s.load(data.get("typical_s"))
