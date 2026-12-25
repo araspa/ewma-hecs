@@ -3913,6 +3913,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 own,
                 special,
                 demand=demand is None or tracker is not None,
+                # A stop does not wait for this: the best case is then left out.
+                stopped=lambda: self._closing,
             )
             if self.has_battery
             else {}

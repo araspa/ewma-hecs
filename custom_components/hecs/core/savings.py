@@ -407,6 +407,7 @@ def retimed_costs(
     special: Collection[int] = (),
     *,
     demand: bool = False,
+    stopped: Callable[[], bool] = lambda: False,
 ) -> dict[str, float | None]:
     """Each plan's cost with the battery run for that plan, at best.
 
@@ -418,6 +419,8 @@ def retimed_costs(
 
     With a `demand` charge the best case of `own` is None. Other battery hours give
     another highest half hour, and hourly figures cannot tell how high.
+
+    Once `stopped` says yes the work ends, and the answer holds no plan at all.
     """
     days = supply_days(rows, clock)
     found: dict[str, float | None] = {}
@@ -433,9 +436,18 @@ def retimed_costs(
             found[name] = None
             continue
         kept = special if tariff is own else ()
-        _, best = what_if(rows, tariff, spec, limits, clock, special=kept)
+        try:
+            _, best = what_if(
+                rows, tariff, spec, limits, clock, special=kept, stopped=stopped
+            )
+        except StoppedError:
+            return {}
         found[name] = best + tariff.supply_per_day * days
     return found
+
+
+class StoppedError(Exception):
+    """HECS is stopping, so nobody waits for this answer any more."""
 
 
 def what_if(
@@ -447,6 +459,7 @@ def what_if(
     *,
     solar_scale: float = 1.0,
     special: Collection[int] = (),
+    stopped: Callable[[], bool] = lambda: False,
 ) -> tuple[float, float]:
     """Replay history with a different battery or more solar.
 
@@ -459,6 +472,8 @@ def what_if(
     started the day full is not made to buy that charge again.
 
     The hours in `special` had a special price on a fixed plan, and keep it.
+
+    `stopped` is asked before each day. A yes ends the work with StoppedError.
     """
     slots = []
     usual = []  # prices to buy at, without the special ones
@@ -497,6 +512,8 @@ def what_if(
             continue
         soc = 100 * start / spec.capacity
         for index in range(0, len(part), 24):
+            if stopped():
+                raise StoppedError
             plan = plan_battery(part[index : index + 36], soc, spec, limits)
             day = plan.slots[:24]
             smart += sum(s.grid_in * s.buy - s.grid_out * s.sell for s in day)
