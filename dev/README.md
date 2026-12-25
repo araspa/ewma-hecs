@@ -85,6 +85,9 @@ charger and switches were really told. Among other things:
 
 The exit code is 0 when everything passed.
 
+The house is put in whichever city in `demo.py` has the most spare sun over the run, and
+the run starts by saying how much that is.
+
 The house is kept in `dev/.smoke`, or in the folder you name with `--config`. The test
 empties it before it starts, so it only takes a new or empty folder, or one that carries
 the `.hecs-dev-folder` mark it wrote before. Delete a `dev/.smoke` without the mark

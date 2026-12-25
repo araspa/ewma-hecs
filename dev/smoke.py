@@ -4,28 +4,32 @@
 python dev/smoke.py          everything, about an hour and three quarters
 python dev/smoke.py battery  only the checks whose name contains "battery"
 
-It starts its own Home Assistant on port 8198 with the simulated house. Run it when
-the sun is up in one of the cities in `demo.py`, which is nearly always.
+It starts its own Home Assistant on port 8198 with the simulated house. It puts the
+house in whichever city of `demo.py` has the most spare sun over the run, and says how
+much that is.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.util
 import json
 import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from math import isfinite
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import aiohttp
 import yaml
 from demo import (
+    CITIES,
     DEMAND,
     EXPORT_LIMIT,
     EXPORT_LIMIT_W,
@@ -38,7 +42,6 @@ from demo import (
     prepare,
     start,
     stop,
-    sunniest,
 )
 
 PORT = 8198
@@ -56,6 +59,7 @@ NEAR_LIMIT = (
 )
 # The demo car's least charge: 6 A at 230 V on one phase (hecs_settings.json).
 CAR_MIN_KW = 6 * 230 / 1000
+RUN_MIN = 105  # about as long as a whole run takes, in minutes
 # A line of home-assistant.log that begins an entry: its level, its part, its words.
 LOG_ENTRY = re.compile(
     r"\d{4}-\d\d-\d\d [\d:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) "
@@ -889,10 +893,42 @@ def complaints(log: Path) -> list[str]:
     return found
 
 
+def house_model() -> ModuleType:
+    """The simulated house's sun and use, without Home Assistant."""
+    path = ROOT / "dev" / "custom_components" / "sim_house" / "model.py"
+    spec = importlib.util.spec_from_file_location("sim_house_model", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up
+    spec.loader.exec_module(module)
+    return module
+
+
+def spare_sun(start: datetime) -> dict[str, float]:
+    """For each city, the least the panels make above the house's use in a run, kW."""
+    model = house_model()
+    found: dict[str, float] = {}
+    for city, (latitude, longitude, zone) in CITIES.items():
+        house = model.House(latitude, longitude, model.Switches(cloud=0.0))
+        spare = []
+        for minutes in range(0, RUN_MIN + 1, 5):
+            when = (start + timedelta(minutes=minutes)).astimezone(ZoneInfo(zone))
+            house.step(when, 0.0)
+            spare.append(house.pv - house.base_load(when))
+        found[city] = min(spare)
+    return found
+
+
 async def prepare_house(config: Path) -> None:
     """Seed a fresh house and put HECS in it."""
     fresh_folder(config)
-    prepare(config, sunniest())
+    spare = spare_sun(datetime.now(UTC))
+    city = max(spare, key=lambda name: spare[name])
+    print(f"The house is in {city}: at least {spare[city]:.1f} kW of spare sun")
+    if spare[city] < CAR_MIN_KW:
+        print("Too little sun for the car: checks that want spare sun can fail")
+    prepare(config, city)
     process = await start(config, PORT)
     try:
         async with aiohttp.ClientSession() as session:
