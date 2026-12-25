@@ -63,9 +63,10 @@ def test_setup_07_menu_names_in_messages_and_guides_exist() -> None:
 
 # ---- ai-09
 def test_ai_09_the_voice_list_names_the_review_note_and_costs() -> None:
-    """The privacy page lists the review text a voice answer carries."""
-    code = (HECS / "assist.py").read_text(encoding="utf-8")
-    assert '"ai_note": review.get("ai_note")' in code
+    """The privacy page lists the review text a voice answer carries.
+
+    That an answer carries it is tested in tests/ha/test_audit_testq5_a.py.
+    """
     voice = _between("docs/privacy.md", "**Questions by voice", "**Messages,")
     assert "note and tip" in voice
     night = _between("docs/privacy.md", "| Each night,", "| Each evening,")
@@ -85,9 +86,10 @@ def test_security_04_the_security_page_says_what_the_ai_gets_and_changes() -> No
 
 # ---- security-05
 def test_security_05_the_voice_list_says_whether_each_car_is_home() -> None:
-    """The privacy page says a voice answer tells where each car is."""
-    code = (HECS / "assist.py").read_text(encoding="utf-8")
-    assert '"at_home": car.state.home' in code
+    """The privacy page says a voice answer tells where each car is.
+
+    That an answer tells it is tested in tests/ha/test_audit_testq5_a.py.
+    """
     voice = _between("docs/privacy.md", "**Questions by voice", "**Messages,")
     assert "at home" in voice
     assert "plugged in" in voice
