@@ -51,6 +51,10 @@ Never use HECS for anything that people's lives depend on, such as medical equip
   With **Control** off it tries to end its own charge or sale for about an hour at most. It stops
   sooner when the battery is back to normal, or the inverter shows another mode. An order that did
   not reach the inverter is tried until it does.
+- If Home Assistant restarts before HECS has seen the battery go back to normal, and it still
+  charges from the grid or sells, HECS sends that order again, also with **Control** off. This can
+  end a charge you started by hand in the meantime. In **Watch only** it sends an order again only
+  if the first one did not reach the inverter.
 - It waits at least five minutes between changes, so the battery is not pushed back and forth. Going
   back to normal, ending a forced charge or sale, and charging with less power never wait.
 - It changes only what it set itself. If you or another app put the battery in a special mode, HECS

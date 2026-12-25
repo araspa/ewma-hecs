@@ -58,3 +58,33 @@ def test_lead_27_a_car_without_a_power_sensor_is_learned_as_house_use(
     assert "first start" in _flat("docs/chargers.md")
 
 
+# ==== 3
+@pytest.fixture
+def _no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(coordinator, "RELEASE_PAUSE_S", 0)
+
+
+@pytest.mark.usefixtures("_no_pauses")
+@pytest.mark.parametrize("watch_only", [False, True])
+async def test_lead_76_a_charge_is_ended_again_after_a_restart(
+    house: House, watch_only: bool
+) -> None:
+    """With Control off the order is sent again, in Watch only it is not."""
+    await charging(house)
+    ignores(house, 1000)
+    await house.control(False)
+    assert house.entry
+    if watch_only:
+        options: dict[str, Any] = {**house.entry.options, "watch_only": True}
+        house.hass.config_entries.async_update_entry(house.entry, options=options)
+        await house.hass.async_block_till_done(wait_background_tasks=True)
+    await stop(house)
+    assert house.mode == CHARGING
+    ignores(house, 0)
+    house.calls.clear()
+    await start_again(house)
+    await house.minutes(5)
+    assert orders(house) == ([] if watch_only else [NORMAL])
+    text = _flat("docs/safety.md")
+    start = text.index("**While it runs**")
+    assert "started by hand" in text[start : start + 1200]
