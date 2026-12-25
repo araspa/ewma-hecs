@@ -255,6 +255,16 @@ async def _back_to_auto(call: ServiceCall) -> None:
     await _hub(call.hass).async_back_to_auto()
 
 
+def _own_note(hub: HecsCoordinator) -> dict[str, str]:
+    """Why the house's own plan has no cost, when a demand charge is the reason."""
+    foresight = hub.foresight
+    if not (foresight.demand_problem or (foresight.demand and not hub.tariff.live)):
+        return {}  # with live prices, a missing price can be the reason too
+    return {
+        "note": "The demand charge of your own plan is not known for all of these days"
+    }
+
+
 async def _compare(call: ServiceCall) -> ServiceResponse:
     hub = _hub(call.hass)
     days, plans, best = await hub.hass.async_add_executor_job(
@@ -263,6 +273,7 @@ async def _compare(call: ServiceCall) -> ServiceResponse:
     if not days:
         raise ServiceValidationError("There is no full day of history yet")
     added = {p.name for p in hub.company_plans}
+    note = _own_note(hub)
     return {
         "days": days,
         "plans": [
@@ -274,6 +285,7 @@ async def _compare(call: ServiceCall) -> ServiceResponse:
                 if (found := best.get(name)) is None
                 else round(found, 2),
                 "added_by_hecs": name in added,
+                **(note if cost is None and name == hub.tariff.name else {}),
             }
             for name, cost in plans
         ],
