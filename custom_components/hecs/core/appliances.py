@@ -20,6 +20,7 @@ class Run:
     end: float
     kwh: float
     cost: float
+    partly: bool = False  # HECS may have missed a part, so it can have used more
 
 
 @dataclass
@@ -80,13 +81,14 @@ class ApplianceTracker:
             self.quiet_since = ts
         if ts - self.quiet_since < self.quiet_s:
             return None
-        run = Run(self.running_since, self.quiet_since, self.kwh, self.cost)
+        partly = self.unseen_s > GAP_S
+        run = Run(self.running_since, self.quiet_since, self.kwh, self.cost, partly)
         self.running_since = self.quiet_since = None
         if run.kwh < 0.02:
             return None
         self.runs += 1
         self.last_run = run
-        if self.unseen_s <= GAP_S:  # part of a run is not what a run uses
+        if not partly:  # part of a run is not what a run uses
             self.typical_kwh.update(run.kwh)
             self.typical_s.update(run.end - run.start)
         return run
@@ -111,6 +113,7 @@ class ApplianceTracker:
         if isinstance(last, list) and len(last) == 4:
             values = [saved_number(v, nan) for v in last]
             if not any(isnan(v) for v in values):
-                self.last_run = Run(*values)
+                start, end, kwh, cost = values
+                self.last_run = Run(start, end, kwh, cost)
         self.typical_kwh.load(data.get("typical_kwh"))
         self.typical_s.load(data.get("typical_s"))
