@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from functools import partial
+from statistics import fmean
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
@@ -36,12 +38,11 @@ from .const import (
     STALE_AFTER_S,
     STORE_INSIGHT,
 )
-from .core.baseload import NIGHT_HOURS, Baseload
+from .core.baseload import MIN_NIGHTS, NIGHT_HOURS, Baseload
 from .core.insights import MIN_DAYS, MIN_HOURS, insights
 from .core.insights import Insight as Finding
 from .core.ledger import HourRow, Ledger, Snapshot
 from .core.replay import Replay, replay
-from .core.savings import hour_rates
 from .devices import CHARGING_KW, Car, Load
 from .text import money
 
@@ -308,18 +309,43 @@ class Insight:
             self.baseload.add(here.date(), here.hour, kw)
 
     def yearly_cost(self) -> float | None:
-        """The always-on use for a year at the plan's average price over a weekday."""
-        now = dt_util.now()
-        day = now.date() + timedelta(days=1)
-        while day.weekday() >= 5:
-            day += timedelta(days=1)
-        start = dt_util.start_of_local_day(day)
-        rates = [
-            hour_rates(self.hub.tariff, start + timedelta(hours=h))[0]
-            for h in range(24)
-        ]
-        cost = self.baseload.yearly_cost(sum(rates) / len(rates))
+        """The always-on use for a year at the plan's average price over a weekday.
+
+        A plan with live prices has no such price. The prices it had count there.
+        """
+        if self.baseload.watts is None:
+            return None
+        rate = self._live_rate() if self.hub.tariff.live else self._plan_rate()
+        cost = None if rate is None else self.baseload.yearly_cost(rate)
         return None if cost is None else round(cost, 2)
+
+    def _plan_rate(self) -> float:
+        """The average price of one ordinary weekday in each of the next 12 months."""
+        plan = replace(self.hub.tariff, events=[])  # a free hour is not free all year
+        today, rates = dt_util.now().date(), []
+        for ahead in range(1, 13):
+            years, month = divmod(today.month - 1 + ahead, 12)
+            day = date(today.year + years, month + 1, 1)
+            while day.weekday() >= 5 or plan.is_holiday(day):
+                day += timedelta(days=1)
+            start, end = (
+                dt_util.start_of_local_day(d) for d in (day, day + timedelta(days=1))
+            )
+            rates.append(plan.import_over(start, end))
+        return fmean(rates)
+
+    def _live_rate(self) -> float | None:
+        """The average live price of the last weeks, each hour of the day alike.
+
+        Unknown until every hour of the day has as many prices as the use has nights.
+        """
+        seen: dict[int, list[float]] = {hour: [] for hour in range(24)}
+        for row in self.hub.priced_rows(INSIGHT_DAYS):
+            if row.price_in is not None:
+                seen[_local(row.ts).hour].append(row.price_in)
+        if min(len(prices) for prices in seen.values()) < MIN_NIGHTS:
+            return None
+        return fmean(fmean(prices) for prices in seen.values())
 
     def rise_w(self) -> float | None:
         """How many watts more the house uses at rest than it did."""

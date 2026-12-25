@@ -179,7 +179,11 @@ rise is an early sign of a fault.
 
 HECS takes the lowest steady use between 01:00 and 05:00 each night. **Always-on use** is the
 typical value over the last 7 nights, in watts. Its attributes give the kWh and the cost for a
-year. It stays unknown until three nights have been seen. After 14 days without a good night it
+year. The cost uses the average price of a normal weekday in each of the next 12 months. On a plan
+with live prices it uses the average of the live prices of the last 28 days, and it stays unknown
+until HECS has seen three prices for each hour of the day.
+
+The figure stays unknown until three nights have been seen. After 14 days without a good night it
 goes back to unknown. If the last week is at least 20 % and 30 W above the three weeks before, HECS
 can tell you once, if you chose that alert. If a lot runs in your home at night, you can choose
 other hours of the day under **Your house** in **Configure**. The figure then starts again, and
