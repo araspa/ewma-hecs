@@ -179,6 +179,25 @@ typical value over the last 7 nights, in watts. Its attributes give the kWh and 
 year. It stays unknown until three nights have been seen. If the last week is at least 20 % and
 30 W above the three weeks before, HECS can tell you once, if you chose that alert.
 
+A car or hot water on a cheap night rate runs at night too, but it is not always on. So HECS takes
+these off first:
+
+- cars and loads that HECS can switch
+- cars and loads that HECS only watches, by what their own power meter reads
+- a load that runs while its switch says off, when its own power meter shows it
+
+These stay in the figure:
+
+- anything you have not told HECS about
+- air conditioners
+- appliances on a smart plug
+
+The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
+HECS leaves that hour out. It leaves the hour out too when a watched car charges and HECS cannot
+tell how much it takes, or whether it is at home. A night needs at least three good hours to count.
+The plan still counts on the cars and loads that HECS only watches, because they use power that it
+cannot move.
+
 ## How it plans
 
 Every five minutes HECS cuts the next 36 hours into half hours. For each one it knows the price,
