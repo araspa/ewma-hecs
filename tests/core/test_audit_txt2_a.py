@@ -6,6 +6,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from custom_components.hecs.core.battery_control import (
+    RENEW_EVERY_S,
+    RETRY_EVERY_S,
+    BatteryControl,
+)
+from custom_components.hecs.core.planner import CHARGE
+
 ROOT = Path(__file__).parents[2]
 HECS = ROOT / "custom_components/hecs"
 STEPS = json.loads((HECS / "translations/en.json").read_text(encoding="utf-8"))[
@@ -44,3 +51,21 @@ def test_lead_216_the_guides_say_where_the_built_in_forecast_is_turned_on() -> N
     for text in (forecasts, privacy, wizard):
         assert f"**{label}**" in text
     assert "rounded" in privacy
+
+
+def test_lead_74_the_safety_page_counts_the_tries_hecs_makes() -> None:
+    """The guide counts the sends before HECS reports a battery that does nothing."""
+    control = BatteryControl()
+    sent = 0
+    for ts in range(0, 800, 30):
+        sent += control.want(ts, CHARGE, 5, 80, permitted=True) is not None
+        control.check(ts, 0, 0.5, 40)
+        if control.problem:
+            break
+    assert (sent, RETRY_EVERY_S, RENEW_EVERY_S) == (5, 60, 600)
+    believes = _between(
+        "docs/safety.md", "It believes the meter, not the order.", "## "
+    )
+    assert "every ten minutes" in believes
+    assert "every minute" in believes
+    assert "five tries in all" in believes
