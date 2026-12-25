@@ -658,6 +658,64 @@ async def cardsplan_10(page: Page) -> None:
         check(f"cardsplan-10 {name}", await shown(page, "small.hint"), want)
 
 
+def compared(state: str, **figures: Any) -> tuple[Any, States]:
+    """The Costs tab of a home whose use was priced on other plans too."""
+    config, states = money()
+    entity = "sensor.example_cheapest_plan"
+    config["entities"]["cheapest_plan"] = entity
+    known = {"condition": "state", "entity": entity}
+    known["state_not"] = ["unknown", "unavailable", ""]  # type: ignore[assignment]
+    config["groups"][-2]["items"].append({"key": "cheapest_plan", "when": [known]})
+    states[entity] = (state, {"friendly_name": "HECS Cheapest power plan", **figures})
+    return config, states
+
+
+async def plan_notes(page: Page) -> list[str]:
+    """The notes of the Energy costs panel after the one about savings."""
+    return (await shown(page, "small.hint"))[1:]
+
+
+async def lead_125(page: Page) -> None:
+    """The Costs tab says what the plan costs rest on, or why there are none yet."""
+    waiting = "HECS needs one full day of recorded use before it can compare plans"
+    estimate = "Plan costs are an estimate from your use over the last"
+    promise = "not a promise of your next bill."
+    less = "The cheapest other plan would have cost"
+    # The figures in the shape the sensor gives them.
+    none = {"days_compared": 0, "waiting_note": waiting, "switch_would_save": None}
+    for name, home, rows, want in (
+        ("no full day", compared("unknown", **none), [], [f"{waiting}."]),
+        (
+            "one day",
+            compared("Example plan", days_compared=1, switch_would_save=0.0),
+            ["Cheapest power plan Example plan"],
+            [f"{estimate} 1 full day, {promise}"],
+        ),
+        (
+            "another plan costs less",
+            compared("Example plan", days_compared=12, switch_would_save=0.35),
+            ["Cheapest power plan Example plan"],
+            [f"{estimate} 12 full days, {promise} {less} 0.35 AUD less."],
+        ),
+        (
+            "own cost not known",
+            compared("unknown", days_compared=12, switch_would_save=None),
+            [],
+            [f"{estimate} 12 full days, {promise}"],
+        ),
+        ("sensor lost", compared("unavailable"), [], []),
+        ("no other plans", money(), [], []),
+    ):
+        await costs(page, home)
+        got = [r for r in await shown(page, ".metric") if r.startswith("Cheapest")]
+        check(f"lead-125 {name}, row", got, rows)
+        check(f"lead-125 {name}, note", await plan_notes(page), want)
+    home = compared("Example plan", days_compared=12, switch_would_save=1234.5)
+    await costs(page, home, number_format="decimal_comma")
+    want = [f"{estimate} 12 full days, {promise} {less} 1.234,5 AUD less."]
+    check("lead-125 number style", await plan_notes(page), want)
+
+
 async def cardsplan_09(page: Page) -> None:
     """One interval and one hour are not in the plural.
 
@@ -1064,6 +1122,7 @@ CHECKS = (
     cardsplan_06,
     cardshome_05,
     cardsplan_10,
+    lead_125,
     cardsplan_09,
     cardsplan_08,
 )

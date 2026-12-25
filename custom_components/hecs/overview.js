@@ -1380,6 +1380,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               "test_run_saving",
               "replay_saving",
             ]),
+            this.planNote(),
             items.length &&
               fold(
                 "Test run and replay",
@@ -1458,6 +1459,29 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           el("p", "", "Add a car, load or appliance in HECS settings."),
         );
       return div("columns twins", ...contents);
+    }
+    // What the costs of the plans rest on, or why there are none yet.
+    planNote() {
+      if (!this.ids.cheapest_plan) return null;
+      const note = el("small", "hint");
+      this.onData(() => {
+        const a = this.attr("cheapest_plan");
+        const days = number(a.days_compared);
+        const less = number(a.switch_would_save);
+        note.textContent = a.waiting_note
+          ? a.waiting_note + "."
+          : [
+              days > 0 &&
+                `Plan costs are an estimate from your use over the last ${this.fmt(days)} full ${days === 1 ? "day" : "days"}, not a promise of your next bill.`,
+              days > 0 &&
+                less > 0 &&
+                `The cheapest other plan would have cost ${this.fmt(less)} ${this.ha.config.currency} less.`,
+            ]
+              .filter(Boolean)
+              .join(" ");
+        note.hidden = !note.textContent;
+      });
+      return note;
     }
     // HECS starts a charge only while Control is on. An unknown mode is not control.
     inControl() {
