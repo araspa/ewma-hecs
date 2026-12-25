@@ -110,6 +110,8 @@ def power(hass: HomeAssistant, entity_ids: Iterable[str] | None) -> float | None
         unit = _unit(hass, entity_id)
         if unit in PowerConverter.VALID_UNITS:
             value = PowerConverter.convert(value, unit, UnitOfPower.KILO_WATT)
+        elif unit:
+            return None  # amps or kWh, say, do not tell the power
         else:
             value /= 1000
         total += value
