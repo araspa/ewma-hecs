@@ -550,7 +550,7 @@ class Car:
             and not ended
             and (
                 not current
-                or (plugged is None and amps is None)
+                or (amps is None and (plugged is None or self.control.interrupted))
                 or (amps is not None and self._our_amps(amps))
             )
         )
@@ -579,6 +579,7 @@ class Car:
             continuing=continuing,
             grid_soc=self.grid_soc,
             left_on=self._left_on(),
+            current_known=not current or amps is not None,
         )
         self.gap = ts is not None and self.control.gap(self.state, ts)
         return self.state

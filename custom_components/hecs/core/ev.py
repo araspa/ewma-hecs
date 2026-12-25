@@ -99,6 +99,7 @@ class CarState:
     ready: bool = True  # configured level and power readings are trustworthy
     continuing: bool = True  # no evidence of a plug or charger change
     left_on: bool = False  # the switch is still on, only because HECS turned it on
+    current_known: bool = True  # the current of the charger can be read, if it has one
 
     @property
     def location_ok(self) -> bool:
@@ -361,8 +362,8 @@ class CarController:
     unsure: bool = False  # ours before a restart, and not known since
     left_behind: bool = False  # our switch stayed on while the car was away
 
-    def _continuous(self, car: CarState, ts: float) -> bool:
-        """Only a short dropout can be bridged, never a departure."""
+    def _same_charge(self, car: CarState, ts: float) -> bool:
+        """Whether nothing speaks against our own charge, a short while on."""
         return (
             self.ours
             and self.amps > 0
@@ -370,8 +371,15 @@ class CarController:
             and 0 <= ts - self.last_home_ts <= OUTSIDE_STOP_S
             and car.plugged is True
             # A charge that was only just asked for may still have to begin.
-            and (car.charging is True or not self.seen_charging)
+            and (car.charging is not False or not self.seen_charging)
             and car.continuing
+        )
+
+    def _continuous(self, car: CarState, ts: float) -> bool:
+        """Only a short dropout can be bridged, never a departure."""
+        return (
+            self._same_charge(car, ts)
+            and (car.charging is True or not self.seen_charging)
             and car.ready
         )
 
@@ -389,9 +397,13 @@ class CarController:
         """Whether the plug or the location went missing only a moment ago.
 
         That is no unplugged car, so the charge keeps its owner. After two
-        minutes it could be another car or another charge.
+        minutes it could be another car or another charge. The other readings
+        may come back a little later than the plug, and are waited for too.
         """
         if car.plugged is not None:
+            if self.interrupted and self._same_charge(car, ts):
+                late = not car.ready or not car.current_known
+                return car.home is None or (car.home is True and late)
             return car.home is None and self._continuous(car, ts)
         return (
             car.home is not False
@@ -459,8 +471,13 @@ class CarController:
             return CarCommand(None, 0, reason)
         if self.gap(car, site.ts):
             # No writes here either, and nothing to forget: it was not unplugged.
-            self.interrupted = self.ours
-            return CarCommand(None, 0, "Plug status is unknown")
+            if car.plugged is None:
+                self.interrupted = self.ours
+                return CarCommand(None, 0, "Plug status is unknown")
+            if car.current_known:
+                # Our own charge again. Power and level get until the next update.
+                self.interrupted, self.last_home_ts = False, site.ts
+            return CarCommand(None, 0, "Waiting for fresh car readings")
         if self.interrupted and not self._continuous(car, site.ts):
             self._reset()
         self.interrupted = False
