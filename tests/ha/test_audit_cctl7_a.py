@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -13,13 +14,13 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.core.loads import LoadCommand
 
-from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, House
+from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, House, at, part
 from .test_audit_coord_life import OFF, charging, crash, disable, start_again, stop
 from .test_audit_csafe_a import delete
 from .test_audit_ctl_a import charging_then_off, options
 from .test_audit_ev2_d import seconds_taken
 from .test_cars import SWITCH, Charger, begin
-from .test_loads import PUMP, add_pump, pump
+from .test_loads import PUMP, add_pump, device, pump
 from .test_safety_net import running_pump
 
 
@@ -346,3 +347,125 @@ async def test_lead_197_an_unknown_error_is_logged_once(
         "Test pump: Could not switch it: one",
         "Test pump: Could not switch it: two",
     ]
+
+
+# --------------------------------------------------------------- lead-271
+
+
+def fake_chargers(house: House, silent: set[str]) -> list[tuple[str, float]]:
+    """Two chargers and a pump. Those in `silent` never answer, and change nothing.
+
+    Every order is in the list returned: what for, and at what time.
+    """
+    asked: list[tuple[str, float]] = []
+    never = asyncio.Event()
+    put, on = house.hass.states.async_set, house.hass.states.is_state
+
+    def answer(state: Callable[[ServiceCall], str]) -> Callable[..., Awaitable[None]]:
+        async def service(call: ServiceCall) -> None:
+            ids = call.data["entity_id"]
+            entity = ids if isinstance(ids, str) else ids[0]
+            asked.append((entity.partition(".")[2], house.freezer().timestamp()))
+            if entity in silent:
+                await never.wait()
+            old = house.hass.states.get(entity)
+            put(entity, state(call), old.attributes if old else {})
+
+        return service
+
+    register = house.hass.services.async_register
+    register("input_boolean", "turn_on", answer(lambda _call: "on"))
+    register("input_boolean", "turn_off", answer(lambda _call: "off"))
+    register("input_number", "set_value", answer(lambda c: str(c.data["value"])))
+    put(PUMP, "off")
+    for key in ("one", "two"):
+        put(f"input_boolean.{key}", "off")
+        put(f"input_number.{key}", "32", {"min": 6, "max": 32, "step": 1})
+
+    def charging(key: str) -> float:
+        amps = house.hass.states.get(f"input_number.{key}")
+        assert amps is not None
+        return float(amps.state) * 0.23 if on(f"input_boolean.{key}", "on") else 0.0
+
+    house.extra = lambda: charging("one") + charging("two") + float(on(PUMP, "on"))
+    report = house.report
+
+    def reports(seconds: float = 0.0) -> None:
+        report(seconds)
+        for key in ("one", "two"):
+            put(f"device_tracker.{key}", "home")
+            put(f"binary_sensor.{key}", "on")
+            watts = {"unit_of_measurement": "W"}
+            put(f"sensor.{key}", str(charging(key) * 1000), watts)
+
+    house.report = reports  # type: ignore[method-assign]
+    return asked
+
+
+def a_car(key: str) -> Any:
+    """A car on its own 32 A charger."""
+    data = {
+        "name": key,
+        "tracker": f"device_tracker.{key}",
+        "plugged": f"binary_sensor.{key}",
+        "switch": f"input_boolean.{key}",
+        "current": f"input_number.{key}",
+        "power": f"sensor.{key}",
+        "max_amps": 32,
+    }
+    return part("car", key, key, data)
+
+
+@pytest.mark.parametrize("chargers", [["one"], ["one", "two"]], ids=["one", "two"])
+async def test_lead_271_silent_chargers_leave_time_to_stop_the_pump(
+    house: House, caplog: pytest.LogCaptureFixture, chargers: list[str]
+) -> None:
+    """The pump is stopped in the same update, however many chargers do not answer.
+
+    Two cars take 7.36 kW each, the pump 1 kW and the house 0.5 kW: 16.2 kW of the 18
+    that may be bought. Then the house takes 5 kW, 2.7 kW too much. Both cars have to slow
+    down while the run of the pump ends. A silent charger is asked for less, and after a
+    minute without an answer to stop. An update may take four minutes in all.
+    """
+    silent: set[str] = set()
+    asked = fake_chargers(house, silent)
+    house.freezer.move_to(at("2026-06-10T11:00"))
+    house.battery, house.load = 0.0, 0.5
+    options = {"plan": FLAT, "import_limit": 18, "has_battery": False}
+    await house.start(options, [a_car("one"), a_car("two"), pump()])
+    await house.control()
+    for key in ("one", "two"):
+        house.hub.cars[key].charge_now()
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=5)
+    await house.minutes(4.5)
+    assert all(house.hub.cars[key].state.charging for key in ("one", "two"))
+    assert house.hass.states.is_state(PUMP, "on")
+
+    silent |= {
+        f"input_{kind}.{key}" for kind in ("boolean", "number") for key in chargers
+    }
+    house.load = 5.0
+    house.freezer.tick(60)
+    house.report()
+    asked.clear()
+    began = house.freezer().timestamp()
+    await house.hub.async_shutdown()  # no other update while this one waits
+    update = asyncio.ensure_future(house.hub._async_update_data())
+    for _ in range(300):
+        for _ in range(100):
+            await asyncio.sleep(0)
+        if update.done():
+            break
+        house.freezer.tick(1.001)  # a hair over, or a rounding error hides a second
+    await asyncio.wait({update})
+    caplog.clear()  # the lines about the chargers
+    for key in chargers:
+        assert [name for name, _ in asked].count(key) == 2  # for less, and to stop
+    assert "test_pump" in [name for name, _ in asked]
+    assert asked[-1][1] - began < 240
+    assert update.exception() is None
+    assert house.hass.states.is_state(PUMP, "off")
+    for key in chargers:
+        car = house.hub.cars[key]
+        assert car.problem == "Could not reach the charger: no answer"
+        assert car.stopping == 2  # and it is asked again

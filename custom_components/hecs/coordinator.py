@@ -164,7 +164,7 @@ from .core.shadow import Shadow
 from .core.solar import SolarModel
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
-from .devices import CHARGING_KW, Car, Load
+from .devices import ANSWER_WITHIN_S, CHARGING_KW, Car, Load
 from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
 from .insight import Insight
@@ -2605,14 +2605,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         A load that does not answer is left after a while, so the others get their
         turn. It is asked again. Half the time for letting go of everything, because
         one load must not use all of that. A car follows its own steps after a failed
-        write, and cutting those short could leave its charge current too high.
+        write, and cutting those short could leave its charge current too high. While
+        it charges, a minute goes to a lower current and the stop after that is always
+        sent. That gets half a minute, so two silent chargers do not use a whole update.
         """
-        limit = None if isinstance(device, Car) else SEND_WITHIN_S / 2
+        limit: float | None = SEND_WITHIN_S / 2
+        if isinstance(device, Car):
+            limit = (
+                ANSWER_WITHIN_S + SEND_WITHIN_S / 2 if device.state.charging else None
+            )
         try:
             async with asyncio.timeout(limit):
                 await work
         except TimeoutError:
-            problem = "Could not switch it: no answer"
+            what = "reach the charger" if isinstance(device, Car) else "switch it"
+            problem = f"Could not {what}: no answer"
             if problem != device.problem:  # said once, not at every try
                 device.problem = problem
                 _LOGGER.warning("%s: %s", device.name, problem)
