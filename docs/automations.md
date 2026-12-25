@@ -452,6 +452,8 @@ alerts settings. See [the wizard](wizard.md#12-alerts).
   and a car limit that could not be put back come at once. On a phone they are marked
   time-sensitive and use the *HECS urgent* channel.
 - **Over is over.** When the thing a message was about is over, HECS takes the message away.
+  The messages about weak panels and about a car that will be short can stay until you swipe them
+  away.
 - **Test.** **Send a test alert** works in **Watch only** too. It ignores topics and quiet hours.
   With no phone chosen, it shows in the notifications panel. If a chosen phone cannot be reached, a message in Home Assistant names it.
 

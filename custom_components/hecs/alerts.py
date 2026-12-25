@@ -69,6 +69,7 @@ BATTERY_GIVES_KW = 0.2  # as in core/battery_control.py: less than this is a hol
 HIGH_LOAD_KW = 4.0
 HIGH_LOAD_WAIT = timedelta(minutes=5)
 BATTERY_LOW_OVER = timedelta(minutes=30)
+CAR_OVER = timedelta(minutes=30)  # a plug or a level that flickers takes nothing away
 MORNING = time(7, 0)
 NIGHT = time(21, 0)
 PLUG_IN = time(19, 30)
@@ -358,6 +359,7 @@ class Alerts:
         day = timedelta(hours=20)
         for car in self.hub.cars.values():
             state, name = car.state, car.name
+            self._car_over(now, car)
             if not state.location_ok:
                 self._spare_sun(now, car)
                 continue
@@ -401,6 +403,27 @@ class Alerts:
                     "Switch it to smart, or charge it now.",
                     day,
                 )
+
+    def _car_over(self, now: datetime, car: Car) -> None:
+        """Take a car's messages away once what they were about is known to be over."""
+        state = car.state
+        level, unplugged = state.soc, state.plugged is False
+        # No fault can also mean not tried yet, so it has to charge as asked too.
+        charges = car.command.on is True and state.charging is True
+        over = {
+            "stuck": unplugged or (car.problem is None and charges),
+            # An unplugged car is no less short, so that does not count here.
+            "short": car.mode != ev.SMART
+            or (level is not None and level >= car.target_soc),
+            "dead_end": unplugged
+            or car.mode != ev.SOLAR
+            or (level is not None and level >= car.target_soc - 10),
+        }
+        for kind, done in over.items():
+            key = f"{kind}_{car.key}"
+            if self._held(now, f"{key}_over", done, CAR_OVER):
+                # The repeat wait stays, so nothing is sent more often than before.
+                self.push.clear(key, keep_wait=True)
 
     def _spare_sun(self, now: datetime, car: Car) -> None:
         """Sun is being sold while a car that could take it sits unplugged."""
