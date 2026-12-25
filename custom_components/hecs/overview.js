@@ -1255,7 +1255,9 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           const v = number(a[field]);
           bar.show(v, max, this.fmt(v, 2) + " kWh");
         }
-        allowance.textContent = usage.calls + " of " + usage.call_limit + " scheduled requests this month. " +
+        allowance.textContent = (Number.isFinite(usage.calls)
+          ? usage.calls + " of " + usage.call_limit + " scheduled requests this month. "
+          : "The number of requests this month is not known. ") +
           (Number.isFinite(usage.estimated_cost)
             ? "Estimated cost " + amount(usage.estimated_cost) + "."
             : "Provider fees unknown.") +

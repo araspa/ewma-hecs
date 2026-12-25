@@ -1048,31 +1048,58 @@ async def lead_80(page: Page) -> None:
         ("a loss", -0.12, "-0.12"),
         ("a saving", 0.12, "0.12"),
     ):
-        states = running()
-        config = energy(states)
-        config["entities"]["second_opinion"] = "sensor.example_opinion"
-        config["groups"].append(
-            {"title": "Learning", "icon": "mdi:school", "items": []}
-        )
-        states["sensor.example_opinion"] = (
-            "Compare only",
-            {
-                "comparison_mode": "Compare only",
-                "usage": {"calls": 1, "call_limit": 10},
-                "say_in_the_forecast": 0,
-                "gross_modelled_saving": gross,
-            },
-        )
-        await mount(page, config, states)
-        tabs = page.locator("hecs-overview nav button")
-        await tabs.get_by_text("Control", exact=True).click()
-        summary = page.locator("hecs-overview summary")
-        await summary.get_by_text("Cost model and requests").click()
-        got = [t for t in await shown(page, "small") if "Modelled difference" in t]
+        usage = {"calls": 1, "call_limit": 10}
+        lines = await ai_lines(page, usage=usage, gross_modelled_saving=gross)
+        got = [t for t in lines if "Modelled difference" in t]
         weight = "Current forecast weight 0%."
         full = f"{weight} Modelled difference before fees {want} AUD."
         check(f"lead-80 AI comparison, {name}", got, [full])
-        await tabs.get_by_text("Now", exact=True).click()
+
+
+async def ai_lines(page: Page, **figures: Any) -> list[str]:
+    """The small print of the AI comparison on the Control tab."""
+    states = running()
+    config = energy(states)
+    config["entities"]["second_opinion"] = "sensor.example_opinion"
+    config["groups"].append({"title": "Learning", "icon": "mdi:school", "items": []})
+    states["sensor.example_opinion"] = (
+        "Compare only",
+        {"comparison_mode": "Compare only", "say_in_the_forecast": 0, **figures},
+    )
+    await mount(page, config, states)
+    tabs = page.locator("hecs-overview nav button")
+    await tabs.get_by_text("Control", exact=True).click()
+    summary = page.locator("hecs-overview summary")
+    await summary.get_by_text("Cost model and requests").click()
+    lines = await shown(page, "small, p")
+    await tabs.get_by_text("Now", exact=True).click()
+    return lines
+
+
+async def lead_185(page: Page) -> None:
+    """A count of AI requests that is not known is not shown as a number."""
+    unknown = "The number of requests this month is not known."
+    limit = "Estimated limit 1 AUD."
+    for name, calls, cost, want in (
+        # What the sensor gives while the saved count is damaged.
+        ("damaged count", None, None, f"{unknown} Provider fees unknown. {limit}"),
+        (
+            "none yet",
+            0,
+            0.0,
+            f"0 of 31 scheduled requests this month. Estimated cost 0 AUD. {limit}",
+        ),
+        (
+            "some",
+            10,
+            0.2,
+            f"10 of 31 scheduled requests this month. Estimated cost 0.2 AUD. {limit}",
+        ),
+    ):
+        usage = {"calls": calls, "call_limit": 31}
+        usage |= {"estimated_cost": cost, "cost_limit": 1}
+        got = [t for t in await ai_lines(page, usage=usage) if "this month" in t]
+        check(f"lead-185 {name}", got, [want])
 
 
 async def cards_03(page: Page) -> None:
@@ -1162,6 +1189,7 @@ async def cards_09(page: Page) -> None:
 
 CHECKS = (
     lead_80,
+    lead_185,
     cards_03,
     cards_09,
     cardsplan_01,
