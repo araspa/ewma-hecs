@@ -495,6 +495,7 @@ def retimed_costs(
     special: Collection[int] = (),
     *,
     demand: bool = False,
+    sales_stop: bool = False,
     stopped: Callable[[], bool] = lambda: False,
 ) -> dict[str, float | None]:
     """Each plan's cost with the battery run for that plan, at best.
@@ -507,6 +508,8 @@ def retimed_costs(
 
     With a `demand` charge the best case of `own` is None. Other battery hours give
     another highest half hour, and hourly figures cannot tell how high.
+
+    `sales_stop` is as in `what_if`.
 
     Once `stopped` says yes the work ends, and the answer holds no plan at all.
     """
@@ -526,7 +529,14 @@ def retimed_costs(
         kept = special if tariff is own else ()
         try:
             _, best = what_if(
-                rows, tariff, spec, limits, clock, special=kept, stopped=stopped
+                rows,
+                tariff,
+                spec,
+                limits,
+                clock,
+                special=kept,
+                sales_stop=sales_stop,
+                stopped=stopped,
             )
         except StoppedError:
             return {}
@@ -547,6 +557,7 @@ def what_if(
     *,
     solar_scale: float = 1.0,
     special: Collection[int] = (),
+    sales_stop: bool = False,
     stopped: Callable[[], bool] = lambda: False,
 ) -> tuple[float, float]:
     """Replay history with a different battery or more solar.
@@ -561,6 +572,9 @@ def what_if(
 
     The hours in `special` had a special price on a fixed plan, and keep it.
 
+    `sales_stop` says that HECS stops the selling while it costs money. A selling
+    price below zero then counts as 0, as it does in the plan.
+
     `stopped` is asked before each day. A yes ends the work with StoppedError.
     """
     slots = []
@@ -570,7 +584,9 @@ def what_if(
         kept = row.ts in special
         rates = row_rates(row, tariff, clock) if tariff.live or kept else None
         buy, sell = rates or hour_rates(tariff, when)
-        slots.append(Slot(when, 1.0, row.pv * solar_scale, row.load, buy, sell))
+        lossy = sales_stop and sell < 0
+        sun = row.pv * solar_scale
+        slots.append(Slot(when, 1.0, sun, row.load, buy, sell, stopped=lossy))
         if not kept:
             usual.append(buy)
     if not slots:
@@ -594,7 +610,7 @@ def what_if(
             energy, grid_in, grid_out, _, _ = step(
                 slot, 0.0, energy, SELF_USE, 0.0, spec, limits
             )
-            simple += grid_in * slot.buy - grid_out * slot.sell
+            simple += grid_in * slot.buy - grid_out * slot.earns
         simple -= (energy - mark) * refund
         if spec.capacity <= 0:
             continue
@@ -604,7 +620,8 @@ def what_if(
                 raise StoppedError
             plan = plan_battery(part[index : index + 36], soc, spec, limits)
             day = plan.slots[:24]
-            smart += sum(s.grid_in * s.buy - s.grid_out * s.sell for s in day)
+            for slot, made in zip(part[index : index + 24], day, strict=True):
+                smart += made.grid_in * slot.buy - made.grid_out * slot.earns
             soc = day[-1].soc
         smart -= (soc / 100 * spec.capacity - mark) * refund
     if spec.capacity <= 0:
