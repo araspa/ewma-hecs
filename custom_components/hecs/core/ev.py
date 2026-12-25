@@ -361,6 +361,7 @@ class CarController:
     power_fault: bool = False
     unsure: bool = False  # ours before a restart, and not known since
     left_behind: bool = False  # our switch stayed on while the car was away
+    home_idle_since: float | None = None  # and it is back, but does not charge
 
     def _same_charge(self, car: CarState, ts: float) -> bool:
         """Whether nothing speaks against our own charge, a short while on."""
@@ -458,7 +459,11 @@ class CarController:
         to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
         on half and the grid gives the rest.
         """
-        self.left_behind = car.left_on and (self.left_behind or car.home is False)
+        # A charge of its own that HECS sees running ends that claim.
+        behind = self.left_behind and not (self.ours and car.charging)
+        self.left_behind = car.left_on and (behind or car.home is False)
+        if car.home is False or car.charging:
+            self.home_idle_since = None
         # Even releasing control can issue a stop. Never stop a charge elsewhere.
         if not car.location_ok:
             if self.gap(car, site.ts):
@@ -496,6 +501,12 @@ class CarController:
                 "Not plugged in" if out else "Plug status is unknown",
             )
         charging = bool(car.charging)
+        if self.left_behind and car.charging is False:
+            if self.home_idle_since is None:
+                self.home_idle_since = site.ts
+            elif site.ts - self.home_idle_since >= OUTSIDE_STOP_S:
+                # Our switch did not start it, so a later charge is a person's.
+                self.left_behind = False
         if self.ours or car.charging is False:
             self.unsure = False
         if self.power_fault:
