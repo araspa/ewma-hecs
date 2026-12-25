@@ -94,6 +94,8 @@ class Insight:
         self._lost = False  # a load with a switch dropped out while it may run
         # Whether each load with a switch ran when it was last read, and when.
         self._seen: dict[str, tuple[bool, float]] = {}
+        # When the meter of such a load last gave a power.
+        self._metered: dict[str, float] = {}
         # The last night in a save of 2.1.10 or older, which may hold watched use.
         self._old_nights: date | None = None
         # When the house was last set to normal, away or guests. Not saved: after a
@@ -129,6 +131,7 @@ class Insight:
             self.rising_told = data.get("rising_told") is True
             self.replay_told = data.get("replay_told") is True
             self._load_seen(data.get("seen"), data.get("elsewhere"))
+            self._load_metered(data.get("metered"))
             return
         since = self.hub.since
         now = dt_util.utcnow().timestamp()
@@ -146,6 +149,7 @@ class Insight:
             "replay_told": self.replay_told,
             "seen": {key: list(seen) for key, seen in self._seen.items()},
             "elsewhere": dict(self._elsewhere),
+            "metered": dict(self._metered),
         }
 
     def _load_seen(self, saved: Any, elsewhere: Any) -> None:
@@ -159,6 +163,14 @@ class Insight:
             load = self.hub.loads.get(key)
             if load and load.controllable and isinstance(last, int | float):
                 self._elsewhere[key] = min(last, now)
+
+    def _load_metered(self, saved: Any) -> None:
+        """Read when each meter last gave a power. One no longer in use is dropped."""
+        now = dt_util.utcnow().timestamp()
+        used = {load.data.get(CONF_POWER) for load in self.hub.loads.values()}
+        for meter, last in saved.items() if isinstance(saved, Mapping) else ():
+            if meter in used and isinstance(last, int | float):
+                self._metered[meter] = min(last, now)
 
     def _nights_clean(self, hours: Any) -> bool:
         """Whether saved nights hold only what the figure counts now.
@@ -291,20 +303,23 @@ class Insight:
         )
 
     def meter_lost(self, load: Load) -> bool:
-        """Whether a load is on and its own meter stopped giving a number today.
+        """Whether a load is on and its own meter stopped giving a power today.
 
         Its form says what it takes at full power, but it may rest, as hot water
-        does when it is hot. After a day it counts as a load without a meter.
+        does when it is hot. After a day it counts as a load without a meter. The day
+        starts at the last power read: a restart gives the meter a new time of change,
+        and so does each new value of a sensor in amps, which is no power.
         """
         meter = load.data.get(CONF_POWER)
         shown = self.hub.hass.states.get(meter) if meter else None
-        return (
-            meter is not None
-            and shown is not None
-            and load.is_on is True
-            and readings.power(self.hub.hass, [meter]) is None
-            and (dt_util.utcnow() - shown.last_changed).total_seconds() < LOST_S
-        )
+        if meter is None or shown is None:
+            return False
+        now = dt_util.utcnow().timestamp()
+        if readings.power(self.hub.hass, [meter]) is not None:
+            self._metered[meter] = now
+            return False
+        last = self._metered.setdefault(meter, shown.last_changed.timestamp())
+        return load.is_on is True and now - last < LOST_S
 
     def switched_kw(self, load: Load) -> float:
         """What a load that HECS can switch takes off the house use.

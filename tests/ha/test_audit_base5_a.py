@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: load meters that are quiet at rest.
+"""Audit: load meters that are quiet at rest, or give no power.
 
 The invented home uses 0.85 kW at rest. Its heater takes 3.5 kW when it heats.
 """
@@ -7,18 +7,24 @@ The invented home uses 0.85 kW at rest. Its heater takes 3.5 kW when it heats.
 from __future__ import annotations
 
 import pytest
+from homeassistant.util import dt as dt_util
 
-from .common import House
+from .common import House, at
+from .test_audit_base4_a import PLUG, dryer, hours_of, restart_ha
 from .test_audit_base_a import (
+    DAY,
     SWITCHED,
     WATER_METER,
     WATER_SWITCH,
     Use,
     begin,
+    minute,
     night,
     until,
     water,
 )
+
+AMPS = {"unit_of_measurement": "A", "device_class": "power"}
 
 # --------------------------------------- lead-282: a meter that is quiet at rest
 
@@ -71,3 +77,81 @@ async def test_lead_282_control_switching_still_doubts_a_quiet_meter(
     await begin(house, [rests], [SWITCHED], {WATER_SWITCH: lambda: "on"})
     load = house.hub.loads["water"]
     assert (load.is_on, load.kw) == (True, 3.5)
+
+
+# ------------------------------- lead-283: a meter that never gives a power
+
+
+async def test_lead_283_a_meter_in_amps_is_left_out_for_one_day_only(
+    house: House,
+) -> None:
+    """Each new value in amps is no power, so it does not start the day again.
+
+    By hand: 0.85 + 3.5 = 4.35 kW less the typed 3.5 kW is 0.85 kW.
+    """
+    await begin(house, [], [SWITCHED], {WATER_SWITCH: lambda: "on"})
+    house.extra = lambda: 3.5
+    usual = house.report
+
+    def report(seconds: float = 0.0) -> None:
+        usual(seconds)
+        amps = round(15 + minute() % 5 / 10, 1)
+        house.hass.states.async_set(WATER_METER, str(amps), AMPS)
+
+    house.report = report  # type: ignore[method-assign]
+    await until(house, "02:05")
+    assert house.hub.data.base_kw is None  # control: on the first day nobody knows
+    await house.jump(at("2026-06-11T02:07:00"))
+    assert house.hub.data.load_kw == pytest.approx(4.35)
+    assert house.hub.data.base_kw == pytest.approx(0.85)
+    assert house.written() == []
+
+
+async def test_lead_283_a_restart_does_not_start_the_day_again(house: House) -> None:
+    """A restart gives the lost meter a new time of change, which is no news."""
+    gone = at(f"{DAY}T02:05")
+    runs = water()
+    runs.end = 1440
+    await begin(house, [runs], [SWITCHED], {WATER_SWITCH: lambda: "on"})
+    await until(house, "02:05")
+    runs.lost = (0, 1440)
+    await until(house, "02:20")
+    assert house.hub.data.base_kw is None
+    await house.jump(at("2026-06-11T01:40:00"))
+    await restart_ha(house, WATER_METER)
+    shown = house.hass.states.get(WATER_METER)
+    assert shown is not None
+    assert shown.last_changed > gone
+    await house.jump(at("2026-06-11T01:50:00"))
+    assert house.hub.data.base_kw is None  # control: not a day yet
+    await house.jump(at("2026-06-11T02:06:00"))
+    assert house.hub.data.base_kw == pytest.approx(0.85)
+
+
+async def test_lead_283_one_lost_load_does_not_hide_the_meter_of_the_next(
+    house: House,
+) -> None:
+    """The day of each meter starts at its own last reading.
+
+    The plug goes at 02:05. The meter of the heater goes a day later, at 02:10.
+    """
+    gone, later = at(f"{DAY}T02:05"), at("2026-06-11T02:10")
+    rests = Use(WATER_METER, 3.5, 1440, 1440)
+    await begin(
+        house,
+        [rests],
+        [dryer(0.6), SWITCHED],
+        {
+            PLUG: lambda: "on" if dt_util.now() < gone else "unavailable",
+            WATER_SWITCH: lambda: "on",
+        },
+    )
+    await until(house, "02:20")
+    await house.jump(at("2026-06-11T01:58:00"))
+    await until(house, "02:01")
+    assert dt_util.now() < later
+    rests.lost = (130, 1440)
+    await until(house, "02:20")
+    # Not 0 kW, which the typed 3.5 kW taken off would leave.
+    assert house.hub.data.base_kw is None
+    assert hours_of(house, "2026-06-11") == {}

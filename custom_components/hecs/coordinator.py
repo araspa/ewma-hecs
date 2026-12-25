@@ -1732,11 +1732,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         That power would pass for house use. A house that uses too little to hold it
         rules it out, so a charger that is offline does not stop all learning.
         """
-        return any(
-            self.insight.load_lost(x, load_kw) or self.insight.meter_lost(x)
+        # Each load is asked, also after a yes: Insight keeps the last word of its meter.
+        lost = [
+            self.insight.meter_lost(x) or self.insight.load_lost(x, load_kw)
             for x in self.loads.values()
             if x.kind != KIND_AC and x.controllable
-        ) or any(
+        ]
+        return any(lost) or any(
             self._car_unclear(car, load_kw)
             for car in self.cars.values()
             if car.controllable or car.has_timer  # any other car is house use
