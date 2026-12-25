@@ -781,12 +781,13 @@ class Care:
             same = sub is not None and all(
                 sub.data.get(field) == car.data.get(field) for field in _CHARGER
             )
-            if car.control.ours and not same:
-                done = await self._let_go(car.name, self._stop_car(now, car))
+            if (car.control.ours or car.stopping) and not same:
+                stop = self._stop_car if car.control.ours else self._stop_again
+                done = await self._let_go(car.name, stop(now, car))
                 await self._guarded(f"current {car.key}", self._own_current(now, car))
                 if not done or self._current_left(car):
                     left.append(car.name)
-                car.control.ours = False
+                car.control.ours, car.stopping = False, 0
             elif car.owes_current and (
                 sub is None or sub.data.get(CONF_CURRENT) != car.data[CONF_CURRENT]
             ):
@@ -829,6 +830,21 @@ class Care:
         if car.command.on is False:
             return car.problem is None
         return car.state.charging is False
+
+    async def _stop_again(self, now: float, car: Car) -> bool:
+        """Ask one last time for a stop that the charger did not carry out yet."""
+        switch = str(car.data.get(CONF_SWITCH) or "")
+        state = self.hass.states.get(switch)
+        if state and readings.on(self.hass, switch) is False:
+            return True  # its meter only shows that a little later
+        if state and state.last_changed.timestamp() > car.sent_at:
+            # Switched since, so it is not sure to be ours. Leave it on, and tell the
+            # owner, unless a person switched it on.
+            return self._by_hand(switch, car.sent_at)
+        car.sent_at = float("-inf")  # no later update can wait for its turn
+        return await self._stop_car(now, car) or (
+            car.sent_at == now and car.problem is None
+        )
 
     async def _stop_load(self, now: float, load: Load) -> bool:
         """Switch off what HECS switched on."""
