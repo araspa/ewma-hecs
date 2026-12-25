@@ -180,29 +180,40 @@ def narrative(text: str) -> Iterator[int]:
             yield number
 
 
+def shown(path: str, own: list[re.Pattern[str]]) -> str:
+    """The path as it may be printed: a part that is private itself is hidden."""
+    parts = path.split("/")
+    safe = "/".join("(hidden)" if any(look(p, "", own)) else p for p in parts)
+    # What only the whole path gives away hides all of it.
+    return "(hidden)" if any(look(safe, "", own)) else safe
+
+
 def in_files(own: list[re.Pattern[str]]) -> Iterator[str]:
     """Files git knows about, and new ones it does not ignore."""
     listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    for name in sorted(filter(None, listed.split("\0"))):
+    for place, name in enumerate(sorted(filter(None, listed.split("\0"))), 1):
         path = ROOT / name
         if not path.is_file():
             continue
+        label = shown(name, own)
+        if label != name:  # two hidden names must not read as one
+            label += f" (file {place} in the sorted list)"
         for what in look(name, "", own):
-            yield f"{what} in the file name {name}"
+            yield f"{what} in the file name {label}"
         raw = path.read_bytes()
         text = text_of(raw)
         if text is None:
             if any(mark in raw for mark in IMAGE_METADATA):
-                yield f"{name}: the image carries hidden metadata"
+                yield f"{label}: the image carries hidden metadata"
             if not name.lower().endswith(PICTURES):
-                yield f"{name}: not searched, it is not text"
+                yield f"{label}: not searched, it is not text"
             continue
         if name.endswith((".md", ".rst", ".py")):
             for number in narrative(text):
-                yield f"{name}:{number}: review first-person installation details"
+                yield f"{label}:{number}: review first-person installation details"
         for number, line in enumerate(text.splitlines(), 1):
             for what in look(line, name, own):
-                yield f"{name}:{number}: {what}"
+                yield f"{label}:{number}: {what}"
 
 
 def in_binary(
@@ -220,15 +231,16 @@ def in_binary(
         size = int(out[at:start].split()[-1])  # "missing" stops the check here
         raw, at = out[start : start + size], start + size + 1
         text = text_of(raw)
+        label = shown(path, own)
         if text is None:
             if any(mark in raw for mark in IMAGE_METADATA):
-                yield f"commit {commit} {path}: the image carries hidden metadata"
+                yield f"commit {commit} {label}: the image carries hidden metadata"
             if not path.lower().endswith(PICTURES):
-                yield f"commit {commit} {path}: not searched, it is not text"
+                yield f"commit {commit} {label}: not searched, it is not text"
             continue
         for line in text.splitlines():
             for what in look(line, path, own):
-                yield f"commit {commit} {path}: {what}"
+                yield f"commit {commit} {label}: {what}"
 
 
 def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
@@ -277,7 +289,8 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
             for what in look(line[1:] if name else line, name, own):
                 if matrix and what.startswith("map coordinates "):
                     continue
-                yield f"commit {commit} {name or 'message or author'}: {what}"
+                where = shown(name, own) if name else "message or author"
+                yield f"commit {commit} {where}: {what}"
     yield from in_binary(binaries, own)
     yield from in_tags(own)
 
