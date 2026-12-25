@@ -66,7 +66,7 @@ When HECS or Home Assistant stops in the normal way, HECS gives the battery back
 power cut or a crash gives it no chance. What happens then depends on the brand:
 
 - **Goes back by itself:** Huawei charge and export orders last 30 minutes. SolaX orders are
-  sent with a repeat time of 30 minutes. HECS renews orders about every ten minutes.
+  sent with a repeat time of 30 minutes. HECS renews orders about every ten minutes. A battery level that the inverter already reports is not written again.
 - **Stays where it was:** the others keep the last setting until something changes it. When
   Home Assistant is back, HECS remembers what it ordered and carries on or lets go.
 
@@ -188,6 +188,9 @@ mode, in the same editor as any automation.
 - **Self-use is required.** HECS will not take the battery if it cannot give it back.
 - Fill in only the modes you want. HECS plans with those.
 - HECS sends an order again about every ten minutes, so it must be safe to repeat.
+- **Your actions must reach the end.** If a condition is not met, a wait runs out or a stop
+  reports an error, HECS counts the order as failed and tries again. To skip a step on purpose,
+  put it inside an *if* block.
 
 You can use these values in your actions:
 

@@ -64,7 +64,7 @@ If you go away and install something, come back to this step and press **Next**.
 
 | Question | Where to find the answer |
 | --- | --- |
-| **One sensor or two?** | *One* if a single number goes positive when you buy and negative when you sell, or the other way round. *Two* if you have separate sensors for buying and selling. |
+| **One sensor or two?** | *One* if a single number goes positive when you buy and negative when you sell, or the other way round. *Two* if you have separate sensors for buying and selling. With solar or a battery HECS needs both. |
 | **Grid power** | A sensor in W or kW from your inverter, smart meter or clamp. Not kWh: that is energy, not power. |
 | **House power** (optional) | If your inverter reports what the whole house uses, pick it. Otherwise leave it empty and HECS works it out from the other meters. |
 

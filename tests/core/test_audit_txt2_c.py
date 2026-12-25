@@ -176,3 +176,13 @@ def test_requests_ai_comparison_says_which_days_and_requests_count() -> None:
     )
 
 
+# ==== 11
+def test_requests_setup_guides_match_the_forms() -> None:
+    """Inverter, wizard and project guides use the names on the screens."""
+    _program("translations/en.json", "Plan and reason", "all of them together")
+    _quotes("docs/inverters.md", "Your actions must reach the end")
+    _quotes("docs/inverters.md", "is not written again")
+    _quotes("docs/connect.md", "Type the size of all your batteries together")
+    _quotes("docs/wizard.md", "HECS needs both", "press Submit again")
+    _quotes("CONTRIBUTING.md", "**Plan and reason**")
+    _quotes(".github/ISSUE_TEMPLATE/bug.yml", '"Plan and reason" sensor')

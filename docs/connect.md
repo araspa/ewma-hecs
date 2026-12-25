@@ -41,6 +41,9 @@ choose the normal mode in the maker's own app.
 Not in the list? Choose **Continue** and use the sensors of any integration that works with your
 inverter. [Inverters and batteries](inverters.md) has presets for more makes.
 
+Several batteries: some inverters do not say how big their battery is. Then HECS does not fill
+in the size. Type the size of all your batteries together in the battery settings.
+
 ## SolaX, step by step
 
 **What you need**
