@@ -24,7 +24,7 @@ from .test_config_flow import EN, settings
 DAY = date(2026, 6, 10)
 EVE = date(2026, 6, 9)
 STEP = 180  # seconds between two updates: the longest gap that still counts as measured
-KEPT = {"insight": {"baseload": {"nights": nights(EVE, 0.5, 0.6), "hours": []}}}
+KEPT = {"baseload": {"nights": nights(EVE, 0.5, 0.6), "hours": []}}
 WAS = {date(2026, 6, 8): 0.5, EVE: 0.6}  # the same two nights, as HECS holds them
 
 
@@ -50,7 +50,9 @@ async def begin(
     house.load, house.battery, house.soc = 0.0, 0.0, 100.0
     house.extra = lambda: use.get(dt_util.now().hour, 2.0)
     house.freezer.move_to(at(f"{DAY}T{clock}"))
-    await restart_with(house, storage, store=KEPT, watch_only=True, **options)
+    chosen = range(options.get("always_on_from", 1), options.get("always_on_until", 5))
+    store = {"insight": {**KEPT, "night_hours": list(chosen)}}  # the same hours
+    await restart_with(house, storage, store=store, watch_only=True, **options)
 
 
 @pytest.mark.parametrize(
@@ -123,10 +125,10 @@ async def test_lead_117_control_other_hours_do_not_count_unless_chosen(
     assert house.hub.insight.baseload.hours == {}
 
 
-async def test_lead_117_a_new_choice_drops_the_open_night(
+async def test_lead_117_a_new_choice_drops_what_was_learned(
     house: House, hass_storage: dict[str, Any]
 ) -> None:
-    """Hours gathered before the choice changed go, and nights already kept stay."""
+    """Hours and nights gathered before the choice changed are not mixed with it."""
     await begin(house, hass_storage, "00:57", {1: 0.4, 2: 0.4}, {})
     await until(house, "03:03")
     entry = house.entry
@@ -148,7 +150,7 @@ async def test_lead_117_a_new_choice_drops_the_open_night(
     await house.hass.async_block_till_done(wait_background_tasks=True)
     assert house.hub.insight.baseload is not base
     assert house.hub.insight.baseload.hours == {}
-    assert house.hub.insight.baseload.nights == WAS
+    assert house.hub.insight.baseload.nights == {}
 
 
 # ---------------------------------------------------------------------- the form

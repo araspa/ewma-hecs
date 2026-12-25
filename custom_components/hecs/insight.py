@@ -117,11 +117,8 @@ class Insight:
 
     def dump(self) -> dict[str, Any]:
         """What to keep."""
-        baseload = self.baseload.dump()
-        if night_hours(self.hub.config_entry.options) != self.baseload.night_hours:
-            baseload["hours"] = []  # the owner has just chosen other hours
         return {
-            "baseload": baseload,
+            "baseload": self.baseload.dump(),
             "night_hours": list(self.baseload.night_hours),
             "rising_told": self.rising_told,
             "replay_told": self.replay_told,
@@ -132,8 +129,11 @@ class Insight:
 
         A save without `hours` is from 2.1.10 or older, which took watched cars and
         loads for always-on use. A home with one starts again. The next save has them.
+        Nights learned from other hours than the owner chose now say nothing either.
         """
-        return hours is not None or not self.watches()
+        if hours is None:
+            hours = [] if self.watches() else list(NIGHT_HOURS)
+        return bool(hours == list(self.baseload.night_hours))
 
     # ------------------------------------------------------- always-on use
 

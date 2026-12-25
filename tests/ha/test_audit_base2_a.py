@@ -147,3 +147,34 @@ async def test_lead_116_control_a_home_without_watched_use_keeps_its_nights(
     await restart_with(house, hass_storage, store=store, parts=parts)
     assert len(kept(house)) == 7
     assert house.state("sensor", "always_on") == "500.0"
+
+
+# ------------------------------------------------------------------ C3: other hours
+
+
+async def test_lead_117_a_new_choice_of_hours_starts_the_figure_again(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """Nights learned from other hours are not mixed with the hours chosen now."""
+    house.freezer.move_to(at("2026-06-10T10:00"))
+    await restart_with(house, hass_storage, store=old_save(*(0.5,) * 7))
+    entry, hass = house.entry, house.hass
+    assert entry is not None
+
+    # Control: a change of something else, and a restart, keep the nights.
+    options = {**entry.options, "export_limit": 5}
+    hass.config_entries.async_update_entry(entry, options=options)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await reload(house)
+    assert house.state("sensor", "always_on") == "500.0"
+
+    options = {**options, "always_on_from": 9, "always_on_until": 13}
+    hass.config_entries.async_update_entry(entry, options=options)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert kept(house) == {}
+    assert house.state("sensor", "always_on") == STATE_UNKNOWN
+
+    # What is learned from the new hours stays over a restart.
+    house.hub.insight.baseload.load({"nights": nights(EVE, 0.7, 0.7, 0.7)})
+    await reload(house)
+    assert house.state("sensor", "always_on") == "700.0"
