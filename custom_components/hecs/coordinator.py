@@ -169,7 +169,7 @@ from .meters import Meters, read_meters
 from .plans import company_plans
 from .price_feed import PriceFeed, amber_demand_window
 from .prices import amber_price_missing, build_tariff, refresh_live
-from .providers import SLOT_S, Forecasts
+from .providers import NOT_ASKED, OPEN_METEO, SLOT_S, Forecasts
 from .push import Push  # v2 N
 
 _LOGGER = logging.getLogger(__name__)
@@ -3541,9 +3541,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.links.problem or f"No reading from: {', '.join(m.missing)}"
             )
         stale = now - self.forecasts.good_at
-        if stale > 6 * 3600 and (self.has_solar or self.forecasts.problems):
+        # A home never asked is told at once: nothing is late, nothing was sent.
+        unasked = self.forecasts.problems.get(OPEN_METEO) is NOT_ASKED
+        alone = unasked and len(self.forecasts.problems) == 1
+        waiting = self.has_solar or self.forecasts.problems
+        if stale > 6 * 3600 and waiting and not alone:
             detail = "; ".join(f"{k}: {v}" for k, v in self.forecasts.problems.items())
             problems["forecast"] = f"No new forecast for over 6 hours ({detail})"
+        elif unasked:
+            problems["forecast"] = NOT_ASKED[0].upper() + NOT_ASKED[1:]
         if self.battery.problem:
             problems["inverter"] = self.battery.problem
         if self._dead or self.weak_strings:
