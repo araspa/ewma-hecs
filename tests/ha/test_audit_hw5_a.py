@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Two connections to one inverter, and batteries without a size."""
+"""Two connections to one inverter, batteries without a size, and a slow way back."""
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import links
 from custom_components.hecs.link import Link, LinkConfig, Reading
 from custom_components.hecs.links import Links
 
+from .test_audit_hw3_b import HOLDING, RELEASE, Home
 from .test_links import SAVED, Pretend
 
 # --------------------------------------------------------------- lead-140
@@ -95,3 +99,84 @@ async def test_lead_141_batteries_that_go_up_and_down_together_keep_their_level(
 ) -> None:
     """Close together, the average is right to a few percent whatever the sizes are."""
     assert await _level(*levels) == (together, "")
+
+
+# --------------------------------------------------------------- lead-142
+
+
+async def _cut_off(home: Home, inverter: Any, order: Any) -> None:
+    """Send an order that waits for an entity until the time is up."""
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.1):
+            await inverter.send(order)
+    await home.hass.async_block_till_done()
+
+
+async def _slow_return(home: Home) -> Any:
+    """A hold of a Deye battery, let go while one of its two levels is away."""
+    inverter = home.build("deye")
+    await inverter.send(HOLDING)
+    home.show(
+        select_c1="Disabled", select_c2="Disabled", number_p1="47", number_p2="47"
+    )
+    _away(home)
+    await _cut_off(home, inverter, RELEASE)
+    assert home.asked[-1] == ("number.p1", 10)
+    return inverter
+
+
+def _away(home: Home) -> None:
+    second = home.hass.states.get("number.p2")
+    assert second is not None
+    home.hass.states.async_set("number.p2", "unavailable", second.attributes)
+
+
+@pytest.mark.parametrize(
+    ("shown", "again"),
+    [
+        pytest.param("10", [], id="holds"),
+        pytest.param("47", [("number.p1", 10)], id="control_did_not_hold"),
+    ],
+)
+async def test_lead_142_a_level_that_holds_is_left_alone_after_a_cut_off_return(
+    hass: HomeAssistant, shown: str, again: list[tuple[str, Any]]
+) -> None:
+    """A way back that ran out of time does not write a level again that holds."""
+    home = Home(hass)
+    inverter = await _slow_return(home)
+    home.show(number_p1=shown)
+    await _cut_off(home, inverter, RELEASE)
+    assert home.asked == again
+
+
+async def test_lead_142_what_was_away_is_all_that_is_left_to_send(
+    hass: HomeAssistant,
+) -> None:
+    """When the other level is back, only that one is written. After that all is new."""
+    home = Home(hass)
+    inverter = await _slow_return(home)
+    home.show(number_p1="10", number_p2="47")
+    await inverter.send(RELEASE)
+    await hass.async_block_till_done()
+    assert home.asked == [("number.p2", 10)]
+    home.show(number_p1="10", number_p2="10")
+    await inverter.send(RELEASE)
+    await hass.async_block_till_done()
+    assert home.asked == [("number.p1", 10), ("number.p2", 10)]
+
+
+async def test_lead_142_a_cut_off_hold_does_not_shorten_the_way_back(
+    hass: HomeAssistant,
+) -> None:
+    """Only a way back can be tried again. After a hold it is sent in full."""
+    home = Home(hass)
+    inverter = home.build("deye")
+    _away(home)
+    await _cut_off(home, inverter, replace(HOLDING, soc_now=10))
+    assert home.asked[-1] == ("number.p1", 10)
+    home.show(
+        select_c1="Disabled", select_c2="Disabled", number_p1="10", number_p2="10"
+    )
+    await inverter.send(RELEASE)
+    await hass.async_block_till_done()
+    assert home.asked == [("number.p1", 10), ("number.p2", 10)]

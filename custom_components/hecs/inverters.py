@@ -627,6 +627,10 @@ class Inverter:
                         raise
                     # Going back to normal must not stop at the first hurdle.
                     failed = failed or err
+                except asyncio.CancelledError:
+                    # The time is up. The next way back is a second try of this one.
+                    self._try_again = request.mode == SELF_USE
+                    raise
             self._try_again = failed is not None
             if failed:
                 raise failed
