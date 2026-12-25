@@ -49,6 +49,7 @@ from .core.ewma import clamp, saved_number
 from .core.planner import CHARGE, MOST_SPREAD, SELF_USE, SPREAD, Limits, Plan, Slot
 from .core.taper import BUCKET, BUCKETS, TaperLearner
 from .core.tariff import parse_time
+from .providers import SLOT_S
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -67,6 +68,7 @@ NO_GOAL = "No goal"
 ON_TRACK = 1.0  # percent: a plan this close to the goal is on track
 LOST_KWH = 0.01  # less lost sun than this in a slot is rounding, not a loss
 GOOD_DAY_ROWS = 20  # hours measured before a day says anything about the sun
+DAYLIGHT_H = 1.0  # less daylight than this without a sun forecast is not worth a note
 LEAST_PEAK_KW = 0.001  # the planner's stand-in for a peak of nothing
 
 
@@ -365,6 +367,45 @@ class Foresight:
             and not curtail.blocked
             and curtail.message is None
             and readings.number(hub.hass, setting) is not None
+        )
+
+    def sun_note(self, slots: Sequence[Slot]) -> str:
+        """Say when the sun forecast ends before the plan does. Empty when it does not.
+
+        The plan counts an hour without a forecast as an hour without sun. That is
+        right at night, so only hours with the sun up count here.
+        """
+        used = self.hub.solar_by_provider()
+        raw = [table for table in self.hub.forecasts.solar.values() if table]
+        if not self.hub.has_solar or not raw:
+            return ""  # no panels, or no forecast yet, which has its own message
+        if used and not any(name in self.hub.forecasts.solar for name in used):
+            return ""  # the last week stands in for the forecast, at every hour
+        ends = max((max(table) + SLOT_S for table in used.values() if table), default=0)
+        after = [s for s in slots if s.start.timestamp() >= ends]
+        if self._daylight(after) <= DAYLIGHT_H:
+            return ""
+        if not ends:
+            return "The plan has no sun forecast, so it counts no sun"
+        end = dt_util.as_local(dt_util.utc_from_timestamp(ends))
+        return (
+            f"The sun forecast ends at {end:%H:%M} on {calendar.day_name[end.weekday()]}"
+            ", so the plan counts no sun after that"
+        )
+
+    def _daylight(self, slots: Sequence[Slot]) -> float:
+        """Hours of these slots in which the sun is up."""
+        # Imported late because only this needs it.
+        from astral import Observer  # noqa: PLC0415
+        from astral.sun import elevation  # noqa: PLC0415
+
+        config = self.hub.hass.config
+        place = Observer(config.latitude, config.longitude)
+        return sum(
+            s.hours
+            for s in slots
+            if elevation(place, dt_util.as_utc(s.start + timedelta(hours=s.hours / 2)))
+            > 0
         )
 
     def shape(self, slots: list[Slot], now: float, limits: Limits) -> list[Slot]:

@@ -1942,11 +1942,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         }
         # v2 X2: the learned slow-down, battery goals, the demand window and the
         # learned solar caution. Each returns what it was given when unused.
+        note = ""
         try:
             spec = self.foresight.spec(spec)
             limits = self.foresight.limits(limits, now)
             slots = self.foresight.shape(slots, now, limits)
             options["scenarios"] = self.foresight.scenarios(options["scenarios"])
+            note = self.foresight.sun_note(slots)
         except Exception:
             _LOGGER.exception("Could not add the planning extras")
         # An economic buffer is optional and never replaces a personal goal.
@@ -2005,6 +2007,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             )
 
         _, bookings, plan = await self.hass.async_add_executor_job(work)
+        if note:
+            plan.reason = f"{plan.reason}. {note}"
         if self._replan:
             # A setting changed while the planner was in the executor. A
             # superseded plan must not send even one order before the next tick.

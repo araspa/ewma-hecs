@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -193,3 +193,113 @@ async def test_haeo_core_i1_the_plan_stays_after_a_change_by_hand(
     await house.minutes(12)
     assert house.hub.guard.curtail.blocked
     assert sales(house) == ["12:30"]
+
+
+# ------------------------------- haeo-core-i5: a sun forecast shorter than the plan
+
+ENDS = "The sun forecast ends at 00:00 on Thursday"
+
+
+def hourly(first: str, count: int) -> dict[int, float]:
+    """A forecast of 1 kWh in every half hour from a local time."""
+    start = int(at(first).timestamp())
+    return {start + i * 1800: 1.0 for i in range(count)}
+
+
+async def forecast_of(house: House, tables: dict[str, dict[int, float]]) -> str:
+    """Plan again with only these forecasts, and give what the plan says."""
+    hub = house.hub
+    hub.forecasts.solar = tables
+    hub.replan()
+    await house.tick()
+    assert hub.forecasts.solar.keys() == tables.keys()
+    assert hub.data.plan.slots
+    return house.state("sensor", "why")
+
+
+async def test_haeo_core_i5_a_forecast_that_ends_before_the_plan_is_said(
+    house: House,
+) -> None:
+    """Sun hours past the end of the forecast are unknown, so the plan says so."""
+    house.freezer.move_to(at("2026-06-10T09:00:10"))
+    await house.start()
+    # The plan runs to 21:00 on Thursday. The forecast has Wednesday only.
+    why = await forecast_of(house, {"roof": hourly("2026-06-10T00:00", 48)})
+    assert ENDS in why
+    # Nothing is filled in for the hours that nobody forecast.
+    midnight = at("2026-06-11T00:00")
+    later = [s.pv for s in house.hub.data.plan.slots if s.start >= midnight]
+    assert set(later) == {0.0}
+
+
+async def test_haeo_core_i5_a_plan_without_any_sun_left_is_said(house: House) -> None:
+    """A forecast that is nearly over is not used at all, and the plan says so."""
+    house.freezer.move_to(at("2026-06-10T09:00:10"))
+    await house.start()
+    # It ends within six hours, and this new home has no week of its own yet.
+    why = await forecast_of(house, {"roof": hourly("2026-06-10T00:00", 28)})
+    assert "The plan has no sun forecast" in why
+
+
+@pytest.mark.parametrize(
+    ("now", "parts"),
+    [
+        # Both days, without the night slots. The sun sets before 18:00.
+        (
+            "2026-06-10T10:00:10",
+            {"roof": [("2026-06-10T06:00", 24), ("2026-06-11T06:00", 24)]},
+        ),
+        # The last half hour or so of low sun is no reason for a note.
+        ("2026-06-10T10:00:10", {"roof": [("2026-06-10T00:00", 82)]}),
+        # The plan ends at 05:00 on Thursday, before the sun is up.
+        ("2026-06-09T17:00:10", {"roof": [("2026-06-09T00:00", 96)]}),
+        # One short forecast beside one that is long enough.
+        (
+            "2026-06-10T09:00:10",
+            {"short": [("2026-06-10T00:00", 48)], "long": [("2026-06-10T00:00", 144)]},
+        ),
+        # None at all is for the message about a forecast that does not come.
+        ("2026-06-10T09:00:10", {}),
+    ],
+    ids=["nights-left-out", "low-sun", "plan-ends-in-the-dark", "one-is-long", "none"],
+)
+async def test_haeo_core_i5_no_note_when_no_daylight_is_missing(
+    house: House, now: str, parts: dict[str, list[tuple[str, int]]]
+) -> None:
+    """Only hours with the sun up count, and one long forecast is enough."""
+    house.freezer.move_to(at(now))
+    await house.start()
+    # Made here, as the time zone of the test is not set before it starts.
+    tables = {
+        name: {ts: kwh for part in days for ts, kwh in hourly(*part).items()}
+        for name, days in parts.items()
+    }
+    why = await forecast_of(house, tables)
+    assert "sun forecast" not in why
+    # The plan is as long as the comment says, so these hours were looked at.
+    hours = sum(s.hours for s in house.hub.data.plan.slots)
+    assert hours > 35
+
+
+async def test_haeo_core_i5_no_note_without_panels(house: House) -> None:
+    """A home without panels has no use for a sun forecast."""
+    house.freezer.move_to(at("2026-06-10T09:00:10"))
+    await house.start({"has_solar": False, "solar_power": [], "arrays": []})
+    why = await forecast_of(house, {"roof": hourly("2026-06-10T00:00", 48)})
+    assert "sun forecast" not in why
+
+
+async def test_haeo_core_i5_no_note_around_the_clock_or_after_a_restart(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The ordinary forecast is longer than the plan at every hour of the day."""
+    await house.start()
+    for hour in (5, 9, 13, 17, 21):
+        await house.jump(datetime.fromisoformat(f"2026-06-10T{hour:02d}:05+10:00"))
+        assert "sun forecast" not in house.state("sensor", "why")
+    assert house.entry is not None
+    assert await hass.config_entries.async_reload(house.entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await house.tick()
+    assert house.hub.data.plan.slots
+    assert "sun forecast" not in house.state("sensor", "why")
