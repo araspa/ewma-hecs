@@ -202,11 +202,12 @@ def test_usual_needs_three_leavings():
     assert learner.samples(1) == 0
 
 
-def test_usual_is_never_before_four():
+def test_usual_is_fifteen_minutes_before_a_leaving_near_four():
     learner = DepartLearner()
     for day, minute in zip(MONDAYS, (5, 10, 20), strict=False):
         leave(learner, day, 4, minute)
-    assert learner.usual(0) == time(4, 0)
+    # Second earliest 04:10, less 15 minutes.
+    assert learner.usual(0) == time(3, 55)
 
 
 def test_a_short_stay_is_not_a_leaving():

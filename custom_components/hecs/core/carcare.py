@@ -185,7 +185,7 @@ class DepartLearner:
             return None
         # The earliest may be a one-off, so the second earliest is used.
         minute = kept[1] - MARGIN
-        minute = max(minute - minute % STEP, EARLIEST)
+        minute -= minute % STEP
         return time(minute // 60, minute % 60)
 
     def dump(self) -> dict[str, Any]:
