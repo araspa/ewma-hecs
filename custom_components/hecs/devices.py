@@ -933,6 +933,8 @@ class Car:
                 return
         if self.sent_amps < 0 and ts < self.denied_until:
             known = self.applied_amps if shown is None else shown
+            if known is not None and self.ordered_amps:
+                known = max(known, self.ordered_amps[-1])  # it may have been taken
             if known is not None and command.amps >= known:
                 return  # it failed just now, and only less is urgent
         await self._send(ts, command, context, start=False)
@@ -1134,7 +1136,10 @@ class Car:
         own = self.original_amps
         ours = {self.applied_amps, *self.ordered_amps} - {None, own}
         shown = readings.number(self.hass, self.data.get(CONF_CURRENT))
-        return own is not None and bool(ours) and (shown is None or shown in ours)
+        # The owner's may still be shown after ours was sent.
+        late = shown == own and self.ordered_amps[-1:] not in ([], [own])
+        seen = shown is None or shown in ours or late
+        return own is not None and bool(ours) and seen
 
     def _forget_original(self) -> None:
         """Forget the owner's own current, unless the charger still lacks it."""
