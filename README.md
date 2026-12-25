@@ -37,7 +37,7 @@ buying power at the evening peak.
 **How much should you buy tonight?**
 
 HECS looks at your electricity prices, solar forecast and daily routines. Every
-five minutes it updates a plan for the next 36 hours, coordinating your battery,
+five minutes it updates a plan, usually for the next 36 hours, coordinating your battery,
 EV charging, hot water, pool pump and air conditioning. You choose what gets
 priority. The dashboard explains each decision in plain English.
 
@@ -518,7 +518,7 @@ that cares more about last week than last winter. One strange day barely moves i
 fridge or someone working from home moves it within a week or two.
 
 **HECS** is how it decides. It stands for *home energy control system*. Every five minutes it
-tries the ways the next 36 hours could go, half an hour at a time, picks the cheapest one that
+tries the ways the next hours could go (usually 36), half an hour at a time, picks the cheapest one that
 keeps the house running, does only the first step, then looks again.
 
 [The maths and physics](#the-maths-and-physics) further down shows the sums behind both. Read

@@ -206,6 +206,7 @@ to **Storm reserve** and kept there, so you have power if the grid goes down.
 - From the forecast, it counts gusts of 90 km/h or more, thunderstorms or hail in the next
   36 hours. It asks for the forecast every 30 minutes.
 - Storms come in bands, so the watch waits an hour after the last sign before it lets go.
+- A warning that ends for one district only still counts, because it may go on where you live. It stops counting when its text says that the whole warning is over.
 - If the source cannot be read, the last storm it told of still counts, for up to 12 hours. Then
   the usual hour runs.
 - HECS fetches nothing. It reads only what Home Assistant already holds.
