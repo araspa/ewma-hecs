@@ -314,8 +314,9 @@ async def test_platform_03_a_lower_limit_of_the_charger_is_used(
     house.calls.clear()
     await choose(house, "off")
     await house.minutes(15)
-    # Its 16 A stay. They are set once more if HECS had just asked for 32 A again.
-    again = [("amps", 16.0)] if hopeful else []
+    # The owner's own current is asked for once more, unless it is there already: the
+    # limit may be gone by now. Here it is not, so the charger stays at its 16 A.
+    again = [("amps", shown)] if hopeful or shown != 16 else []
     assert slow.said() == [("off", None), *again]
     assert not slow.on
     assert slow.real == slow.shown == 16

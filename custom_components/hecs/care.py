@@ -436,7 +436,7 @@ class Care:
     def _owes_current(self, car: Car) -> bool:
         """Whether the charger may still be set to a current that HECS chose."""
         own = car.original_amps
-        ours = {car.applied_amps, *car.ordered_amps} - {None, own, car.kept}
+        ours = {car.applied_amps, *car.ordered_amps} - {None, own}
         shown = readings.number(self.hass, car.data.get(CONF_CURRENT))
         return (
             car.reset_pending

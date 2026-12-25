@@ -1059,13 +1059,15 @@ class Car:
             actual = readings.number(self.hass, current)
             if actual is None:
                 return  # unknown is not changed, so look again later
-            if self.kept is not None:
-                original = min(original, self.kept)
+            # A limit of the charger may be gone by now, so the owner's own current is
+            # asked for once. With the limit still there, the charger stays at that.
+            limit = self.kept
+            there = limit is not None and actual == limit == original
             # Anything but our own value is the owner's: it is back, or was changed.
             # But the owner's may still be shown after ours was sent.
             ours = self._our_amps(actual) or (ordered and actual == original)
             back = actual == original and self.reset_tries
-            if ours and not back and actual != self.kept:
+            if ours and not back and not there:
                 if self.reset_tries and ts < self.reset_at:
                     return
                 error: Exception | None = None
@@ -1076,8 +1078,11 @@ class Car:
                     error = err
                 else:
                     actual = readings.number(self.hass, current)
-                    if actual is not None and isclose(actual, value, abs_tol=1e-6):
-                        self.applied_amps, self.problem = value, None
+                    limited = limit is not None and actual == limit < value
+                    if limited or (
+                        actual is not None and isclose(actual, value, abs_tol=1e-6)
+                    ):
+                        self.applied_amps, self.problem = actual, None
                     elif self.reset_tries:
                         error = HomeAssistantError(UNCONFIRMED)
                     else:  # it may show it a little later, so look again first
@@ -1089,7 +1094,7 @@ class Car:
                     soon = self.reset_tries < MAX_TRIES
                     self.reset_at = ts + (RESEND_S if soon else RESET_AGAIN_S)
                     return
-            elif self.reset_tries:
+            elif self.reset_tries or limit is not None:
                 self.problem = None
         self.original_amps = None
         self.ordered_amps.clear()

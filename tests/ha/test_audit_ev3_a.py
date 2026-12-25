@@ -13,10 +13,13 @@ from custom_components.hecs.devices import Car
 
 from . import test_audit_ev_a as whole_restart
 from .common import TOU, House
+from .insight_helpers import notes
 from .test_audit_clife_a import edit, enable
 from .test_audit_coord_life import start_again, stop
 from .test_audit_ctl3_b import STOPPED, delete, running
+from .test_audit_ctl4_a import meter_answers
 from .test_audit_ctl_b import OTHER
+from .test_audit_ev2_b import TIGHT, Slow, problem
 from .test_audit_ev_b import PLACE, Wallbox, cheap_night
 from .test_cars import AMPS, LEVEL, PLUG, POWER, SWITCH, begin, choose
 from .test_loads import PUMP
@@ -37,6 +40,16 @@ async def lasting(house: House) -> whole_restart.Wallbox:
     charger = whole_restart.Wallbox(house)
     house.soc, charger.soc = 100, 30
     await charger.add()
+    return charger
+
+
+@pytest.fixture
+async def slow(house: House) -> Slow:
+    """A charger that may set itself lower than it is told."""
+    charger = Slow(house)
+    house.soc, charger.soc = 100, 30
+    await charger.add()
+    charger.listen()
     return charger
 
 
@@ -295,3 +308,65 @@ async def test_lead_135_a_switch_that_a_person_used_is_not_ours_again(
     await house.minutes(3)
     assert box.said() == []
     assert box.on
+
+
+# --------------------------------------------------------------------- lead-136
+
+
+async def test_lead_136_the_owners_current_comes_back_after_a_passing_limit(
+    house: House, slow: Slow
+) -> None:
+    """The owner had 32 A. The charger keeps to 16 A for a while, then no longer.
+
+    With 1 kW in use there is room for 21 A, and the charger takes 16 A. With 3.5 kW
+    in use HECS sets 10 A. The limit is gone before the charge ends.
+    """
+    slow.most = 16.0
+    house.load, house.battery = 1.0, 0.0
+    await begin(house, "2026-06-10T20:00", "now", options=TIGHT)
+    await house.minutes(10)
+    assert slow.real == 16
+    house.load = 3.5
+    await house.tick(2)
+    assert slow.real == 10
+    slow.most = 99.0
+    house.calls.clear()
+    await choose(house, "off")
+    await house.minutes(12)
+    assert slow.said() == [("off", None), ("amps", 32.0)]
+    assert slow.real == 32
+
+
+@pytest.mark.parametrize("most", [16.0, 99.0])
+async def test_lead_136_the_owners_current_comes_back_when_hecs_is_disabled(
+    house: House, slow: Slow, monkeypatch: pytest.MonkeyPatch, most: float
+) -> None:
+    """Disabled at the charger's own 16 A, HECS asks once for the owner's 32 A."""
+    slow.most = 16.0
+    await begin(house, "2026-06-10T20:00", "now")
+    await house.minutes(10)
+    assert slow.real == 16
+    slow.most = most
+    house.calls.clear()
+    meter_answers(house, monkeypatch)
+    await enable(house, False)
+    assert slow.said() == [("off", None), ("amps", 32.0)]
+    assert slow.real == min(most, 32)
+    assert notes(house.hass) == {}
+
+
+@pytest.mark.parametrize("own", [16.0, 32.0])
+async def test_lead_136_no_problem_is_left_when_the_charge_is_over(
+    house: House, slow: Slow, own: float
+) -> None:
+    """A limit of the charger is told while the car charges, and not after that."""
+    slow.listen(own)
+    slow.most = 16.0
+    await begin(house, "2026-06-10T20:00", "now")
+    await house.minutes(10)
+    assert problem(house) == "The charger does not go above 16 A"
+    await choose(house, "off")
+    await house.minutes(10)
+    assert not slow.on
+    assert problem(house) is None
+    assert "car_car" not in house.hub.data.problems
