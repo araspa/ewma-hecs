@@ -2641,7 +2641,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
     async def async_step_battery(self, user_input: Input = None) -> Any:
         """The battery, then look at the readings again."""
         if user_input is None and "check" not in self.queue:
-            self.queue = ["check"]
+            # Pages already waiting, such as who controls it, still come after.
+            self.queue.insert(0, "check")
         return await super().async_step_battery(user_input)
 
     @override
