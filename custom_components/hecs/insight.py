@@ -592,6 +592,7 @@ class Insight:
                     hub.battery_spec(),
                     hub.limits(),
                     stopped=lambda: hub._closing,
+                    sales_stop=hub.foresight.selling_stops(self._replay_tried),
                 )
             )
         except Exception:  # a replay must never stop the house

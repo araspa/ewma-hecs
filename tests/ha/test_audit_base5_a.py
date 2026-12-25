@@ -1,15 +1,20 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: load meters that are quiet at rest, or give no power.
+"""Audit: load meters that are quiet at rest or give no power, and stopped sales.
 
 The invented home uses 0.85 kW at rest. Its heater takes 3.5 kW when it heats.
 """
 
 from __future__ import annotations
 
+from datetime import date
+from typing import Any
+
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .common import House, at
+from .common import FLAT, House, at
+from .insight_helpers import saved_day
 from .test_audit_base4_a import PLUG, dryer, hours_of, restart_ha
 from .test_audit_base_a import (
     DAY,
@@ -23,6 +28,7 @@ from .test_audit_base_a import (
     until,
     water,
 )
+from .test_curtail import limits, sunny
 
 AMPS = {"unit_of_measurement": "A", "device_class": "power"}
 
@@ -155,3 +161,40 @@ async def test_lead_283_one_lost_load_does_not_hide_the_meter_of_the_next(
     # Not 0 kW, which the typed 3.5 kW taken off would leave.
     assert house.hub.data.base_kw is None
     assert hours_of(house, "2026-06-11") == {}
+
+
+# ------------------------------------- lead-248: sales that HECS stops, looked back
+
+
+@pytest.mark.parametrize(
+    ("control", "planned"),
+    [
+        pytest.param(True, 0.0, id="hecs-stops-the-sale"),
+        pytest.param(False, 4.0, id="control-nobody-stops-it"),
+    ],
+)
+async def test_lead_248_the_look_back_pays_for_no_sale_that_hecs_stops(
+    hass: HomeAssistant, house: House, control: bool, planned: float
+) -> None:
+    """The planned days of the look back sell nothing while HECS stops a losing sale.
+
+    By hand: a full battery, no use and 5 kWh of sun at noon at a price of -0.10.
+    The real house paid 0.50 on each of 8 days, which is 4.00.
+    """
+    await sunny(hass, house, {"plan": {**FLAT, "export_rate": -0.10}})
+    if control:
+        await house.control()
+    await house.minutes(5)
+    assert limits(house) == ([0.0] if control else [])
+    hub = house.hub
+    hub.ledger.rows.clear()
+    for day in range(2, 10):
+        for hour, row in enumerate(saved_day(date(2026, 6, day), soc=100.0)):
+            if hour == 12:
+                row.pv = row.grid_out = 5.0
+            hub.ledger.rows[row.ts] = row
+    await hub.insight.async_replay()
+    found: Any = hub.insight.replayed
+    assert found is not None
+    assert found.actual == pytest.approx(4.0)  # what the meters say stays
+    assert found.planned == pytest.approx(planned)
