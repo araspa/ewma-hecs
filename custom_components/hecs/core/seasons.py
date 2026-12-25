@@ -66,6 +66,8 @@ def seasonal_comparison(
 
     Pass verified live seconds from Ledger.live_s. The current plan must be
     the same object as its entry in plans. No load or battery is rescheduled.
+    On a fixed plan, an hour that kept a price without live seconds had a special
+    price, and there the current plan costs what was paid.
     """
     today = now.date()
     month = today.replace(day=1)
@@ -95,6 +97,15 @@ def seasonal_comparison(
             batch = _complete_day(rows, day, zone, own.live, kept_s)
             if batch:
                 days[day] = batch
+    special = {
+        row.ts
+        for batch in days.values()
+        for row in batch
+        if not own.live
+        and kept_s is not None
+        and row.price_in is not None
+        and not kept_s.get(row.ts)
+    }
     result = {}
     for key, (start, end) in windows.items():
         expected = (end - start).days
@@ -103,7 +114,7 @@ def seasonal_comparison(
         costs = []
         if shared:
             for plan in plans:
-                _, amount = compare_plans(shared, [plan], clock, own)[0]
+                _, amount = compare_plans(shared, [plan], clock, own, special)[0]
                 costs.append(
                     {
                         "name": plan.name,

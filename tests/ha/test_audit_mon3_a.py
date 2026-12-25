@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: a price service that fails."""
+"""Audit: a price service that fails, and special prices over complete days."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from .common import House, at
-from .test_audit_cmoney_a import BARE
+from .common import FLAT, House, at
+from .test_audit_cmoney_a import BARE, measured, offer
 from .test_prices import LIVE, PRICE, amber, curve, owned, rate
 
 FEED = "custom_components.hecs.price_feed"
@@ -177,3 +177,24 @@ async def test_lead_101_todays_prices_are_kept_when_tomorrow_fails(
     # 09:30 here is 01:30 in Norway, the 2nd hour of the 10th: 0.02 as before.
     assert rate(house, at("2026-06-10T05:30")) == pytest.approx(0.72)
     assert rate(house, at("2026-06-10T09:30")) == pytest.approx(0.02)
+
+
+# 9 June: 21 hours of 1 kW at 0.30 are 6.30. Three hours of 5 kW are 15 kWh.
+# Free, they cost nothing: 6.30 + 1.00 = 7.30. At 0.30 they add 4.50: 11.80.
+# On the offer, 36 kWh x 0.25 + 1.00 = 10.00 in both cases.
+@pytest.mark.parametrize(("free", "own"), [(False, 11.80), (True, 7.30)])
+async def test_lead_54_complete_days_show_what_a_free_session_cost(
+    house: House, free: bool, own: float
+) -> None:
+    """The cost over complete days holds the special price that was paid."""
+    await house.start({**BARE, "plan": FLAT}, [offer("Offer", 0.25)])
+    measured(house, at("2026-06-09T00:00"), 11, 0.30)
+    measured(house, at("2026-06-09T11:00"), 3, 0.0 if free else 0.30, kw=5.0, kept=free)
+    measured(house, at("2026-06-09T14:00"), 10, 0.30)
+    await house.jump(at("2026-06-11T01:00"))  # a new day: the periods are made again
+    shown = house.attributes("sensor", "cheapest_plan")["complete_periods"]
+    period = shown["this_month"]
+    assert period["days"] == 1
+    costs = {p["name"]: p["cost"] for p in period["costs"]}
+    assert costs["Offer"] == pytest.approx(10.0)
+    assert costs["Test plan"] == pytest.approx(own)
