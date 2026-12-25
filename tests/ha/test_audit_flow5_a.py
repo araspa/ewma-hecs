@@ -172,7 +172,7 @@ def test_lead_217_the_review_consent_names_the_energy_of_switched_loads() -> Non
 
 def test_lead_117_the_hours_text_says_that_the_figure_starts_again() -> None:
     """A change of the hours empties the figure for three days, and the text says so."""
-    old = Insight(SimpleNamespace(options={}))  # type: ignore[arg-type]
+    old = Insight(SimpleNamespace(options={}, loads={}))  # type: ignore[arg-type]
     first = date(2026, 1, 1)
     for days in range(7):  # a week of nights in the usual hours, 1 to 5
         day = first + timedelta(days=days)
@@ -182,7 +182,7 @@ def test_lead_117_the_hours_text_says_that_the_figure_starts_again() -> None:
     assert old.baseload.watts == 400  # the second lowest of each night
 
     chosen = {"always_on_from": 9, "always_on_until": 13}
-    new = Insight(SimpleNamespace(options=chosen))  # type: ignore[arg-type]
+    new = Insight(SimpleNamespace(options=chosen, loads={}))  # type: ignore[arg-type]
     new.load({"insight": old.dump()})
     figures = []
     for days in range(7, 10):
