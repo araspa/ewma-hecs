@@ -234,18 +234,21 @@ class BatteryControl:
             "kw": self.kw,
             "target_soc": self.target_soc,
             "owned": self.owned,
+            "unsent": self.unsent,
         }
 
     def load(self, data: Any) -> None:
         """Restore. An owned command is marked unconfirmed, so it gets re-checked.
 
-        Saved before the target was kept, a charge or sale has the full default.
+        Saved before the target was kept, a charge or sale has the full default. A
+        release saved without word of its arrival is still owed.
         """
         if isinstance(data, dict) and data.get("owned"):
             mode = data.get("mode")
             if mode in _WORDS:
                 self.mode, self.owned, self.confirmed = mode, True, False
                 self.ending = (CHARGE, EXPORT) if mode == SELF_USE else ()
+                self.unsent = mode == SELF_USE and data.get("unsent") is not False
                 self.kw = max(saved_number(data.get("kw"), 0.0), 0.0)
                 target = saved_number(data.get("target_soc"), self.target_soc)
                 self.target_soc = clamp(target, 0.0, 100.0)

@@ -7,9 +7,14 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+
+from custom_components.hecs import coordinator
+from custom_components.hecs.const import DOMAIN
 
 from .common import CHARGING, FRONIUS, HOLDING, MODE, NORMAL, House
 from .insight_helpers import restart_with
+from .test_audit_coord_life import start_again, stop, wrap
 from .test_audit_ctl_a import charging_then_off, options
 from .test_outside import holding
 
@@ -160,3 +165,96 @@ async def test_lead_130_a_start_after_a_stop_that_sent_the_release(
         # The first order sets the inverter to normal. It shows that, so there is
         # nothing left to write, though this battery never stops.
         assert options(house) == [CHARGING, NORMAL]
+
+
+# --------------------------------------------------------------- lead-131
+
+
+async def on_hold(house: House, sky: Any) -> list[str]:
+    """HECS holds the battery at the reserve. Returns the modes it asked for."""
+    await holding(house, sky, {})
+    await house.control()
+    await house.call("number.set_value", house.entity("number", "reserve"), value=40)
+    await house.tick(60, seconds=120)
+    assert house.mode == HOLDING
+    return options(house)
+
+
+async def test_lead_131_a_hold_that_could_not_be_ended_is_ended_after_a_restart(
+    house: House, sky: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A release that never reached the inverter is sent when HECS starts again.
+
+    The inverter refuses every order while Control goes off and while HECS stops. It
+    works again when HECS starts.
+    """
+    monkeypatch.setattr(coordinator, "RELEASE_PAUSE_S", 0)
+    await on_hold(house, sky)
+    away = True
+
+    async def refuse(_call: ServiceCall) -> None:
+        if away:
+            raise HomeAssistantError("The inverter is away")
+
+    wrap(house, "input_select.select_option", refuse)
+    await house.control(on=False)
+    await house.minutes(2)
+    await stop(house)
+    assert house.mode == HOLDING
+    away = False
+    before = options(house)
+    await start_again(house)
+    await house.minutes(15)
+    assert house.mode == NORMAL
+    assert options(house) == [*before, NORMAL]
+    assert not house.hub.battery.owned
+
+
+async def test_lead_131_the_file_says_whether_the_release_arrived(
+    house: House, sky: Any, hass_storage: dict[str, Any]
+) -> None:
+    """While an order is on its way the file calls it owed. A power cut can hit then."""
+    before = await on_hold(house, sky)
+    assert house.entry is not None
+    key = f"{DOMAIN}.{house.entry.entry_id}"
+    seen: list[tuple[str, bool]] = []
+
+    async def note(call: ServiceCall) -> None:
+        saved = hass_storage[key]["data"]["battery"]
+        assert (saved["mode"], saved["owned"]) == ("self_use", True)
+        seen.append((call.data["option"], saved["unsent"]))
+
+    wrap(house, "input_select.select_option", note)
+    await house.control(on=False)
+    assert options(house) == [*before, NORMAL]
+    assert seen == [(NORMAL, True)]
+    await house.minutes(5)
+    assert hass_storage[key]["data"]["battery"]["unsent"] is False
+
+
+@pytest.mark.parametrize("watch_only", [True, False], ids=["watch_only", "control_off"])
+@pytest.mark.parametrize(
+    ("more", "sent"),
+    [
+        pytest.param({"unsent": True}, [NORMAL], id="never_arrived"),
+        pytest.param({}, [NORMAL], id="older_version"),
+        pytest.param({"unsent": False}, [], id="arrived"),
+    ],
+)
+async def test_lead_131_the_next_start_sends_only_what_is_owed(
+    house: House,
+    hass_storage: dict[str, Any],
+    more: dict[str, bool],
+    sent: list[str],
+    watch_only: bool,
+) -> None:
+    """A release on file goes out once, and only when it had not arrived."""
+    await house.add_inverter()
+    await house.call("input_select.select_option", MODE, option=HOLDING)
+    owed = {"battery": {"mode": "self_use", "kw": 0.0, "owned": True, **more}}
+    await restart_with(
+        house, hass_storage, store=owed, watch_only=watch_only, **FRONIUS
+    )
+    await house.minutes(15)
+    assert options(house) == [HOLDING, *sent]
+    assert not house.hub.battery.owned

@@ -2735,6 +2735,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         _LOGGER.debug("Battery: %s %.1f kW, %s", order.mode, order.kw, order.reason)
         aside = not test and self.guard.aside(now) is not None
         # Written down first, so a power cut cannot leave an order nobody remembers.
+        self.battery.unsent = True  # until it has arrived
         await self.store.async_save(self._dump())
         try:
             async with asyncio.timeout(SEND_WITHIN_S):
@@ -2758,6 +2759,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     notification_id=HAND_BACK,
                 )
             return
+        self.battery.unsent = False
+        if order.mode == SELF_USE:
+            self.save_soon()  # or the next start would send it once more
         self.guard.sent()
         persistent_notification.async_dismiss(self.hass, HAND_BACK)
         if aside:

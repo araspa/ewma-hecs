@@ -149,3 +149,51 @@ def test_lead_130_a_meter_that_goes_away_does_not_prove_the_release() -> None:
     )
     assert sent == [0, 60]
     assert battery.owned
+
+
+# --------------------------------------------------------------- lead-131
+
+
+def after_a_restart(saved: dict[str, Any]) -> list[int]:
+    """When HECS sends the release in the first five minutes after a start.
+
+    The meters are quiet, as they are during a hold.
+    """
+    battery = BatteryControl()
+    battery.load(saved)
+    sent = []
+    for now in range(900, 1200, 30):
+        battery.look(batt_in=0.0, batt_out=0.0, grid_in=0.5, grid_out=0.0, pv=0.0)
+        battery.check(now, 0.0, 0.0, 50)
+        if order := battery.want(now, SELF_USE, 0.0, 100.0, permitted=False):
+            assert order.mode == SELF_USE
+            sent.append(now)
+    return sent
+
+
+def test_lead_131_a_give_back_that_never_arrived_is_sent_after_a_restart() -> None:
+    """What did not reach the inverter before a restart is still owed after it."""
+    battery = BatteryControl()
+    assert battery.want(0, HOLD, 0.0, 100.0, permitted=True)
+    assert battery.want(600, SELF_USE, 0.0, 100.0, permitted=False)
+    battery.failed("The inverter is away")
+    assert after_a_restart(battery.dump()) == [900]
+
+
+def test_lead_131_a_give_back_that_arrived_is_not_sent_again() -> None:
+    """A release that the inverter took is trusted, also by the next start."""
+    battery = BatteryControl()
+    assert battery.want(0, HOLD, 0.0, 100.0, permitted=True)
+    assert battery.want(600, SELF_USE, 0.0, 100.0, permitted=False)
+    assert after_a_restart(battery.dump()) == []
+
+
+@pytest.mark.parametrize("more", [{}, {"unsent": None}, {"unsent": "no"}])
+def test_lead_131_a_release_without_word_of_its_arrival_is_owed(
+    more: dict[str, Any],
+) -> None:
+    """A file of an older version cannot tell, so HECS sends its release once more."""
+    saved = {"mode": SELF_USE, "kw": 0.0, "target_soc": 100.0, "owned": True}
+    assert after_a_restart({**saved, **more}) == [900]
+    # Nothing owed: nothing sent, whatever the rest says.
+    assert after_a_restart({**saved, **more, "owned": False}) == []
