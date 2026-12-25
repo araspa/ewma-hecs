@@ -235,9 +235,17 @@ _NO_OBJECT = re.compile(
 # ends yet. "Current until 5 pm has been cancelled" is one, and so is "after the storm
 # passed the warning was cancelled".
 _THE = r"(?:the|this|these|an?|any|all)\b"
+_DAY_TIME = (  # "issued before dawn has been", up to the word of the end
+    r"(?:the\s+)?(?:dawn|dusk|daybreak|nightfall|daylight|sun(?:up|down)"
+    r"|(?:first|last)\s+light|night(?:time)?|breakfast|lunch(?:time)?|dinner(?:time)?"
+    rf"|bedtime)\b(?=\s+(?:(?:today|tonight|tomorrow|yesterday|(?:on\s+)?\w+day"
+    r"|this\s+(?:morning|afternoon|evening)|(?:for|in|over|across)\s+the\s+\w+)\s+)*"
+    rf"(?:{_IS}\s+(?:(?:now|also|already|just|since|been|all|both)\s+)*)?$)"
+)
 _TIME = (  # and nothing else to wait for: "until 5 pm or the warning is cancelled"
     r"(?:\d|late|early|mid|noon|today|tonight|tomorrow|further|sunset|sunrise"
-    r"|(?:the|this)\s+(?:end|early|late|morning|afternoon|evening)|\w+day\b|\w+\s+\d)"
+    r"|(?:the|this)\s+(?:end|early|late|morning|afternoon|evening)|\w+day\b|\w+\s+\d"
+    rf"|{_DAY_TIME})"
     r"(?!.*\bor\b)"
 )
 _ONE_WORD = rf"(?:(?!{_THE}|and\b)[\w'-]+\s+)"

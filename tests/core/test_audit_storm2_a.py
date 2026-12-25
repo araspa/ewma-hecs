@@ -187,3 +187,72 @@ def test_lead_314_the_all_clear_for_one_district_keeps_the_storm() -> None:
     """Control: an all clear for the hills says nothing about the city."""
     text = f"{TWO} The bureau gave the all clear for the hills."
     assert storm_in([text]) == text[:120]
+
+
+# ------------------------------------------- lead-315: a time of day in a warning's name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("issued before noon has been", id="control-noon"),
+        pytest.param("in force until sunset has been", id="control-sunset"),
+        "issued before dawn has been",
+        "issued just before dawn has now been",
+        "issued after dusk was",
+        "issued after lunch has been",
+        "issued before breakfast is",
+        "issued before daybreak on Friday has been",
+        "issued after nightfall for the city has been",
+        "issued after first light has been",
+        "in force until dawn has been",
+        "in force until nightfall is now",
+        "current until dusk has been",
+        "valid until lunchtime has been",
+        "in force until daybreak tomorrow has been",
+    ],
+)
+def test_lead_315_a_time_of_day_is_not_something_to_wait_for(name: str) -> None:
+    """The warning has been cancelled, whatever time stands in its name."""
+    assert storm_in([f"The severe thunderstorm warning {name} cancelled."]) is None
+    assert storm_in([f"{STORM} The warning {name} cancelled."]) is None
+
+
+def test_lead_315_a_warning_until_dawn_can_expire() -> None:
+    """The end of a warning "in force until dawn" is told without "has been" too."""
+    text = "The severe thunderstorm warning in force until dawn expired at 5 am."
+    assert storm_in([text]) is None
+
+
+@pytest.mark.parametrize(
+    "advice",
+    [
+        "Do not return before this warning has been cancelled.",
+        "Stay inside until the warning is cancelled.",
+        "Stay inside until dawn or the warning is cancelled.",
+        "Stay inside until dawn or until this warning is cancelled.",
+        "Stay inside until dawn breaks and the warning has been cancelled.",
+        "Stay inside until dawn has come and the warning has been cancelled.",
+        "Stay inside until lunch is over and the warning is cancelled.",
+        "Do not drive before dawn unless the warning has been cancelled.",
+        "Do not drive before dawn if the warning is not yet cancelled.",
+        "Go out after dawn once the warning is cancelled.",
+        "Go out after breakfast when the warning has been cancelled.",
+        "This warning is in force until dawn.",
+        "This warning is in force until it is cancelled.",
+        "This warning is in force until dawn or it is cancelled.",
+        "This warning will be cancelled before dawn.",
+        "This warning may be cancelled after lunch.",
+        "This warning is in force until dawn with trains cancelled.",
+        "This warning is in force until dawn and trains are cancelled.",
+        "With this warning in force until dawn trains are cancelled.",
+        "With this warning in force until nightfall all ferries have been cancelled.",
+        "Before dawn all trains were cancelled.",
+        "The market planned after lunch has been cancelled.",
+        "The concert after nightfall is cancelled.",
+        "Trains before dawn have been cancelled.",
+    ],
+)
+def test_lead_315_an_end_to_wait_for_keeps_the_storm(advice: str) -> None:
+    """Control: the warning is not cancelled yet, or only a market or a train is."""
+    assert storm_in([f"{STORM} {advice}"]) == f"{STORM} {advice}"[:120]
