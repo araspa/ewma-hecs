@@ -13,6 +13,7 @@ from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from custom_components.hecs.core.savings import Bill
 
 from .common import FLAT, SOC, House, at, part
+from .test_prices import remember
 from .test_push import Mobile, chosen
 
 TAG = "hecs_problem_inverter"
@@ -195,3 +196,30 @@ async def test_lead_103_the_battery_low_message_stays_while_the_level_is_unknown
     await house.minutes(40)
     assert house.hub.data.meters.soc is None
     assert phone.cleared == []
+
+
+async def test_lead_170_a_plan_to_switch_to_says_to_ask_first(house: House) -> None:
+    """Where another plan is named, the owner is told to ask the company first."""
+    other = part(
+        "plan", "p1", "Cheaper", {**FLAT, "plan_name": "Cheaper", "base_rate": 0.20}
+    )
+    await house.start({"plan": FLAT}, [other])
+    remember(house, 10, None)
+    house.hub.forget_bills()
+    await house.tick()
+    assert house.state("sensor", "cheapest_plan") == "Cheaper"
+    note = house.attributes("sensor", "cheapest_plan")["switch_note"]
+    assert note == "Ask the power company whether your home can have this plan"
+
+
+async def test_lead_170_the_own_plan_needs_no_note(house: House) -> None:
+    """With nothing to switch to, there is nothing to ask."""
+    other = part(
+        "plan", "p1", "Dearer", {**FLAT, "plan_name": "Dearer", "base_rate": 0.40}
+    )
+    await house.start({"plan": FLAT}, [other])
+    remember(house, 10, None)
+    house.hub.forget_bills()
+    await house.tick()
+    assert house.state("sensor", "cheapest_plan") == "Test plan"
+    assert house.attributes("sensor", "cheapest_plan").get("switch_note") is None

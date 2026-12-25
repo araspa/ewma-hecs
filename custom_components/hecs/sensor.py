@@ -153,6 +153,13 @@ def _own_plan_note(hub: HecsCoordinator, data: Data) -> str | None:
     return "The demand charge of your own plan is not known for all of these days"
 
 
+def _switch_note(hub: HecsCoordinator, data: Data) -> str | None:
+    """A plan is not open to every home, so a switch starts with a question."""
+    if _cheapest_plan(hub, data) in (None, hub.tariff.name):
+        return None
+    return "Ask the power company whether your home can have this plan"
+
+
 def _plan_costs(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     """What each plan would have cost, and the days of use this rests on."""
     days = _compared_days(hub)
@@ -169,6 +176,7 @@ def _plan_costs(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
         if days
         else "HECS needs one full day of recorded use before it can compare plans",
         "own_plan_note": _own_plan_note(hub, data),
+        "switch_note": _switch_note(hub, data),
         "battery_retimed_best_case": {
             n: round(c, 2) for n, c in retimed.items() if c is not None
         },

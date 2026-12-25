@@ -1987,6 +1987,9 @@
           "own_plan_note": {
             "name": "Why your own plan cannot be compared"
           },
+          "switch_note": {
+            "name": "Before you switch"
+          },
           "switch_would_save": {
             "name": "Switching would have saved"
           },
