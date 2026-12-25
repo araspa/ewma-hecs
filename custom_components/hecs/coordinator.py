@@ -1712,7 +1712,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     def solar_slots(self) -> dict[int, float]:
         """The corrected forecast, reshaped for this roof's shade."""
-        blended = self.solar.blend(self.solar_by_provider())
+        tables = self.solar_by_provider()
+        blended = self.solar.blend(tables)
+        if HISTORY in tables:
+            return blended  # What the panels really made has their shade in it.
         days: dict[date, dict[int, dict[int, float]]] = {}
         for slot, kwh in blended.items():
             when = local(slot)
