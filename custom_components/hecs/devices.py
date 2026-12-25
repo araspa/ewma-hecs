@@ -668,6 +668,16 @@ class Car:
         }:
             self.on_since = state.last_changed
         if data.get("ours") is not True:
+            owed, saved_at = data.get("stopping"), data.get("saved_at")
+            if (
+                isinstance(owed, int)
+                and isinstance(saved_at, int | float)
+                and 0 <= dt_util.utcnow().timestamp() - saved_at <= RESUME_WITHIN_S
+                and isinstance(data.get("stop_session"), dict)
+                and data["stop_session"] == self._session()
+            ):
+                # The very charge that was told to stop. Any other is left alone.
+                self.stopping = min(max(owed, 0), 2)
             return
         self.control.unsure = True  # until it is taken back or has ended
         if not isinstance(data.get("session"), dict):
@@ -770,6 +780,19 @@ class Car:
         if same and not drove:
             self._take_back(data)
 
+    def _stop_owed(self) -> dict[str, Any]:
+        """A stop that did not work yet, and the charge that it was for."""
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        state = self.hass.states.get(switch_id)
+        again = (  # switched on after that order, so it is somebody else's charge
+            state is not None
+            and readings.on(self.hass, switch_id) is True
+            and state.last_changed.timestamp() > self.sent_at
+        )
+        if not self.stopping or again:
+            return {}
+        return {"stopping": self.stopping, "stop_session": self._session()}
+
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
         charge = self.returning  # not taken back yet, so still as it was saved
@@ -790,6 +813,7 @@ class Car:
         since = self.on_since
         return {
             **charge,
+            **self._stop_owed(),
             "switched_on": since and {self.data.get(CONF_SWITCH): since.timestamp()},
             "power_fault": self.control.power_fault,
             "pack": self.pack.dump(),

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from homeassistant.core import Context
 from homeassistant.util import dt as dt_util
@@ -13,8 +15,9 @@ from custom_components.hecs.coordinator import HecsCoordinator
 from .common import House, at
 from .insight_helpers import notes
 from .test_audit_clife2_b import breakable, charging_car
-from .test_audit_coord_life import OFF, ON
+from .test_audit_coord_life import OFF, ON, start_again, stop
 from .test_audit_ctl_b import change, delete
+from .test_audit_ev4_a import reload
 from .test_audit_ev_b import Wallbox
 from .test_cars import AMPS, LEVEL, PLUG, POWER, SWITCH, Charger, choose
 from .test_morning_transfer import setup_hub
@@ -32,13 +35,8 @@ def left(name: str) -> str:
     )
 
 
-@pytest.fixture
-async def night(house: House, monkeypatch: pytest.MonkeyPatch) -> Wallbox:
-    """A parked car at 04:53, and a day whose sun is sure to fill the battery."""
-    house.freezer.move_to(at("2026-06-10T04:53"))
-    house.soc = 85
-    charger = Wallbox(house)
-    await charger.add()
+def sure_sun(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A day whose sun is sure to fill the battery."""
 
     def forecast(_hub: HecsCoordinator) -> dict[int, float]:
         start = int(dt_util.now().timestamp()) // 1800 * 1800
@@ -51,6 +49,16 @@ async def night(house: House, monkeypatch: pytest.MonkeyPatch) -> Wallbox:
 
     monkeypatch.setattr(HecsCoordinator, "solar_slots", forecast)
     monkeypatch.setattr(HecsCoordinator, "expected_load", lambda _hub, _when: 0.5)
+
+
+@pytest.fixture
+async def night(house: House, monkeypatch: pytest.MonkeyPatch) -> Wallbox:
+    """A parked car at 04:53. The coming day fills the home battery."""
+    house.freezer.move_to(at("2026-06-10T04:53"))
+    house.soc = 85
+    charger = Wallbox(house)
+    await charger.add()
+    sure_sun(monkeypatch)
     return charger
 
 
@@ -182,3 +190,84 @@ async def test_lead_272_control_a_stopped_charge_is_left(house: House) -> None:
     await house.minutes(5)
     assert charger.said() == []
     assert LEFT_ON not in notes(house.hass)
+
+
+# ------------------------------------------------------------------ lead-273
+
+
+async def test_lead_273_a_refused_stop_is_asked_for_again_after_a_reload(
+    house: House,
+) -> None:
+    """A changed setting starts HECS anew while the charger still owes the stop.
+
+    The mode is Off, so nothing else would ever end this charge of HECS.
+    """
+    charger, down = await refused_stop(house)
+    down.clear()
+    await reload(house)
+    await house.minutes(5)
+    assert not charger.on
+    assert charger.said()[0] == ("off", None)
+    assert [name for name, _ in charger.said()].count("off") == 1
+
+
+async def test_lead_273_it_asks_no_more_often_than_without_a_reload(
+    house: House,
+) -> None:
+    """The charger never answers. HECS asks twice more, and then says so."""
+    charger, _ = await refused_stop(house)
+    await reload(house)
+    await house.minutes(10)
+    assert charger.said() == [("off", None)] * 2
+    assert charger.on
+    assert house.hub.cars["car"].problem
+
+
+@pytest.mark.parametrize("case", ["person", "restart", "late", "old_data", "bad_data"])
+async def test_lead_273_control_another_charge_is_left_alone(
+    house: House, hass_storage: dict[str, Any], case: str
+) -> None:
+    """HECS stops nothing that it can not tell to be its own charge.
+
+    A person used the switch, or every time of change is new after a full restart,
+    or HECS was away for over an hour, or an older HECS saved nothing about this stop.
+    """
+    charger, down = await refused_stop(house)
+    down.clear()
+    await stop(house)
+    assert house.entry
+    saved = hass_storage[f"hecs.{house.entry.entry_id}"]["data"]["cars"]["car"]
+    if case == "person":
+        house.freezer.tick(20)
+        await house.call(OFF, SWITCH)
+        house.freezer.tick(20)
+        await house.call(ON, SWITCH)
+    elif case == "restart":
+        house.freezer.tick(20)
+        house.hass.states.async_set(SWITCH, "unavailable")
+        house.hass.states.async_set(SWITCH, "on")
+    elif case == "old_data":
+        saved.pop("stopping", None)
+        saved.pop("stop_session", None)
+    elif case == "bad_data":
+        saved["stopping"] = "many"
+    house.calls.clear()
+    await start_again(house, "2026-06-10T12:30" if case == "late" else None)
+    await house.minutes(5)
+    assert charger.said() == []
+    assert charger.on
+
+
+async def test_lead_273_control_watch_only_sends_nothing(house: House) -> None:
+    """The owner turns on Watch only while the stop is still owed: no more orders."""
+    charger, down = await refused_stop(house)
+    down.clear()
+    assert house.entry
+    house.hass.config_entries.async_update_entry(
+        house.entry, options={**house.entry.options, "watch_only": True}
+    )
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert house.hub.watch_only
+    await house.minutes(5)
+    assert charger.said() == []
+    assert charger.on

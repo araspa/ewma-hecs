@@ -697,6 +697,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         A car that shares its charger with another car or load is not controlled any
         more, so it does not end its own charge either. It is stopped here too, once.
         """
+        if self.watch_only:
+            for item in self.cars.values():
+                item.stopping = 0  # Watch only asks for no stop again
         now = dt_util.utcnow().timestamp()
         left: list[str] = []
         shared: list[str] = []  # of a car that is still there, but left alone now
