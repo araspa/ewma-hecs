@@ -198,6 +198,8 @@ async def _what_if(call: ServiceCall) -> ServiceResponse:
         and r.ts >= hub.live_until
     }
 
+    sales_stop = hub.foresight.selling_stops(dt_util.utcnow().timestamp())
+
     def work() -> tuple[float, float]:
         return what_if(
             rows,
@@ -207,6 +209,7 @@ async def _what_if(call: ServiceCall) -> ServiceResponse:
             local,
             solar_scale=call.data["solar_scale"],
             special=special,
+            sales_stop=sales_stop,
             stopped=lambda: hub._closing,
         )
 
