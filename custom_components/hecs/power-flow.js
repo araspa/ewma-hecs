@@ -249,7 +249,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     formatPower(w) {
       return w === null
         ? "Unavailable"
-        : w >= 1000
+        : Math.round(w) >= 1000
           ? this.fmt(w / 1000) + " kW"
           : w > 0 && w < 1
             ? "<1 W"

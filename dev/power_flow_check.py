@@ -646,6 +646,13 @@ async def power_units(page: Page) -> None:
         ("-100", "BTU/h", "Check meter"),
         ("0.0000034", "GW", "3.4 kW"),
         ("3.4e-9", "TW", "3.4 kW"),
+        # What rounds to 1,000 W is 1 kW, and what rounds to 999 W stays in W.
+        ("999.4", "W", "999 W"),
+        ("1000", "W", "1 kW"),
+        ("1006", "W", "1.01 kW"),
+        ("999.6", "W", "1 kW"),
+        ("999.5", "W", "1 kW"),
+        ("0.9996", "kW", "1 kW"),
     ):
         sample = fixture("car", "pool")
         for device in sample["config"]["devices"]:
