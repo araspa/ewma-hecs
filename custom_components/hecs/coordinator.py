@@ -1313,7 +1313,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.compare, 30
             )
             data.plans_added = [p.name for p in self.company_plans]
-            if self._season_day != here.date():
+            if self._season_day != here.date() and not self._closing:
                 try:
                     self.seasons = await self.hass.async_add_executor_job(
                         self._seasonal, here
