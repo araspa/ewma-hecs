@@ -369,6 +369,16 @@ class CarController:
             and car.ready
         )
 
+    @property
+    def went_quiet(self) -> bool:
+        """Whether our charge has just ended, and nobody knows yet for how long."""
+        return self.ours and self.seen_charging and self.quiet_since is not None
+
+    def asked_again(self) -> None:
+        """A person wants a charge now, so earlier stops no longer count."""
+        self.outside_stops = 0
+        self.seen_charging, self.quiet_since = False, None
+
     def gap(self, car: CarState, ts: float) -> bool:
         """Whether the plug or the location went missing only a moment ago.
 

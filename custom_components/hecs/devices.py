@@ -604,6 +604,7 @@ class Car:
             raise HomeAssistantError(
                 f"Cannot confirm {self.name} is plugged in with fresh readings"
             )
+        self.control.asked_again()
         if self.mode != NOW:
             self.before, self.mode = self.mode, NOW
 
@@ -775,6 +776,13 @@ class Car:
             self.tries = 0
             if charging is False:
                 self.stopping = 0
+                if (
+                    self.control.outside_stops
+                    and not self.control.ours
+                    and self.original_amps is not None
+                    and not self._left_on()
+                ):
+                    self.reset_pending = True  # stopped, but not by HECS
                 if self.reset_pending and self._stop_confirmed():
                     await self._reset_current(ts, context)
             elif charging and self.stopping and ts - self.sent_at >= RESEND_S / 2:
@@ -848,6 +856,8 @@ class Car:
         context: Context | None,
     ) -> None:
         """Start, but only once the charger shows no more than was ordered."""
+        if self.control.went_quiet and not self.tries:
+            return  # stopped by hand or by the car, which has to count first
         fits = not self.data.get(CONF_CURRENT) or self._fits(shown, command.amps)
         waiting = self.asked and self.sent_amps > 0
         if waiting and not fits and command.amps >= self.sent_amps:
