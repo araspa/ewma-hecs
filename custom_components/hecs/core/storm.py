@@ -225,6 +225,51 @@ _PLACE = re.compile(
     r"\b(?:for|in|over|across)\s+(?!\d|now\b|today\b|force\b|effect\b|this\b)\w",
     re.IGNORECASE,
 )
+# "Cancelled for the south" says nothing about the north. An end for one district only
+# counts when the warning was for no more than that district.
+_IN = r"(?:for|in|over|across|within)\b"
+_WHERE = (  # the place itself, up to a verb, a time or a new thought
+    rf"{_IN}\s+((?:(?!{_IS}|{_END}\b|\d|(?:issued|current|until|from|at|on|by|as|but"
+    r"|because|due|after|while|which|still|remains?|continues?|stays?|applies|extended)\b)"
+    r"[\w'./&-]+,?(?:\s+|(?=\W|$)))+)"
+)
+_ANY_PLACE = re.compile(rf"\b(?={_WHERE})", re.IGNORECASE)
+_ITS_PLACE = re.compile(  # "the warning for the south"
+    rf"\b(?=(?:{_NOUN}|{_STORM_WORDS}\b)\)?\s+(?:(?:issued|current|in force)\s+)?"
+    rf"{_WHERE})",
+    re.IGNORECASE,
+)
+_END_PLACE = re.compile(  # "cancelled this morning for the south"
+    r"(?:cancell?ed|no longer|expired|all clear)(?:,?\s+(?:except|but not))?"
+    rf"(?:\s+(?!{_IN}|{_NOUN}|(?:and|but|to|of)\b)[\w:-]+){{0,4}}\s+{_WHERE}",
+    re.IGNORECASE,
+)
+_DISTRICT = re.compile(
+    r"\b(?i:(?:north|south|east|west|central|inland|coast|district|region|area|zone"
+    r"|shire|count(?:y|ies)\b|suburb|valley|town|cit(?:y|ies)\b|hills?\b|ranges?\b"
+    r"|plains?\b|island|catchment|parts?\b|metro)\w*)"
+    # A name, but not a time or "In Force" in a title.
+    r"|\b(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:The|This|Now|Force|Effect"
+    r"|Morning|Afternoon|Evening|Tonight)\b)[A-Z][a-z]"
+)
+_WHOLE = re.compile(
+    r"\b(?:all|whole|entire|every)\b|^(?:the|your|our)\s+(?:area|region|district)s?\W*$",
+    re.IGNORECASE,
+)
+_ONE_OF = re.compile(r"\b(?:this|these|those|parts?|some|most)\b", re.IGNORECASE)
+_SMALL_WORDS = frozenset({"the", "and", "of", "in", "for", "people", "that"})
+_FADING = re.compile(
+    r"\b(?:if|further|eas(?:e|es|ed|ing)|weaken\w*|was|were|passed|moved|cleared)\b",
+    re.IGNORECASE,
+)
+# "..., continues for the north": the same warning goes on without being named again.
+_CARRIES_ON = re.compile(
+    rf"(?:^|[,;]|\s[^\w\s]|\b(?:and|{_BUT}))\W*(?:(?:it|is|are|still|also|now)\s+)*"
+    r"(?:(?:remains?|continues?|stays?|applies|extended)\s+(?:still\s+)?(?:(?:current"
+    rf"|active|valid|in (?:force|effect|place))\b|{_IN})"
+    rf"|(?:current|in (?:force|effect))\b(?=\W*$|[,;]|\s+(?:{_IN}|until\b)))",
+    re.IGNORECASE,
+)
 _MARINE = re.compile(
     r"\b(?:marine|coastal waters|local waters|waters|surf)\b", re.IGNORECASE
 )
@@ -390,24 +435,71 @@ def _ends_storm(rest: str, in_force: str) -> bool:
     return bool(_THIS.search(left)) or not _SOMEBODY.match(left)
 
 
+def _districts(places: Iterable[str]) -> list[set[str]]:
+    """The words of each of these places that is only a part of the whole area."""
+    return [
+        set(re.findall(r"[\w']+", place.lower())) - _SMALL_WORDS
+        for place in places
+        if _DISTRICT.search(place)
+        and not (_WHOLE.search(place) or _STORM.search(place))
+    ]
+
+
+def _storm_told(parts: list[str], but: int) -> list[str]:
+    """The other sentences of a text that tell of a storm and not of its end."""
+    return [
+        part
+        for at, part in enumerate(parts)
+        if at != but
+        and _STORM.search(_NOT.sub(" ", part))
+        and not _FADING.search(part)
+        and not (_MARINE.search(part) and not _LAND.search(part))
+        and (
+            not _OVER.search(part)
+            or any(_goes_on(m[0]) for m in _GOES_ON.finditer(part))
+        )
+    ]
+
+
+def _is_partial(rest: str, others: list[str]) -> bool:
+    """True when the last end in this sentence may be that of one district only."""
+    *before, end = _OVER.finditer(rest)
+    its = _ITS_PLACE.findall(rest, before[-1].end() if before else 0)
+    after = _END_PLACE.match(rest, end.start())
+    ended = _districts([after[1]] if after else its)
+    if not ended:
+        return False
+    if any(_ONE_OF.search(place) for place in ([after[1]] if after else its)):
+        return True  # "the warning for this district"
+    if not (after or others):
+        return False  # the only warning in this text, wherever it was for
+    # What the warning was for: the first sentence says so, or this one does.
+    was_for = _districts(_ANY_PLACE.findall(others[0]) if others else its)
+    return not was_for or not all(place <= set().union(*ended) for place in was_for)
+
+
 def _is_ended(text: str) -> bool:
     """True when the last word of a text on its storm warning is that it is over.
 
     An end counts unless it is plainly the end of something else, and a storm that is
     said to go on after it counts again.
     """
-    ended, in_force = False, ""
-    for part in map(_own_ends, _SENTENCES.split(text)):
+    ended, in_force, ended_now = False, "", False
+    parts = [_own_ends(part) for part in _SENTENCES.split(text)]
+    for at, part in enumerate(parts):
+        carries_on = ended_now and _CARRIES_ON.match(part) is not None
         going = [m for m in _GOES_ON.finditer(part) if _goes_on(m[0])]
         in_force += " ".join(m[0] for m in going if _IN_FORCE.search(m[0]))
         # Blanks keep every word where it was.
         rest = _GOES_ON.sub(lambda m: " " * len(m[0]), part)
         end = max((m.start() for m in _OVER.finditer(rest)), default=-1)
-        if end >= 0 and _ends_storm(rest, in_force):
-            ended = _REPLACED.search(rest) is None
+        ended_now = end >= 0 and _ends_storm(rest, in_force)
+        if ended_now and not _is_partial(rest, _storm_told(parts, at)):
+            ended = not (_REPLACED.search(rest) or _CARRIES_ON.search(rest, end))
         else:
             end = -1
-        if (going and going[-1].start() > end) or (end < 0 and _REPLACED.search(rest)):
+        carries_on = carries_on or _REPLACED.search(rest) is not None
+        if (going and going[-1].start() > end) or (end < 0 and carries_on):
             ended = False
     return ended
 

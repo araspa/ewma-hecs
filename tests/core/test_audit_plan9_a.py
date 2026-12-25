@@ -60,12 +60,44 @@ def test_lead_241_an_end_that_is_still_to_come_keeps_the_storm(text: str) -> Non
 @pytest.mark.parametrize(
     "text",
     [
+        pytest.param(
+            "Severe weather warning cancelled for the south. The severe weather "
+            "warning for the north remains in force.",
+            id="control",
+        ),
+        "Severe Weather Warning. Severe weather is no longer occurring in the west "
+        "district and the warning for this district is CANCELLED.",
+        "Severe weather warning cancelled for the south, continues for the north.",
+        "Severe weather warning for the south cancelled, continues for the north.",
+        "Severe weather warning for the south cancelled. It remains in force for the "
+        "north.",
+        "Severe weather warning cancelled for the south.",
+        "Severe Weather Warning. The warning for the south has been cancelled.",
+        "Severe Weather Warning for the north and south. The warning for the south "
+        "has been cancelled.",
+        "The severe weather warning for the south has been cancelled. Severe "
+        "Thunderstorm Warning for the city.",
+        "Severe weather is expected in the east district. Severe weather is no longer "
+        "expected in the west district.",
+        "Severe Weather Warning for damaging winds. This warning has been cancelled "
+        "for Example Bay.",
+    ],
+)
+def test_lead_241_an_end_for_one_district_keeps_the_storm(text: str) -> None:
+    """A warning that ends for one district may go on elsewhere, so it counts."""
+    assert storm_in([text]) == text[:120]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         # Plain ends.
         f"{STORM} This warning has been cancelled.",
         f"{STORM} The immediate threat has passed. The warning is cancelled.",
         "Cancellation of Severe Weather Warning for the south.",
         "Cancellation of severe thunderstorm warning for Example Bay",
         "Cancel: Severe Thunderstorm Warning",
+        "Severe Thunderstorm Warning. Warning No Longer In Force",
         "Severe Thunderstorm Warning (Example Bay) cancelled",
         "Severe Thunderstorm Warning - Example Bay - cancelled",
         "The bureau has cancelled the severe thunderstorm warning.",
