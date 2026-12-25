@@ -97,7 +97,7 @@ from .core import ev, loads, opinion
 from .core.ai_usage import AIUsage
 from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
-from .core.battery_control import BatteryControl
+from .core.battery_control import MIN_DWELL_S, BatteryControl
 from .core.ewma import Ewma, clamp, saved_number
 from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
@@ -2536,7 +2536,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         ):
             mode, kw, reason = SELF_USE, 0.0, "Waiting for the battery level to settle"
         for_car = False
-        if mode == SELF_USE and (car := self._bought_car(now)):
+        if (
+            mode == SELF_USE
+            and (car := self._bought_car(now))
+            and not self._sun_to_store(now, m)
+        ):
             mode, kw, for_car = HOLD, 0.0, True
             reason = f"Keeping the battery for the house while {car} charges"
         if (
@@ -2626,6 +2630,30 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ):
                 return car.name
         return None
+
+    def _sun_to_store(self, now: float, m: Meters) -> bool:
+        """Whether the sun covers the house and the car, with some left to store.
+
+        Not every inverter charges in a hold, so this sun would be sold. The battery
+        has nothing to give then either. Both ways of measuring count, as in
+        battery_room, and an unknown reading is no spare sun. A hold that has begun
+        stays for a while, so that clouds do not send order after order.
+        """
+        if (
+            m.load is None
+            or m.pv is None
+            or m.grid_in is None
+            or m.grid_out is None
+            or m.batt_in is None
+            or m.batt_out is None
+        ):
+            return False
+        spare = min(m.pv - m.load, m.grid_out - m.grid_in + m.batt_in - m.batt_out)
+        if self.battery.mode != HOLD:
+            return spare > 0.2
+        if m.soc is None or m.soc >= FULL_SOC:
+            return False
+        return spare > 0.5 and now - self.battery.since >= MIN_DWELL_S
 
     def _at_reserve(self, m: Meters) -> bool:
         """Whether the house would now use power that is kept back."""

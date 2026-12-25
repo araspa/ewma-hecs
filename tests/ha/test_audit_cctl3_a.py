@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A car nobody can start, and an export sensor next to a link."""
+"""A car nobody can start, an export sensor next to a link, and a hold in the sun."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.link import LinkError, Reading
 
-from .common import TOU, House
+from .common import FLAT, TOU, House
 from .test_car_timer import END, START
 from .test_cars import CAR, Charger, begin, car
 from .test_links import Pretend, direct, inverter
@@ -18,6 +18,23 @@ from .test_links import Pretend, direct, inverter
 __all__ = ["car", "inverter"]  # fixtures
 
 SOLD = "sensor.test_sold"
+EMS = "input_select.ems"
+COMMAND = "input_select.command"
+NORMAL = "Self-consumption mode (default)"
+FORCED = "Forced mode"
+STOP = "Stop (default)"
+SUNGROW: dict[str, Any] = {
+    "inverter": "sungrow",
+    "inverter_roles": {
+        "ems_mode": EMS,
+        "command": COMMAND,
+        "power": "input_number.power",
+    },
+    "arrays": [{"name": "Roof", "kwp": 10.0, "tilt": 20.0, "azimuth": 0.0}],
+}
+# The command already says stop, so only the mode has to change.
+HOLD_ORDER = [(EMS, FORCED)]
+NORMAL_ORDER = [(EMS, NORMAL)]
 
 
 # ------------------------------------------------- a car that lost its charger
@@ -130,3 +147,91 @@ async def test_lead_94_without_a_chosen_sensor_the_link_is_used(
     await house.start(direct(**options))
     m = house.hub.data.meters
     assert (m.grid_in, m.grid_out) == (0.0, 0.5)
+
+
+# ---------------------------------------------------- a hold with sun to spare
+
+
+@pytest.fixture
+async def sungrow(house: House) -> None:
+    """An inverter whose battery neither charges nor discharges in a hold."""
+    hass = house.hass
+    assert await async_setup_component(
+        hass,
+        "input_select",
+        {
+            "input_select": {
+                "ems": {"options": [NORMAL, FORCED], "initial": NORMAL},
+                "command": {
+                    "options": [STOP, "Forced charge", "Forced discharge"],
+                    "initial": STOP,
+                },
+            }
+        },
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hass.states.async_set(
+        "input_number.power",
+        "0",
+        {"unit_of_measurement": "W", "min": 0, "max": 10000, "step": 10},
+    )
+    normal = house._battery_kw
+
+    def battery_kw(load: float) -> float:
+        if hass.states.is_state(EMS, FORCED) and hass.states.is_state(COMMAND, STOP):
+            return 0.0
+        return normal(load)
+
+    house._battery_kw = battery_kw  # type: ignore[method-assign]
+
+
+def orders(house: House) -> list[tuple[str, str]]:
+    """What the inverter was told, in order."""
+    return [
+        (data["entity_id"], data["option"])
+        for name, data in house.calls
+        if name == "input_select.select_option"
+    ]
+
+
+async def buying(house: House, car: Charger) -> None:
+    """Charge now at 16 A: 3.68 kW, whatever it costs."""
+    house.soc, house.pv, house.load = 50, 8.0, 0.5
+    await begin(
+        house, "2026-06-10T10:00", "now", plan=FLAT, options=SUNGROW, max_amps=16
+    )
+    await house.minutes(3)
+    assert car.on
+    assert car.kw() == pytest.approx(3.68)
+
+
+@pytest.mark.usefixtures("sungrow")
+async def test_lead_100_spare_sun_fills_the_battery_while_a_car_charges(
+    house: House, car: Charger
+) -> None:
+    """A hold is for times with little spare sun, also when a car buys power."""
+    await buying(house, car)
+    await house.minutes(20)
+    # 8.0 - 0.5 - 3.68 = 3.82 kW of sun is left. Nothing has to be held back.
+    assert orders(house) == []
+    assert house.hub.data.meters.batt_in == pytest.approx(3.82, abs=0.01)
+    assert house.hub.data.meters.grid_out == pytest.approx(0.0, abs=0.01)
+
+
+@pytest.mark.usefixtures("sungrow")
+async def test_lead_100_the_battery_is_held_once_the_sun_falls_short(
+    house: House, car: Charger
+) -> None:
+    """The battery never runs the car: a cloud brings the hold back at once."""
+    await buying(house, car)
+    house.calls.clear()
+    house.pv = 3.0  # the car takes 0.5 + 3.68 - 3.0 = 1.18 kW from elsewhere
+    await house.tick(2)
+    assert orders(house) == HOLD_ORDER
+    house.calls.clear()
+    house.pv = 8.0
+    await house.minutes(3)
+    assert orders(house) == []  # not back and forth with every cloud
+    await house.minutes(3)
+    assert orders(house) == NORMAL_ORDER
+    assert house.hub.data.meters.batt_in == pytest.approx(3.82, abs=0.01)
