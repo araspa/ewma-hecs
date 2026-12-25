@@ -1203,12 +1203,19 @@ LOAD_SENSORS: tuple[PartSensor, ...] = (
     ),
 )
 
+
+def _run_mark(tracker: Any) -> dict[str, Any]:
+    """Say when a part of the last run was not seen, so it can have used more."""
+    run = tracker.last_run
+    return {"partly_seen": True} if run and run.partly else {}
+
+
 APPLIANCE_SENSORS: tuple[PartSensor, ...] = (
     PartSensor(
         key="last_run_cost",
         native_unit_of_measurement=MONEY,
         value=lambda t: t.last_run.cost if t.last_run else None,
-        attrs=lambda t: {"runs": t.runs},
+        attrs=lambda t: {"runs": t.runs} | _run_mark(t),
     ),
     PartSensor(
         key="last_run_energy",
@@ -1216,6 +1223,7 @@ APPLIANCE_SENSORS: tuple[PartSensor, ...] = (
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
         value=lambda t: t.last_run.kwh if t.last_run else None,
+        attrs=_run_mark,
     ),
     PartSensor(
         key="usual_run_energy",

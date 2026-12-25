@@ -462,12 +462,10 @@ class Alerts:
             return
         name = self.hub.appliances[key][0]
         cost = money(self.hass, run.cost)
-        self._say(
-            dt_util.now(),
-            f"run_{key}",
-            f"{name} has finished. It used {run.kwh:.1f} kWh and cost {cost}.",
-            timedelta(0),
-        )
+        text = f"{name} has finished. It used {run.kwh:.1f} kWh and cost {cost}."
+        if run.partly:  # "at least" would be wrong: a price can be below zero
+            text += " HECS did not see all of it."
+        self._say(dt_util.now(), f"run_{key}", text, timedelta(0))
 
     # -------------------------------------------------------------- briefings
 

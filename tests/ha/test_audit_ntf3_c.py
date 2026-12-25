@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from custom_components.hecs.core.savings import Bill
 
-from .common import FLAT, SOC, House, at
+from .common import FLAT, SOC, House, at, part
 from .test_push import Mobile, chosen
 
 TAG = "hecs_problem_inverter"
@@ -92,6 +92,51 @@ async def test_lead_159_a_stuck_charge_seen_to_end_takes_the_message_away(
     house.battery = 0.0
     await house.minutes(2)
     assert phone.cleared == [TAG]
+
+
+@pytest.mark.parametrize("every_minute", [False, True], ids=["once", "every_minute"])
+async def test_lead_147_a_run_not_seen_whole_is_not_told_as_whole(
+    hass: HomeAssistant, house: House, phone: Mobile, every_minute: bool
+) -> None:
+    """A figure that leaves out part of a run says that HECS did not see all of it.
+
+    A plug at 2 kW for half an hour that reports once is known for 15 minutes:
+    2 kW for a quarter of an hour is 0.5 kWh, at 0.30 a kWh that is 0.15.
+    """
+    house.battery = 0.0
+    watts = {"unit_of_measurement": "W"}
+    washer = "sensor.test_washer"
+    hass.states.async_set(washer, "0", watts)
+    house.freezer.move_to(at("2026-06-10T08:00"))
+    await house.start(
+        chosen("loads", alerts=["appliance"], plan=FLAT),
+        [part("appliance", "wash", "Test washer", {"power": washer})],
+    )
+    await house.minutes(2)
+    hass.states.async_set(washer, "2000", watts)
+    house.extra = lambda: 2.0
+    for _ in range(30):
+        await house.minutes(1)
+        if every_minute:
+            hass.states.async_set(washer, "2000", watts, force_update=True)
+    hass.states.async_set(washer, "1", watts)
+    house.extra = None
+    await house.minutes(7)
+    (message,) = [c["message"] for c in phone.got]
+    cost = house.attributes("sensor", "wash_last_run_cost")
+    energy = house.attributes("sensor", "wash_last_run_energy")
+    if every_minute:  # the control: all of the run was read
+        assert message == "Test washer has finished. It used 1.0 kWh and cost $0.30."
+        assert "partly_seen" not in cost
+        assert "partly_seen" not in energy
+    else:
+        assert message == (
+            "Test washer has finished. It used 0.5 kWh and cost $0.15. "
+            "HECS did not see all of it."
+        )
+        assert cost["partly_seen"] is True
+        assert energy["partly_seen"] is True
+    assert cost["runs"] == 1
 
 
 async def test_lead_160_a_part_of_a_cent_is_not_minus_zero(house: House) -> None:

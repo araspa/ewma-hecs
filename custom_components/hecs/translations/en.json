@@ -2056,13 +2056,21 @@
       "last_run_cost": {
         "name": "Last run cost",
         "state_attributes": {
+          "partly_seen": {
+            "name": "Part of the run was not seen"
+          },
           "runs": {
             "name": "Runs counted"
           }
         }
       },
       "last_run_energy": {
-        "name": "Last run energy"
+        "name": "Last run energy",
+        "state_attributes": {
+          "partly_seen": {
+            "name": "Part of the run was not seen"
+          }
+        }
       },
       "load_error": {
         "name": "House forecast error"
