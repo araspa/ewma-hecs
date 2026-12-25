@@ -1,4 +1,7 @@
-# Dashboard and setup review, 2.1.5
+# Dashboard and setup review
+
+This review was made for version 2.1.5. Its [index](coverage.json) follows the code: the checks
+fail when a part of HECS is missing from it.
 
 Start with one question. **How much solar is reaching the grid?** The first view shows
 home demand, battery level, solar reaching the grid and cost today. These
@@ -118,7 +121,7 @@ household saving. The matched comparison also needs a representative
 # Historical review, version 1.2.1
 
 The images and coverage totals below describe the older release. Use the
-current review and inventory above for 2.1.5.
+newer review and its index above instead.
 
 A review of everything a person meets in HECS: the setup wizard, the settings, the cars, loads,
 appliances and plans you add, every message, repair, alert, action and voice answer, every

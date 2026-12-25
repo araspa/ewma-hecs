@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: which homes Find my plan leaves out, and why sun is lost."""
+"""Audit: which homes Find my plan leaves out, lost sun, and the current review."""
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -60,3 +61,12 @@ def test_lead_260_the_guides_give_both_causes_of_lost_sun() -> None:
     for text in (home, row):
         assert "limited" in text
         assert "stopped" in text
+
+
+def test_lead_261_no_old_version_is_called_the_current_review() -> None:
+    """The review page calls no version current that is not the version of HECS."""
+    manifest = ROOT / "custom_components/hecs/manifest.json"
+    version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+    page = _flat("docs/ux-review/progress.md")
+    said = re.findall(r"[Cc]urrent [^.]*?(\d+\.\d+\.\d+)", page)
+    assert [v for v in said if v != version] == []
