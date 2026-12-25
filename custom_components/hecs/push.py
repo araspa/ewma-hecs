@@ -465,10 +465,16 @@ class Push:
                 )
             )
         night = [
-            r.load * 3600 / r.seconds
+            r.base_load * 3600 / r.seconds
             for r in rows
             if dt_util.as_local(_when(r)).hour < 5 and r.seconds >= 1800
         ]
+        # Cars and loads that HECS only watches are still in there, not in this figure.
+        rest = self.hub.insight.baseload.watts
+        if rest is not None:
+            night.append(rest / 1000)
+        elif self.hub.insight.watches():
+            night = []  # nobody knows what the house used without them
         if night and min(night) >= NIGHT_KW:
             low = min(night)
             tips.append(

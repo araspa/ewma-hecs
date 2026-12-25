@@ -12,8 +12,10 @@ from typing import Any
 
 import pytest
 from homeassistant.const import STATE_UNKNOWN
+from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.const import DOMAIN
+from custom_components.hecs.core.ledger import HourRow
 
 from .common import House, at, part
 from .insight_helpers import nights, reload, restart_with
@@ -23,6 +25,7 @@ from .test_audit_base_a import (
     CAR_PLUG,
     CAR_WORD,
     COOL,
+    DAY,
     HEATER,
     SWITCHED,
     WATCHED_CAR,
@@ -303,3 +306,58 @@ async def test_lead_116_more_than_the_house_used_is_unknown_not_zero(
     await off_the_house_meters(house)
     await until(house, "03:02")
     assert night(house) == {}
+
+
+# ------------------------------------------------------------------------ C5: the tip
+
+
+def fill_week(house: House, **values: float) -> None:
+    """Seven finished days of the same hour, up to now."""
+    end = int(dt_util.now().timestamp()) // 3600 * 3600
+    for back in range(1, 7 * 24 + 1):
+        ts = end - back * 3600
+        house.hub.ledger.rows[ts] = HourRow(ts=ts, seconds=3600.0, **values)
+
+
+def night_tip(house: House) -> list[str]:
+    """What the tip about night use says, if it is given."""
+    tips = house.hub.push.house_tips(dt_util.now())
+    return [tip.text for tip in tips if tip.key == "night_use"]
+
+
+HALF = (
+    "Even late at night the house never used less than 0.5 kW. "
+    "That is about 4380 kWh a year. "  # 0.5 kW x 24 x 365
+    "Look for things that stay on all the time."
+)
+
+
+@pytest.mark.parametrize(
+    ("parts", "figure", "row", "said"),
+    [
+        # 0.2 kW at rest is under the 0.3 kW from which the tip is worth a message.
+        pytest.param([HEATER], 0.2, {"load": 3.7}, [], id="watched_load"),
+        pytest.param([WATCHED_CAR], 0.2, {"load": 3.5}, [], id="watched_car"),
+        pytest.param([HEATER], None, {"load": 3.7}, [], id="figure_unknown"),
+        pytest.param([HEATER], 0.5, {"load": 4.0}, [HALF], id="figure_high"),
+        pytest.param([SWITCHED], 0.5, {"load": 4.0, "flex": 3.5}, [HALF], id="ours"),
+        pytest.param([], None, {"load": 0.5}, [HALF], id="control_no_devices"),
+        pytest.param([], None, {"load": 0.2}, [], id="control_low_use"),
+    ],
+)
+async def test_lead_116_the_night_tip_leaves_devices_out(
+    house: House,
+    parts: list[Any],
+    figure: float | None,
+    row: dict[str, float],
+    said: list[str],
+) -> None:
+    """Hot water or a car that runs every night is not a thing that is always on."""
+    house.freezer.move_to(at(f"{DAY}T20:00"))
+    await house.start({"watch_only": True}, parts)
+    fill_week(house, **row)
+    if figure is not None:
+        found = {"nights": nights(DAY, *(figure,) * 7)}
+        house.hub.insight.baseload.load(found)
+    assert night_tip(house) == said
+    assert house.written() == []
