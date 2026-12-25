@@ -125,12 +125,21 @@ def rows_since(
 
     Rows are UTC hours. In Adelaide or Mumbai midnight falls inside one. That row is
     cut: it counts for its time after midnight, as if its power had been even.
+
+    A row does not say when its readings were. With some missing, only the time that
+    must have been after midnight counts, and without such time the row is left out.
     """
     return [
         row if row.ts >= start else _cut(row, start, now, tariff, clock)
         for row in rows
-        if row.ts >= start or start < min(row.ts + 3600, now)
+        if row.ts >= start or _surely_after(row, start, now) > 0
     ]
+
+
+def _surely_after(row: HourRow, start: float, now: float) -> float:
+    """Seconds of this hour that were measured after `start`, at the least."""
+    end = min(row.ts + 3600, now)
+    return min(row.seconds, end - row.ts) - (start - row.ts)
 
 
 def _cut(
@@ -138,7 +147,7 @@ def _cut(
 ) -> HourRow:
     """The part of an hour after `start`. The hour may still run."""
     end = min(row.ts + 3600, now)
-    share = (end - start) / (end - row.ts)
+    share = _surely_after(row, start, now) / row.seconds
     begin, stop = clock(int(start)), clock(int(end))
 
     def money(
