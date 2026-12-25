@@ -847,7 +847,76 @@ async def cardsplan_01(page: Page) -> None:
         check(f"cardsplan-01 {name}, no code words", bad, [])
 
 
+def one_slot(price: float) -> tuple[Any, States]:
+    """A plan of one slot at this price."""
+    config, states = level_lost(50)
+    why = states["sensor.example_why"][1]
+    why["plan"] = [{**why["plan"][0], "price": price}]
+    return config, states
+
+
+async def lead_80(page: Page) -> None:
+    """A figure that rounds to zero has no minus sign, and a real credit keeps it.
+
+    A price has four decimals: -0.00004 rounds to 0, and -0.00006 to -0.0001.
+    """
+    for name, price, profile, want in (
+        ("minus zero", -0.0, {}, "0"),
+        ("a sliver below zero", -0.00004, {}, "0"),
+        ("a sliver above zero", 0.00004, {}, "0"),
+        ("the smallest credit", -0.00006, {}, "-0.0001"),
+        ("a credit", -0.05, {}, "-0.05"),
+        ("a large credit", -1234.5, {}, "-1,234.5"),
+        ("a price", 0.05, {}, "0.05"),
+        ("a sliver, comma", -0.00004, {"number_format": "decimal_comma"}, "0"),
+        ("a credit, comma", -0.05, {"number_format": "decimal_comma"}, "-0,05"),
+        # Swedish writes the minus with a character of its own.
+        ("a sliver, Swedish", -0.00004, {"language": "sv"}, "0"),
+        ("a credit, Swedish", -0.05, {"language": "sv"}, "\u22120,05"),
+    ):
+        await mount(page, *one_slot(price), **profile)
+        summary = page.locator("hecs-overview summary")
+        await summary.get_by_text("Inspect forecast intervals").click()
+        # The table is filled just after it opens.
+        await page.locator("hecs-overview tr").first.wait_for()
+        got = [r for r in await shown(page, "tr") if r.startswith("Buy")]
+        check(f"lead-80 price, {name}", got, [f"Buy price {want} AUD/kWh"])
+
+    # The same rule for the money of the AI comparison, which can be a loss.
+    for name, gross, want in (
+        ("minus zero", -0.0, "0"),
+        ("a loss", -0.12, "-0.12"),
+        ("a saving", 0.12, "0.12"),
+    ):
+        states = running()
+        config = energy(states)
+        config["entities"]["second_opinion"] = "sensor.example_opinion"
+        config["groups"].append(
+            {"title": "Learning", "icon": "mdi:school", "items": []}
+        )
+        states["sensor.example_opinion"] = (
+            "Compare only",
+            {
+                "comparison_mode": "Compare only",
+                "usage": {"calls": 1, "call_limit": 10},
+                "say_in_the_forecast": 0,
+                "gross_modelled_saving": gross,
+            },
+        )
+        await mount(page, config, states)
+        tabs = page.locator("hecs-overview nav button")
+        await tabs.get_by_text("Control", exact=True).click()
+        summary = page.locator("hecs-overview summary")
+        await summary.get_by_text("Cost model and requests").click()
+        got = [t for t in await shown(page, "small") if "Modelled difference" in t]
+        weight = "Current forecast weight 0%."
+        full = f"{weight} Modelled difference before fees {want} AUD."
+        check(f"lead-80 AI comparison, {name}", got, [full])
+        await tabs.get_by_text("Now", exact=True).click()
+
+
 CHECKS = (
+    lead_80,
     cardsplan_01,
     cardsplan_02,
     cardshome_03,

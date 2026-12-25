@@ -274,13 +274,16 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         quote_decimal: "de-CH",
         none: "en-US",
       };
-      return new Intl.NumberFormat(
+      const numbers = new Intl.NumberFormat(
         style === "system" ? undefined : like[style] || language,
         {
           maximumFractionDigits: precision,
           useGrouping: style === "none" ? false : undefined,
         },
-      ).format(v);
+      );
+      // What rounds to zero is zero, with no minus sign.
+      const zero = numbers.format(0);
+      return numbers.format(Math.abs(v)) === zero ? zero : numbers.format(v);
     }
     time(stamp, day = false) {
       if (!stamp || !Number.isFinite(Date.parse(stamp))) return "Unavailable";
