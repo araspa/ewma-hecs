@@ -524,7 +524,7 @@
               "ai_calendar": "Share a calendar"
             },
             "data_description": {
-              "ai_review": "Sends hourly house and car use, solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
+              "ai_review": "Sends hourly energy used by the house, the cars and the loads HECS can switch, plus solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
               "ai_calendar": "Selecting a calendar sends tomorrow’s event titles and times. Leave blank to keep them private."
             }
           },
@@ -1156,7 +1156,7 @@
               "ai_calendar": "Share a calendar"
             },
             "data_description": {
-              "ai_review": "Sends hourly house and car use, solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
+              "ai_review": "Sends hourly energy used by the house, the cars and the loads HECS can switch, plus solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
               "ai_calendar": "Selecting a calendar sends tomorrow’s event titles and times. Leave blank to keep them private."
             }
           },

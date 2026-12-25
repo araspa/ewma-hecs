@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
-from custom_components.hecs import detect, providers, readings
+from custom_components.hecs import detect, providers, readings, second_opinion
 from custom_components.hecs.core.solar import SolarArray
 
 EN = json.loads(
@@ -126,3 +128,42 @@ def test_lead_234_the_sun_forecast_switch_says_the_location_is_sent() -> None:
         assert "sends your location" in steps["house"]["data_description"]["open_meteo"]
         text = steps["forecast"]["data_description"]["open_meteo"]
         assert "sends your location, rounded to about a kilometre" in text
+
+
+def test_lead_217_the_review_consent_names_the_energy_of_switched_loads() -> None:
+    """The text under the nightly review box names the loads whose energy is sent."""
+    day = "2026-01-15"
+    look = SimpleNamespace(
+        day=day, paid=1.0, perfect=0.5, simple=2.0, short=0.3, spare=0.2
+    )
+    noon = dt_util.start_of_local_day(date(2026, 1, 15)) + timedelta(hours=12)
+    row = SimpleNamespace(
+        ts=noon.timestamp(),
+        pv=2.0,
+        load=3.5,
+        base_load=0.5,
+        ev=1.0,
+        flex=2.4,  # what a load that HECS can switch used in this hour
+        grid_in=1.9,
+        grid_out=0.0,
+        price_in=0.3,
+        soc=50.0,
+        complete=True,
+    )
+    hub = SimpleNamespace(
+        hindsight=[look],
+        review={"day": day},
+        ledger=SimpleNamespace(between=lambda _start, _end: [row]),
+        cars={},
+        use_known=lambda _row: True,
+    )
+    question = second_opinion.build_review(hub)  # type: ignore[arg-type]
+    assert question is not None
+    assert "loads HECS can switch 2.4" in question
+    for flow in ("config", "options"):
+        sharing = EN[flow]["step"]["ai_settings"]["sections"]["sharing"]
+        told = sharing["data_description"]["ai_review"]
+        # Control: what the text already named stays named.
+        for word in ("solar", "battery", "imports", "exports", "prices", "car"):
+            assert word in told
+        assert "the loads HECS can switch" in told
