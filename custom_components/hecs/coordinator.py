@@ -168,7 +168,7 @@ from .links import Links
 from .meters import Meters, read_meters
 from .plans import company_plans
 from .price_feed import PriceFeed, amber_demand_window
-from .prices import build_tariff, refresh_live
+from .prices import amber_price_missing, build_tariff, refresh_live
 from .providers import SLOT_S, Forecasts
 from .push import Push  # v2 N
 
@@ -199,6 +199,13 @@ NO_ADVICE = "It needs an indoor temperature and a weather forecast"
 # Watch only: HECS hands back, once, what it started itself, then sends nothing
 WATCHING_ONLY = "Watching only"
 DEMAND_WINDOW = "Amber says the demand window is on, so the battery runs the house"
+NO_AMBER_PRICE = (
+    "There is no live price from Amber, so HECS does not buy or sell for the battery"
+)
+DEMAND_UNKNOWN = (
+    "Amber does not say whether the demand window is on, "
+    "so HECS does not charge from the grid"
+)
 POWER_UNITS = {"W": 0.001, "kW": 1.0, "MW": 1000.0}  # to kW
 HOLIDAY_KEEP_DAYS = 62  # how long a public holiday answer is kept
 
@@ -2636,6 +2643,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             )
         ):
             mode, kw, reason = SELF_USE, 0.0, "Waiting for the battery level to settle"
+        # The storm reserve is worth any price. So is what a person asked for.
+        reserve = self.storm and m.soc is not None and m.soc < self.storm_soc
+        wanted = self.override or (mode == CHARGE and reserve)
+        if mode in (CHARGE, EXPORT) and not wanted:
+            here, home = local(now), self.options.get(CONF_PLAN) or {}
+            event = any(start <= here < end for start, end, _ in self.tariff.events)
+            if amber_price_missing(
+                self.hass, home, self.tariff, here, selling=mode == EXPORT
+            ):
+                mode, kw, reason = SELF_USE, 0.0, NO_AMBER_PRICE
+            elif (
+                mode == CHARGE
+                and not event
+                and amber_demand_window(self.hass, home.get(CONF_LIVE_IMPORT)) is None
+            ):
+                mode, kw, reason = SELF_USE, 0.0, DEMAND_UNKNOWN
         for_car = False
         if (
             mode == SELF_USE
