@@ -659,6 +659,14 @@ class Car:
         self.sessions.load(data.get("sessions"))
         self.control.power_fault = data.get("power_fault") is True
         self._owe(data)
+        # Not touched since our start, as its time of change shows. A full restart
+        # gives every switch a new time. Nobody knows then, so it is left alone.
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        state = self.hass.states.get(switch_id)
+        if state and data.get("switched_on") == {
+            switch_id: state.last_changed.timestamp()
+        }:
+            self.on_since = state.last_changed
         if data.get("ours") is not True:
             return
         self.control.unsure = True  # until it is taken back or has ended
@@ -779,8 +787,10 @@ class Car:
                 "current": self.data.get(CONF_CURRENT),
                 "left_on": self._left_on() or self.switch_lost or self.was_on,
             }
+        since = self.on_since
         return {
             **charge,
+            "switched_on": since and {self.data.get(CONF_SWITCH): since.timestamp()},
             "power_fault": self.control.power_fault,
             "pack": self.pack.dump(),
             "match": self.match.dump(),
