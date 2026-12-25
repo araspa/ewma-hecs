@@ -935,6 +935,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             now = dt_util.utcnow().timestamp()
             self.battery.owned = going and self.guard.aside(now) is None
             self.battery.mode = SELF_USE
+            self.battery.unsent = False  # it arrived, whatever failed before
             persistent_notification.async_dismiss(self.hass, HAND_BACK)
             return
         _LOGGER.warning("Could not hand the battery back: %s", problem)
@@ -2563,8 +2564,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if not self.has_battery:
             data.action, data.why = SELF_USE, data.plan.reason
             return
-        problem = self.battery.problem
+        problem, owned = self.battery.problem, self.battery.owned
         self.battery.check(now, m.batt_in or 0.0, m.batt_out or 0.0, m.soc)
+        if owned and not self.battery.owned:  # normal again, so the note is over
+            persistent_notification.async_dismiss(self.hass, HAND_BACK)
         self.guard.watch_battery(now, m, problem)
         if (test := self.guard.test_order(now, m)) is not None:
             # The battery test leads, also with control off. Never without a preset.

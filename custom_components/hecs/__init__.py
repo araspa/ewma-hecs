@@ -62,8 +62,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool
         # It is tried again from the start, so do not keep the battery meanwhile.
         await coordinator.async_close()
         raise
-    for note in (HAND_BACK, NOT_BACK):  # somebody is back
-        persistent_notification.async_dismiss(hass, note)
+    persistent_notification.async_dismiss(hass, NOT_BACK)  # somebody is back
+    if not coordinator.battery.owned:  # else it stays until the battery is normal
+        persistent_notification.async_dismiss(hass, HAND_BACK)
     entry.runtime_data = coordinator
     hass.data.setdefault(STOPPED, {}).pop(entry.entry_id, None)
 
