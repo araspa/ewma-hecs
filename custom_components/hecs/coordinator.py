@@ -3389,15 +3389,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return f"{WATCHING_ONLY}: spare sun could charge it now"
         return WATCHING_ONLY
 
-    @staticmethod
     def _load_watch(
-        load: Load, booked: bool, spare: float, cheap: bool, wanted: bool = True
+        self, load: Load, booked: bool, spare: float, cheap: bool, wanted: bool = True
     ) -> str:
         """A load's status in Watch only: what HECS would do, and that it will not."""
         if load.is_on is None:
             return f"{WATCHING_ONLY}: no reading from it"
         if load.is_on:
-            return f"{WATCHING_ONLY}: running, {load.kw:.1f} kW"
+            kw = self.insight.switched_kw(load)  # a quiet meter at rest says 0
+            return f"{WATCHING_ONLY}: running, {kw:.1f} kW"
         if not wanted or (load.controllable and load.mode == loads.OFF):
             return WATCHING_ONLY
         if booked:

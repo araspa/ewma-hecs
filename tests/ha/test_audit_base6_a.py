@@ -140,6 +140,36 @@ async def test_lead_300_a_learned_figure_rules_out_that_a_small_load_runs(
     assert night(house) == pytest.approx({2: REST}, abs=0.002)
 
 
+# ------------------------- lead-308: what the status says of a load at rest
+
+
+@pytest.mark.parametrize("silent", [False, True], ids=["control_reports", "quiet"])
+async def test_lead_308_a_load_at_rest_is_not_shown_at_full_power(
+    house: House, silent: bool
+) -> None:
+    """The status of a load at rest is the same with a quiet meter as with a fresh one.
+
+    The water is hot and the meter last said 0 W at 01:30. The power limit of the site
+    still counts the 3.5 kW of the form.
+    """
+    rests = Use(WATER_METER, 3.5, 400, 500, silent=silent)
+    await begin(house, [rests], [SWITCHED], {WATER_SWITCH: lambda: "on"})
+    status = house.state("sensor", "water_load_status")
+    assert status == "Watching only: running, 0.0 kW"
+    assert house.hub.loads["water"].kw == (3.5 if silent else 0.0)
+    assert house.written() == []
+
+
+async def test_lead_308_control_an_old_reading_of_a_run_shows_the_form(
+    house: House,
+) -> None:
+    """A meter that froze while the heater ran does not say that it rests."""
+    runs = Use(WATER_METER, 3.5, 0, 250, silent=True)
+    await begin(house, [runs], [SWITCHED], {WATER_SWITCH: lambda: "on"})
+    status = house.state("sensor", "water_load_status")
+    assert status == "Watching only: running, 3.5 kW"
+
+
 # ------------------------------ lead-309: a small plug that drops out every night
 
 
