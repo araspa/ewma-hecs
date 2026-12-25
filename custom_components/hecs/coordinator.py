@@ -817,6 +817,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if car.control.ours:
                 kept = car.dump()
                 started[key] = kept["session"], kept["applied_amps"]
+        started["links"] = self.links.kept()  # what an order replaced
         return started
 
     async def _keep_started(self) -> None:
