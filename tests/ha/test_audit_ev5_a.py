@@ -21,7 +21,7 @@ from .test_audit_coord_life import OFF, ON, start_again, stop
 from .test_audit_ctl_b import change, delete
 from .test_audit_ev2_b import Slow
 from .test_audit_ev3_b import pull_out
-from .test_audit_ev4_a import reload
+from .test_audit_ev4_a import car_is_full, reload
 from .test_audit_ev_b import Wallbox
 from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, SWITCH, Charger, choose
 from .test_morning_transfer import setup_hub
@@ -410,3 +410,42 @@ async def test_lead_276_control_the_note_is_not_replaced_by_a_second_one(
     await house.minutes(3)
     assert box.said() == []
     assert notes(house.hass)[LEFT_ON] == left("Test car")
+
+
+# ------------------------------------------------------------------ lead-274
+
+
+@pytest.mark.parametrize("how", ["deleted", "another_switch"])
+async def test_lead_274_a_switch_left_on_by_hecs_is_told(
+    house: House, box: Wallbox, how: str
+) -> None:
+    """The car stopped at its own 77 %, and the switch HECS turned on is still on."""
+    await car_is_full(house, box)
+    house.calls.clear()
+    await leave_charger(house, how)
+    await house.minutes(3)
+    assert house.sent(ON) == house.sent(OFF) == []
+    assert box.on
+    assert notes(house.hass)[LEFT_ON] == left("Test car")
+
+
+@pytest.mark.parametrize("case", ["by_hand", "same_switch"])
+async def test_lead_274_control_another_switch_is_not_told(
+    house: House, box: Wallbox, case: str
+) -> None:
+    """A switch that somebody used since, or that the car keeps, gives no note."""
+    await car_is_full(house, box)
+    if case == "by_hand":
+        await house.call(OFF, SWITCH)
+        house.freezer.tick(20)
+        await house.call(ON, SWITCH)
+        await house.minutes(1)
+        house.calls.clear()
+        await delete(house, "car")
+    else:
+        house.calls.clear()
+        await change(house, "car", name="Other name")
+    await house.minutes(3)
+    assert house.sent(OFF) == []
+    assert box.on
+    assert LEFT_ON not in notes(house.hass)

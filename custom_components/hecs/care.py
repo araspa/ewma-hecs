@@ -793,6 +793,8 @@ class Care:
                 car.control.ours, car.stopping = False, 0
             elif car.owes_current and gone:
                 left.append(car.name)  # unplugged before it could be put back
+            elif car._left_on() and not self._in_use(car.data[CONF_SWITCH]):
+                left.append(car.name)  # the car stopped itself, our switch is still on
             if gone:
                 car.original_amps = None  # told by now, so the next start need not
         for load in self.hub.loads.values():
