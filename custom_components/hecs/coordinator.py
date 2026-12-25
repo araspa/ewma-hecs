@@ -164,7 +164,7 @@ from .core.shadow import Shadow
 from .core.solar import SolarModel
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
-from .devices import ANSWER_WITHIN_S, CHARGING_KW, Car, Load
+from .devices import ANSWER_WITHIN_S, CHARGING_KW, OWN_LIMIT, Car, Load
 from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
 from .insight import Insight
@@ -3125,6 +3125,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return MorningBudget(
                 0, "Waiting for the car at home, its plug and charge level"
             )
+        # That its own charger has a lower limit is no reason to stop this car.
+        note = f"{car.name}: {OWN_LIMIT}"
+        faults = any(
+            key != f"car_{car.key}" or not text.startswith(note)
+            for key, text in self.data.problems.items()
+        )
         if (
             not self.has_solar
             or not self.has_battery
@@ -3146,7 +3152,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             or self.foresight.demand
             or self.foresight.demand_problem
             or self._replan
-            or self.data.problems
+            or faults
             or site.import_kw > 0.05
             or site.grid_charging_kw > 0
             or self._morning_active not in (None, car.key)

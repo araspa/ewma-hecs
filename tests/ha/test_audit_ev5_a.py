@@ -12,14 +12,15 @@ from pytest_homeassistant_custom_component.common import MockUser
 
 from custom_components.hecs.coordinator import HecsCoordinator
 
-from .common import House, at
+from .common import FLAT, House, at, part
 from .insight_helpers import notes
 from .test_audit_clife2_b import breakable, charging_car
 from .test_audit_coord_life import OFF, ON, start_again, stop
 from .test_audit_ctl_b import change, delete
+from .test_audit_ev2_b import Slow
 from .test_audit_ev4_a import reload
 from .test_audit_ev_b import Wallbox
-from .test_cars import AMPS, LEVEL, PLUG, POWER, SWITCH, Charger, choose
+from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, SWITCH, Charger, choose
 from .test_morning_transfer import setup_hub
 
 EVERYTHING = (PLUG, POWER, AMPS)
@@ -271,3 +272,75 @@ async def test_lead_273_control_watch_only_sends_nothing(house: House) -> None:
     await house.minutes(5)
     assert charger.said() == []
     assert charger.on
+
+
+# ------------------------------------------------------------------ lead-278
+
+
+@pytest.fixture
+async def slow(house: House) -> Slow:
+    """A charger that can keep a current of its own."""
+    charger = Slow(house)
+    await charger.add()
+    charger.listen()
+    return charger
+
+
+async def capped_top_up(
+    house: House, slow: Slow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At 04:20 the home battery tops up the car, and the charger has said its limit.
+
+    HECS asks for 18 A and the charger settles on 10 A. After six minutes HECS writes
+    that down as a note to the owner.
+    """
+    slow.most = 10.0
+    house.soc, slow.soc = 85, 50
+    sure_sun(monkeypatch)
+    house.freezer.move_to(at("2026-06-10T04:10"))
+    await house.start(
+        {"plan": {**FLAT, "export_rate": 0.0}, "capacity": 30.0},
+        [part("car", "car", "Test car", CAR)],
+    )
+    await house.control()
+    await house.call("switch.turn_on", house.entity("switch", "car_morning_solar"))
+    await house.minutes(8)
+    assert slow.said() == [("amps", 18.0), ("on", None)]
+    await house.tick()
+    assert house.hub.cars["car"].problem == "The charger does not go above 10 A"
+    assert slow.on
+    house.calls.clear()
+
+
+async def test_lead_278_a_note_about_the_charger_does_not_end_its_top_up(
+    house: House, slow: Slow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A charger that goes no higher than 10 A charges at 10 A until 05:00.
+
+    HECS may ask for its higher current again every ten minutes: at most four times in
+    the forty minutes left. It must not stop and start the car over its own note.
+    """
+    await capped_top_up(house, slow, monkeypatch)
+    await house.minutes(41)
+    assert dt_util.now().hour == 4
+    assert slow.on
+    assert slow.real == 10
+    assert (slow.count("on"), slow.count("off")) == (0, 0)
+    assert slow.count("amps") <= 4
+    house.calls.clear()
+    await house.minutes(1)
+    assert dt_util.now().hour == 5
+    assert not slow.on
+    assert slow.said()[0] == ("off", None)
+
+
+async def test_lead_278_control_a_real_fault_still_ends_the_top_up(
+    house: House, slow: Slow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no new forecast for seven hours the home battery is kept, note or not."""
+    await capped_top_up(house, slow, monkeypatch)
+    house.hub.forecasts.good_at = house.freezer().timestamp() - 7 * 3600
+    await house.tick(2)
+    assert "forecast" in house.hub.data.problems
+    assert not slow.on
+    assert slow.said()[0] == ("off", None)

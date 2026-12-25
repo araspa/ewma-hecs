@@ -110,6 +110,8 @@ CHARGE_KEYS = (
     "current",
     "left_on",
 )
+# A note, not a fault: the car charges on at the lower current.
+OWN_LIMIT = "The charger does not go above"
 # Any other error is not a refusal: the device may have done what it was asked.
 REFUSED = (HomeAssistantError, vol.Invalid, ValueError, TypeError)
 NO_ANSWER = (OSError, ClientError)  # a time-out is an OSError too
@@ -918,7 +920,7 @@ class Car:
         elif same and (not current or (shown is not None and self._our_amps(shown))):
             self.tries, self.problem = 0, None
             if self.kept is not None:
-                self.problem = f"The charger does not go above {self.kept:g} A"
+                self.problem = f"{OWN_LIMIT} {self.kept:g} A"
             if ts - self.ordered_at >= CONFIRM_S:
                 self.refused = self.slips = 0
             return
