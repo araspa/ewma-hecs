@@ -232,7 +232,7 @@ def bill(
         if row.batt_in or row.batt_out:
             paid = _without_battery(row, buy, sell, tariff, clock)
         no_battery += paid
-        no_solar += row.load * buy
+        no_solar += _without_solar(row, buy, tariff, clock)
     # A day without readings still has its supply charge. Its energy is not known,
     # so the hours without readings are counted, not guessed.
     elapsed = 0
@@ -277,6 +277,22 @@ def _without_battery(
     least = to_house * low - from_grid * high + to_grid * worst - from_sun * best
     most = to_house * high - from_grid * low + to_grid * best - from_sun * worst
     return clamp(cost, paid + least, paid + most)
+
+
+def _without_solar(row: HourRow, buy: float, tariff: Tariff, clock: Clock) -> float:
+    """What the hour would have cost with the same house, no sun and no battery."""
+    cost = row.load * buy
+    if abs(row.cost - row.grid_in * buy) < 2e-4:
+        return cost  # one price all hour; saved hours are rounded
+    # The price changed inside the hour. What came from the grid cost what was paid.
+    # Only the energy that sun and battery gave the house would have come on top, and
+    # what the grid put in the battery would not have been bought.
+    from_grid = min(row.batt_in, row.grid_in)
+    own = row.load - (row.grid_in - from_grid)
+    low, high = _price_range(row, buy, row.cost, row.grid_in, tariff.import_rate, clock)
+    least = min(own * low, own * high) - from_grid * high
+    most = max(own * low, own * high) - from_grid * low
+    return clamp(cost, row.cost + least, row.cost + most)
 
 
 def _price_range(

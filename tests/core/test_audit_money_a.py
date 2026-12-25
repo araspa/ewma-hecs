@@ -144,8 +144,12 @@ def test_money_01_a_price_step_inside_the_hour_is_not_a_new_price() -> None:
     plan = Tariff("Peaky", 0.20, [Window("Peak", 0.50, 900, 1230)])
     split = bought(20, 0.0, 2.0)
     split.cost = 1.8 * 0.50 + 0.2 * 0.20
-    # Priced at the average of the hour, 0.35: 2 x 0.35 - 0.94.
-    assert bill([split], plan, clock).saved_total == pytest.approx(-0.24)
+    # Without sun and battery the same 1.8 x 0.50 + 0.2 x 0.20 = 0.94 is paid.
+    assert bill([split], plan, clock).saved_total == pytest.approx(0.0)
+    # An edited plan would give the next hour of this price what was paid, 0.47.
+    own_sun = HourRow(ts=split.ts + 86400, pv=1.0, load=1.0, seconds=3600)
+    # 1 kWh at the average of the hour, 0.35.
+    assert bill([split, own_sun], plan, clock).saved_total == pytest.approx(0.35)
 
 
 # money-13: 30 days carry 30 supply charges, wherever in the day they begin.
