@@ -9,12 +9,17 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.hecs.core import replay as replay_module
+
 from .common import FLAT, House, at
+from .insight_helpers import restart_with, saved_days
 from .test_audit_clearn2_a import around_noon, sun_ratio_after
 from .test_audit_clearn_b import DAY, ONE, planned
 from .test_audit_clife_b import NO_BATTERY
 from .test_curtail import limits, prices, sunny
 from .test_learning import saved_day
+from .test_replay_card import BOUGHT
+from .test_replay_card import DAY as REPLAY_DAY
 
 # ------------------------------------------ lead-164: buying power under a small limit
 
@@ -140,3 +145,37 @@ async def test_lead_150_hours_of_away_are_not_judged_as_guests(
         hub.ledger.rows[row.ts] = row
     slot = planned(house, "2026-06-10T13:30")
     assert slot.load / slot.hours == pytest.approx(kw, abs=0.0005)
+
+
+# ------------------------------------------ lead-108: a replay when HECS stops
+
+
+# Nine days are on record. A stop during a day lets that day end.
+@pytest.mark.parametrize("stop_at", [0, 1, 4])
+async def test_lead_108_a_stop_ends_the_replay(
+    house: House,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    stop_at: int,
+) -> None:
+    """When HECS stops, a replay under way ends at once and shows no half answer."""
+    await restart_with(house, hass_storage, rows=saved_days(REPLAY_DAY, 9, **BOUGHT))
+    hub = house.hub
+    before = hub.insight.replayed
+    assert before is not None
+    plan_day = replay_module.plan_battery
+    planned_days = 0
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        nonlocal planned_days
+        planned_days += 1
+        if planned_days == stop_at:
+            hub._closing = True  # as async_close does before anything else
+        return plan_day(*args, **kwargs)
+
+    monkeypatch.setattr(replay_module, "plan_battery", spy)
+    await hub.insight.async_replay()
+    hub._closing = False
+    assert planned_days == (stop_at or 9)
+    assert hub.insight.replayed == before
+    assert house.written() == []

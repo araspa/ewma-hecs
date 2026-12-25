@@ -418,13 +418,23 @@ class Insight:
         self._busy = True
         try:
             result = await hub.hass.async_add_executor_job(
-                replay, rows, hub.tariff, _local, hub.battery_spec(), hub.limits()
+                partial(
+                    replay,
+                    rows,
+                    hub.tariff,
+                    _local,
+                    hub.battery_spec(),
+                    hub.limits(),
+                    stopped=lambda: hub._closing,
+                )
             )
         except Exception:  # a replay must never stop the house
             _LOGGER.exception("The replay of the last weeks failed")
             result = None
         finally:
             self._busy = False
+        if hub._closing:
+            return  # it was ended half way, so what is shown stays
         self._replay_worked = result is not None
         self.replayed = result
         if result is not None:
