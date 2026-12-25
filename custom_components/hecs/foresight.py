@@ -363,8 +363,13 @@ class Foresight:
         if tracker is not None:
             marks = window_slots(tracker.spec, [s.start for s in out])
             # On a slot 0 means no demand charge, so an aim of 0 is just above it.
+            # A plan over the end of a month pays for the days of each month.
             out = [
-                replace(s, peak_kw=max(tracker.limit_at(s.start), LEAST_PEAK_KW))
+                replace(
+                    s,
+                    peak_kw=max(tracker.limit_at(s.start), LEAST_PEAK_KW),
+                    peak_cost=tracker.spec.rate * days_in(s.start.date()),
+                )
                 if on
                 else s
                 for s, on in zip(out, marks, strict=True)

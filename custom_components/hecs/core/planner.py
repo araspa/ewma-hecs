@@ -12,7 +12,7 @@ worse comes from the learned forecast error and from what a mistake costs.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import pairwise
@@ -62,6 +62,7 @@ class Slot:
     may_charge: bool | None = None  # buy for the battery here; None follows Limits
     economic_goal_soc: float = 0.0  # peak protection only; never an owner's goal
     charge_to: float = 100.0  # bought power fills the battery no higher than this
+    peak_cost: float | None = None  # one more kW in this month; None follows Limits
 
 
 @dataclass(frozen=True)
@@ -249,8 +250,13 @@ def _price_step(
         penalty += max(short, 0.0) * GOAL_COST
     if slot.peak_kw and limits.peak_cost and slot.hours:
         over = grid_in / slot.hours - slot.peak_kw
-        penalty += max(over, 0.0) * limits.peak_cost
+        penalty += max(over, 0.0) * _peak_cost(slot, limits)
     return money, penalty, result
+
+
+def _peak_cost(slot: Slot, limits: Limits) -> float:
+    """What one more kW costs in the month of this slot. Months differ in days."""
+    return limits.peak_cost if slot.peak_cost is None else slot.peak_cost
 
 
 def _timing_costs(slots: Sequence[Slot]) -> list[float]:
@@ -609,29 +615,45 @@ def plan_battery(
     if not plan.slots or limits.peak_cost <= 0 or not any(s.peak_kw for s in slots):
         return plan
     keep = max(min(s.buy for s in slots) * spec.one_way, 0.0)
+    rates = {s.start.month: _peak_cost(s, limits) for s in slots if s.peak_kw}
 
     def real_cost(made: Plan) -> float:
         left = spec.capacity * made.slots[-1].soc / 100
-        return made.cost - keep * left + limits.peak_cost * made.peak_over
+        highs = _peak_over(made, slots)
+        return made.cost - keep * left + sum(rates[m] * kw for m, kw in highs.items())
 
-    over = _peak_over(plan, slots)
-    plan.peak_over = sum(over.values())
-    blind = make(slots, replace(limits, peak_cost=0.0))
-    most = _peak_over(blind, slots)
+    most = _peak_over(make(slots, replace(limits, peak_cost=0.0)), slots)
     half = {month: kw / 2 for month, kw in most.items()}
+
+    def lifted(base: Sequence[Slot], first: Plan) -> Iterator[Plan]:
+        """The same plan again, with some new highs for free."""
+        over = _peak_over(first, slots)
+        # One value for each month, in the order the months come in the slots.
+        for lift in sorted(
+            {tuple(round(x, 2) for x in m.values()) for m in (over, half, most)}
+        ):
+            if max(lift, default=0.0) < 0.01:
+                continue
+            free = dict(zip(over, lift, strict=True))
+            yield make(
+                [
+                    replace(s, peak_kw=s.peak_kw + free[s.start.month])
+                    if s.peak_kw
+                    else s
+                    for s in base
+                ],
+                limits,
+            )
+
+    made = [plan, *lifted(slots, plan)]
+    if any(cost != limits.peak_cost for cost in rates.values()):
+        # The months of this plan differ in days. These few plans are only a sample,
+        # so the ones that weigh both months alike are compared as well.
+        alike = [replace(s, peak_cost=None) for s in slots]
+        first = make(alike, limits)
+        made += [first, *lifted(alike, first)]
     best = plan
-    # One value for each month, in the order the months come in the slots.
-    for lift in sorted(
-        {tuple(round(x, 2) for x in m.values()) for m in (over, half, most)}
-    ):
-        if max(lift, default=0.0) < 0.01:
-            continue
-        free = dict(zip(over, lift, strict=True))
-        lifted = [
-            replace(s, peak_kw=s.peak_kw + free[s.start.month]) if s.peak_kw else s
-            for s in slots
-        ]
-        other = make(lifted, limits)
+    for other in made:
         other.peak_over = sum(_peak_over(other, slots).values())
         if other.slots and real_cost(other) < real_cost(best) - 0.01:
             best = other
