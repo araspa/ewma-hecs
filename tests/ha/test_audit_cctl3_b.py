@@ -9,7 +9,9 @@ from typing import Any
 import pytest
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
+from custom_components.hecs.coordinator import HecsCoordinator
 from custom_components.hecs.core.ledger import HourRow
 
 from .common import FLAT, TOU, House, at, part
@@ -19,6 +21,7 @@ from .test_audit_ev_b import Wallbox
 from .test_car_timer import TIMER
 from .test_cars import CAR, PLUG, SWITCH, choose
 from .test_loads import PUMP, add_pump, device, pump
+from .test_morning_transfer import setup_hub
 
 WATCHED = {"switch": "", "current": ""}
 SHARED = "Not controlled, because its switch is used twice"
@@ -263,3 +266,43 @@ async def test_setup_05_a_car_and_a_load_on_one_switch_are_left_alone(
         "or controls in settings.",
         "load_second": told("Second"),
     }
+
+
+# ------------------------------------------------------------------------- ev-02
+
+
+@pytest.mark.parametrize(
+    "missing", [(), (CAR["tracker"],), (PLUG,)], ids=["control", "place", "plug"]
+)
+async def test_ev_02_a_top_up_ends_at_five_after_a_plug_gap(
+    house: House,
+    box: Wallbox,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: tuple[str, ...],
+) -> None:
+    """A top-up from the battery ends by 05:00, also when a report went missing.
+
+    The gap is one update, just before the hour. HECS sends nothing during it.
+    """
+    house.freezer.move_to(at("2026-06-10T04:53"))
+    house.soc = 85
+
+    def forecast(_hub: HecsCoordinator) -> dict[int, float]:
+        start = int(dt_util.now().timestamp()) // 1800 * 1800
+        slots = range(start, start + 48 * 3600, 1800)
+        clock = {ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)) for ts in slots}
+        return {ts: 2.5 if 6 <= clock[ts].hour < 17 else 0.0 for ts in slots}
+
+    monkeypatch.setattr(HecsCoordinator, "solar_slots", forecast)
+    monkeypatch.setattr(HecsCoordinator, "expected_load", lambda _hub, _when: 0.5)
+    await setup_hub(house)
+    while dt_util.now() < at("2026-06-10T04:59:30"):
+        await house.tick()
+    assert box.on
+    house.calls.clear()
+    box.missing = missing
+    await house.tick()
+    box.missing = ()
+    await house.tick(2)
+    assert not box.on
+    assert ("off", None) in box.said()
