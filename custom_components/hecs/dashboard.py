@@ -501,7 +501,7 @@ FIELD_DETAIL = """\
 
 {% set direct = state_attr(e, 'independent_intervals') %}
 {% if direct is number and matched %}
-Independent house readings for {{ direct }} of {{ matched }} intervals.
+Independent house readings for {{ direct }} of {{ matched }} interval{{ 's' if matched != 1 }}.
 {% if direct < matched %}A complete independent balance check is unavailable.{% endif %}
 {% endif %}
 {% if state_attr(e, 'calibration') %}Battery calibration confidence · {{ state_attr(e, 'calibration') | e }}.{% endif %}
@@ -540,9 +540,9 @@ Now {{ ('%.1f' | format(room.temperature)) ~ ' °C' if is_number(room.get('tempe
 {% set due = as_datetime(room.get('due'), none) %}
 30-minute forecast{% if due %} for {{ as_local(due).strftime('%H:%M') }}{% endif %} **{{ '%.1f' | format(room.forecast) }} °C** ({{ 'learned model' if room.source == 'model' else 'initial temperature held steady' }}).
 {% else %}No 30-minute forecast yet.{% endif %}
-{% if room.get('samples') is number %}{{ room.samples }} samples.{% endif %}
+{% if room.get('samples') is number %}{{ room.samples }} sample{{ 's' if room.samples != 1 }}.{% endif %}
 {% if room.get('scored') and is_number(room.get('mae')) %}
-Model mean absolute error over {{ room.scored }} forecasts · {{ room.mae | round(2) }} °C.
+Model mean absolute error over {{ room.scored }} forecast{{ 's' if room.scored != 1 }} · {{ room.mae | round(2) }} °C.
 {% if is_number(room.get('persistence_mae')) %}Holding steady · {{ room.persistence_mae | round(2) }} °C.{% endif %}
 {% else %}Forecast accuracy pending.{% endif %}
 {% if room.get('observed_hours') and is_number(room.get('hot_degree_hours')) and is_number(room.get('cold_degree_hours')) %}
