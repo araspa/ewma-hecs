@@ -43,6 +43,7 @@ NOT_SURE = "Running since before HECS restarted. Not sure it is ours, so leaving
 PART_SUN = "Charging with partial solar cover. Grid power is allowed"
 LOW_SUN = "Spare solar is low. Charging will pause if the shortage continues"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
+LATE_LEVEL_S = 1200.0  # the last level of a charge may come this late
 
 # Who gets the spare sun. The home battery's place in the order has this name.
 BATTERY = "battery"
@@ -716,12 +717,18 @@ class PackLearner:
 
     The size typed in at set-up is often the size on the brochure. A car that has
     lost some of its battery, or one whose size was a guess, is measured here.
+    A car may show its last level only a while after the charge. So a charge is
+    counted when it ends, and counted anew with each level that still comes in.
     """
 
     size: Ewma = field(default_factory=lambda: Ewma(alpha=0.2, low=5.0, high=300.0))
     start_soc: float | None = None
     energy: float = 0.0
     last_ts: float | None = None
+    before: Ewma = field(default_factory=Ewma)  # the size without this charge
+    ended_at: float | None = None  # None: no level is waited for
+    end_soc: float = 0.0  # the level shown as it ended
+    used_soc: float = 0.0  # the level it was last counted with
 
     def update(
         self, ts: float, soc: float | None, kw: float, charging: bool, loss: float = 0.1
@@ -729,21 +736,39 @@ class PackLearner:
         """Feed one reading. Returns True when a charge was counted."""
         previous, self.last_ts = self.last_ts, ts
         if soc is None or previous is None or not 0 < ts - previous <= 600:
-            self.start_soc = None
+            self.start_soc = self.ended_at = None
             return False
+        if self.ended_at is not None and (
+            ts - self.ended_at > LATE_LEVEL_S or (charging and soc < self.end_soc)
+        ):
+            self.settle()  # a car that starts again from a lower level has driven
         if charging:
             if self.start_soc is None:
                 self.start_soc, self.energy = soc, 0.0
-            else:
+                self.before = replace(self.size)
+            elif self.ended_at is None:
                 self.energy += kw * (1 - loss) * (ts - previous) / 3600
+            self.ended_at = None  # after a short pause the same charge goes on
             return False
         if self.start_soc is None:
             return False
-        rise, energy, self.start_soc = soc - self.start_soc, self.energy, None
-        # A small rise is mostly rounding, and the top few points charge slowly.
-        if rise < 15 or energy <= 0:
+        if self.ended_at is None:
+            self.ended_at = ts
+            self.end_soc = self.used_soc = soc
+        elif max(soc, self.end_soc) == self.used_soc:
             return False
-        return self.size.update(100 * energy / rise)
+        self.used_soc = max(soc, self.end_soc)
+        self.size = replace(self.before)
+        rise = self.used_soc - self.start_soc
+        # A small rise is mostly rounding, and the top few points charge slowly.
+        if rise < 15 or self.energy <= 0:
+            return False
+        return self.size.update(100 * self.energy / rise)
+
+    def settle(self) -> None:
+        """Wait no longer for a level. What was counted stays."""
+        if self.ended_at is not None:
+            self.start_soc = self.ended_at = None
 
     def estimate(self, typed: float) -> tuple[float, bool]:
         """(kWh, confirmed). Unconfirmed means keep using the size that was typed."""

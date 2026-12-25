@@ -470,6 +470,8 @@ class Car:
         # Nor power worked out from the current setting: a car that takes less than
         # the setting would seem to have a far bigger battery.
         if self.data.get(CONF_POWER):
+            if not state.home or not state.plugged or state.charging is None:
+                self.pack.settle()  # a level from now on may be of another charge
             self.pack.update(
                 ts, self.raw_soc, state.home_kw, bool(state.home_kw and state.charging)
             )
