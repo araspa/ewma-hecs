@@ -4,10 +4,156 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from custom_components.hecs.core.insights import Insight, insights
+from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.solar import SolarModel
+from custom_components.hecs.core.tariff import Tariff, Window
+
+START = datetime(2026, 7, 1, tzinfo=UTC)
+# 0.15 from 00:00 to 06:00, 0.50 from 15:00 to 21:00, else 0.30. Selling pays 0.05.
+TOU = Tariff(
+    "TOU",
+    base_rate=0.30,
+    windows=[Window("Off peak", 0.15, 0, 360), Window("Peak", 0.50, 900, 1260)],
+    export_rate=0.05,
+)
+
+# ---------------------------------------------------------------- sun advice
+
+BIGGER = (
+    "The battery filled up early on most of those days, so a bigger one would keep "
+    "more sun."
+)
+LESS_GRID = "Charge the battery less from the grid so it has room for the sun each day."
+RESERVE = "Lower the battery reserve so it has room for the sun each morning."
+# Sun sold at noon, power bought back in the evening and at night.
+SOLD_AND_BOUGHT = {
+    12: {"pv": 5, "load": 1, "grid_out": 4},
+    19: {"load": 9, "batt_out": 8, "grid_in": 1},
+    22: {"load": 3, "grid_in": 3},
+}
+NIGHT_FILL = {1: {"grid_in": 4.5, "batt_in": 4.5}, 2: {"grid_in": 4.5, "batt_in": 4.5}}
+
+
+def sun_finding(*days: dict[int, dict[str, float]], battery: float = 10) -> Insight:
+    """The finding about sold sun for these days, one row for each hour."""
+    rows = [
+        HourRow(
+            ts=int((START + timedelta(days=day, hours=hour)).timestamp()),
+            seconds=3600,
+            **fields.get(hour, {}),
+        )
+        for day, fields in enumerate(days)
+        for hour in range(24)
+    ]
+    found = insights(
+        rows,
+        TOU,
+        lambda ts: datetime.fromtimestamp(ts, UTC),
+        has_battery=battery > 0,
+        battery_kwh=battery,
+        limit=9,
+    )
+    return next((i for i in found if i.key == "sun_sold_then_bought"), None)
+
+
+@pytest.mark.parametrize(
+    ("morning", "advice"),
+    [
+        # All 9 kWh came from the grid at night.
+        (NIGHT_FILL, LESS_GRID),
+        # 4.5 kWh from the grid and 4 of sun: sun alone did not fill 8 of the 10 kWh.
+        (
+            {1: NIGHT_FILL[1], 10: {"pv": 5, "load": 1, "batt_in": 4}},
+            LESS_GRID,
+        ),
+        # One hour with both: 5 kWh in, of which 4 were bought. Then 3 more of sun.
+        (
+            {
+                9: {"pv": 2, "load": 1, "grid_in": 4, "batt_in": 5},
+                10: {"pv": 3, "batt_in": 3},
+            },
+            LESS_GRID,
+        ),
+    ],
+)
+def test_gaplearn_01_a_battery_full_of_bought_power_is_not_too_small(
+    morning, advice
+) -> None:
+    """Only a battery that the sun filled is called too small."""
+    found = sun_finding(*[{**SOLD_AND_BOUGHT, **morning}] * 7)
+    assert found.action == advice
+
+
+@pytest.mark.parametrize(
+    ("morning", "advice"),
+    [
+        # 9 kWh of sun went in, and none was bought: 9 is over 8.
+        ({10: {"pv": 10, "load": 1, "batt_in": 9}}, BIGGER),
+        # Only 2 kWh went in at all.
+        ({10: {"pv": 3, "load": 1, "batt_in": 2}}, RESERVE),
+    ],
+)
+def test_gaplearn_01_advice_for_a_battery_on_sun_only_stays(morning, advice) -> None:
+    """Without night charging the advice is the same as before."""
+    found = sun_finding(*[{**SOLD_AND_BOUGHT, **morning}] * 7)
+    assert found.action == advice
+
+
+def test_gaplearn_01_most_days_decide_the_advice() -> None:
+    """Three days of night charging do not hide four days on which sun filled it."""
+    sunny = {**SOLD_AND_BOUGHT, 10: {"pv": 10, "load": 1, "batt_in": 9}}
+    bought = {**SOLD_AND_BOUGHT, **NIGHT_FILL}
+    assert sun_finding(*[sunny] * 4, *[bought] * 3).action == BIGGER
+    assert sun_finding(*[sunny] * 3, *[bought] * 4).action == LESS_GRID
+
+
+def test_gaplearn_01_power_sold_from_the_battery_is_not_sun() -> None:
+    """A house whose panels made nothing did not sell sun."""
+    day = {
+        2: {"grid_in": 9, "batt_in": 9},
+        18: {"batt_out": 6, "grid_out": 6},
+        22: {"load": 5, "grid_in": 5},
+    }
+    assert sun_finding(*[day] * 7) is None
+    # The two meters never agree to the last bit, and that rest is not sun.
+    day[18] = {"batt_out": 5.6, "grid_out": 6}
+    assert sun_finding(*[day] * 7) is None
+
+
+def test_gaplearn_01_only_the_sun_is_counted_and_priced() -> None:
+    """Battery power sold at 18:00 adds nothing to the sun that was sold at noon."""
+    day = {
+        12: {"pv": 5, "load": 1, "grid_out": 4},
+        16: {"load": 2, "grid_in": 2},
+        18: {"load": 1, "batt_out": 6, "grid_out": 5},
+        22: {"load": 3, "grid_in": 3},
+    }
+    found = sun_finding(*[day] * 7)
+    # 4 kWh of sun sold at 0.05. Bought after noon: (2 x 0.50 + 3 x 0.30) / 5 = 0.38.
+    # The smaller of 4 and 5 is 4, and 4 x (0.38 - 0.05) = 1.32 a day, 481.80 a year.
+    assert found.yearly == pytest.approx(481.80)
+    assert "bought 28 kWh back" in found.detail  # 4 kWh on 7 days
+
+
+def test_gaplearn_01_a_house_without_a_battery_reads_the_same() -> None:
+    """The sum for plain sun sold and bought back does not change."""
+    day = {
+        12: {"pv": 5, "load": 1, "grid_in": 0.5, "grid_out": 4.5},
+        22: {"load": 5, "grid_in": 5},
+    }
+    found = sun_finding(*[day] * 7, battery=0)
+    # 4.5 kWh x (0.30 - 0.05) x 365 days = 410.62 a year.
+    assert found.yearly == pytest.approx(410.62, abs=0.01)
+    nothing_after = {8: {"grid_in": 1}, 20: {"pv": 2, "grid_out": 2}}
+    assert sun_finding(*[nothing_after] * 7, battery=0) is None
+    noise = {12: {"pv": 1, "grid_out": 0.04}, 22: {"grid_in": 3}}
+    assert sun_finding(*[noise] * 7, battery=0) is None
+
 
 # ------------------------------------------------------------- solar storage
 

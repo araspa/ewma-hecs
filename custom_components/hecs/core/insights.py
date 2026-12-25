@@ -189,29 +189,40 @@ def _flex(days: list[_Day]) -> Insight | None:
     )
 
 
+def _sun_sold(row: HourRow) -> float:
+    """Sun sold in one hour. What the battery gave was sold first, as in `bill`."""
+    return max(min(row.grid_out - row.batt_out, row.pv), 0.0)
+
+
+def _sun_stored(row: HourRow) -> float:
+    """Sun put in the battery in one hour. It took bought power first, as in `bill`."""
+    return max(min(row.batt_in - row.grid_in, row.pv), 0.0)
+
+
 def _sun(days: list[_Day], has_battery: bool, battery_kwh: float) -> Insight | None:
     """Sun sold in the day, then power bought back after the last hour of selling."""
     kwh = worth = 0.0
-    hit = filled = 0
+    hit = filled = sunny = 0
+    full = battery_kwh * FILLED
     for day in days:
-        sold = [hour for hour in day.hours if hour.row.grid_out > SOLD_MIN]
+        sold = [hour for hour in day.hours if _sun_sold(hour.row) > SOLD_MIN]
         if not sold:
             continue
         after = [hour for hour in day.hours if hour.when > sold[-1].when]
-        exported = sum(hour.row.grid_out for hour in sold)
+        exported = sum(_sun_sold(hour.row) for hour in sold)
         later = sum(max(hour.row.grid_in, 0.0) for hour in after)
         if later <= 0:
             continue
         paid = sum(max(hour.row.grid_in, 0.0) * hour.buy for hour in after) / later
-        earned = sum(hour.row.grid_out * hour.sell for hour in sold) / exported
+        earned = sum(_sun_sold(hour.row) * hour.sell for hour in sold) / exported
         if paid - earned <= SAME_RATE:
             continue
         energy = min(exported, later)
         kwh += energy
         worth += energy * (paid - earned)
         hit += 1
-        charged = sum(hour.row.batt_in for hour in day.hours)
-        filled += battery_kwh > 0 and charged >= battery_kwh * FILLED
+        filled += 0 < full <= sum(hour.row.batt_in for hour in day.hours)
+        sunny += 0 < full <= sum(_sun_stored(hour.row) for hour in day.hours)
     if worth <= 0:
         return None
     if not has_battery:
@@ -219,8 +230,12 @@ def _sun(days: list[_Day], has_battery: bool, battery_kwh: float) -> Insight | N
             "Run the washing, the dishwasher or the pool pump while the sun is up, "
             "or think about a battery."
         )
-    elif filled * 2 >= hit:
+    elif sunny * 2 >= hit:
         action = "The battery filled up early on most of those days, so a bigger one would keep more sun."
+    elif filled * 2 >= hit:  # with bought power, so its size is not the reason
+        action = (
+            "Charge the battery less from the grid so it has room for the sun each day."
+        )
     else:
         action = "Lower the battery reserve so it has room for the sun each morning."
     return _make(
