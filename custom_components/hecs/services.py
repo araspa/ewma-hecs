@@ -190,7 +190,12 @@ async def _what_if(call: ServiceCall) -> ServiceResponse:
     # hours keep the price that was paid, as they do when plans are compared.
     kept, live = hub.ledger.kept_s, hub.ledger.live_s
     special = {
-        r.ts for r in rows if not tariff.live and r.ts in kept and not live.get(r.ts)
+        r.ts
+        for r in rows
+        if not tariff.live
+        and r.ts in kept
+        and not live.get(r.ts)
+        and r.ts >= hub.live_until
     }
 
     def work() -> tuple[float, float]:
