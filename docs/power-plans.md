@@ -80,7 +80,7 @@ Template rates include GST. Energy rates are in cents per kWh and supply charges
 | **Midday Saver** | 8.852 (09:00 to 15:00) | 55.3253 (15:00 to 21:00) | | 24.3431 | 132.7806 |
 | **Home Plan (A1)** | | | | 33.2621 all day | 119.2419 |
 
-All three templates start with a buyback price of 10 cents from 15:00 to 21:00 and 2.25 cents
+All three templates start with a buyback price of 10 cents from 15:00 to 21:00 and 2 cents
 at other times. Check your buyback agreement before saving. Selecting **I receive no credit
 for exported power** also removes the *Evening buyback* period. For a different agreement,
 enter the feed-in price and export periods that apply to you.
