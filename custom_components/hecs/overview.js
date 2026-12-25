@@ -496,7 +496,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const beat = ["stage", "health", "why"].find((k) => this.state(k));
         const silent = !beat || !this.known(beat);
         const reason = this.state("why");
-        const stamp = reason
+        // A reason that was lost holds the time of the loss, not of the plan.
+        const stamp = this.known("why")
           ? reason.last_reported || reason.last_updated
           : this.updated("plan");
         const remaining = Date.parse(stamp) + 15 * 60000 - Date.now();

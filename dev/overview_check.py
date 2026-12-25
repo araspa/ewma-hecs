@@ -386,6 +386,51 @@ async def lead_162(page: Page) -> None:
     await still.close()
 
 
+async def lead_181(page: Page) -> None:
+    """The time at which the reason was lost is not the time of the plan.
+
+    It is 10:30 in Perth. What was lost was lost 10 minutes ago, at 10:20. A picture
+    drawn 30 minutes ago is of 10:00, and one drawn 4 minutes ago is of 10:26.
+    """
+    browser = page.context.browser
+    assert browser is not None
+    still = await browser.new_page(offline=True, service_workers="block")
+    still.set_default_timeout(5000)
+    await still.clock.set_fixed_time("2031-06-04T02:30:00Z")
+    await script(still)
+    old = (
+        "Plan data looks over 15 minutes old."
+        " Check HECS and the clock on this device before acting."
+    )
+    why = ["sensor.example_why"]
+    for name, ids, state, drawn, times, warn in (
+        # The control: a new reason at 10:20 is a plan of 10:20.
+        ("a new reason", why, "Charge from the sun", 30, ["10:20 AM"], []),
+        ("reason lost", why, "unavailable", 30, ["10:00 AM"], [old]),
+        ("reason not known", why, "unknown", 30, ["10:00 AM"], [old]),
+        ("reason lost, new picture", why, "unavailable", 4, ["10:26 AM"], []),
+        ("HECS lost", [*running()], "unavailable", 30, [], [SILENT]),
+    ):
+        states = running()
+        await mount(still, energy(states), states, drawn)
+        await still.evaluate(
+            """([ids, state]) => {
+                const card = document.querySelector("hecs-overview");
+                const last_updated = new Date(Date.now() - 10 * 60000).toISOString();
+                const states = {...card.ha.states};
+                for (const id of ids)
+                    states[id] = {entity_id:id, state, attributes:{}, last_updated};
+                card.hass = {...card.ha, states};
+            }""",
+            [ids, state],
+        )
+        lead = " ".join(await shown(still, ".lead"))
+        got = re.findall(r"Plan updated .*?(\d\d:\d\d [AP]M)", lead)
+        check(f"lead-181 {name}, time", got, times)
+        check(f"lead-181 {name}, warning", await shown(still, ".warn p"), warn)
+    await still.close()
+
+
 async def cost_row(page: Page, config: Any, states: States) -> list[str]:
     """The name and the amount of the plan's cost."""
     await mount(page, config, states)
@@ -1196,6 +1241,7 @@ CHECKS = (
     cardsplan_02,
     cardshome_03,
     lead_162,
+    lead_181,
     cardsplan_03,
     cardsplan_05,
     cardsplan_06,
