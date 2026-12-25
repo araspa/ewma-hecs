@@ -103,13 +103,13 @@ python dev/race.py --month 7   # the same in winter
 
 Three identical houses live through the same weather. The controllers are the real ones
 from `custom_components/hecs/core`, and they only see a forecast that is wrong by up to a
-fifth. Cost of 28 days, without the daily supply charge:
+fifth. Cost of 28 days with version 2.1.11, without the daily supply charge:
 
 | House | January | July |
 | --- | ---: | ---: |
-| Timers: the battery looks after itself, the rest runs on habit | $147.49 | $319.74 |
-| HECS runs the battery only | $147.62 | $297.30 |
-| HECS runs the battery, the car, the pool pump and the hot water | $52.13 | $175.35 |
+| Timers: the battery looks after itself, the rest runs on habit | $139.66 | $310.28 |
+| HECS runs the battery only | $139.79 | $287.83 |
+| HECS runs the battery, the car, the pool pump and the hot water | $51.85 | $174.67 |
 
 The car got the same energy and the pool pump ran for the same hours in all three. The
 race fails when HECS gives the car or the pool pump clearly less than the timers do, or

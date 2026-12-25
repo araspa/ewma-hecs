@@ -250,13 +250,13 @@ while charging.
 
 **A simulated month.** `dev/race.py` runs three identical pretend houses through the same
 weather, with a forecast that is wrong by up to a fifth. The controllers are the real HECS
-code. Cost of 28 days, without the daily supply charge:
+code. Cost of 28 days with version 2.1.11, without the daily supply charge:
 
 | House | January | July |
 | --- | ---: | ---: |
-| Timers: the battery looks after itself, the rest runs on habit | $147.49 | $319.74 |
-| HECS runs the battery only | $147.62 | $297.30 |
-| HECS runs the battery, the car, the pool pump and the hot water | $52.13 | $175.35 |
+| Timers: the battery looks after itself, the rest runs on habit | $139.66 | $310.28 |
+| HECS runs the battery only | $139.79 | $287.83 |
+| HECS runs the battery, the car, the pool pump and the hot water | $51.85 | $174.67 |
 
 Read the middle row too. In summer, on these prices, HECS running the battery alone did no
 better than the battery's own settings. The saving came from moving the big loads into the
