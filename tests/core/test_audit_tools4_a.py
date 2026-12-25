@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -12,6 +14,18 @@ from scripts import privacy_check
 
 ROOT = Path(__file__).parent.parent.parent
 WORD = "zorblax"  # stands for a word on the owner's private list
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("ux_check", ROOT / "dev/ux_check.py")
+    if spec is None or spec.loader is None:
+        raise ImportError("dev/ux_check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ux = _load()
 
 
 def _address() -> str:
@@ -78,3 +92,104 @@ def test_lead_235_a_private_path_in_history_is_not_repeated(
     assert f"{start} (hidden)/blob.dat: not searched, it is not text" in found
     # Control: an ordinary path is printed in full.
     assert f"{start} docs/plain.txt: email address (jan...)" in found
+
+
+# Each name is a test that pytest can collect but does not run, or may not.
+SKIPPED = """\
+import unittest
+
+import pytest
+from pytest import mark
+
+later = pytest.mark.skip(reason="not yet")
+
+
+@pytest.mark.skip
+def test_skip():
+    pass
+
+
+@pytest.mark.skipif(True, reason="never here")
+async def test_skipif():
+    pass
+
+
+@mark.xfail(run=False)
+def test_xfail():
+    pass
+
+
+@later
+def test_alias():
+    pass
+
+
+@unittest.skip("not yet")
+def test_unittest():
+    pass
+
+
+def test_gives_up():
+    pytest.skip("not yet")
+
+
+@pytest.mark.skip
+class TestWholeClass:
+    def test_in_skipped_class(self):
+        pass
+
+
+class TestMarked:
+    pytestmark = [pytest.mark.skip]
+
+    def test_in_marked_class(self):
+        pass
+
+
+@pytest.mark.parametrize("n", [1, pytest.param(2, marks=pytest.mark.skip)])
+def test_one_case_skipped(n):
+    pass
+
+
+@pytest.mark.usefixtures("tmp_path")
+def test_runs(reader=None):
+    reader.skip(1)
+"""
+
+
+def test_lead_237_a_skipped_test_is_no_proof(tmp_path: Path) -> None:
+    """Only a test that runs counts as evidence in the screen review."""
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_a.py").write_text(SKIPPED, encoding="utf-8")
+    body = "def test_it():\n    pass\n"
+    for name, head in (
+        ("test_one.py", "pytestmark = pytest.mark.skip\n"),
+        ("test_many.py", "pytestmark = [pytest.mark.asyncio, pytest.mark.skip]\n"),
+        ("test_module.py", 'pytest.skip("off", allow_module_level=True)\n'),
+        ("test_fine.py", "pytestmark = pytest.mark.asyncio\n"),
+    ):
+        (tests / name).write_text(f"import pytest\n{head}\n{body}", encoding="utf-8")
+    refused = [
+        f"tests/test_a.py::{name}"
+        for name in (
+            "test_skip",
+            "test_skipif",
+            "test_xfail",
+            "test_alias",
+            "test_unittest",
+            "test_gives_up",
+            "test_in_skipped_class",
+            "test_in_marked_class",
+        )
+    ]
+    refused += [f"tests/{n}.py::test_it" for n in ("test_one", "test_many")]
+    refused += ["tests/test_module.py::test_it"]
+    assert [r for r in refused if ux._evidence_exists(tmp_path, r)] == []
+    # Control: tests that run still count.
+    real = [
+        "tests/test_a.py::test_runs",
+        "tests/test_a.py::test_one_case_skipped",
+        "tests/test_fine.py::test_it",
+    ]
+    assert [r for r in real if not ux._evidence_exists(tmp_path, r)] == []

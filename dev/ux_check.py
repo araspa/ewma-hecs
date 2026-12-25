@@ -262,8 +262,43 @@ def _anchor(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
 
 
+SKIPS = {"skip", "skipif", "skipIf", "skipUnless", "xfail"}
+
+
+def _named(body: list[ast.stmt]) -> dict[str, ast.expr]:
+    """The names a module or class gives to values, pytestmark among them."""
+    found: dict[str, ast.expr] = {}
+    for node in body:
+        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found |= {t.id: node.value for t in targets if isinstance(t, ast.Name)}
+    return found
+
+
+def _skips(mark: ast.expr, named: dict[str, ast.expr]) -> bool:
+    """A mark, a list of marks or a name for one, that can keep a test from running."""
+    if isinstance(mark, ast.Name) and mark.id in named:
+        rest = {key: value for key, value in named.items() if key != mark.id}
+        return _skips(named[mark.id], rest)
+    if isinstance(mark, ast.List | ast.Tuple):
+        return any(_skips(item, named) for item in mark.elts)
+    if isinstance(mark, ast.Call):
+        mark = mark.func
+    return ast.unparse(mark).rsplit(".", 1)[-1] in SKIPS
+
+
+def _gives_up(body: list[ast.stmt]) -> bool:
+    """A call of pytest.skip or pytest.xfail that is always reached."""
+    return any(
+        isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Call)
+        and ast.unparse(node.value.func) in ("pytest.skip", "pytest.xfail")
+        for node in body
+    )
+
+
 def _is_test(root: Path, path: str, name: str) -> bool:
-    """A test pytest collects: in tests/test_*.py, at the top or in a Test class."""
+    """A test pytest runs: in tests/test_*.py, at the top or in a Test class."""
     file = root / path
     if (
         Path(path).parts[:1] != ("tests",)
@@ -273,17 +308,26 @@ def _is_test(root: Path, path: str, name: str) -> bool:
     ):
         return False
     try:
-        body = ast.parse(file.read_text(encoding="utf-8")).body
+        module = ast.parse(file.read_text(encoding="utf-8")).body
     except SyntaxError:
         return False
-    body += [
-        item
-        for node in body
-        if isinstance(node, ast.ClassDef) and node.name.startswith("Test")
-        for item in node.body
-    ]
+    if _gives_up(module):
+        return False
+    named = _named(module)
+    # Where a test may stand, each with the marks that cover all of it.
+    places: list[tuple[list[ast.expr], list[ast.stmt]]] = [([], module)]
+    for node in module:
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            own = _named(node.body).get("pytestmark")
+            marks = node.decorator_list + ([own] if own else [])
+            places.append((marks, node.body))
+    every = [named["pytestmark"]] if "pytestmark" in named else []
     return any(
-        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.name == name
+        and not _gives_up(node.body)
+        and not any(_skips(m, named) for m in every + marks + node.decorator_list)
+        for marks, body in places
         for node in body
     )
 
