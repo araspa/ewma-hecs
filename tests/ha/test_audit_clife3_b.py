@@ -16,9 +16,11 @@ from custom_components.hecs import care
 from .common import FLAT, House, at, part
 from .insight_helpers import notes
 from .test_audit_clife2_b import breakable, charging_car, leave, told
-from .test_audit_clife_a import edit
-from .test_audit_coord_life import OFF, ON, start_again, stop
+from .test_audit_clife_a import edit, enable
+from .test_audit_coord_life import OFF, ON, crash, start_again, stop
+from .test_audit_ctl3_b import left_behind
 from .test_cars import CAR, PLUG, SWITCH, TRACKER, Charger, begin, choose
+from .test_loads import PUMP
 
 GO, HALT = "test_charger.go", "test_charger.halt"
 
@@ -243,3 +245,23 @@ async def test_lead_106_a_charge_that_was_not_stopped_is_told(
         f"You deleted or changed the car at {SWITCH} in HECS while HECS was charging "
         "it. HECS did not stop that charge. Please check that it is off."
     )
+
+
+# ------------------------------------------------------------------- lead-85
+
+
+async def test_lead_85_a_crash_does_not_forget_the_old_switch(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """The power fails while HECS still waits for the plug of a load it left on."""
+    await left_behind(house)
+    await enable(house, True)
+    await house.minutes(2)
+    await house.hub.async_save()  # as it does every 15 minutes
+    await crash(house, hass_storage)
+    await start_again(house)
+    await house.minutes(2)
+    assert house.sent() == []
+    house.hass.states.async_set(PUMP, "on")
+    await house.minutes(3)
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]

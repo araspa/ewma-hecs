@@ -692,6 +692,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         filed, ledger = self._filed[0], self.ledger
         rows = {t: r for t, r in ledger.rows.items() if filed.get(t) != r.seconds}
         new = Ledger(rows=rows, kept_s=ledger.kept_s, live_s=ledger.live_s)
+        # Also an old switch that is still to be turned off, by the name of its entity.
+        loads = self.loads | {item.load.key: item.load for item in self.care.left}
         return {
             "new_hours": {"rows": new.dump(), "kept_s": new.dump_kept()},
             "day": self._day.isoformat() if self._day else None,
@@ -732,11 +734,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "live_until": self.live_until,
             "loads": {
                 k: {**v.control.dump(), "entity": v.data.get(CONF_ENTITY)}
-                for k, v in self.loads.items()
+                for k, v in loads.items()
             },
             "cars": {k: v.dump() for k, v in self.cars.items()},
             "morning_active": self._morning_active,
-            "load_care": {k: v.dump_care() for k, v in self.loads.items()},
+            "load_care": {k: v.dump_care() for k, v in loads.items()},
             "appliances": {k: v[2].dump() for k, v in self.appliances.items()},
             "guard": self.guard.dump(),
             "links": self.links.kept(),  # the owner's, to give back after a hold
