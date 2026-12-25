@@ -26,8 +26,12 @@ ASIDE_S = 86400.0  # a day of watching, then HECS tries again
 IGNORE_S = 7 * 86400.0  # after the owner says HECS is in charge, believe them a week
 KEEP_GIVE_UPS = 10  # more than enough to count three; keeps the saved state small
 
-TAIL = "so HECS is only watching until it is told to take over again."
-UNKNOWN = f"Something else was steering the battery, {TAIL}"
+# ASIDE_S in words, and the name of the button that ends it sooner.
+TAIL = (
+    "HECS is only watching for a day, then it tries again. "
+    "Press Take control back to start sooner."
+)
+UNKNOWN = f"Something else was steering the battery, so {TAIL}"
 
 _QUIET = (SELF_USE, HOLD)
 
@@ -121,7 +125,7 @@ class OutsideWatch:
         )
         run.clear()
         self._sign(
-            ts, f"Something else {did} at {kw:.1f} kW for {minutes} minutes, {TAIL}"
+            ts, f"Something else {did} at {kw:.1f} kW for {minutes} minutes, so {TAIL}"
         )
 
     def gave_up(self, ts: float, what: str) -> None:
@@ -137,8 +141,7 @@ class OutsideWatch:
         self._sign(
             ts,
             f"The battery did not follow HECS {GIVE_UPS} times in a day. "
-            f"The last time: {last}. HECS is only watching until it is told to "
-            "take over again.",
+            f"The last time: {last}. {TAIL}",
         )
 
     def take_back(self, ts: float) -> None:
