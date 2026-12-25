@@ -616,8 +616,8 @@ def plan_battery(
     blind = make(slots, replace(limits, peak_cost=0.0))
     most = _peak_over(blind, slots)
     best = plan
-    for lift in sorted({round(x, 1) for x in (plan.peak_over, most / 2, most)}):
-        if lift < 0.1:
+    for lift in sorted({round(x, 2) for x in (plan.peak_over, most / 2, most)}):
+        if lift < 0.01:
             continue
         lifted = [
             replace(s, peak_kw=s.peak_kw + lift) if s.peak_kw else s for s in slots
