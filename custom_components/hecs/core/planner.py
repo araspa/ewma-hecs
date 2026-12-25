@@ -917,7 +917,9 @@ def _explain_now(
     if first.grid_out > 0:
         return "The plan expects spare solar to go to the grid"
     if first.lost > 0:
-        return "The plan expects the export limit to curtail spare solar"
+        return (
+            "The plan expects to curtail spare solar, as selling is limited or stopped"
+        )
     if demand == 0:
         return "The plan expects no household demand in this interval"
     if first.grid_in > 0:
