@@ -123,3 +123,18 @@ def test_requests_energy_and_automations_match_the_program() -> None:
     _program("translations/en.json", "Charge up to")
 
 
+# ==== 7
+def test_requests_power_plans_say_what_is_counted() -> None:
+    """Demand charges, special prices, holidays and repeated names are explained."""
+    _quotes(
+        "docs/power-plans.md",
+        "shows no best case when it has a demand charge",
+        "count at the price you paid",
+        "*Name (2)*",
+        "Public holidays count as weekend if you have Workday",
+        "It cannot count a controlled load",
+        "first half hour of the month",
+        "from midnight to midnight",
+    )
+
+

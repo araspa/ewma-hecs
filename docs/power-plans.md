@@ -29,7 +29,7 @@ How it works, and what it does not do:
   **Find my plan** shows the [three Synergy plans](#western-australia-synergy) instead and fetches
   nothing. In the Northern Territory, type the prices from your bill. A home on Eucla time also
   gets the Synergy page, but HECS does not compare those plans for it.
-- Some plans have parts HECS does not count, such as a controlled load or a demand charge. HECS
+- Some plans have parts HECS does not fill in, such as a controlled load or a demand charge. HECS
   says so in a note above the prices. A published demand charge is not filled in for you: type it
   yourself, see [Demand charges](#demand-charges).
 - If the lookup fails, HECS says so and you can type the prices yourself.
@@ -216,7 +216,7 @@ Tell HECS about it on the price page of your plan:
 | --- | --- | --- |
 | **Demand charge per kW per day** | Empty | The price from your bill, in the same unit as your other prices. Empty means none. |
 | **Demand window from**, **to** | 16:00 to 21:00 | The hours in which the charge is measured |
-| **Demand days** | Every day | Every day, weekdays or weekends |
+| **Demand days** | Every day | Every day, weekdays or weekends. Public holidays count as weekend if you have Workday. |
 | **Try to stay under** | 2 kW | Any half hour under this is fine, even early in the month |
 
 HECS then:
@@ -264,7 +264,7 @@ around it. See [automations](automations.md#tell-hecs-about-a-special-price).
 
 1. On the integration page, press the button to add a plan to compare. It asks the same
    questions as the wizard.
-2. Add as many as you like.
+2. Add as many as you like. When two plans have the same name, the second is shown as *Name (2)*.
 3. The **Cheapest power plan** sensor shows the best one for the last 30 days. Open it to see them all.
 
 The sensor stays on your own plan unless another plan would have cost less by more than 2 % of
@@ -272,7 +272,7 @@ your cost and by more than 1.00 in your currency. A smaller gap can turn around 
 is no reason to switch. The `switch_would_save` attribute shows what the cheapest other plan would
 have saved, even when the gap is too small to name it.
 
-Until one full day of use is recorded, the sensor is unknown and `waiting_note` says why.
+Until every hour of one day, from midnight to midnight, is recorded, the sensor is unknown and `waiting_note` says why.
 After that, `days_compared` shows how many full days the costs rest on. A few days say little
 about a whole month.
 
@@ -293,7 +293,12 @@ times, so the real saving is often better than shown.
 30 days would have cost on that plan if the battery had charged and emptied at the best times for
 that plan's prices, with the sun and the use that really came. It is a best case: no plan reaches
 it every day. The true cost on that plan is between the two numbers. Live-price plans you are not
-on have no recorded prices, so they show no best case.
+on have no recorded prices, so they show no best case. Your own
+plan shows no best case when it has a demand charge, because HECS cannot tell how high the peak
+would have been.
+
+On your own plan, hours with a special price count at the price you paid. Other plans keep their
+normal price there.
 
 If your own plan has live prices, HECS compares it with the real prices it recorded in each hour. When
 it does not have those prices, as for a live-price plan that you do not have yet, it says that the plan
