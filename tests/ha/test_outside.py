@@ -93,7 +93,7 @@ async def test_a_failed_release_is_repeated_and_still_owed_on_stop(
     assert house.state("binary_sensor", "stepped_aside") == "on"
     house.calls.clear()
     await house.minutes(90)
-    # lead-74: this once wanted an order every minute. Since 898a71d "Slow down when
+    # lead-74: this once wanted an order every minute. Since "Slow down when
     # giving the battery back cannot be sent" (judge-08) five tries go out a minute
     # apart, and then one every ten minutes, as docs/safety.md says under "It
     # believes the meter, not the order". By hand, in seconds: a hold is renewed

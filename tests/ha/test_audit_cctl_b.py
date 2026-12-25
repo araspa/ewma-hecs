@@ -98,7 +98,7 @@ async def test_ev_04_a_missing_power_report_still_stops_the_charge(
     [
         # CONTRIBUTING.md, "Only turn off what HECS turned on": HECS switched this
         # charger on, so with the cable out at home it switches it off, once. Meant by
-        # fb552ca "Turn our charger switch off when the car is unplugged at home"
+        # "Turn our charger switch off when the car is unplugged at home"
         # (ev-03) and wanted by its test in test_audit_ev_b.py.
         ("cable", STOP),
         ("car", []),

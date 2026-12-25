@@ -233,7 +233,7 @@ def complaints(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
 
 
 # One line for the one order that was sent. It is a warning, not an error: a lost
-# connection is an expected failure since 44897dd "Treat any error from a charger or
+# connection is an expected failure since "Treat any error from a charger or
 # load as a failed command". Before that, coordinator._send logged it as an error.
 PLUG_AWAY = ("WARNING", "Test pump: Could not switch it: The plug is away")
 PUMP_OFF = ("input_boolean.turn_off", {"entity_id": PUMP})
