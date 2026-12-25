@@ -20,6 +20,7 @@ from .planner import CHARGE, EXPORT, HOLD, SELF_USE
 CONFIRM_AFTER_S = 120.0
 RETRY_EVERY_S = 60.0
 GIVE_UP_AFTER = 5
+LAST_RELEASE = 10  # tries with control off, about an hour in all
 RENEW_EVERY_S = 600.0
 MIN_DWELL_S = 300.0
 FORCED_KW = 1.0  # kW: more than meters that do not quite agree show in normal use
@@ -30,6 +31,10 @@ _WORDS = {
     EXPORT: "export",
     SELF_USE: "return to normal",
 }
+STILL_GOING = (
+    "HECS gave the battery back, but it still charges from the grid or sells. If "
+    "nothing else asked for that, set the inverter to self-use in its own app"
+)
 
 
 @dataclass(frozen=True)
@@ -56,8 +61,16 @@ class BatteryControl:
     confirmed: bool = True
     problem: str | None = None
     unsent: bool = False  # the last order never reached the inverter
-    forced: bool = False  # the meters show a charge or sale that normal use never does
+    going: str | None = None  # a charge or sale on the meters, never in normal use
+    ending: tuple[str | None, ...] = ()  # what the last release had to end
+    let_go: bool = False  # the meters showed it end after the release
+    once: bool = False  # a release that arrived is not repeated
     seen: bool = True  # the battery's power could be read at the last look
+
+    @property
+    def forced(self) -> bool:
+        """Whether the meters show a charge or sale that normal use never does."""
+        return self.going is not None
 
     def look(
         self,
@@ -82,7 +95,16 @@ class BatteryControl:
         self.seen = seen
         bought = min((batt_in or 0.0) - (pv or 0.0), grid_in or 0.0)
         sold = min(batt_out or 0.0, grid_out or 0.0)
-        self.forced = max(bought, sold) > FORCED_KW
+        before, self.going = self.going, None
+        if max(bought, sold) > FORCED_KW:
+            self.going = CHARGE if bought >= sold else EXPORT
+        elif (
+            before is not None
+            and before in self.ending
+            and None not in (batt_in, batt_out, grid_in, grid_out)
+        ):
+            # Seen to end once. The next charge or sale is somebody else's.
+            self.let_go = not self.unsent
 
     def want(
         self,
@@ -95,11 +117,14 @@ class BatteryControl:
         reason: str = "",
         asked: bool = False,
         ceiling_kw: float | None = None,
+        once: bool = False,
     ) -> Order | None:
         """The wish for now. Returns an order when something must be sent.
 
-        `asked` means a person wants this, so it does not wait its turn.
+        `asked` means a person wants this, so it does not wait its turn. `once` means
+        that a release is not repeated after it has arrived.
         """
+        self.once = once
         if not permitted:
             mode, kw, reason = SELF_USE, 0.0, "Control is switched off"
         if mode == SELF_USE and not self.owned:
@@ -113,10 +138,17 @@ class BatteryControl:
             if not calmer and not asked and ts - self.since < MIN_DWELL_S:
                 return None
             self.since, self.tries, self.problem = ts, 0, None
+            self.ending = (self.mode, self.going) if mode == SELF_USE else ()
+            self.let_go = False
             return self._send(ts, mode, kw, target_soc, reason)
         age = ts - self.sent_at
         if mode == SELF_USE:
-            # Never given up, but repeated less often in the end.
+            if not self.unsent and (
+                once or (not permitted and self.tries >= LAST_RELEASE)
+            ):
+                # It arrived, and with control off the owner may steer the battery.
+                return None
+            # Not given up with control on, but repeated less often in the end.
             slow = self.tries >= GIVE_UP_AFTER
             return (
                 self._send(ts, mode, kw, target_soc, reason)
@@ -162,7 +194,9 @@ class BatteryControl:
         self, ts: float, battery_in: float, battery_out: float, soc: float | None
     ) -> None:
         """Compare the last order with what the battery is really doing."""
-        if not self.owned or ts - self.sent_at < 20 or ts - self.since < 45:
+        if not self.owned:
+            return
+        if not self.let_go and (ts - self.sent_at < 20 or ts - self.since < 45):
             return
         if self._visible(battery_in, battery_out, soc):
             self.confirmed, self.tries = True, 0
@@ -174,6 +208,8 @@ class BatteryControl:
             # The battery cannot ignore an order that never reached the inverter.
             if self.tries >= GIVE_UP_AFTER and not self.unsent:
                 self.problem = f"The battery did not {_WORDS[self.mode]} when asked"
+            elif self.once and self.mode == SELF_USE and not self.unsent:
+                self.problem = STILL_GOING
 
     def _visible(
         self, battery_in: float, battery_out: float, soc: float | None
@@ -187,8 +223,9 @@ class BatteryControl:
         if self.mode == HOLD:
             return battery_out <= 0.2
         # Most releases cannot be seen in the power, so a clean send is trusted. Only
-        # a charge or sale that is still going shows that nothing happened.
-        return not self.unsent and not self.forced
+        # the charge or sale that HECS had to end, still going, shows that nothing
+        # happened. Any other one is not HECS's to end.
+        return not self.unsent and not (self.forced and self.going in self.ending)
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping, so a restart still knows what it started."""
@@ -208,6 +245,7 @@ class BatteryControl:
             mode = data.get("mode")
             if mode in _WORDS:
                 self.mode, self.owned, self.confirmed = mode, True, False
+                self.ending = (CHARGE, EXPORT) if mode == SELF_USE else ()
                 self.kw = max(saved_number(data.get("kw"), 0.0), 0.0)
                 target = saved_number(data.get("target_soc"), self.target_soc)
                 self.target_soc = clamp(target, 0.0, 100.0)

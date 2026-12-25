@@ -81,6 +81,7 @@ from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .core.selftest import Reading, SelfTest
 from .core.storm import StormWatch, gust_ahead, storm_in, warning_texts
 from .devices import NO_ANSWER, REFUSED
+from .inverters import Step, match_option
 from .meters import Meters
 from .prices import END_KEYS, START_KEYS, moment
 from .text import clock, money
@@ -712,6 +713,30 @@ class Guard:
         if not self.hub.control:
             return None
         return self.outside.reason(now)
+
+    def taken_over(self) -> bool:
+        """Whether the inverter got another mode after HECS gave the battery back.
+
+        HECS then leaves it alone. Only a mode that an entity shows can tell.
+        """
+        battery, preset = self.hub.battery, self.hub.inverter.preset
+        if battery.mode != SELF_USE or preset is None:
+            return False
+        if not isfinite(battery.sent_at):
+            return False  # not sent since the start
+        for step in preset.modes.get(SELF_USE, ()):
+            if not isinstance(step, Step) or not isinstance(step.value, tuple):
+                continue
+            for entity_id in _ids(self.hub.inverter.roles.get(step.role)):
+                state = self.hub.hass.states.get(entity_id)
+                if (
+                    state is not None
+                    and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+                    and match_option([state.state], step.value) is None
+                    and state.last_changed.timestamp() > battery.sent_at
+                ):
+                    return True
+        return False
 
     def test_order(self, now: float, m: Meters) -> tuple[str, float, float, str] | None:
         """The battery order of a running test: mode, kW, target and reason."""

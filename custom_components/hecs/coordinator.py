@@ -2726,6 +2726,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ceiling_kw=self.battery_room(mode, data.meters)
             if mode in (CHARGE, EXPORT)
             else None,
+            once=self.watch_only or (not self.control and self.guard.taken_over()),
         )
         if order is None:
             if permitted and mode not in (SELF_USE, self.battery.mode):
