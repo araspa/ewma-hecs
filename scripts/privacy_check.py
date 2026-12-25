@@ -8,6 +8,7 @@ Findings are masked, because the log of a public project is public too.
 Keep your own list of words (names, street, car) in a file OUTSIDE the project and
 point HECS_PRIVATE_WORDS at it to look for those as well. One word per line.
 
+Your own words are searched on every line, also on one marked as below.
 A line that is fine on purpose can carry the comment: privacy: ok
 """
 
@@ -30,6 +31,10 @@ PATTERNS = {
     "private network address": re.compile(
         r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])"
         r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?!\d|\.\d)"
+        # IPv6: local addresses (fc00::/7) and link addresses (fe80::/10).
+        r"|(?<![0-9a-z:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])"
+        r"(?::[0-9a-f]{0,4}){2,7}(?![0-9a-z])",
+        re.I,
     ),
     "email address": re.compile(
         r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}", re.I
@@ -47,7 +52,10 @@ PATTERNS = {
     ),
     "map coordinates": re.compile(
         rf"(?<![\d.]){NUMBER}\s*[,;]\s*{NUMBER}(?!\d|\.\d)"
-        rf"|(?:latitude|longitude|lat|lon)[\"']?\s*[:=]\s*[\"']?{NUMBER}",
+        rf"|(?:latitude|longitude|lat|lon)[\"']?\s*[:=]\s*[\"']?{NUMBER}"
+        # Two decimals still name a suburb. The whole word only: "flat: 0.25" is money.
+        r"|(?<![A-Za-z])(?:latitude|longitude|lat|lon)[\"']?\s*[:=]\s*[\"']?"
+        r"-?\d{1,3}\.\d{2}(?!\d)",
         re.I,
     ),
 }
@@ -122,9 +130,9 @@ def whole_network(address: str, after: str) -> bool:
 
 def look(line: str, name: str, own: list[re.Pattern[str]]) -> Iterator[str]:
     """Describe everything suspicious on one line."""
-    if OK in line:
-        return
-    for kind, pattern in PATTERNS.items():
+    # A line marked as fine may show a shape, never a word from your own list.
+    shapes = {} if OK in line else PATTERNS
+    for kind, pattern in shapes.items():
         if kind == "map coordinates" and name.endswith(NO_COORDINATES):
             continue
         for match in pattern.finditer(line):
@@ -221,6 +229,7 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
         "log",
         "--all",
         "-p",
+        "--diff-merges=remerge",  # what a merge itself added
         "--no-color",
         "--format=commit %H%n%w(0,1,1)%an <%ae>%n%cn <%ce>%n%B",
     )
@@ -251,6 +260,20 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
                 if matrix and what.startswith("map coordinates "):
                     continue
                 yield f"commit {commit} {name or 'message or author'}: {what}"
+    yield from in_tags(own)
+
+
+def in_tags(own: list[re.Pattern[str]]) -> Iterator[str]:
+    """Annotated tags carry a tagger and a message of their own."""
+    listed = git("for-each-ref", "refs/tags", "--format=%(objecttype) %(refname)")
+    for entry in listed.split("\n"):
+        kind, _, ref = entry.partition(" ")
+        if kind != "tag":
+            continue
+        tag = ref.removeprefix("refs/tags/")
+        for line in git("cat-file", "tag", ref).split("\n"):
+            for what in look(line, "", own):
+                yield f"tag {tag}: {what}"
 
 
 def main() -> int:

@@ -121,3 +121,39 @@ def test_gapdev_04_history_keeps_every_line_and_name(repo, tmp_path: Path) -> No
     assert f"file name: {ADDRESS} (192...)" in found
     assert "message or author: email address (555...)" in found
     assert privacy_check.main() == 1
+
+
+# --- release-04
+def test_release_04_tags_merges_and_marked_lines_are_read(
+    repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Everything a push publishes is read, and a mark never hides a listed word."""
+    (tmp_path / "a.txt").write_text("a\n", encoding="utf-8")
+    save(repo)
+    repo("checkout", "-q", "-b", "side")
+    (tmp_path / "b.txt").write_text("b\n", encoding="utf-8")
+    save(repo)
+    repo("checkout", "-q", "main")
+    save(repo)
+    repo("merge", "-q", "--no-ff", "--no-commit", "side")
+    (tmp_path / "merged.txt").write_text(f"host {HOST}\n", encoding="utf-8")
+    save(repo, "Merge side")
+    (tmp_path / "merged.txt").unlink()
+    save(repo)
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", EMAIL)
+    repo("tag", "-a", "v1", "-m", f"built on {HOST}")
+    found = [item.split(" ", 2) for item in privacy_check.in_history([])]
+    said = [rest for first, _, rest in found if first == "commit"]
+    assert f"merged.txt: {ADDRESS} (192...)" in said
+    tagged = [rest for first, _, rest in found if first == "tag"]
+    assert f"{ADDRESS} (192...)" in tagged
+    assert "email address (jan...)" in tagged
+
+    own = [privacy_check.re.compile("Zorblax")]
+    mark = "  # privacy" + ": ok"
+    assert kinds(f"Zorblax at {HOST}{mark}", own) == ["private word number 1"]
+    for six in ("fd12" + ":3456::1", "fe80" + "::1c2d:3e4f"):
+        assert kinds(f"host {six}.") == [ADDRESS]
+    assert kinds("the range fc00" + "::/7 and ::1 at 12:34:56") == []
+    assert kinds("latitude" + ": -12." + "34") == ["map coordinates"]
+    assert kinds("flat: 0." + "25") == []
