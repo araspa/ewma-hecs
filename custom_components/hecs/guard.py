@@ -327,6 +327,10 @@ class Guard:
             "released": self.released,
             "quiet": self.quiet,
             "tested_for": self.tested_for,
+            "modes": {
+                "seen": dict(self._modes_seen),
+                "changed": sorted(self._mode_changed),
+            },
         }
 
     def load(self, data: Any) -> None:
@@ -392,6 +396,7 @@ class Guard:
         self.quiet = data.get("quiet") is True
         saved = data.get("tested_for")
         self.tested_for = saved if isinstance(saved, str) else None
+        self._load_modes(data.get("modes"))
         if self.selftest.passed is not True:
             return
         if self.tested_for is None:
@@ -751,17 +756,54 @@ class Guard:
             return None
         return self.outside.reason(now)
 
+    def _load_modes(self, data: Any) -> None:
+        """What the inverter showed since the release that was the last order.
+
+        Any other order, or one that never arrived, is still for HECS to end.
+        """
+        battery = self.hub.battery
+        if battery.mode != SELF_USE or battery.unsent or not isinstance(data, dict):
+            return
+        seen, changed = data.get("seen"), data.get("changed")
+        if isinstance(seen, dict) and isinstance(changed, list):
+            self._modes_seen = {
+                key: mode for key, mode in seen.items() if isinstance(mode, str)
+            }
+            self._mode_changed = {key for key in self._modes_seen if key in changed}
+
     def taken_over(self) -> bool:
         """Whether the inverter got another mode after HECS gave the battery back.
 
         HECS then leaves it alone. Only a mode that an entity shows can tell. While the
         entity is away its last mode counts, so the same mode after that is no other one.
         """
-        return self.hub.battery.mode == SELF_USE and any(
+        if self.hub.battery.mode != SELF_USE:
+            return False
+        entities = self._mode_entities()
+        if self._unfollow is None and self._changed_while_away(entities):
+            return True
+        return any(
             entity_id in self._mode_changed
             and match_option([self._modes_seen[entity_id]], normal) is None
-            for entity_id, normal in self._mode_entities().items()
+            for entity_id, normal in entities.items()
         )
+
+    def _changed_while_away(self, entities: dict[str, tuple[str, ...]]) -> bool:
+        """Compare with the modes from before a restart, until HECS sends an order.
+
+        True while a mode that was normal cannot be read yet. The release had worked,
+        so a charge on the meters may be the owner's. HECS waits for the entity.
+        """
+        waiting = False
+        for entity_id, normal in entities.items():
+            seen = self._modes_seen.get(entity_id)
+            if seen is None:
+                continue  # never read, so nobody can tell what is different
+            state = self.hub.hass.states.get(entity_id)
+            self._note_mode(state)
+            if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                waiting |= match_option([seen], normal) is not None
+        return waiting and not self.hub._closing
 
     def _mode_entities(self) -> dict[str, tuple[str, ...]]:
         """The entities that show the inverter's mode, each with its names for normal."""
@@ -786,7 +828,10 @@ class Guard:
 
     @callback
     def _mode_shown(self, event: Event[EventStateChangedData]) -> None:
+        before = len(self._mode_changed)
         self._note_mode(event.data["new_state"])
+        if len(self._mode_changed) > before and self.hub.battery.mode == SELF_USE:
+            self.hub.save_soon()  # the next start has to know that the release worked
 
     def _note_mode(self, state: State | None) -> None:
         """Remember what an entity shows. While it is away the last mode still counts."""
@@ -1165,6 +1210,7 @@ class Guard:
         if self._unfollow is not None:
             self._unfollow()
             self._unfollow = None
+        self._mode_changed.clear()  # a hand back is an order too
         await self.hub.care.async_close()
         entity_id, _chosen = self._limit()
         if entity_id is None:

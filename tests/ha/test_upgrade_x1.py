@@ -56,6 +56,7 @@ async def test_an_old_entry_and_old_saved_state(
         "released",
         "quiet",
         "tested_for",
+        "modes",
     }
     calls = len(house.calls)
     await house.minutes(20)
