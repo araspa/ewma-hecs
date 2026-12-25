@@ -121,8 +121,22 @@ _THIS_TOO = re.compile(
 )
 # ... and in one that names no other. Without any of these it is about somebody else
 # when it has a subject of its own: "the concert has been cancelled".
+# "The severe weather statement" is a warning too, but "boil water notices" are not.
+_MESSAGE = r"(?:statements?|notices|bulletins|messages|advices|notifications?)\b"
+_NAMED_SO = (  # "... statement for the city has been", not "... for the ferries has been"
+    rf"(?=\s*(?:$|[^\w\s])|\s+(?:{_IS}|{_END}\b|issued\b|current\b"
+    rf"|(?:for|in|over|across)\s+(?:(?:the|all|parts|of)\s+)*(?:{_AREA}|(?-i:[A-Z][a-z]))))"
+)
+_STORM_MESSAGE = (
+    # "In severe weather notices are" is about other notices.
+    r"(?:(?<!\bin )(?<!\bto )(?<!\bafter )(?<!\bduring )"
+    rf"\b(?:{_STORM_WORDS}|storms?|(?:special|the|this)\s+weather)\s+"
+    rf"(?:(?:warning|information|safety|public|special)\s+)?{_MESSAGE}"
+    rf"|\b(?:this|these)\s+{_MESSAGE}(?=\s+{_IS})"
+    rf"|\b{_MESSAGE}\s+(?:about|for|of|on)\s+{_STORM_WORDS}\b){_NAMED_SO}"
+)
 _THIS = re.compile(
-    rf"{_SELF}|\b(?:it|storms?|threat|danger\w*|risk|severe|winds?|conditions|cells?"
+    rf"{_SELF}|{_STORM_MESSAGE}|\b(?:it|storms?|threat|danger\w*|risk|severe|winds?|conditions|cells?"
     r"|systems?|emergency|notice|advice|message|bulletin)\b"
     rf"|(?<!\bother )(?<!\bfurther )(?<!\bany )(?<!\bnew )(?<!\bfuture )\b{_NOUN}",
     re.IGNORECASE,
@@ -199,7 +213,9 @@ _WARNING = re.compile(  # a storm, a warning or a word that stands for one
 )
 # Only these can be cancelled. Nobody cancels a storm or strong winds.
 _NAMED = re.compile(
-    rf"{_SELF}|\b(?:it|emergency|notice|advice|message|bulletin)\b|\b{_NOUN}", re.I
+    rf"{_SELF}|{_STORM_MESSAGE}|\b(?:it|emergency|notice|advice|message|bulletin)\b"
+    rf"|\b{_NOUN}",
+    re.IGNORECASE,
 )
 # "Strong winds mean all ferries": what follows is said of the ferries.
 _MEANS = re.compile(
@@ -322,7 +338,7 @@ _WHERE = (  # the place itself, up to a verb, a time or a new thought
 _ANY_PLACE = re.compile(rf"\b(?={_WHERE})", re.IGNORECASE)
 _NEXT_PLACE = re.compile(rf"(?<!\band )(?<!\bor )(?<!, )\b{_IN}", re.IGNORECASE)
 _ITS_PLACE = re.compile(  # "the warning for the south"
-    rf"\b(?=(?:{_NOUN}|{_STORM_WORDS}\b)\)?\s+(?:(?:issued|current|in force)\s+)?"
+    rf"\b(?=(?:{_NOUN}|{_MESSAGE}|{_STORM_WORDS}\b)\)?\s+(?:(?:issued|current|in force)\s+)?"
     rf"{_WHERE})",
     re.IGNORECASE,
 )

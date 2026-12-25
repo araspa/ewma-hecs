@@ -256,3 +256,68 @@ def test_lead_315_a_warning_until_dawn_can_expire() -> None:
 def test_lead_315_an_end_to_wait_for_keeps_the_storm(advice: str) -> None:
     """Control: the warning is not cancelled yet, or only a market or a train is."""
     assert storm_in([f"{STORM} {advice}"]) == f"{STORM} {advice}"[:120]
+
+
+# --------------------------------------- lead-316: a warning that is called a statement
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("The severe weather notice has been cancelled.", id="control"),
+        "The severe weather notices have been cancelled.",
+        "The severe weather statement has been cancelled.",
+        "The severe weather statement for the city has been cancelled.",
+        "The severe weather statement issued at 4 pm is cancelled.",
+        "All severe weather statements have been cancelled.",
+        "The severe thunderstorm bulletins were cancelled.",
+        "The cyclone advices have been cancelled.",
+        "The damaging winds messages have been cancelled.",
+        "The severe thunderstorm notification has been cancelled.",
+        "The severe weather information statement has been cancelled.",
+        "The statement about severe weather in the city has been cancelled.",
+        "Severe weather statement cancelled",
+        "Severe weather statements for the city cancelled",
+        f"{STORM} The severe weather statement has been cancelled.",
+        f"{STORM} The special weather statement has been cancelled.",
+        f"{STORM} The storm statement has been cancelled.",
+        f"{STORM} This statement has been cancelled.",
+        f"{STORM} These notices have been cancelled.",
+        f"{TWO} The severe weather statement for the city and the hills is cancelled.",
+    ],
+)
+def test_lead_316_the_end_of_a_storm_message_ends_the_storm(text: str) -> None:
+    """What is cancelled here is the message about the storm itself."""
+    assert storm_in([text]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Severe thunderstorms hit Example Bay and trains are cancelled.",
+        "Severe thunderstorms mean all trains are cancelled.",
+        f"{STORM} Boil water notices have been cancelled.",
+        f"{STORM} All parking notices have been cancelled.",
+        f"{STORM} These boil water notices have been cancelled.",
+        f"{STORM} The statement of the mayor has been cancelled.",
+        f"{STORM} The road weather statement has been cancelled.",
+        f"{STORM} The fire weather statement has been cancelled.",
+        f"{STORM} The dust storm statement has been cancelled.",
+        f"{STORM} The marine weather statement has been cancelled.",
+        f"{STORM} The flood statement has been cancelled.",
+        f"{STORM} After severe weather school notices were cancelled.",
+        f"{STORM} In severe weather notices are often cancelled.",
+        f"{STORM} These statements about the festival have been cancelled.",
+        f"{STORM} The storm notices board has been cancelled.",
+        f"{STORM} The statement for hail insurance is cancelled.",
+        f"{STORM} The severe weather notices about trains were cancelled.",
+        f"{STORM} The severe weather statement will be cancelled at 5 pm.",
+        f"{STORM} Stay inside until the severe weather statement is cancelled.",
+        f"{STORM} Severe weather sports events have been cancelled.",
+        f"{TWO} The severe weather statement for the hills has been cancelled.",
+        f"{TWO} The severe weather notices for the city have been cancelled.",
+    ],
+)
+def test_lead_316_the_end_of_another_thing_keeps_the_storm(text: str) -> None:
+    """Control: trains, water notices or one district do not end the warning."""
+    assert storm_in([text]) == text[:120]
