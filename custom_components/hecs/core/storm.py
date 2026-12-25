@@ -186,10 +186,28 @@ _COMPLETE = re.compile(
     re.IGNORECASE,
 )
 _CAUSE = (
-    r"\b(?:as|because|due to|owing to|ahead of|before|after|during|by|when|until)\b"
+    r"\b(?:as|because|due to|owing to|ahead of|before|after|during|by|when|until|under"
+    r"|with|following)\b"
 )
 _WARNING = re.compile(  # a storm, a warning or a word that stands for one
     rf"\b(?:{_STORM_WORDS}\b|{_KIND}|{_NOUN})|{_THIS.pattern}", re.IGNORECASE
+)
+# Only these can be cancelled. Nobody cancels a storm or strong winds.
+_NAMED = re.compile(
+    rf"{_SELF}|\b(?:it|emergency|notice|advice|message|bulletin)\b|\b{_NOUN}", re.I
+)
+# "Strong winds mean all ferries": what follows is said of the ferries.
+_MEANS = re.compile(
+    rf"\b(?:(?:mean(?:s|t|ing)?|forc(?:ed|es|ing)|caus(?:ed?|es|ing))\b(?! by\b)"
+    rf"|{_NOUN}\s+(?=(?:the|all|some|most|many)\s))",
+    re.IGNORECASE,
+)
+_REPLACES = re.compile(
+    r"\b(?:replac|supersed)(?:es?|ed|ing)\s+(?!by\b|with\b)", re.IGNORECASE
+)
+_OLDER = re.compile(
+    rf"\b(?:earlier|previous|older|old|first)\s+(?:[\w-]+\s+){{0,3}}{_NOUN}",
+    re.IGNORECASE,
 )
 _LAST_NOUN = re.compile(rf".*\b{_NOUN}", re.IGNORECASE)
 _EMPTY = re.compile(
@@ -441,6 +459,15 @@ def _is_elsewhere(part: str, end: re.Match[str]) -> bool:
     if re.search(r"[^\w\s]\s*$", before):
         return False  # "Example Bay - cancelled" stands under the title of a warning
     subject = _clause_before(before)
+    if newer := _REPLACES.search(subject):
+        by = subject[: newer.start()]
+        if _STORM.search(by) or not re.search(_KIND, by, re.I):
+            return True  # "this warning replaces the earlier one, which is cancelled"
+    subject = _MEANS.split(subject)[-1]
+    if word == "cancel" and not _NAMED.search(subject):
+        # "Severe weather cancelled" is a title, "thunderstorms hit and trains are" not.
+        subject = _WARNING.split(subject)[-1]
+        return bool(_EMPTY.sub("", subject))
     return bool(_EMPTY.sub("", subject)) and not _WARNING.search(subject)
 
 
@@ -497,7 +524,7 @@ def _storm_told(parts: list[str], but: int) -> list[str]:
 
 def _is_partial(rest: str, others: list[str]) -> bool:
     """True when the last end in this sentence may be that of one district only."""
-    if _EXCEPT.search(_OTHER.sub("~", rest)):
+    if _EXCEPT.search(_OTHER.sub("~", rest)) or (others and _OLDER.search(rest)):
         return True
     *before, end = _OVER.finditer(rest)
     its = _ITS_PLACE.findall(rest, before[-1].end() if before else 0)

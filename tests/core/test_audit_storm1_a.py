@@ -161,3 +161,53 @@ def test_lead_303_only_the_start_of_a_long_text_is_read() -> None:
     text = f"{STORM} " + "once the warning is " * 1000
     assert storm_in([f"{text} This warning has been cancelled."]) == text[:120]
     assert storm_in(["x" * 300 + STORM]) is None
+
+
+# --------------------------- lead-304: ferries or an older warning are cancelled
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(f"{STORM} All ferries are cancelled.", id="control"),
+        f"{STORM} Strong winds mean all ferries are cancelled.",
+        f"{STORM} Strong winds mean ferries are cancelled.",
+        f"{STORM} This warning means all trains are cancelled.",
+        f"{STORM} Under this warning all trains are cancelled.",
+        "Severe thunderstorms mean all trains are cancelled.",
+        "Severe thunderstorms mean trains are no longer running.",
+        "Severe thunderstorms hit Example Bay and trains are cancelled.",
+        "Damaging winds closed the port and all ferries are cancelled.",
+        "Due to severe thunderstorms trains have been cancelled.",
+        "Night market cancelled under the severe thunderstorm warning.",
+        # An older warning ended, and this one took its place.
+        f"{STORM} This warning replaces the earlier warning, which has been cancelled.",
+        "This severe thunderstorm warning replaces the earlier warning, which has "
+        "been cancelled.",
+        f"{STORM} The previous warning has been cancelled.",
+        f"{STORM} The first warning has been cancelled.",
+    ],
+)
+def test_lead_304_ferries_or_an_older_warning_keep_the_storm(text: str) -> None:
+    """The storm counts when only ferries, trains or an older warning are cancelled."""
+    assert storm_in([text]) == text[:120]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{STORM} Weaker winds mean the warning is cancelled.",
+        f"{STORM} The bureau said all warnings have been cancelled.",
+        f"{STORM} The storm caused damage and this warning has been cancelled.",
+        f"{STORM} The warning issued earlier today has been cancelled.",
+        f"{STORM} This emergency has been cancelled.",
+        "Severe weather cancelled",
+        "The previous severe thunderstorm warning has been cancelled.",
+        "A flood watch replaces the severe thunderstorm warning, which has been "
+        "cancelled.",
+        "The severe thunderstorm warning was cancelled and replaced by a flood watch.",
+    ],
+)
+def test_lead_304_the_end_of_the_warning_itself_ends_the_storm(text: str) -> None:
+    """Control: here the storm warning itself is what is cancelled."""
+    assert storm_in([text]) is None
