@@ -84,8 +84,29 @@ _ELSE = r"(?:floods?|flooding|fires?|bushfires?|marine|coastal|surf)\b"
 _OTHER = re.compile(
     r"(?!.*(?<!\bfor )(?<!\bin )(?<!\bacross )\b(?:this|these|it|both|all)\b)"
     rf"(?!.*\band\s+(?:(?!{_ELSE})[\w'-]+\s+){{0,3}}"
-    r"(?:warnings?|alerts?|watch(?:es)?|advisor(?:y|ies)|storms?)\b)\W*"
+    r"(?:warnings?|alerts?|watch(?:es)?|advisor(?:y|ies)|storms?)\b)\W*(?:and\s+)?"
     rf"(?:(?!(?:warnings?|alerts?|and)\b)[\w'-]+\s+){{0,4}}{_ELSE}",
+    re.IGNORECASE,
+)
+# "... and the thunderstorm warning remains" is the storm going on, not its end. It
+# only counts as a clause of its own: it has a verb, no word of an end in it, and it
+# stops with the sentence or where another warning is named.
+_END = r"(?:cancel\w*|expired?|passed|ended|ceased|lifted|withdrawn|over)"
+_SAID = (
+    r"(?:(?!\b(?:no|not|nor|never|so|too|as well|unlikely|cancel\w*|expired?|passed"
+    r"|ended|ceased|eas(?:ed|ing)|weaken\w*|cleared|lifted|withdrawn"
+    r"|final warning|all clear)\b|(?<=\bis )over\b|(?<=\bare )over\b).)*"
+)
+_GOES_ON = re.compile(
+    r"(?:^|[,:(]|\s[^\w\s]\s|\b(?:and|but|however|while|whilst|although|though)\b)"
+    rf"(?>{_SAID}?\b(?:{_STORM_WORDS}|(?:this|these|the|other)\s+warnings?)\b)"
+    rf"{_SAID}\b(?:remain(?:s|ing)?|continu(?:es?|ing)|stays?|appl(?:y|ies)|stands?"
+    r"|still|is|are"
+    r"|(?:was|were|been)\s+(?:re-?)?(?:issued|extended|renewed|updated|upgraded)"
+    r"|(?:may|might|could|will)\s+(?:still|also|be|develop|occur|bring|cause|affect)"
+    rf"|(?:has|have|is|are|will)\s+not(?:\s+(?:yet|be|been))*(?:\s+{_END}|(?=\W*$)))"
+    rf"\b{_SAID}(?=\W*$|,\s*(?!(?:has|have|is|are|was|were)\b)"
+    rf"|\W*(?:and\s+)?(?:[\w'-]+\s+){{0,4}}{_ELSE})",
     re.IGNORECASE,
 )
 _MARINE = re.compile(
@@ -180,11 +201,13 @@ def warning_texts(
 
 def _without_other_ends(text: str) -> str:
     """The text without the sentences that say another kind of warning is over."""
-    return " ".join(
-        part
-        for part in _SENTENCES.split(text)
-        if not (_OVER.search(part) and _OTHER.match(part) and not _STORM.search(part))
-    )
+    kept: list[str] = []
+    for part in _SENTENCES.split(text):
+        rest = _GOES_ON.sub("", part)
+        if _OVER.search(part) and _OTHER.match(rest) and not _STORM.search(rest):
+            continue
+        kept.append(part)
+    return " ".join(kept)
 
 
 def storm_in(texts: Iterable[str]) -> str | None:

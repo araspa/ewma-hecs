@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Times saved by a wrong clock, and a raise that shows late."""
+"""Times saved by a wrong clock, a raise that shows late, and storms that go on."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 
 from custom_components.hecs.core.pool import PoolNeed
 from custom_components.hecs.core.raised import SETTLE_S, SLOW_RETRY_S, Raised
-from custom_components.hecs.core.storm import StormWatch
+from custom_components.hecs.core.storm import StormWatch, storm_in
 
 HOUR = 3600
 DAY = 24 * HOUR
@@ -195,3 +195,71 @@ def test_lead_166_a_raise_that_was_seen_ends_at_once() -> None:
     assert raised.decide(45, current=90, wanted=90) is None
     assert raised.decide(60, current=80, wanted=None) is None
     assert not raised.held
+
+
+# --------------------------------- lead-174: one sentence with an end and a storm
+
+STORM = "Severe Thunderstorm Warning for the city."
+
+
+@pytest.mark.parametrize(
+    "both",
+    [
+        "The flood watch has been cancelled but the thunderstorm warning remains.",
+        "The flood watch has been cancelled, but this warning remains in force.",
+        "The flood watch has been cancelled; however, this warning is current.",
+        "While the flood watch has been cancelled, the thunderstorm warning remains.",
+        "Although the flood watch is cancelled, thunderstorms are still likely.",
+        "The flood watch has been cancelled and the thunderstorm warning remains.",
+        "The flood watch is cancelled and thunderstorms are still expected.",
+        "The flood watch is cancelled and severe thunderstorms may still develop.",
+        "The flood watch is cancelled and damaging winds are approaching.",
+        "The flood watch is cancelled and a thunderstorm warning was issued.",
+        "The flood watch is cancelled, the thunderstorm warning is still in force.",
+        "The flood watch is cancelled - the thunderstorm warning continues.",
+        "The thunderstorm warning remains but the flood watch has been cancelled.",
+        "The thunderstorm warning remains and the flood watch has been cancelled.",
+        "This warning remains in force and the fire alert has expired.",
+        "Flood watch cancelled, thunderstorm warning still current.",
+        "The flood watch is cancelled but the thunderstorm warning has not been.",
+        "The flood watch is cancelled and the thunderstorm warning is not over.",
+        "The flood watch is cancelled while other warnings remain in force.",
+        "The flood watch is cancelled and the thunderstorm warning for the city, "
+        "the hills and the coast remains until the end of the day.",
+        pytest.param(
+            "The flood watch has been cancelled. The thunderstorm warning remains.",
+            id="control",
+        ),
+    ],
+)
+def test_lead_174_one_sentence_that_keeps_the_storm(both: str) -> None:
+    """Another warning ends and this one goes on, all in one sentence."""
+    assert storm_in([f"{STORM} {both}"]) == f"{STORM} {both}"[:120]
+    assert storm_in([f"{both} {STORM}"]) == f"{both} {STORM}"[:120]
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "The flood watch remains but the thunderstorm warning has been cancelled.",
+        "While the flood watch remains, the thunderstorm warning is cancelled.",
+        "The flood watch remains and the thunderstorm warning has been cancelled.",
+        "The flood watch is cancelled and so is the thunderstorm warning.",
+        "The flood watch has been cancelled and the thunderstorm warning has too.",
+        "The flood watch is cancelled and thunderstorms are no longer expected.",
+        "The flood watch is cancelled but thunderstorms are not expected.",
+        "The flood watch is cancelled and the thunderstorm warning has expired.",
+        "The flood watch is cancelled and the thunderstorms have passed.",
+        "The flood watch is cancelled and the severe weather is over.",
+        "The thunderstorm warning issued on 3 May and the flood watch are cancelled.",
+        "The flood watch and the thunderstorm warning, which was issued at noon, "
+        "have been cancelled.",
+        "The flood watch and the thunderstorm warning still in force at noon have "
+        "been cancelled.",
+        "The thunderstorm warning, while still showing on some maps, is cancelled.",
+        "Thunderstorms were seen at noon, but the warning has been cancelled.",
+    ],
+)
+def test_lead_174_one_sentence_that_ends_the_storm(end: str) -> None:
+    """Control: when the sentence ends the storm warning too, the storm is over."""
+    assert storm_in([f"The thunderstorm warning was for the city. {end}"]) is None
