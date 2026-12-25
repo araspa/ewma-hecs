@@ -1658,7 +1658,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         car_kw = sum(c.state.home_kw for c in booked)
         # A load whose switch cannot be read still has the power its own meter reads.
         flex_kw = sum(
-            x.kw
+            self.insight.switched_kw(x)
             for x in self.loads.values()
             if x.is_on is not False and x.kind != KIND_AC and x.controllable
         )

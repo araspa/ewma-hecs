@@ -306,6 +306,19 @@ class Insight:
             and (dt_util.utcnow() - shown.last_changed).total_seconds() < LOST_S
         )
 
+    def switched_kw(self, load: Load) -> float:
+        """What a load that HECS can switch takes off the house use.
+
+        `load.kw` is for switching, so an old reading counts there as full power. Most
+        meters report only a change, though. A quiet one that last showed too little
+        for a run still says that the load rests, as hot water does when it is hot.
+        """
+        meter, usual = load.data.get(CONF_POWER), load.control.spec.kw
+        kw = readings.power(self.hub.hass, [meter]) if meter else None
+        if kw is not None and kw < max(0.05, 0.1 * usual):
+            return max(kw, 0.0)
+        return load.kw
+
     def _runs_elsewhere(self, load: Load, meter: str, kw: float | None) -> bool:
         """Whether something else runs this load while its own switch says off.
 
