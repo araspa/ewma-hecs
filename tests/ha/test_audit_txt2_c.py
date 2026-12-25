@@ -30,7 +30,7 @@ def _flat(name: str) -> str:
 def test_lead_22_air_conditioning_stays_in_the_always_on_load() -> None:
     """The meter of an air conditioner is not taken out, and the README says so."""
     aircon = SimpleNamespace(data={CONF_POWER: "sensor.aircon"}, kind=KIND_AC)
-    assert Insight._load_kw(None, aircon) == 0.0  # type: ignore[arg-type]
+    assert Insight._load_kw(None, aircon, 3.0) == 0.0  # type: ignore[arg-type]
     text = _flat("README.md")
     start = text.index("**The always-on load.**")
     assert "Air conditioning" in text[start : text.index("**Sun lost", start)]
