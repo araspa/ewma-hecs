@@ -3856,6 +3856,17 @@
    "notes": "Checked for plain words by the test. No picture."
   },
   {
+   "id": "doc:maths-and-physics",
+   "kind": "doc",
+   "source": "docs/maths-and-physics.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_audit_txt3_b.py::test_lead_259_a_guide_explains_the_maths_and_the_physics",
+    "tests/core/test_unslop.py::test_docs_read_plainly"
+   ],
+   "notes": "Each worked example was done by hand and compared with the code. No picture."
+  },
+  {
    "id": "error:ai_bad_calendar",
    "kind": "message",
    "source": "translations/en.json error.ai_bad_calendar",
@@ -4063,7 +4074,7 @@
    "notes": ""
   }
  ],
- "scope_sha256": "991b646e5b71d5ac934875c6f490ce6f2c8a4da4596c0a35a933e7189bd46a04",
+ "scope_sha256": "85f6e505626cc681e83fbeef20c510d7fe4eb1a7041a067de8bbd58a1edfee37",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",
