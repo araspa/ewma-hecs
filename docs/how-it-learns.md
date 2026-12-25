@@ -200,7 +200,8 @@ these off first:
 
 - cars and loads that HECS can switch
 - cars and loads that HECS only watches, by what their own power meter reads
-- a load that runs while its switch says off, when its own power meter shows it
+- a load that runs while its switch says off, when its own power meter shows it. HECS remembers
+  this for a week after the last such run
 
 These stay in the figure:
 

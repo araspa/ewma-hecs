@@ -55,6 +55,7 @@ REPLAY_ID = f"{DOMAIN}_replay"  # the one notification the replay ever sends
 REPLAY_TITLE = "What the HECS plan would have saved"
 NOTHING = "Nothing stands out"
 LOST_S = 86400  # a load that cannot be read may still run for this long
+ELSEWHERE_S = 7 * 86400  # so long something else may run a load without a sign
 TIP = "insight_"  # v2 W: the start of the key of each money insight offered as a tip
 
 
@@ -88,7 +89,8 @@ class Insight:
         # What `watch` adds up. Not saved: a restart costs a home with such devices
         # one hour of the figure.
         self.watched = Ledger(keep_hours=48)
-        self._elsewhere: set[str] = set()  # loads seen to run while switched off
+        # Loads seen to run while switched off, and when that was last so.
+        self._elsewhere: dict[str, float] = {}
         self._lost = False  # a load with a switch dropped out while it may run
         # Whether each load with a switch ran when it was last read, and when.
         self._seen: dict[str, tuple[bool, float]] = {}
@@ -126,7 +128,7 @@ class Insight:
                 )
             self.rising_told = data.get("rising_told") is True
             self.replay_told = data.get("replay_told") is True
-            self._load_seen(data.get("seen"))
+            self._load_seen(data.get("seen"), data.get("elsewhere"))
             return
         since = self.hub.since
         now = dt_util.utcnow().timestamp()
@@ -143,15 +145,20 @@ class Insight:
             "rising_told": self.rising_told,
             "replay_told": self.replay_told,
             "seen": {key: list(seen) for key, seen in self._seen.items()},
+            "elsewhere": dict(self._elsewhere),
         }
 
-    def _load_seen(self, saved: Any) -> None:
+    def _load_seen(self, saved: Any, elsewhere: Any) -> None:
         """Read when each load was last seen. A restart is no news about it."""
         now = dt_util.utcnow().timestamp()
         for key, seen in saved.items() if isinstance(saved, Mapping) else ():
             match seen:
                 case [bool(ran), int(ts) | float(ts)] if key in self.hub.loads:
                     self._seen[key] = (ran, min(ts, now))
+        for key, load in self.hub.loads.items():
+            last = elsewhere.get(key) if isinstance(elsewhere, Mapping) else None
+            if load.controllable and isinstance(last, int | float):
+                self._elsewhere[key] = min(last, now)
 
     def _nights_clean(self, hours: Any) -> bool:
         """Whether saved nights hold only what the figure counts now.
@@ -173,6 +180,9 @@ class Insight:
         `before` is the reading that the main ledger measures from.
         """
         self._lived[self.hub.house] = snap.ts
+        self._elsewhere = {
+            key: ts for key, ts in self._elsewhere.items() if snap.ts - ts < ELSEWHERE_S
+        }
         kw = self._watched_kw(snap.base_load)
         if before is None or kw is None:
             self.watched.last = None  # nobody knows what this time held
@@ -284,8 +294,9 @@ class Insight:
         """Whether something else runs this load while its own switch says off.
 
         Known once its meter has shown a run long after the switch last changed. A
-        meter that is only late does not count. 2.1.10 took such a run for always-on
-        use, so its nights go then, once.
+        meter that is only late does not count. It is saved, as a restart of Home
+        Assistant gives the switch a new time of change. 2.1.10 took such a run for
+        always-on use, so its nights go then, once.
         """
         switch = self.hub.hass.states.get(load.data[CONF_ENTITY])
         shown = self.hub.hass.states.get(meter)
@@ -297,7 +308,9 @@ class Insight:
             and (shown.last_reported - switch.last_changed).total_seconds()
             >= STALE_AFTER_S
         ):
-            self._elsewhere.add(load.key)
+            if load.key not in self._elsewhere:
+                self.hub.save_soon()
+            self._elsewhere[load.key] = dt_util.utcnow().timestamp()
             if self._old_nights is not None:
                 self.baseload.forget_until(self._old_nights)
                 self._old_nights = None

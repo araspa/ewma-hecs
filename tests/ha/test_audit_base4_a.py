@@ -15,8 +15,11 @@ from homeassistant.util import dt as dt_util
 from .common import House, at, part
 from .test_audit_base_a import (
     DAY,
+    SWITCHED,
     WATER,
+    WATER_METER,
     WATER_SWITCH,
+    Use,
     begin,
     minute,
     night,
@@ -167,3 +170,59 @@ async def test_lead_257_a_load_that_is_gone_for_good_does_not_end_learning(
     assert house.hub.data.base_kw is None
     await house.jump(at("2026-06-11T02:06:00"))
     assert house.hub.data.base_kw == pytest.approx(0.85)
+
+
+# ------------------------------------- lead-255: a restart in the middle of a run
+
+
+async def test_lead_255_a_restart_does_not_make_a_watched_run_always_on(
+    house: House,
+) -> None:
+    """HECS still knows that something else runs the heater while its switch says off."""
+    await begin(house, [water()], [SWITCHED], {WATER_SWITCH: lambda: "off"})
+    await restart_ha(house, WATER_SWITCH)  # at 01:59
+    await until(house, "03:02")
+    # By hand: 14 minutes of 3.5 kW left in would make it 0.85 + 0.82 = 1.67 kW.
+    assert night(house) == pytest.approx({2: 0.85}, abs=0.002)
+    assert house.written() == []
+
+
+async def test_lead_255_an_hour_that_ends_just_after_a_restart_is_left_out(
+    house: House,
+) -> None:
+    """What the heater took before the restart is not known after it."""
+    await begin(house, [water()], [SWITCHED], {WATER_SWITCH: lambda: "off"})
+    await until(house, "02:50")
+    await restart_ha(house, WATER_SWITCH)
+    await until(house, "04:02")
+    # By hand: with the heater left in, the hour from 02:00 would be 4.35 kW.
+    assert night(house) == pytest.approx({3: 0.85}, abs=0.002)
+
+
+async def test_lead_255_control_a_load_that_only_its_switch_runs(house: House) -> None:
+    """A restart costs a home nothing when no load ran while it was switched off."""
+    rests = Use(WATER_METER, 3.5, 400, 500)
+    await begin(house, [rests], [SWITCHED], {WATER_SWITCH: lambda: "off"})
+    await until(house, "02:20")
+    await restart_ha(house, WATER_SWITCH)
+    await until(house, "03:02")
+    assert night(house) == pytest.approx({2: 0.85}, abs=0.002)
+
+
+async def test_lead_255_a_load_that_went_away_is_unknown_for_a_week(
+    house: House,
+) -> None:
+    """A load that something else ran, and that was then put away, is forgotten."""
+    gone = at(f"{DAY}T02:05")
+
+    def says() -> str:
+        return "off" if dt_util.now() < gone else "unavailable"
+
+    run = water()
+    await begin(house, [run], [SWITCHED], {WATER_SWITCH: says})
+    await until(house, "02:02")
+    run.end, run.lost = 0, (0, 1440)  # it stops, and its meter goes away with it
+    await until(house, "03:02")
+    assert night(house) == {}
+    assert await next_night(house, "2026-06-16") == {}  # the sixth night
+    assert await next_night(house, "2026-06-18") == {1: 0.85}
