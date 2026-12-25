@@ -46,9 +46,10 @@ a few minutes. If not:
 
 ### No new forecast for over 6 hours
 
-Open-Meteo or your forecast integration did not answer. The text in brackets says why. HECS keeps
-using the last forecast and tries again by itself. *429* means that too many questions came from
-your internet address, and HECS waits three hours.
+Open-Meteo or your forecast integration did not answer. If you have panels, this is about the
+forecast of the sun: a weather service that still answers does not replace it. The text in
+brackets says why. HECS keeps using the last forecast and tries again by itself. *429* means that
+too many questions came from your internet address, and HECS waits three hours.
 
 ### The battery level rises when the meter says it is emptying
 
@@ -128,6 +129,13 @@ alarm, the sensor is stuck: fix it, or take it out of **Your house** in the sett
 The switch or charger did not answer. Reload its integration. Batteries in a remote switch run
 flat, and Wi-Fi plugs fall off at the far end of a garden.
 
+### Could not set its temperature, or could not reset the charger current
+
+The air conditioner started but did not take its temperature, or the charger did not take its own
+current back after a charge. HECS still switches the air conditioner off, and it tries the current
+again while the car is plugged in. Reload the integration of that device. If the value stays
+wrong, set it yourself.
+
 ### The battery control has not been tested
 
 **Control** is on and the battery control has not passed a test. Press **Test the battery
@@ -166,8 +174,8 @@ shows the same kind of line. Reload the integration behind the sensor.
 ### The price is out of date
 
 The live price stopped coming, so HECS does not act on an old one. Look at the price integration.
-*There is no live price, so the fallback is used* means the feed never gave a price for now, and
-HECS uses the prices you typed.
+*There is no live price, so the fallback is used* means there is no price for now, and HECS uses
+the prices you typed. With Amber you also see this when its sensors gave no price for 15 minutes.
 
 ### The demand charge settings do not make sense
 
@@ -241,6 +249,8 @@ switched off by hand. **Back to automatic** clears the last one.
 answer. See [House physics](physics.md).
 
 **A special price is gone.** HECS forgets it when it is over. Check the start and end you gave.
+
+**A HECS page looks old after an update.** Reload the open page once.
 
 ## Start again
 

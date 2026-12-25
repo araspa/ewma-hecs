@@ -77,10 +77,15 @@ battery for that sun and counts it as free.
 **Forecast solar curtailment remaining today** shows the kWh the plan expects to lose today. Its
 attributes give tomorrow's figure and the hours when it happens. It needs solar and a battery.
 
+Hours in which HECS stops selling because it would cost you money count too: that sun is not made.
+
 ## If there is no forecast
 
 If every forecast fails or is turned off, HECS uses what your panels made at each hour over the
 last week. That is worse, and it tells you about it.
+
+If the sun forecast ends before the plan does, the reason of the plan says so. HECS does not guess
+the missing hours: the plan counts no sun there.
 
 ## Temperature
 

@@ -56,6 +56,10 @@ a power setting could empty the battery by surprise.
 
 ## Notes for each brand
 
+With a hybrid inverter and no house power sensor, HECS works out the house use from solar, grid
+and battery. What is lost in the inverter and the battery can then count as house use, so the
+house can look a little hungrier than it is.
+
 ### What happens if Home Assistant stops in the middle
 
 When HECS or Home Assistant stops in the normal way, HECS gives the battery back first. A

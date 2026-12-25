@@ -137,14 +137,16 @@ as you like, which is a good way to compare.
 Yes, in **Watch only** (monitoring mode, under *Your house*). HECS measures, learns, plans and
 scores every day, and never takes control. The plan score is kept apart for days HECS ran the
 battery and days something else did, so you can compare them fairly. On Sigenergy, remote EMS for
-Home Assistant and SmartShift cannot both be on.
+Home Assistant and SmartShift cannot both be on. If your own automations run a car or a load, see
+[A home that keeps its own automations](loads.md#a-home-that-keeps-its-own-automations).
 
 **Does it work with Amber's 5-minute prices?**
 Yes. See [Amber Electric](power-plans.md#amber-electric).
 
 **Which plan would be cheapest for my house?**
 Open the **Cheapest power plan** sensor. It prices your real last 30 days on each plan, and with a
-battery it also shows what each plan could cost with the battery timed for it. See
+battery it also shows what each plan could cost with the battery timed for it. It needs one full
+day of recorded use first, and it is an estimate, not a promise of your next bill. See
 [power plans](power-plans.md#would-another-plan-be-cheaper).
 
 **Can two houses use it?**
@@ -163,8 +165,9 @@ Not yet. It treats each kWh at its own price.
 
 **Can it find my plan for me?**
 In Australia, yes, outside WA and the NT. **Find my plan** reads the plans that retailers publish
-for everyone. Your postcode stays in Home Assistant. See
-[power plans](power-plans.md#find-your-plan-australia).
+for everyone. Your postcode stays in Home Assistant. In WA, on Perth time, it shows the three
+Synergy plans instead, and HECS compares them by itself. In the NT, type the prices from your
+bill. See [power plans](power-plans.md#find-your-plan-australia).
 
 **Can it start my dishwasher?**
 It can tell you the best time, and an [automation](automations.md#examples) can do the rest.

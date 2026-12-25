@@ -27,7 +27,8 @@ How it works, and what it does not do:
 - Buying prices and the daily charge are published without GST. HECS adds the 10 %.
 - **Western Australia and the Northern Territory are not in the published plans.** On Perth time,
   **Find my plan** shows the [three Synergy plans](#western-australia-synergy) instead and fetches
-  nothing. In the Northern Territory, type the prices from your bill.
+  nothing. In the Northern Territory, type the prices from your bill. A home on Eucla time also
+  gets the Synergy page, but HECS does not compare those plans for it.
 - Some plans have parts HECS does not count, such as a controlled load or a demand charge. HECS
   says so in a note above the prices. A published demand charge is not filled in for you: type it
   yourself, see [Demand charges](#demand-charges).
@@ -185,9 +186,14 @@ with it:
   A 5-minute spike counts for 5 minutes, not for the whole half hour.
 - **Demand window.** While Amber says the demand window is on, HECS does not charge the battery
   from the grid and does not hold it. The battery runs the house instead. A charge you asked for
-  yourself still runs.
+  yourself still runs. This needs Home Assistant's own Amber Electric integration.
+- If the demand window sensor stops answering, HECS uses its last answer for 15 minutes. After
+  that HECS starts no planned charge from the grid until the sensor answers again. A charge you
+  asked for yourself, storm watch and a special price still charge.
 - If no fresh prices come from Amber's integration for 15 minutes, HECS goes back to the list on
-  the forecast sensor. If that sensor goes missing too, it uses your normal price and tells you.
+  the forecast sensor. If Amber's price sensors give no price for 15 minutes, HECS drops the old
+  prices, uses your normal price and tells you. Until a price is back, it starts no planned
+  charge from the grid and no sale, and ends one that is running.
 
 **Amber SmartShift and HECS must not both run the battery.** On a Sigenergy system, turning on
 remote EMS for Home Assistant turns SmartShift off, and the other way round. Choose one:

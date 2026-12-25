@@ -95,7 +95,7 @@ Each car gets its own **Charging mode**, **Charge up to** and **Ready by**.
 | **Off** | HECS leaves this car alone |
 | **Solar** | Uses spare solar by default. Partial grid support and battery top-ups are separate choices. |
 | **Cheap** | Uses cheap power and spare sun. The optional evening top-up can use the home battery outside cheap periods. |
-| **Smart** | Books low-cost hours to aim for the ready-by target and takes spare sun on the way |
+| **Smart** | Books low-cost hours to aim for the ready-by target and takes spare sun on the way. It may buy at night although the next day is sunny: **Solar** uses sun only unless you allow more. |
 | **Now** | Starts at the fastest supported rate that fits within the site limit, regardless of price |
 
 A new car starts in **Solar** mode with a target of 80 %.

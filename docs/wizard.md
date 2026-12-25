@@ -175,7 +175,7 @@ The choice only appears when Home Assistant's country is Australia. See
 
 **How do you type prices?** In cents or pence (24.5), or in dollars, pounds or euros (0.245).
 Your bill probably uses the first. The wizard warns you if a price looks a hundred times too big
-or too small.
+or too small. A price read from your bill is asked about once: if it is right, press Submit again.
 
 ### If the prices are fixed
 

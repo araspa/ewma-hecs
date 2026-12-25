@@ -144,6 +144,9 @@ for rooms and appliances, and **Control** for choices, safety and learning.
 Entities that you have turned off are left out. So is a tile with nothing to say yet: the time the
 battery runs low when it will not run low, or a forecast error before HECS has measured one.
 
+On a demand tariff, the highest half hour of the month and its cost are unknown until HECS has
+measured a first half hour that counts.
+
 Some tiles only show while they matter:
 
 - **Stepped aside**, **Storm watch** and **Selling stopped** only while they are on.
@@ -268,6 +271,10 @@ the display only. HECS never uses the rated wattage as a live reading.
   charging power on the diagram. The charge percentage can still appear.
   **Check plug** means the plug reports disconnected while the meter reads
   at least 300 W. Check the raw charger reading under **Flow readings and sources**.
+  Keep the HECS car status sensor turned on. Without it the card cannot tell
+  whether the location is up to date, and shows **Location unknown**.
+  **Plug unknown** or **Power unknown** means HECS has no report from home yet,
+  for example just after the car arrives from a public charger.
 
 Readings update automatically. After adding, removing or renaming devices
 or changing their sensors, run the action again. Compare the new YAML with

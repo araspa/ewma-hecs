@@ -8,6 +8,9 @@ HECS has thirteen actions. Try them under **Developer tools > Actions**.
 
 ## The actions
 
+Actions that change something need a person who may control HECS. Somebody who may only look gets
+an error. Automations are not affected.
+
 ### `hecs.best_time`
 
 Finds the cheapest time in the plan to run something without a break. Gives an answer and changes
@@ -19,8 +22,8 @@ nothing.
 | `power` | Yes | How much it uses, in kW |
 | `before` | | It must be finished by this time |
 
-The answer has `start`, `end`, `cost` and `cost_if_started_now`. The plan looks 36 hours ahead and
-works in half hours. Both costs count spare sun at what you would have sold it for.
+The answer has `start`, `end`, `cost` and `cost_if_started_now`. The plan looks 36 hours ahead,
+sometimes 48, and works in half hours. Both costs count spare sun at what you would have sold it for.
 
 ### `hecs.set_event`
 
@@ -89,8 +92,10 @@ back to its plan. No fields.
 
 Prices your real use on each plan you added. `days` is 7 to 365, and 30 if you leave it out. The
 answer has `days` and `plans`, a list with `plan`, `cost` and `comparable`, cheapest first. A plan with
-live prices has `comparable: false` and no `cost` when HECS did not record its real prices. Each
-row also has `battery_retimed_best_case` and `added_by_hecs`. See
+live prices has `comparable: false` and no `cost` when HECS did not record its real prices. Your
+own plan has no `cost` either when its demand charge is not known for all of these days. Its row
+then has a `note` that says so. Each row also has `battery_retimed_best_case` and
+`added_by_hecs`. See
 [power plans](power-plans.md#would-another-plan-be-cheaper).
 
 ### `hecs.what_if`
