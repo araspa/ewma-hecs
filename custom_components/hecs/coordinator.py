@@ -1196,7 +1196,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             except Exception:
                 self.field_trial.observe(now, None, local, "Measurement unavailable")
                 _LOGGER.exception("Could not compare the last five minutes")
-        if now - self._bills_at >= PLAN_EVERY_S:
+        # Today starts over at midnight. A bill made at midnight itself holds nothing
+        # of the new day yet, so it still counts as one of the day before.
+        if (
+            now - self._bills_at >= PLAN_EVERY_S
+            or local(self._bills_at - 1).date() != here.date()
+        ):
             self._bills_at = now
             self._money(here, data)
         if now - self._plans_at >= COMPARE_EVERY_S:
