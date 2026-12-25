@@ -60,6 +60,7 @@ class BatteryControl:
     tries: int = 0
     confirmed: bool = True
     problem: str | None = None
+    missed: str | None = None  # an order that was given up and not made good yet
     unsent: bool = False  # the last order never reached the inverter
     going: str | None = None  # a charge or sale on the meters, never in normal use
     ending: tuple[str | None, ...] = ()  # what the last release had to end
@@ -137,6 +138,8 @@ class BatteryControl:
             )
             if not calmer and not asked and ts - self.since < MIN_DWELL_S:
                 return None
+            if self.tries >= GIVE_UP_AFTER and not self.unsent:
+                self.missed = self.mode
             self.since, self.tries, self.problem = ts, 0, None
             self.ending = (self.mode, self.going) if mode == SELF_USE else ()
             self.let_go = False
@@ -199,10 +202,14 @@ class BatteryControl:
         if not self.let_go and (ts - self.sent_at < 20 or ts - self.since < 45):
             return
         if self._visible(battery_in, battery_out, soc):
+            if self.mode in (CHARGE, EXPORT, self.missed):
+                self.missed = None
             self.confirmed, self.tries = True, 0
             self.problem = None
             if self.mode == SELF_USE:
                 self.owned = False
+                # Trusted, not seen: it does not make good an order that failed.
+                self.confirmed = self.missed is None
         elif ts - self.since >= CONFIRM_AFTER_S:
             self.confirmed = False
             # The battery cannot ignore an order that never reached the inverter.
@@ -235,6 +242,7 @@ class BatteryControl:
             "target_soc": self.target_soc,
             "owned": self.owned,
             "unsent": self.unsent,
+            "missed": self.missed,
         }
 
     def load(self, data: Any) -> None:
@@ -243,6 +251,8 @@ class BatteryControl:
         Saved before the target was kept, a charge or sale has the full default. A
         release saved without word of its arrival is still owed.
         """
+        if isinstance(data, dict) and isinstance(data.get("missed"), str):
+            self.missed, self.confirmed = data["missed"], False
         if isinstance(data, dict) and data.get("owned"):
             mode = data.get("mode")
             if mode in _WORDS:

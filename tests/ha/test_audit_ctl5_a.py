@@ -8,15 +8,18 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from custom_components.hecs import coordinator
 from custom_components.hecs.const import DOMAIN
+from custom_components.hecs.core.planner import CHARGE, SELF_USE
 
 from .common import CHARGING, FRONIUS, HOLDING, MODE, NORMAL, House
 from .insight_helpers import restart_with
 from .test_audit_coord_life import start_again, stop, wrap
 from .test_audit_ctl_a import charging_then_off, options
 from .test_outside import holding
+from .test_push import Mobile, chosen
 
 STILL_GOING = (
     "HECS gave the battery back, but it still charges from the grid or sells. If "
@@ -258,3 +261,32 @@ async def test_lead_131_the_next_start_sends_only_what_is_owed(
     await house.minutes(15)
     assert options(house) == [HOLDING, *sent]
     assert not house.hub.battery.owned
+
+
+# --------------------------------------------------------------- lead-159
+
+
+async def test_lead_159_letting_go_does_not_take_the_message_away(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The phone keeps saying that the battery did not follow until it does follow."""
+    phone = Mobile(hass)
+    await house.start(chosen("safety", alerts=["health"]))
+    battery = house.hub.battery
+    battery.problem = "The battery did not charge when asked"
+    await house.minutes(31)
+    assert [c["data"]["tag"] for c in phone.got] == ["hecs_problem_inverter"]
+    now = dt_util.utcnow().timestamp()
+    # A charge that was given up on, an hour old. The plan moves on and HECS lets go.
+    battery.mode, battery.owned, battery.confirmed = CHARGE, True, False
+    battery.tries, battery.since, battery.sent_at = 5, now - 3600, now - 3600
+    battery.want(now, SELF_USE, 0.0, 100.0, permitted=True)
+    battery.check(now + 60, 0.0, 0.0, 40)
+    await house.minutes(2)
+    assert phone.cleared == []
+    # The next charge works.
+    battery.want(now + 600, CHARGE, 3.0, 90.0, permitted=True)
+    battery.check(now + 660, 3.0, 0.0, 40)
+    battery.owned = False  # no inverter in this house
+    await house.minutes(1)
+    assert "hecs_problem_inverter" in phone.cleared

@@ -197,3 +197,65 @@ def test_lead_131_a_release_without_word_of_its_arrival_is_owed(
     assert after_a_restart({**saved, **more}) == [900]
     # Nothing owed: nothing sent, whatever the rest says.
     assert after_a_restart({**saved, **more, "owned": False}) == []
+
+
+# --------------------------------------------------------------- lead-159
+
+
+def given_up() -> tuple[BatteryControl, int]:
+    """A charge that the battery did not follow, let go after ten minutes."""
+    battery = BatteryControl()
+    for now in range(0, 630, 30):
+        battery.check(now, 0.0, 0.0, 40)
+        battery.want(now, CHARGE, 3.0, 90, permitted=True)
+    assert battery.problem == "The battery did not charge when asked"
+    assert not battery.confirmed
+    assert battery.want(630, SELF_USE, 0.0, 100.0, permitted=True)
+    battery.check(690, 0.0, 0.0, 40)
+    return battery, 690
+
+
+def test_lead_159_letting_go_does_not_make_good_a_failed_charge() -> None:
+    """A release is trusted without a reading, so it proves nothing about a charge."""
+    battery, now = given_up()
+    assert (battery.owned, battery.problem) == (False, None)
+    assert not battery.confirmed
+    # Also after a restart.
+    again = BatteryControl()
+    again.load(battery.dump())
+    assert (again.owned, again.confirmed) == (False, False)
+    # A battery that does nothing also looks like one on hold.
+    battery.want(now + 300, HOLD, 0.0, 100.0, permitted=True)
+    battery.check(now + 360, 0.0, 0.0, 40)
+    battery.want(now + 700, SELF_USE, 0.0, 100.0, permitted=True)
+    battery.check(now + 760, 0.0, 0.0, 40)
+    assert not battery.confirmed
+
+
+@pytest.mark.parametrize(
+    ("mode", "batt_in", "batt_out"), [(CHARGE, 3.0, 0.0), (EXPORT, 0.0, 3.0)]
+)
+def test_lead_159_an_order_that_is_followed_makes_it_good(
+    mode: str, batt_in: float, batt_out: float
+) -> None:
+    """A charge or sale on the meters shows that the battery listens again."""
+    battery, now = given_up()
+    assert battery.want(
+        now + 300, mode, 3.0, 20 if mode == EXPORT else 90, permitted=True
+    )
+    battery.check(now + 360, batt_in, batt_out, 40)
+    assert battery.confirmed
+    battery.want(now + 700, SELF_USE, 0.0, 100.0, permitted=True)
+    battery.check(now + 760, 0.0, 0.0, 40)
+    assert battery.confirmed
+
+
+def test_lead_159_letting_go_of_a_charge_that_worked_is_no_news() -> None:
+    """After a charge that was followed, or one that was too short to tell, all is well."""
+    for seconds, batt_in in ((600, 3.0), (30, 0.0)):
+        battery = BatteryControl()
+        battery.want(0, CHARGE, 3.0, 90, permitted=True)
+        battery.check(seconds, batt_in, 0.0, 40)
+        battery.want(seconds, SELF_USE, 0.0, 100.0, permitted=True)
+        battery.check(seconds + 60, 0.0, 0.0, 40)
+        assert battery.confirmed
