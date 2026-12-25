@@ -8,7 +8,45 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import readings
 
-from .test_cars import POWER
+from .common import House
+from .test_audit_ev_b import Wallbox
+from .test_cars import AMPS, POWER, begin, choose
+
+RANGE = {"min": 5, "max": 32, "step": 1}
+
+
+@pytest.fixture
+async def box(house: House) -> Wallbox:
+    """A charger in the house. The battery is full and stays out of it."""
+    charger = Wallbox(house)
+    house.soc = 100
+    await charger.add()
+    return charger
+
+
+def problem(house: House) -> str | None:
+    """What HECS says is wrong with the car."""
+    return house.hub.cars["car"].problem
+
+
+# ---------------------------------------------------------------------- lead-98
+
+
+async def test_lead_98_a_current_below_our_own_lowest_goes_back(
+    house: House, box: Wallbox
+) -> None:
+    """The owner had 5 A. HECS never picks less than 6 A, but gives the 5 A back."""
+    house.hass.states.async_set(AMPS, "5", RANGE)
+    box.soc = 30
+    await begin(house, "2026-06-10T20:00", "now")
+    await house.minutes(3)
+    assert box.said() == [("amps", 32.0), ("on", None)]
+    await choose(house, "off")
+    await house.minutes(3)
+    assert box.said()[2:] == [("off", None), ("amps", 5.0)]
+    assert box.amps == 5
+    assert problem(house) is None
+
 
 # ---------------------------------------------------------------------- lead-78
 

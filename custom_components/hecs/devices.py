@@ -1072,7 +1072,7 @@ class Car:
                     return
                 error: Exception | None = None
                 try:
-                    value = self._fitted(original)
+                    value = self._fitted(original, own=True)
                     await self._write(value, context)
                 except Exception as err:
                     error = err
@@ -1208,8 +1208,11 @@ class Car:
         self.ordered_amps = [v for v in self.ordered_amps if v != value] + [value]
         await self._write(value, context)
 
-    def _fitted(self, amps: float) -> float:
-        """The highest current the charger can be set to within this one."""
+    def _fitted(self, amps: float, *, own: bool = False) -> float:
+        """The highest current the charger can be set to within this one.
+
+        The owner's own may be below the lowest that HECS charges at.
+        """
         state = self.hass.states.get(self.data[CONF_CURRENT])
         if state is None or state.attributes.get("restored"):
             raise HomeAssistantError("Charger current settings unavailable")
@@ -1223,7 +1226,7 @@ class Car:
         # configured minimum, the requested amps remain a hard upper bound.
         limit = min(amps, high, spec.max_amps)
         value = round(low + floor((limit - low) / step + 1e-9) * step, 6)
-        if not max(low, spec.min_amps) <= value <= limit:
+        if not (low if own else max(low, spec.min_amps)) <= value <= limit:
             raise HomeAssistantError(
                 "No supported charger current fits the available power"
             )
