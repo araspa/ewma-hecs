@@ -297,7 +297,9 @@ def supply_days(rows: Sequence[HourRow], clock: Clock) -> int:
         return 0
     stamps = [row.ts for row in rows]
     span = ceil((max(stamps) - min(stamps) + 3600) / 86400)
-    return min(span, len({clock(ts).date() for ts in stamps}))
+    days = {clock(ts).date() for ts in stamps}
+    lost = (max(days) - min(days)).days + 1 - len(days)
+    return min(span - lost, len(days))
 
 
 def demand_charge(
