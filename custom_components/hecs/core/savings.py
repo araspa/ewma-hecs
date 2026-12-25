@@ -70,8 +70,13 @@ def _edited(
     if abs(rate - rate_at(when)) <= slack:
         return False
     # With a price step inside the hour, any price between the two fits.
-    inside = [rate_at(when + timedelta(minutes=m)) for m in (0, 15, 30, 45, 59)]
+    inside = _inside(rate_at, when)
     return not min(inside) - slack <= rate <= max(inside) + slack
+
+
+def _inside(rate_at: Callable[[datetime], float], when: datetime) -> list[float]:
+    """The prices of the plan inside the hour from `when`."""
+    return [rate_at(when + timedelta(minutes=m)) for m in (0, 15, 30, 45, 59)]
 
 
 def _as_paid(
@@ -210,14 +215,8 @@ def bill(
         days.add(clock(row.ts).date())
         paid = row.cost - row.credit
         actual += paid
-        # Start from what the meter saw: an hour can both sell and buy. Charging
-        # took from the grid first, else from sun that would have been sold.
-        # Discharge was sold first, else it replaced buying.
-        from_grid = min(row.batt_in, row.grid_in)
-        to_grid = min(row.batt_out, row.grid_out)
         if row.batt_in or row.batt_out:
-            paid = (row.grid_in - from_grid + row.batt_out - to_grid) * buy
-            paid -= (row.grid_out - to_grid + row.batt_in - from_grid) * sell
+            paid = _without_battery(row, buy, sell, tariff, clock)
         no_battery += paid
         no_solar += row.load * buy
     # A day without readings still has its supply charge. Its energy is not known,
@@ -238,6 +237,53 @@ def bill(
         len(days),
         _missing_hours(rows, period),
     )
+
+
+def _without_battery(
+    row: HourRow, buy: float, sell: float, tariff: Tariff, clock: Clock
+) -> float:
+    """What the hour would have cost with the same house, sun and no battery."""
+    # Start from what the meter saw: an hour can both sell and buy. Charging
+    # took from the grid first, else from sun that would have been sold.
+    # Discharge was sold first, else it replaced buying.
+    from_grid = min(row.batt_in, row.grid_in)
+    to_grid = min(row.batt_out, row.grid_out)
+    from_sun, to_house = row.batt_in - from_grid, row.batt_out - to_grid
+    cost = (row.grid_in - from_grid + to_house) * buy
+    cost -= (row.grid_out - to_grid + from_sun) * sell
+    paid = row.cost - row.credit
+    if abs(paid - (row.grid_in * buy - row.grid_out * sell)) < 2e-4:
+        return cost  # one price all hour; saved hours are rounded
+    # The price changed inside the hour, and the row does not say which kWh was at
+    # which price. The battery changed the bill by its own energy at most.
+    low, high = _price_range(row, buy, row.cost, row.grid_in, tariff.import_rate, clock)
+    worst, best = _price_range(
+        row, sell, row.credit, row.grid_out, tariff.export_price, clock
+    )
+    least = to_house * low - from_grid * high + to_grid * worst - from_sun * best
+    most = to_house * high - from_grid * low + to_grid * best - from_sun * worst
+    return clamp(cost, paid + least, paid + most)
+
+
+def _price_range(
+    row: HourRow,
+    price: float,
+    money: float,
+    kwh: float,
+    rate_at: Callable[[datetime], float],
+    clock: Clock,
+) -> tuple[float, float]:
+    """Lowest and highest price inside the hour, with `price` as its average.
+
+    Of a live hour only the average is saved. The range is then a wide guess around
+    it, wider when the meter paid something else than the average.
+    """
+    if row.price_in is not None and row.price_out is not None:
+        paid = money / kwh if kwh >= MIN_PRICED_KWH else price
+        reach = abs(price) + 2 * abs(paid - price)
+        return price - reach, price + reach
+    inside = _inside(rate_at, clock(row.ts))
+    return min(price, *inside), max(price, *inside)
 
 
 def _missing_hours(
