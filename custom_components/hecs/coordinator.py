@@ -2586,8 +2586,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if uncertain is not None and self.battery.mode == EXPORT:
                 floor = max(floor, self.battery.target_soc)
             target = floor
+            sell = self.guard.sell_price(local(now), data)
             if old_level:
                 mode, reason = SELF_USE, no_sale
+            elif sell is not None and sell < 0 and not self.override:
+                # A plan step has one average price, and the live price can go below
+                # zero inside it. An unknown price is not below zero: the plan goes on.
+                mode = SELF_USE
+                reason = (
+                    "The price to sell is below zero now, so the battery runs the house"
+                )
             elif kw < 0.2:
                 mode, reason = SELF_USE, "The sun already fills the export limit"
                 if self._export_limit_unknown:
