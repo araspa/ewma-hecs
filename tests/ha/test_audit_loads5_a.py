@@ -1,14 +1,19 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: a load whose switch is back late."""
+"""Audit: a load whose switch is back late, and Charge now on a car with only a timer."""
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Any
 
 import pytest
+from homeassistant.exceptions import ServiceValidationError
 
-from .common import House, at
+from .common import TOU, House, at
 from .test_audit_coord_life import OFF, ON, crash, start_again
+from .test_car_timer import TIMER
+from .test_care_watch_only import add_timer
+from .test_cars import Charger, begin, choose
 from .test_loads import PUMP, add_pump, device, pump
 
 
@@ -39,3 +44,43 @@ async def test_lead_137_a_run_ends_when_the_switch_is_back_late(
     await house.minutes(8)
     assert house.written() == [(OFF, {"entity_id": PUMP})]
     assert house.hass.states.is_state(PUMP, "off")
+
+
+@pytest.fixture
+async def car(house: House) -> Charger:
+    """A car at 50 % of 60 kWh. The home battery is full and stays out of it."""
+    charger = Charger(house)
+    house.soc = 100
+    await charger.add()
+    await add_timer(house.hass)
+    return charger
+
+
+async def test_lead_167_a_car_with_only_a_timer_has_no_charge_now(
+    house: House, car: Charger
+) -> None:
+    """HECS cannot start this car, so it offers no Charge now and books no hours."""
+    await begin(house, "2026-06-10T18:00", "solar", plan=TOU, **TIMER)
+    house.calls.clear()
+    with suppress(ServiceValidationError):
+        await choose(house, "now")
+    await house.minutes(2)
+    assert house.written() == []
+    assert "car" not in house.hub.bookings
+    assert house.state("select", "car_car_mode") == "solar"
+    options = house.attributes("select", "car_car_mode")["options"]
+    assert options == ["off", "solar", "cheap", "smart"]
+
+
+async def test_lead_167_a_car_with_a_switch_keeps_charge_now(
+    house: House, car: Charger
+) -> None:
+    """The same car with a charging switch is started at once, timer or not."""
+    timer = {k: v for k, v in TIMER.items() if k.startswith("timer")}
+    await begin(house, "2026-06-10T18:00", "solar", plan=TOU, **timer)
+    await choose(house, "now")
+    await house.minutes(2)
+    assert car.on
+    assert house.hub.bookings["car"].slots
+    options = house.attributes("select", "car_car_mode")["options"]
+    assert options == ["off", "solar", "cheap", "smart", "now"]

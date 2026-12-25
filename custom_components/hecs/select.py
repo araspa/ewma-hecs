@@ -82,6 +82,8 @@ class CarMode(_Select):
         """Keep the car."""
         super().__init__(hub, description, car.key, car.name)
         self.car = car
+        if not car.controllable:  # a timer takes a booking, but starts nothing now
+            self._attr_options = [m for m in ev.MODES if m != ev.NOW]
 
     @property
     def current_option(self) -> str:
