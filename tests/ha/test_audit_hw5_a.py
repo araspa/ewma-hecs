@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Two connections to one inverter: which of them is used."""
+"""Two connections to one inverter, and batteries without a size."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from custom_components.hecs import links
-from custom_components.hecs.link import Link, LinkConfig
+from custom_components.hecs.link import Link, LinkConfig, Reading
 from custom_components.hecs.links import Links
 
 from .test_links import SAVED, Pretend
@@ -55,3 +55,43 @@ def test_lead_140_of_two_read_only_addresses_the_last_one_counts() -> None:
     """An inverter that can only be read is still taken from its newest address."""
     last = {**READ_ONLY, "host": NEW_PLACE}
     assert links.inverters({"links": [READ_ONLY, last]}) == [last]
+
+
+# --------------------------------------------------------------- lead-141
+
+
+async def _level(*levels: float) -> tuple[float | None, str]:
+    """The level of batteries that all do not say how big they are."""
+    one = {**SAVED, "capacity": None}
+    house = Links(
+        {"links": [{**one, "host": f"10.0.0.{i}"} for i in range(len(levels))]}
+    )
+    house.links = [Pretend(Reading(battery=0.0, soc=level)) for level in levels]
+    now = await house.async_read()
+    assert now is not None
+    assert now.battery == 0.0
+    return now.soc, house.problem
+
+
+@pytest.mark.parametrize(
+    "levels", [(100.0, 0.0), (60.0, 49.0), (50.0, 50.0, 80.0)], ids=str
+)
+async def test_lead_141_batteries_of_unknown_size_far_apart_have_no_level(
+    levels: tuple[float, ...],
+) -> None:
+    """Full and empty is 50 % for two equal ones, but 25 % for 10 and 30 kWh."""
+    level, problem = await _level(*levels)
+    assert level is None
+    assert "do not say how big they are" in problem
+
+
+@pytest.mark.parametrize(
+    ("levels", "together"),
+    [((60.0, 60.0), 60.0), ((60.0, 50.0), 55.0), ((48.0, 50.0, 52.0), 50.0)],
+    ids=str,
+)
+async def test_lead_141_batteries_that_go_up_and_down_together_keep_their_level(
+    levels: tuple[float, ...], together: float
+) -> None:
+    """Close together, the average is right to a few percent whatever the sizes are."""
+    assert await _level(*levels) == (together, "")

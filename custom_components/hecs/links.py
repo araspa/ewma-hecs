@@ -23,6 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 READ_WITHIN_S = 12
 SMALLEST_SCAN = 24  # bits: look at 254 addresses around Home Assistant, not more
 SMALLEST_KWH = 1  # less than this is a rounded number, not another battery
+CLOSE_LEVELS = 10  # percent: so close, a plain average is at most 10 off for any sizes
 QUANTITIES = tuple(f.name for f in fields(Reading))
 
 
@@ -235,6 +236,7 @@ class Links:
         )
         good: list[tuple[Reading, float]] = []
         levels: list[float | None] = []  # the sizes of the batteries with a level
+        charge: list[float] = []  # and how full each of them is
         problem = ""
         unknown: set[str] = set()
         for saved, size, answer in zip(self.saved, self.sizes, answers, strict=True):
@@ -250,6 +252,7 @@ class Links:
                 good.append((answer, size or 1))
                 if answer.soc is not None:
                     levels.append(size)
+                    charge.append(answer.soc)
             elif isinstance(answer, LinkError | TimeoutError | OSError):
                 name = saved.get("model") or saved.get("driver")
                 problem = f"{name} did not answer: {str(answer) or 'it took too long'}"
@@ -270,6 +273,13 @@ class Links:
             problem = problem or (
                 "One battery does not say how big it is. In the battery settings, type "
                 "the size of all your batteries together"
+            )
+        elif None in levels and max(charge) - min(charge) > CLOSE_LEVELS:
+            unknown.add("soc")
+            problem = problem or (
+                "Your batteries do not say how big they are, and one is much fuller "
+                "than another. How full they are together is not known until they are "
+                "closer"
             )
         if problem and problem != self.problem:
             _LOGGER.warning("%s", problem)
