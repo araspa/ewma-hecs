@@ -3949,6 +3949,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             raise HomeAssistantError(
                 f"HECS can only watch {load.name}. Give it a switch to run it."
             )
+        if key in self._mapping_conflicts:
+            raise HomeAssistantError(
+                f"HECS does not control {load.name}. "
+                "Another car or load uses the same switch."
+            )
         if not self.control:
             raise HomeAssistantError("Turn on HECS control first")
         usual = load.control.spec.daily_minutes or 60

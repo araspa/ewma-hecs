@@ -1,21 +1,24 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A sale below zero, and a car that keeps the house above its import limit."""
+"""Selling below zero, a car above the import limit, and Run now on a shared switch."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.coordinator import Override
 from custom_components.hecs.core.planner import EXPORT
 
-from .common import CHARGING, FRONIUS, HOLDING, NORMAL, SELLING, House, at
+from .common import CHARGING, FLAT, FRONIUS, HOLDING, NORMAL, SELLING, House, at, part
 from .test_audit_cbatt_a import allow_selling, modes
 from .test_audit_cctl_a import grid_kw
 from .test_cars import Charger, begin
 from .test_curtail import FEED, LIVE, PRICE
+from .test_loads import PUMP, add_pump, device, pump
 from .test_prices import SHAPES
 from .test_trial import press
 
@@ -205,3 +208,41 @@ async def test_lead_163_control_a_car_that_slows_down_leaves_the_battery_alone(
     assert modes(house) == [HOLDING]
     # 6 kW and 17 A x 0.23 = 3.91 kW, inside the 10 kW.
     assert grid_kw(house) == pytest.approx(9.91)
+
+
+# ---------------------------------------------------------------------- setup-05
+
+
+async def test_setup_05_run_now_is_refused_on_a_switch_used_twice(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """Run now says why it does not run, instead of doing nothing."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    data = {"name": "Second", "kind": "other", "entity": PUMP, "kw": 1.0}
+    await house.start({"plan": FLAT}, [pump(), part("load", "second", "Second", data)])
+    await house.control()
+    await house.tick()
+    text = "HECS does not control Test pump. Another car or load uses the same switch."
+    with pytest.raises(HomeAssistantError) as refused:
+        await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=60)
+    assert str(refused.value) == text
+    with pytest.raises(HomeAssistantError) as refused:
+        await press(house, "pump_run_now")
+    assert str(refused.value) == text
+    await house.minutes(3)
+    assert house.hub.loads["pump"].control.run_until is None
+    assert house.sent() == []
+
+
+async def test_setup_05_control_run_now_on_its_own_switch_runs(
+    house: House, sky: Any
+) -> None:
+    """A load with a switch of its own runs when asked."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    await house.start({"plan": FLAT}, [pump()])
+    await house.control()
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=60)
+    await house.minutes(3)
+    assert house.sent() == [("input_boolean.turn_on", {"entity_id": PUMP})]

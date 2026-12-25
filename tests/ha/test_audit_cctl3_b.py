@@ -194,7 +194,8 @@ async def test_setup_05_two_loads_on_one_switch_are_left_alone(
     await house.start(parts=[pump(), second(PUMP)])
     await house.control()
     await house.minutes(10)
-    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=60)
+    with pytest.raises(HomeAssistantError, match="HECS does not control Test pump"):
+        await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=60)
     await house.minutes(3)
     assert house.sent() == []
     assert blocked(house) == {
