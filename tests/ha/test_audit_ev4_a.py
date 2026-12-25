@@ -10,10 +10,12 @@ import pytest
 from custom_components.hecs.devices import Car
 
 from . import test_audit_ev_a as whole_restart
-from .common import TOU, House, at
+from .common import TOU, House
+from .test_audit_clife2_b import breakable, leave, message
+from .test_audit_clife2_b import told as notes_told
 from .test_audit_coord_life import start_again, stop
 from .test_audit_ev_b import Wallbox, cheap_night
-from .test_cars import CAR, SWITCH, begin
+from .test_cars import CAR, PLUG, SWITCH, begin, choose
 
 # --------------------------------------------------------------------- lead-242
 
@@ -143,3 +145,49 @@ async def test_lead_242_a_broken_note_of_the_switch_claims_nothing(
     car = Car(house.hass, "car", CAR)
     car.restore({"switched_on": broken})
     assert not car.read().left_on
+
+
+# ----------------------------------------------------------- lead-179, lead-180
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["just_now", "one_update"])
+async def test_lead_179_a_car_whose_plug_report_is_missing_is_named(
+    house: House, box: Wallbox, late: bool
+) -> None:
+    """No order is sent to a plug nobody can read, so the owner reads which car it is."""
+    await cheap_night(house, box, soc=30)
+    if late:
+        box.missing = (PLUG,)
+        await house.tick()
+    house.hass.states.async_set(PLUG, "unavailable")
+    await leave(house, "disabled")
+    assert box.said() == []
+    assert box.on
+    assert notes_told(house) == [message("Test car")]
+
+
+@pytest.mark.parametrize("seconds", [1, 44])
+async def test_lead_180_a_car_that_refused_its_stop_just_before_is_named(
+    house: House, box: Wallbox, seconds: int
+) -> None:
+    """A stop refused under 45 seconds ago did not work, so the car is named."""
+    await cheap_night(house, box, soc=30)
+    breakable(house)
+    await choose(house, "off")
+    house.freezer.tick(seconds)
+    await leave(house, "disabled")
+    assert box.said() == [("off", None)]
+    assert box.on
+    assert notes_told(house) == [message("Test car")]
+
+
+async def test_lead_180_a_car_that_took_its_stop_is_not_named(
+    house: House, box: Wallbox
+) -> None:
+    """Control: the same evening with a charger that answers gives no such note."""
+    await cheap_night(house, box, soc=30)
+    await choose(house, "off")
+    await house.tick()
+    await leave(house, "disabled")
+    assert not box.on
+    assert notes_told(house) == []
