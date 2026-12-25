@@ -3250,7 +3250,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             car.command = replace(car.command, reason=PAUSED)
         # A short break in location or plug is not evidence of a new session. Keep
         # the deadline only while the charger still proves continuity.
-        gap = car.state.home is None or car.state.plugged is None
+        gap = car.gap or car.state.home is None or car.state.plugged is None
         if previous_top_up == car.key and car.control.ours and gap:
             self._morning_active = car.key
         if self._morning_active != previous_top_up:
