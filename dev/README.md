@@ -207,6 +207,15 @@ python dev/mobile_check.py --browser webkit
 python dev/power_flow_check.py --gallery docs/images
 ```
 
+To check a page that stays open across an update, save the script of the last
+release and pass it: `git show v2.1.10:custom_components/hecs/power-flow.js > old.js`,
+then `python dev/mobile_check.py --previous old.js`.
+
+`python dev/home_check.py` opens the example pages in `dev/home_layouts.json`.
+After a wanted change of the page, save them again with
+`HECS_SAVE_PAGES=dev/home_layouts.json pytest tests/ha/test_audit_dash3_b.py`
+and review the difference.
+
 Include cold and reopened pages at phone widths. Check the card in its own
 view and inside the HECS tab. A visible configuration error, missing module
 or clipped reading is a failure. When checking an upgrade in the simulator,

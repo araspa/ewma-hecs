@@ -95,4 +95,8 @@ Use synthetic examples in contributions and public issues.
 1. Change `version` in `manifest.json` and add a section to `CHANGELOG.md`.
 2. Merge it, then push a tag: `git tag v1.2.3 && git push origin v1.2.3`.
 
+The release stops when the prices of a plan template are due. Read the pages named in
+`custom_components/hecs/plans.py`, correct the prices, and only then move the checked and
+last-day dates.
+
 The release workflow runs every check, builds `hecs.zip` and publishes the release.
