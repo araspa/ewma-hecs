@@ -215,7 +215,8 @@ its switch says off, that happens when HECS first sees it run.
 
 The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
 HECS leaves that hour out. It does the same for a load that it can switch when neither the switch
-nor a meter gives a reading and the house uses enough for that load to run. It also leaves an hour
+nor a meter gives a reading and the house uses enough for that load to run. It does so for one day
+at most, and not at all when the load was off at its last reading. It also leaves an hour
 out when those meters show more than the whole house used, because then a meter is wrong or shows
 use from somewhere else. It leaves the hour out too when a watched car charges and HECS cannot tell
 how much it takes, or when the sensor for its plug or its place gives no reading. For a watched car

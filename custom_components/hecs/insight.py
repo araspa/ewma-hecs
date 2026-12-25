@@ -54,6 +54,7 @@ _LOGGER = logging.getLogger(__name__)
 REPLAY_ID = f"{DOMAIN}_replay"  # the one notification the replay ever sends
 REPLAY_TITLE = "What the HECS plan would have saved"
 NOTHING = "Nothing stands out"
+LOST_S = 86400  # a load that cannot be read may still run for this long
 TIP = "insight_"  # v2 W: the start of the key of each money insight offered as a tip
 
 
@@ -89,6 +90,8 @@ class Insight:
         self.watched = Ledger(keep_hours=48)
         self._elsewhere: set[str] = set()  # loads seen to run while switched off
         self._lost = False  # a load with a switch dropped out while it may run
+        # Whether each load with a switch ran when it was last read, and when.
+        self._seen: dict[str, tuple[bool, float]] = {}
         # The last night in a save of 2.1.10 or older, which may hold watched use.
         self._old_nights: date | None = None
         # When the house was last set to normal, away or guests. Not saved: after a
@@ -123,6 +126,7 @@ class Insight:
                 )
             self.rising_told = data.get("rising_told") is True
             self.replay_told = data.get("replay_told") is True
+            self._load_seen(data.get("seen"))
             return
         since = self.hub.since
         now = dt_util.utcnow().timestamp()
@@ -138,7 +142,16 @@ class Insight:
             "old_nights": self._old_nights and self._old_nights.isoformat(),
             "rising_told": self.rising_told,
             "replay_told": self.replay_told,
+            "seen": {key: list(seen) for key, seen in self._seen.items()},
         }
+
+    def _load_seen(self, saved: Any) -> None:
+        """Read when each load was last seen. A restart is no news about it."""
+        now = dt_util.utcnow().timestamp()
+        for key, seen in saved.items() if isinstance(saved, Mapping) else ():
+            match seen:
+                case [bool(ran), int(ts) | float(ts)] if key in self.hub.loads:
+                    self._seen[key] = (ran, min(ts, now))
 
     def _nights_clean(self, hours: Any) -> bool:
         """Whether saved nights hold only what the figure counts now.
@@ -229,6 +242,7 @@ class Insight:
         kw = self._meter_kw(meter) if meter else None
         if not load.controllable:
             return kw if meter else 0.0
+        lost = self.load_lost(load, house_kw)
         if load.is_on is False:
             return kw if meter and self._runs_elsewhere(load, meter, kw) else 0.0
         # Its switch says on or nothing, so what its meter reads is taken off already.
@@ -236,10 +250,35 @@ class Insight:
         if load.is_on is None and kw is None:
             if load.key in self._elsewhere:
                 return None
-            if house_kw >= load.control.spec.kw / 2:
+            if lost:
                 self._lost = True
                 return None
         return 0.0
+
+    def load_lost(self, load: Load, house_kw: float) -> bool:
+        """Whether a load may run while neither its switch nor its meter is read.
+
+        It may when it ran as it was last read, and for a day at most. After that
+        it was put away. A house that uses too little to hold it rules it out.
+        """
+        now = dt_util.utcnow().timestamp()
+        meter, runs = load.data.get(CONF_POWER), load.is_on
+        if runs is None and meter and (kw := self._meter_kw(meter)) is not None:
+            runs = kw >= 0.01
+        if runs is not None:
+            self._seen[load.key] = (runs, now)
+            return False
+        if load.key not in self._seen:
+            # HECS never saw it, so Home Assistant says how long it has been gone.
+            switch = self.hub.hass.states.get(load.data[CONF_ENTITY])
+            since = switch.last_changed.timestamp() if switch else now
+            self._seen[load.key] = (True, since)
+        ran, seen = self._seen[load.key]
+        return (
+            (ran or load.control.ours)
+            and now - seen < LOST_S
+            and house_kw >= load.control.spec.kw / 2
+        )
 
     def _runs_elsewhere(self, load: Load, meter: str, kw: float | None) -> bool:
         """Whether something else runs this load while its own switch says off.

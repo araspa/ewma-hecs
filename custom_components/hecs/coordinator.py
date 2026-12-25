@@ -1701,7 +1701,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         rules it out, so a charger that is offline does not stop all learning.
         """
         return any(
-            x.is_on is None and x.control.ours and load_kw >= x.control.spec.kw / 2
+            self.insight.load_lost(x, load_kw)
             for x in self.loads.values()
             if x.kind != KIND_AC and x.controllable
         ) or any(
