@@ -165,3 +165,14 @@ def test_requests_privacy_says_what_leaves_the_home() -> None:
     )
 
 
+# ==== 10
+def test_requests_ai_comparison_says_which_days_and_requests_count() -> None:
+    """Days that judge no forecast, and requests after a change, are explained."""
+    _quotes(
+        "docs/ai-comparison.md",
+        "held back for more than half an hour is not scored",
+        "could not tell a car or flexible load apart",
+        "only requests made since the change",
+    )
+
+

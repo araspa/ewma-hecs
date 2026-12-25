@@ -39,7 +39,7 @@ Open **Energy → Control → Learning and accuracy** after choosing a task.
 
 *Simulated example. The four bars show mean absolute errors over paired days, in kWh. Shorter is better. Select a bar for the sensor and open **Cost model and requests** for the allowance and assumptions.*
 
-At or after 20:30 local time, HECS freezes its own estimates before asking for tomorrow. The next day has to finish before either forecast can be scored. The sensor reports paired days and comparable cost days for the last 30 completed days. These counts can differ. Missing hours, uncertain prices or a missing battery plan can leave the cost comparison blank.
+At or after 20:30 local time, HECS freezes its own estimates before asking for tomorrow. The next day has to finish before either forecast can be scored. A day when the solar panels were held back for more than half an hour is not scored, because nobody knows how much they could have made. A day is left out when HECS could not tell a car or flexible load apart from house use. The sensor reports paired days and comparable cost days for the last 30 completed days. These counts can differ. Missing hours, uncertain prices or a missing battery plan can leave the cost comparison blank.
 
 ### What the percentages mean
 
@@ -51,7 +51,7 @@ For example, a local error of 5 kWh and an AI error of 4 kWh gives **20% lower f
 
 **Estimated financial effect** uses a separate battery simulation. Both plans start with the same projected battery level, prices, battery limits and reserve. The comparison uses a fixed half share for the AI forecast and limits each daily change to 20%. HECS plans both schedules before applying measured hourly production and use, including EVs and flexible loads held fixed. It spreads each hour evenly across its intervals. It accounts for wear and the value of energy left at the end. It cannot observe power that curtailed panels would have produced. The result can differ from a live plan updated through the day.
 
-Estimated net savings deduct the scheduled request costs associated with that window, including attempts on days without a usable answer. If any fee is unknown, only the before-fees result is available. A positive difference favours the blended simulation. This comparison does not measure actual savings on a bill.
+Estimated net savings deduct the scheduled request costs associated with that window, including attempts on days without a usable answer. After a change of task, calendar or model, only requests made since the change count here. The monthly allowance still counts them all. If any fee is unknown, only the before-fees result is available. A positive difference favours the blended simulation. This comparison does not measure actual savings on a bill.
 
 The cost simulation requires complete days and supported fixed rates. Live prices, demand charges, storm targets or incomplete plans can prevent pricing. The hourly ledger must align with both local midnights. If your time zone puts midnight between UTC hours, automatic forecast comparisons are unavailable. A day with a clock change can have 23 or 25 hours.
 
