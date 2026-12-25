@@ -94,10 +94,12 @@ def from_energy(hass: HomeAssistant, prefs: dict[str, Any]) -> dict[str, Any]:
     layouts: dict[str, set[str]] = {"grid": set(), "battery": set()}
     prices: dict[str, set[Any]] = {CONF_BASE_RATE: set(), CONF_LIVE_IMPORT: set()}
     batteries: list[dict[str, Any]] = []
+    arrays = 0
     for source in prefs.get("energy_sources") or ():
         kind = source.get("type")
         if kind == "solar":
             found[CONF_HAS_SOLAR] = True
+            arrays += 1
             add(CONF_SOLAR_POWER, source.get("stat_rate"))
             for entry_id in source.get("config_entry_solar_forecast") or ():
                 lists.setdefault(CONF_FORECAST_ENTRIES, []).append(entry_id)
@@ -143,6 +145,18 @@ def from_energy(hass: HomeAssistant, prefs: dict[str, Any]) -> dict[str, Any]:
             found[flip_key] = layout == flipped
         else:
             for key in keys:
+                lists.pop(key, None)
+    # Power is added up over the sensors filled in, so a sum needs one for every
+    # array or battery. One left out would count as giving nothing.
+    for summed, number in (
+        ((CONF_SOLAR_POWER,), arrays),
+        (
+            (CONF_BATTERY_POWER, CONF_BATTERY_DISCHARGE, CONF_BATTERY_CHARGE),
+            len(batteries),
+        ),
+    ):
+        if any(len(lists[key]) < number for key in summed if key in lists):
+            for key in summed:
                 lists.pop(key, None)
     found |= {key: seen.pop() for key, seen in prices.items() if len(seen) == 1}
     levels = {source.get("stat_soc") for source in batteries}
