@@ -167,7 +167,7 @@ would otherwise sit there, not a way to save money every night.
 The size you typed is often the one on the brochure. HECS measures the real one: on every charge
 that lifts the level by 15 points or more, it divides the energy that went in by the points
 gained. After three such charges that agree with each other, it uses its own number. The car's status sensor shows
-`battery_kwh` and whether it is `battery_measured`.
+`battery_kwh` and whether it is `battery_measured`. This needs the charging power sensor. Without one the size you typed stays in use.
 
 ### Does the car's power sensor tell the truth?
 
