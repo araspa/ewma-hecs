@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+from contextlib import nullcontext
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -239,3 +240,128 @@ async def test_lead_107_control_a_missing_sensor_is_still_refused(
     house = _demand_house(smoke, monkeypatch, tmp_path, unmeasured="unavailable")
     with pytest.raises(AssertionError, match="demand_peak"):
         await smoke.check_demand_guard(house)
+
+
+# --- lead-161: writes during a stop, and how long the storm fill may take ----
+
+
+def _watching_house(smoke: ModuleType, *, writes_at_stop: int) -> Any:
+    """A watch-only HECS that writes to the pool pump during one of its stops."""
+
+    class Watching(smoke.Smoke):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            self.stops = 0
+            self.written: list[str] = []
+
+        async def state(self, name: str) -> str:
+            return {"control": "off", smoke.MODE: "auto"}.get(name, "off")
+
+        async def number(self, _name: str) -> float:
+            return float(smoke.EXPORT_LIMIT_W)
+
+        async def writes(self) -> list[str]:
+            return list(self.written)
+
+        async def sim(self, **_data: Any) -> None:
+            return None
+
+        async def reconfigure(self, **_changes: Any) -> dict[str, Any]:
+            self.stops += 1
+            if self.stops == writes_at_stop:
+                self.written.append("12:00:00 switch.turn_off switch.sim_pool_pump")
+            return {}
+
+    return Watching()
+
+
+@pytest.mark.parametrize("stop_number", [1, 2])
+async def test_lead_161_watch_only_sees_a_write_from_either_of_its_stops(
+    smoke: ModuleType, stop_number: int
+) -> None:
+    """The check restarts twice, and a write during either stop fails it."""
+    house = _watching_house(smoke, writes_at_stop=stop_number)
+    with pytest.raises(AssertionError, match="written to with control off"):
+        await smoke.check_watch_only(house)
+
+
+async def test_lead_161_the_setup_writes_are_not_held_against_watch_only(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Making the house writes the owner's export limit, which HECS did not do."""
+    kept = tmp_path / ".storage" / "sim_house.writes"
+    kept.parent.mkdir()
+
+    async def start(*_args: Any) -> object:
+        return object()
+
+    async def stop(_process: object) -> None:  # Home Assistant saves as it stops
+        kept.write_text(json.dumps({"data": {"writes": ["the owner's limit"]}}))
+
+    api = SimpleNamespace(
+        wait=_nothing, login=_nothing, call=_nothing, owner_limit=_nothing
+    )
+    monkeypatch.setattr(smoke, "start", start)
+    monkeypatch.setattr(smoke, "stop", stop)
+    monkeypatch.setattr(smoke, "Api", lambda *_args: api)
+    monkeypatch.setattr(smoke, "aiohttp", SimpleNamespace(ClientSession=nullcontext))
+    for name in ("fresh_folder", "prepare", "add_hecs"):
+        monkeypatch.setattr(smoke, name, lambda *_args, **_more: None)
+    await smoke.prepare_house(tmp_path)
+    assert not kept.exists()
+
+
+def _storm_house(smoke: ModuleType, clock: Clock, takes: int) -> Any:
+    """A HECS that buys `takes` seconds after the storm warning.
+
+    It buys nothing while it doubts the new level, for 300 s after it is set.
+    """
+
+    class Stormy(smoke.Smoke):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            self.api = SimpleNamespace(login=_nothing)
+            self.doubts_until = 0
+            self.warned: int | None = None
+            self.over = False
+
+        def buying(self) -> bool:
+            if self.warned is None or self.over:
+                return False
+            return clock.now >= max(self.doubts_until, self.warned + takes)
+
+        async def sim(self, **data: Any) -> None:
+            if data.get("soc") == 50:
+                self.doubts_until = clock.now + 300
+
+        async def act(self, _action: str, **data: Any) -> None:
+            if data.get("value") == smoke.STORM:
+                self.warned = clock.now
+            elif data.get("value") == "none":
+                self.over = True
+
+        async def state(self, name: str) -> str:
+            if name == "storm_watch":
+                return "off" if self.warned is None else "on"
+            if name == smoke.MODE:
+                return "charge_from_grid" if self.buying() else "auto"
+            return "Storm reserve" if self.buying() else "Solar supplies the house"
+
+        async def number(self, _name: str) -> float:
+            return 0.0
+
+    return Stormy()
+
+
+async def test_lead_161_the_storm_fill_gets_no_longer_than_hecs_needs(
+    smoke: ModuleType, clock: Clock
+) -> None:
+    """Two waits of 300 s and one look of 30 s are 10.5 minutes, so 14 is too slow."""
+    house = _storm_house(smoke, clock, takes=14 * 60)
+    with pytest.raises(AssertionError, match="inverter is in charge_from_grid"):
+        await smoke.check_storm_watch(house)
+
+
+async def test_lead_161_control_a_fill_in_ten_and_a_half_minutes_passes(
+    smoke: ModuleType, clock: Clock
+) -> None:
+    """A right HECS may need 630 s from the warning to the fill."""
+    await smoke.check_storm_watch(_storm_house(smoke, clock, takes=630))

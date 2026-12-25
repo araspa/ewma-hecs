@@ -61,8 +61,9 @@ The helper `input_number.demo_export_limit` stands in for the inverter's export 
 watts. The panels are turned down so that the house never sells more than it says.
 
 `sim_house.seed_history` writes made-up history for the number of days you ask for.
-`sim_house.writes` answers with every write to the house's devices since Home Assistant
-started, with its time.
+`sim_house.writes` answers with every write to the house's devices, with its time. The
+list is kept over a restart, so it also has what was written while Home Assistant was
+stopping.
 
 ## Check a real start, stop and crash
 

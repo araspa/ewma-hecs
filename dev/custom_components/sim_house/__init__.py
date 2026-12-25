@@ -18,6 +18,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
@@ -52,14 +53,21 @@ def written(domain: str, service: str, data: Mapping[str, Any]) -> list[str]:
 
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     """Register the actions that bend reality."""
-    log: list[str] = []  # every write since this start, for the smoke test
+    # Every write, for the smoke test. Saved, so that what is written while Home
+    # Assistant stops is still there to read after the next start.
+    store: Store[dict[str, list[str]]] = Store(hass, 1, f"{DOMAIN}.writes")
+    saved = await store.async_load()
+    log: list[str] = list(saved["writes"]) if saved else []
 
     @callback
     def note(event: Event) -> None:
         call = event.data
         data = call.get("service_data") or {}
         lines = written(call["domain"], call["service"], data)
+        if not lines:
+            return
         log.extend(f"{dt_util.now():%H:%M:%S} {line}" for line in lines)
+        store.async_delay_save(lambda: {"writes": list(log)}, 1)
 
     async def writes(_call: ServiceCall) -> ServiceResponse:
         return {"writes": list(log)}

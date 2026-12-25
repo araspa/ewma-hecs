@@ -159,7 +159,7 @@ class Smoke:
         await self.act("sim_house.set", **data)
 
     async def writes(self) -> list[str]:
-        """Every write to the house's devices since Home Assistant started."""
+        """Every write to the house's devices since it was made, stops included."""
         path = "/api/services/sim_house/writes?return_response"
         answer = await self.api.call("POST", path, {})
         return list(answer["service_response"]["writes"])
@@ -306,6 +306,7 @@ async def check_watch_only(s: Smoke) -> None:
     finally:
         await s.sim(soc=60)  # the battery checks that follow start near here
         await s.reconfigure()
+    await untouched()  # and what that last stop wrote
 
 
 async def check_battery_charge_and_release(s: Smoke) -> None:
@@ -857,20 +858,24 @@ async def check_storm_watch(s: Smoke) -> None:
     Last on purpose: the watch stays on for an hour after the warning ends.
     """
     await s.sim(cloud=1, soc=50)
+    # A jump in the level is doubted for 300 s and nothing is bought meanwhile
+    # (core/hygiene.py, JumpGuard hold_s). Wait that out before the warning, with a
+    # look of HECS (const.py TICK_S) to spare on each side, so that it does not
+    # lengthen the fill.
+    await asyncio.sleep(360)
     await s.act("input_text.set_value", entity_id=WARNINGS_TEXT, value=STORM)
 
     async def watching() -> bool:
         return await s.state("storm_watch") == "on"
 
     await s.until("the storm watch is on", watching, 2)
-    # HECS's own rules set how long a right fill may take. A jump in the level is
-    # doubted for 300 s and nothing is bought meanwhile (core/hygiene.py, JumpGuard
-    # hold_s). The plan is worked out every 300 s (const.py PLAN_EVERY_S). The
-    # battery's mode changes at most every 300 s (core/battery_control.py
-    # MIN_DWELL_S), and a release just before the plan asks to fill starts that
-    # again. HECS looks every 30 s (const.py TICK_S). Together: 16 minutes.
+    # HECS's own rules set how long a right fill may take. The plan is worked out
+    # every 300 s (const.py PLAN_EVERY_S). The battery's mode changes at most every
+    # 300 s (core/battery_control.py MIN_DWELL_S), and a release just before the
+    # plan asks to fill starts that again. HECS looks every 30 s. Together: 10.5
+    # minutes.
     await s.api.login()  # a login lasts half an hour
-    await s.mode_is("charge_from_grid", 17)
+    await s.mode_is("charge_from_grid", 11)
     why = await s.state("why")
     assert "Storm reserve" in why, why
     await s.act("input_text.set_value", entity_id=WARNINGS_TEXT, value="none")
@@ -984,6 +989,9 @@ async def prepare_house(config: Path) -> None:
             await asyncio.sleep(15)  # settings are saved with a delay
     finally:
         await stop(process)
+    # Making the house wrote the owner's export limit, before HECS was there: the
+    # list of writes that Watch only is judged by starts empty.
+    (config / ".storage" / "sim_house.writes").unlink(missing_ok=True)
     # No demand charge here: check_demand_guard adds one around the time it runs.
     add_hecs(config, ROOT / "dev" / "hecs_settings.json", demand=False)
 
