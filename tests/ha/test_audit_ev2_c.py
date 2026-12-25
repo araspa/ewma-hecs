@@ -1,17 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A charge that is stopped by hand, or by the car itself."""
+"""A charge that is stopped by hand, and one that runs on over a full restart."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+
+from custom_components.hecs.core import ev
+from custom_components.hecs.devices import Car
 
 from .common import TOU, House
-from .test_audit_ev_a import Wallbox
-from .test_cars import SWITCH, begin, choose
+from .test_audit_ev_a import PARTS, PLACE, Wallbox
+from .test_cars import CAR, PLUG, SWITCH, begin, choose
 
 LEAVES_IT = "The car keeps stopping itself; leaving it until replugged"
+NOT_SURE = "Running since before HECS restarted. Not sure it is ours, so leaving it"
 # The house may buy 6 kW and uses 1 kW, so there is room for 21 A (5 / 0.23 = 21.7).
 TIGHT = {"import_limit": 6, "has_battery": False}
 
@@ -181,3 +186,134 @@ async def test_judge_03_a_start_after_off_is_not_held_back(
     await choose(house, "now")
     await house.tick(2)
     assert box.on
+
+
+# --------------------------------------------------------------------- judge-04
+
+
+async def full_restart(
+    house: House, box: Wallbox, *, gone_first: bool, down_s: int = 180
+) -> None:
+    """Home Assistant stops and starts. The car may go missing just before that."""
+    config = house.hass.config_entries
+    assert house.entry
+    if gone_first:
+        on, amps = box.on, box.amps
+        for entity in PARTS:
+            house.hass.states.async_set(entity, "unavailable")
+        box.held = (on, amps)
+    house.hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert await config.async_unload(house.entry.entry_id)
+    if gone_first:
+        for entity in PARTS:
+            house.hass.states.async_remove(entity)
+    else:
+        box.leave()
+    house.freezer.tick(down_s)
+    box._report(down_s)
+    house.calls.clear()
+    box.back()
+    assert await config.async_setup(house.entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.mark.parametrize("gone_first", [False, True])
+async def test_judge_04_a_full_restart_does_not_lose_our_charge(
+    house: House, box: Wallbox, gone_first: bool
+) -> None:
+    """A smart charge still ends at its target after Home Assistant itself restarts.
+
+    From 75 % to 80 % is 3 kWh, or 3.33 kWh with a tenth lost: 27 minutes at 32 A
+    and 230 V (7.36 kW). Left alone for 50 minutes the car would reach 84 %.
+    """
+    box.soc = 75
+    await begin(house, "2026-06-10T00:02", "smart", plan=TOU)
+    await house.minutes(4)
+    assert box.on
+    await full_restart(house, box, gone_first=gone_first)
+    await house.minutes(46)
+    assert box.soc == pytest.approx(80, abs=0.3)
+    assert not box.on
+    assert ("on", None) not in box.said()
+
+
+async def test_judge_04_a_charge_that_may_not_be_ours_is_left_and_said(
+    house: House, box: Wallbox
+) -> None:
+    """After an hour away HECS cannot know whose charge it is. It says just that."""
+    house.pv, house.load = 4.0, 0.5
+    await begin(house, "2026-06-10T11:00")
+    await house.minutes(6)
+    assert box.on
+    await full_restart(house, box, gone_first=False, down_s=3600)
+    house.pv = 0.3
+    await house.minutes(8)
+    assert box.on
+    assert box.said() == []
+    assert status(house) == NOT_SURE
+    # A charge that starts later is somebody else's, and that is known.
+    await house.call("input_boolean.turn_off", SWITCH)
+    await house.minutes(1)
+    await house.call("input_boolean.turn_on", SWITCH)
+    house.calls.clear()
+    await house.minutes(5)
+    assert status(house) == "Somebody else started this charge"
+    assert box.said() == []
+
+
+@pytest.mark.parametrize("change", ["level", "current", "off"])
+async def test_judge_04_a_changed_charge_is_not_taken_after_such_a_stop(
+    house: House, box: Wallbox, change: str
+) -> None:
+    """What HECS last knew of its charge is no proof when the car shows otherwise."""
+    house.pv, house.load = 4.0, 0.5
+    await begin(house, "2026-06-10T11:00")
+    await house.minutes(6)
+    assert box.on
+    config = house.hass.config_entries
+    assert house.entry
+    amps = box.amps
+    for entity in PARTS:
+        house.hass.states.async_set(entity, "unavailable")
+    box.held = (change != "off", 20.0 if change == "current" else amps)
+    house.hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert await config.async_unload(house.entry.entry_id)
+    house.freezer.tick(600)
+    if change == "level":
+        box.soc -= 6  # it went for a drive
+    house.calls.clear()
+    box.back()
+    assert await config.async_setup(house.entry.entry_id)
+    await house.tick(2)
+    house.hass.states.async_set(SWITCH, "on")  # by hand
+    house.pv = 0.3
+    await house.minutes(10)
+    assert box.on
+    assert box.said() == []
+    assert not house.hub.cars["car"].control.ours
+    assert house.hub.cars["car"].mode == ev.SOLAR
+
+
+@pytest.mark.parametrize(
+    ("entity", "state", "kept"),
+    [
+        (PLUG, "unavailable", True),
+        (PLACE, "unavailable", True),
+        (PLUG, "off", False),
+        (PLACE, "not_home", False),
+    ],
+)
+async def test_judge_04_a_car_seen_to_leave_is_not_saved_as_ours(
+    house: House, box: Wallbox, entity: str, state: str, kept: bool
+) -> None:
+    """A missing report keeps the saved proof of our charge. A car that left ends it."""
+    box._report()
+    car = Car(house.hass, "car", CAR)
+    car.control.ours = True
+    car.read(house.freezer().timestamp())
+    before = car.dump()["session"]
+    assert isinstance(before, dict)
+    house.hass.states.async_set(entity, state)
+    assert car.dump()["session"] == (before if kept else None)

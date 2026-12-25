@@ -38,6 +38,8 @@ CHEAP_WORD = "Charging on cheap power"
 BOOKED_WORD = "Charging in its booked cheap time"
 # A car charging on bought power. The home battery must not run it.
 BOUGHT = (NOW_WORD, CHEAP_WORD, BOOKED_WORD)
+OTHERS = "Somebody else started this charge"
+NOT_SURE = "Running since before HECS restarted. Not sure it is ours, so leaving it"
 PART_SUN = "Charging with partial solar cover. Grid power is allowed"
 LOW_SUN = "Spare solar is low. Charging will pause if the shortage continues"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
@@ -354,6 +356,7 @@ class CarController:
     last_home_ts: float | None = None
     interrupted: bool = False
     power_fault: bool = False
+    unsure: bool = False  # ours before a restart, and not known since
 
     def _continuous(self, car: CarState, ts: float) -> bool:
         """Only a short dropout can be bridged, never a departure."""
@@ -472,6 +475,8 @@ class CarController:
                 "Not plugged in" if out else "Plug status is unknown",
             )
         charging = bool(car.charging)
+        if self.ours or car.charging is False:
+            self.unsure = False
         if self.power_fault:
             return CarCommand(None, 0, "Check charger power and reconnect the car")
         if car.charging is None and not car.ready and self.ours:
@@ -495,7 +500,7 @@ class CarController:
             return self._release(charging, site, "Waiting for fresh car readings")
         self._watch(mode, car, site.ts)
         if charging and not self.ours and mode != NOW:
-            return CarCommand(None, 0, "Somebody else started this charge")
+            return CarCommand(None, 0, NOT_SURE if self.unsure else OTHERS)
         grid_ok = True
         if car.soc is not None:
             self.full_at = self._reached(car.soc, car.target_soc, self.full_at)
@@ -582,7 +587,7 @@ class CarController:
         self.amps = 0
         self.full_at = self.grid_full_at = None
         self.last_home_ts = None
-        self.interrupted = False
+        self.interrupted = self.unsure = False
 
     def _stop(self, site: SiteState, reason: str) -> CarCommand:
         self.stopped_at = site.ts

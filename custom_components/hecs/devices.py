@@ -312,6 +312,7 @@ class Car:
     timer: TimerWriter = field(default_factory=TimerWriter)
     sessions: Sessions = field(default_factory=Sessions)
     returning: dict[str, Any] | None = None  # our charge, not seen since a restart
+    known: dict[str, float] | None = None  # the last full _session of ours
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -550,6 +551,7 @@ class Car:
             charging = False if plugged is False else None
         if ts is not None:
             self._resume(ts, home, charging)
+            self.known = self._own_session()
         connection = hass.states.get(plug) if plug else None
         changed = connection.last_changed if connection else None
         # A plug report that goes missing or comes back is no change of the plug.
@@ -634,6 +636,19 @@ class Car:
             session[f"{key}:{entity}"] = state.last_changed.timestamp()
         return session
 
+    def _own_session(self) -> dict[str, float] | None:
+        """Our session. While an entity is missing, as it was last seen.
+
+        Home Assistant may stop in just that moment. The start after it still
+        checks that nothing has changed. A car seen unplugged or away is
+        not missing: it has no session.
+        """
+        plugged = _plugged(self.hass, self.data.get(CONF_PLUGGED))
+        gone = tracker_home(self.hass, self.tracker) is False
+        if not self.control.ours or plugged is False or gone:
+            return None
+        return self._session() or self.known
+
     def restore(self, data: Any) -> None:
         """Retain ownership only for an uninterrupted, unchanged home charge."""
         if not isinstance(data, dict):
@@ -647,7 +662,10 @@ class Car:
         self.timer.load(data.get("timer"))
         self.sessions.load(data.get("sessions"))
         self.control.power_fault = data.get("power_fault") is True
-        if data.get("ours") is not True or not isinstance(data.get("session"), dict):
+        if data.get("ours") is not True:
+            return
+        self.control.unsure = True  # until it is taken back or has ended
+        if not isinstance(data.get("session"), dict):
             return
         if data["session"] == self._session():
             self._take_back(data)
@@ -731,9 +749,10 @@ class Car:
         if charge is None or self.control.ours:
             charge = {
                 "ours": self.control.ours,
-                "session": self._session() if self.control.ours else None,
+                "session": self._own_session(),
                 "saved_at": dt_util.utcnow().timestamp(),
-                "soc": self.raw_soc,
+                # Missing, it is the last one plus the energy put in since.
+                "soc": self.raw_soc if self.raw_soc is not None else self.state.soc,
                 "amps": self.control.amps,
                 "applied_amps": self.applied_amps,
                 "ordered_amps": list(self.ordered_amps),
