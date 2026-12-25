@@ -935,6 +935,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         for key, car in self.cars.items():
             if car.sent_at == now and car.problem is None:
                 started.discard(key)  # it took the order, also when asked once more
+                if not car.data.get(CONF_SWITCH):
+                    # No switch shows who starts it next, so that charge is not ours.
+                    car.stopping = 0
         started |= {key for key, load in self.loads.items() if load.control.ours}
         devices: list[Car | Load] = [*self.cars.values(), *self.loads.values()]
         left = [
