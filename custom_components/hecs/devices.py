@@ -1202,6 +1202,10 @@ class Car:
         data, hass = self.data, self.hass
         if command.on and (self.sent_amps <= 0 or not self.ordered_amps):
             self.ordered_at = ts  # further orders do not give it more time
+        if command.on and self.sent_at == float("-inf") and not self.sent_amps:
+            # The first order since a restart, for a charge that was not taken back.
+            # The owner may have chosen another current while HECS was off.
+            self._forget_original()
         self.sent_at, self.sent_amps = ts, command.amps
         if start:
             self.tries += 1

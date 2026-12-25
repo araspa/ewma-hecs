@@ -6,8 +6,9 @@ from __future__ import annotations
 import pytest
 from homeassistant.core import ServiceCall
 
-from .common import House
+from .common import TOU, House
 from .test_audit_clife2_b import leave
+from .test_audit_coord_life import start_again, stop
 from .test_audit_ctl4_a import not_put_back, owed
 from .test_audit_ev2_a import Setting, slow_night
 from .test_audit_ev_b import Wallbox
@@ -216,3 +217,61 @@ async def test_lead_290_a_current_above_our_own_highest_goes_back(
     assert not box.on
     assert box.said()[2:] == [("off", None), ("amps", 32.0)]
     assert box.amps == 32
+
+
+# --------------------------------------------------------------------- lead-291
+
+
+@pytest.mark.parametrize("own", [32, 20])  # 32 is the control
+async def test_lead_291_a_charge_right_after_a_restart_keeps_the_owners_new_current(
+    house: House, box: Wallbox, own: int
+) -> None:
+    """HECS owed 32 A, but the owner has set 20 A since, so 20 A goes back.
+
+    The house may buy 6 kW and uses 3.5 kW, which leaves 10 A (2.5 / 0.23 = 10.9).
+    The car is plugged in again before HECS is back, in the cheap hours, so HECS
+    charges it from its first update on.
+    """
+    house.load, house.battery, box.soc = 3.5, 0.0, 30
+    limits = {"import_limit": 6, "has_battery": False}
+    await begin(house, "2026-06-10T00:30", "cheap", plan=TOU, options=limits)
+    await house.minutes(3)
+    assert box.said() == [("amps", 10.0), ("on", None)]
+    box.plugged = False
+    await house.minutes(2)
+    assert not box.on
+    assert box.amps == 10
+    await stop(house)
+    house.hass.states.async_set(AMPS, str(float(own)), RANGE)
+    box.plugged = True
+    await start_again(house)
+    await house.minutes(3)
+    assert box.on
+    assert box.amps == 10
+    house.calls.clear()
+    await choose(house, "off")
+    await house.minutes(3)
+    assert box.said() == [("off", None), ("amps", float(own))]
+    assert box.amps == own
+
+
+async def test_lead_291_control_a_restart_alone_still_owes_the_owners_current(
+    house: House, box: Wallbox
+) -> None:
+    """The charger still shows our 10 A after the restart, so the 32 A goes back."""
+    house.load, house.battery, box.soc = 3.5, 0.0, 30
+    limits = {"import_limit": 6, "has_battery": False}
+    await begin(house, "2026-06-10T00:30", "cheap", plan=TOU, options=limits)
+    await house.minutes(3)
+    box.plugged = False
+    await house.minutes(2)
+    await stop(house)
+    box.plugged = True
+    await start_again(house)
+    await house.minutes(3)
+    assert box.on
+    assert box.amps == 10
+    house.calls.clear()
+    await choose(house, "off")
+    await house.minutes(3)
+    assert box.said() == [("off", None), ("amps", 32.0)]
