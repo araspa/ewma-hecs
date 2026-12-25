@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: appliance runs that were only partly seen."""
+"""Audit: appliance runs that were only partly seen, and loads in an empty house."""
 
 from __future__ import annotations
 
@@ -7,7 +7,13 @@ from dataclasses import asdict
 
 import pytest
 
+from custom_components.hecs.core import loads
 from custom_components.hecs.core.appliances import ApplianceTracker, Run
+from custom_components.hecs.core.loads import LoadController, LoadSpec
+
+EMPTY = "Not needed while the house is empty"
+HOURS = "Outside its allowed hours"
+TANK = LoadSpec("tank", "Tank", 2.0, min_on_s=900, min_off_s=600)
 
 # --------------------------------------------------------------------- lead-32
 
@@ -90,3 +96,42 @@ def test_lead_32_a_run_that_was_seen_whole_has_no_mark() -> None:
     assert _partly(first) is True
     assert second.kwh == pytest.approx(WHOLE, abs=0.001)
     assert _partly(second) is False
+
+
+# --------------------------------------------------------------------- lead-69
+
+
+def _heating() -> LoadController:
+    """HECS started the tank at 120 s, on 3 kW of spare sun."""
+    tank = LoadController(TANK)
+    for ts in range(0, 150, 30):
+        tank.observe(ts, False)
+        order = tank.decide(loads.SOLAR, ts, False, 3.0)
+    assert order.on is True
+    tank.observe(150, True)
+    return tank
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_lead_69_an_empty_house_is_named_as_the_reason(allowed: bool) -> None:
+    """A load that waits because the house is empty does not blame its hours."""
+    tank = _heating()
+    order = tank.decide(loads.SOLAR, 150, True, 3.0, allowed=allowed, away=True)
+    assert (order.on, order.reason) == (False, EMPTY)  # at once, as before
+    tank.observe(180, False)
+    order = tank.decide(loads.SOLAR, 180, False, 3.0, allowed=allowed, away=True)
+    assert (order.on, order.reason) == (None, EMPTY)
+
+
+def test_lead_69_an_empty_house_does_not_stop_what_a_person_started() -> None:
+    """HECS only turns off what it turned on, also when nobody is at home."""
+    tank = LoadController(TANK)
+    tank.observe(0, True)
+    order = tank.decide(loads.SOLAR, 0, True, 3.0, away=True)
+    assert (order.on, order.reason) == (None, "Switched on by hand, so leaving it on")
+
+
+def test_lead_69_control_the_hours_are_still_named() -> None:
+    """Outside its hours, with people at home, the reason is the hours."""
+    order = _heating().decide(loads.SOLAR, 150, True, 3.0, allowed=False)
+    assert (order.on, order.reason) == (False, HOURS)

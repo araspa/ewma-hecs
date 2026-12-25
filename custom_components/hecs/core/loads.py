@@ -26,6 +26,7 @@ STOP_SLOW_S = 590.0
 
 DONE = "Already done"
 WAITING = "Waiting for spare sun"
+EMPTY = "Not needed while the house is empty"
 
 
 @dataclass(frozen=True)
@@ -155,6 +156,7 @@ class LoadController:
         cheap: bool = False,
         booked: bool = False,
         allowed: bool = True,
+        away: bool = False,
         satisfied: bool = False,
         room_kw: float = float("inf"),
     ) -> LoadCommand:
@@ -182,6 +184,8 @@ class LoadController:
             return self._switch(False, is_on, ts, "Control is off")
         if satisfied:
             return self._hold(False, is_on, ts, DONE)
+        if away:
+            return self._switch(False, is_on, ts, EMPTY)
         if not allowed:
             return self._switch(False, is_on, ts, "Outside its allowed hours")
         target = self.spec.daily_minutes
