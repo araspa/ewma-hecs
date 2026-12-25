@@ -155,7 +155,8 @@ class BatteryControl:
 
     def failed(self, problem: str) -> None:
         """The order could not even be sent."""
-        self.problem, self.unsent = problem, True
+        self.problem = f"The inverter did not take the order: {problem}"
+        self.unsent = True
 
     def check(
         self, ts: float, battery_in: float, battery_out: float, soc: float | None
@@ -170,7 +171,8 @@ class BatteryControl:
                 self.owned = False
         elif ts - self.since >= CONFIRM_AFTER_S:
             self.confirmed = False
-            if self.tries >= GIVE_UP_AFTER:
+            # The battery cannot ignore an order that never reached the inverter.
+            if self.tries >= GIVE_UP_AFTER and not self.unsent:
                 self.problem = f"The battery did not {_WORDS[self.mode]} when asked"
 
     def _visible(

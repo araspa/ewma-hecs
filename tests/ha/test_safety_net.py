@@ -94,7 +94,8 @@ async def test_an_inverter_that_hangs_is_a_problem_not_a_crash(
         patch.setattr(house.hub.inverter, "send", stuck)
         await house.call("hecs.back_to_auto")
         await house.tick()
-        assert house.hub.battery.problem == "it took too long"
+        told = "The inverter did not take the order: it took too long"
+        assert house.hub.battery.problem == told
         assert house.hub.last_update_success
     monkeypatch.setattr(coordinator, "SEND_WITHIN_S", 60.0)
     await house.minutes(3)

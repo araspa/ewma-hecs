@@ -264,7 +264,8 @@ async def test_lead_63_an_order_that_arrived_is_no_problem_any_more(
         await house.tick()
         if tries:
             break
-    assert house.hub.battery.problem == "busy"
+    told = "The inverter did not take the order: busy"
+    assert house.hub.battery.problem == told
     await house.minutes(2)
     assert house.mode == NORMAL
     assert house.hub.battery.problem is None

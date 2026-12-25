@@ -340,7 +340,8 @@ async def test_a_direct_inverter_that_refuses_an_order(
     await house.tick(3)
     # A link error is a refused order. Anything else would be logged as an error,
     # and the suite fails on every error in the log.
-    assert house.hub.battery.problem == "no answer"
+    told = "The inverter did not take the order: no answer"
+    assert house.hub.battery.problem == told
     assert inverter.sent == []
     inverter.refuse = None
     await house.minutes(1)  # a refused order goes again after a minute
