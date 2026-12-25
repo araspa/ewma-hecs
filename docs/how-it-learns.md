@@ -195,6 +195,7 @@ these off first:
 These stay in the figure:
 
 - anything you have not told HECS about
+- a watched car that has neither a power meter nor a plug sensor
 - air conditioners
 - appliances on a smart plug
 
@@ -206,10 +207,12 @@ HECS leaves that hour out. It does the same for a load that it can switch when n
 nor a meter gives a reading and the house uses enough for that load to run. It also leaves an hour
 out when those meters show more than the whole house used, because then a meter is wrong or shows
 use from somewhere else. It leaves the hour out too when a watched car charges and HECS cannot tell
-how much it takes, or when the sensor for its plug or its place gives no reading. Without those two
-sensors, HECS takes it that the car charges at home. A night needs at least three good hours to
-count. The plan still counts on the cars and loads that HECS only watches, because they use power
-that it cannot move.
+how much it takes, or when the sensor for its plug or its place gives no reading. For a watched car
+without a power meter, HECS leaves out each hour in which the car charges. If the plug sensor of
+such a car does not say whether it charges, HECS leaves out each hour in which the house uses enough
+for a slow charge. Without a sensor for the plug and the place, HECS takes it that the car charges
+at home. A night needs at least three good hours to count. The plan still counts on the cars and
+loads that HECS only watches, because they use power that it cannot move.
 
 ## How it plans
 

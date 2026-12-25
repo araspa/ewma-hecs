@@ -7,14 +7,19 @@ charge a car at night. HECS only watches, so it must send nothing.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
-from .common import House, part
+from .common import House, at, part
 from .test_audit_base2_a import off_the_house_meters
 from .test_audit_base_a import (
+    CAR,
     CAR_HOME,
     CAR_METER,
     CAR_PLUG,
+    CAR_WORD,
+    DAY,
     REST,
     SWITCHED,
     WATCHED_CAR,
@@ -24,6 +29,7 @@ from .test_audit_base_a import (
     WATTS,
     Use,
     begin,
+    car,
     minute,
     night,
     until,
@@ -114,3 +120,59 @@ async def test_lead_200_control_a_plug_that_is_gone_all_night(house: House) -> N
     await off_the_house_meters(house)
     await until(house, "03:02")
     assert night(house) == pytest.approx({2: 0.85}, abs=0.002)
+
+
+# --------------------------------------- lead-201: a car without a meter or a clear word
+
+
+def bare(plug: str) -> Any:
+    """A watched car at home without a power meter."""
+    data = {k: v for k, v in CAR.items() if k != "power"}
+    return part("car", "car", "Test car", {**data, "plugged": plug})
+
+
+@pytest.mark.parametrize(
+    ("plug", "word", "charges"),
+    [
+        pytest.param(CAR_WORD, "unavailable", True, id="lost"),
+        pytest.param(CAR_WORD, "Charging (solar)", True, id="unknown_word"),
+        pytest.param(CAR_PLUG, "on", True, id="only_plugged_in"),
+        pytest.param(CAR_WORD, "unavailable", False, id="control_lost_at_rest"),
+        pytest.param(CAR_PLUG, "on", False, id="control_plugged_in_at_rest"),
+    ],
+)
+async def test_lead_201_a_charge_nobody_reports_is_unknown_not_zero(
+    house: House, plug: str, word: str, charges: bool
+) -> None:
+    """Without a meter or a clear word, only a house at rest shows that no car charges.
+
+    A charge takes at least 6 A x 230 V = 1.38 kW. The house at rest uses 0.85 kW.
+    """
+    await begin(house, [car()], [bare(plug)], {plug: lambda: word})
+    if not charges:
+        await off_the_house_meters(house)
+    await until(house, "03:02")
+    # By hand: with the car left in, the hour would be 0.85 + 3.3 = 4.15 kW.
+    assert night(house) == ({} if charges else {2: 0.85})
+
+
+@pytest.mark.parametrize(
+    ("plug", "word", "expected"),
+    [
+        pytest.param(CAR_WORD, "charging", {}, id="charging"),
+        pytest.param(CAR_WORD, "connected", {2: 4.15}, id="control_connected"),
+        pytest.param(CAR_PLUG, "off", {2: 4.15}, id="control_not_plugged_in"),
+    ],
+)
+async def test_lead_201_a_status_that_is_reported_only_once(
+    house: House, plug: str, word: str, expected: dict[int, float]
+) -> None:
+    """A status that never repeats itself still says whether the car charges.
+
+    In the controls the 3.3 kW are of something that HECS was not told about.
+    """
+    house.freezer.move_to(at(f"{DAY}T00:20"))
+    house.hass.states.async_set(plug, word)
+    await begin(house, [car()], [bare(plug)])
+    await until(house, "03:02")
+    assert night(house) == expected

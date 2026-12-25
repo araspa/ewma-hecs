@@ -173,18 +173,25 @@ class Insight:
 
         A house that uses too little to hold one rules out that it runs.
         """
-        found = [self._car_kw(car) for car in self._watched_cars()]
+        found = [self._car_kw(car, house_kw) for car in self._watched_cars()]
         found += [self._load_kw(load, house_kw) for load in self.hub.loads.values()]
         known = [kw for kw in found if kw is not None]
         return sum(known) if len(known) == len(found) else None
 
-    def _car_kw(self, car: Car) -> float | None:
+    def _car_kw(self, car: Car, house_kw: float) -> float | None:
         """What a watched car takes here. A charge without a meter is only a guess."""
         state, meter = car.state, car.data.get(CONF_POWER)
         if state.plugged is False or state.home is False:
             return 0.0
         if meter is None:
-            return None if state.kw >= CHARGING_KW else 0.0
+            # A status may be reported only once, so its last word counts.
+            hass, spec = self.hub.hass, car.control.spec
+            plug = car.data.get(CONF_PLUGGED)
+            charging = readings.is_charging(hass, plug)
+            if charging is None and plug and readings.plugged(hass, plug) is not False:
+                # It says nothing, or only that the car is plugged in.
+                charging = house_kw >= spec.kw(spec.min_amps)
+            return None if charging else 0.0
         kw = self._meter_kw(meter)
         if kw is None:
             return None
