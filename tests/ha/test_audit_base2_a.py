@@ -12,10 +12,8 @@ from typing import Any
 
 import pytest
 from homeassistant.const import STATE_UNKNOWN
-from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.const import DOMAIN
-from custom_components.hecs.core.ledger import HourRow
 
 from .common import House, at, part
 from .insight_helpers import nights, reload, restart_with
@@ -25,7 +23,6 @@ from .test_audit_base_a import (
     CAR_PLUG,
     CAR_WORD,
     COOL,
-    DAY,
     HEATER,
     SWITCHED,
     WATCHED_CAR,
@@ -56,6 +53,12 @@ def old_save(*kws: float) -> dict[str, Any]:
 def kept(house: House) -> dict[date, float]:
     """The finished nights that HECS holds, in kW."""
     return {d: round(kw, 2) for d, kw in house.hub.insight.baseload.nights.items()}
+
+
+async def off_the_house_meters(house: House) -> None:
+    """The devices run on, but the meters of the house do not hold them. Before 02:00."""
+    house.extra = None
+    await house.tick()
 
 
 # ------------------------------------------------------------------ C1: the upgrade
@@ -215,3 +218,70 @@ async def test_lead_117_a_new_choice_of_hours_starts_the_figure_again(
     house.hub.insight.baseload.load({"nights": nights(EVE, 0.7, 0.7, 0.7)})
     await reload(house)
     assert house.state("sensor", "always_on") == "700.0"
+
+
+# ------------------------------------------- C4: a watched car that nothing places
+
+
+BARE = {k: v for k, v in CAR.items() if k not in ("tracker", "plugged")}
+
+
+@pytest.mark.parametrize(
+    "gone",
+    [("tracker", "plugged"), ("tracker",), ("plugged",)],
+    ids=["neither", "no_tracker", "no_plug"],
+)
+async def test_lead_116_a_watched_car_with_only_a_meter_is_not_always_on(
+    house: House, gone: tuple[str, ...]
+) -> None:
+    """The meter knows the energy, also when the owner chose no plug or place."""
+    data = {k: v for k, v in CAR.items() if k not in gone}
+    await begin(
+        house, [car()], [part("car", "car", "Test car", data)], {CAR_PLUG: lambda: "on"}
+    )
+    await until(house, "03:02")
+    # By hand: 0.85 + 3.3 = 4.15 kW for the whole hour, less the 3.3 kW of its meter.
+    assert night(house) == pytest.approx({2: 0.85}, abs=0.002)
+    assert house.written() == []
+
+
+async def test_lead_116_a_lost_plug_reading_leaves_the_hour_out(house: House) -> None:
+    """A plug sensor that gives no reading is not a car that charges here."""
+    await begin(
+        house,
+        [car()],
+        [WATCHED_CAR],
+        {CAR_PLUG: lambda: "unavailable" if minute() >= 130 else "on"},
+    )
+    await until(house, "03:02")
+    assert night(house) == {}
+
+
+async def test_lead_116_a_watched_car_without_a_meter_or_a_place(house: House) -> None:
+    """A charge that nobody measures, of a car that nothing places: leave it out."""
+    data = {**BARE, "power": None, "plugged": CAR_WORD}
+    await begin(
+        house,
+        [car()],
+        [part("car", "car", "Test car", data)],
+        {CAR_WORD: lambda: "charging"},
+    )
+    await until(house, "03:02")
+    assert night(house) == {}
+
+
+async def test_lead_116_control_a_car_known_to_be_away_takes_nothing(
+    house: House,
+) -> None:
+    """A car that charges elsewhere is not taken off the use of this house."""
+    charge = car()
+    away = {**BARE, "tracker": CAR_HOME}
+    await begin(
+        house,
+        [charge],
+        [part("car", "car", "Test car", away)],
+        {CAR_HOME: lambda: "not_home"},
+    )
+    await off_the_house_meters(house)
+    await until(house, "03:02")
+    assert night(house) == pytest.approx({2: 0.85}, abs=0.002)

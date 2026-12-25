@@ -22,6 +22,7 @@ from .const import (
     CONF_ALWAYS_ON_FROM,
     CONF_ALWAYS_ON_UNTIL,
     CONF_ENTITY,
+    CONF_PLUGGED,
     CONF_POWER,
     DOMAIN,
     INSIGHT_DAYS,
@@ -168,8 +169,18 @@ class Insight:
         if state.plugged is False or state.home is False:
             return 0.0
         if meter is None:
-            return None if state.home_kw >= CHARGING_KW else 0.0
-        return None if self._meter_kw(meter) is None else state.home_kw
+            return None if state.kw >= CHARGING_KW else 0.0
+        kw = self._meter_kw(meter)
+        if kw is None:
+            return None
+        if state.plugged and state.home:
+            return state.home_kw
+        # A plug or a place that gives no reading now may hide a car that has left.
+        # An owner who chose neither has a meter that counts, as it does for a load.
+        lost = (car.data.get(CONF_PLUGGED) and state.plugged is None) or (
+            car.tracker and state.home is None
+        )
+        return None if lost and kw >= CHARGING_KW else kw
 
     def _load_kw(self, load: Load) -> float | None:
         """What the meter of a load reads while the load is not counted as flexible."""

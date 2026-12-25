@@ -169,15 +169,16 @@ async def test_lead_118_a_device_nobody_named_counts_as_house_use(house: House) 
     assert night(house) == pytest.approx({2: 4.35}, abs=0.002)
 
 
-async def test_lead_118_a_car_with_only_a_meter_leaves_hours_out(house: House) -> None:
-    """HECS cannot tell where such a car charges, so it does not learn from that hour."""
+async def test_lead_118_a_car_with_only_a_meter_counts_by_it(house: House) -> None:
+    """Such a car is taken to charge here: its meter knows what is not always on."""
     begun = [part("car", "car", "Test car", {"name": "Test car", "power": CAR_METER})]
     await begin(house, [car()], begun)
     await until(house, "03:02")
-    assert night(house) == {}
+    # By hand: 0.85 + 3.3 = 4.15 kW in the house, less the 3.3 kW of the meter.
+    assert night(house) == pytest.approx({2: 0.85}, abs=0.002)
     ts = int(at(f"{DULL}T02:00").timestamp())
     (row,) = house.hub.ledger.between(ts, ts + 3600)
-    assert not house.hub.use_known(row)
+    assert house.hub.use_known(row)
 
 
 @pytest.mark.parametrize(

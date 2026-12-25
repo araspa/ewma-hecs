@@ -203,9 +203,10 @@ figure starts again after the update, once, and needs three new nights.
 
 The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
 HECS leaves that hour out. It leaves the hour out too when a watched car charges and HECS cannot
-tell how much it takes, or whether it is at home. A night needs at least three good hours to count.
-The plan still counts on the cars and loads that HECS only watches, because they use power that it
-cannot move.
+tell how much it takes, or when the sensor for its plug or its place gives no reading. Without
+those two sensors, HECS takes it that the car charges at home. A night needs at least three good
+hours to count. The plan still counts on the cars and loads that HECS only watches, because they
+use power that it cannot move.
 
 ## How it plans
 
