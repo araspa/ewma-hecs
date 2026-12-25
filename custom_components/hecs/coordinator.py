@@ -15,6 +15,7 @@ from typing import Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_OFF
 from homeassistant.core import (
     CALLBACK_TYPE,
     Context,
@@ -22,6 +23,7 @@ from homeassistant.core import (
     Event,
     EventStateChangedData,
     HomeAssistant,
+    State,
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
@@ -198,6 +200,7 @@ TICK_WITHIN_S = 240.0
 SEND_WITHIN_S = 60.0
 RELEASE_TRIES = 3
 RELEASE_PAUSE_S = 2.0
+START_SHOWN_S = 120.0  # a switch that has not gone on by then never took the order
 SETTLE_S = 120.0  # no new battery order this soon after a start
 THERMAL_STEP_S = 1800.0
 COMPARE_EVERY_S = 6 * 3600.0
@@ -1081,8 +1084,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 # Off as HECS asked, so a later start is somebody else's.
                 load.control.ours = False
             elif load.command.on is None and load.control.ours:
-                # Out of reach, so there was no order to give. It is owed all the same,
-                # and one seen off from now on was started by somebody else after that.
+                # Out of reach, or its start does not show yet, so there was no order to
+                # give. It is owed all the same, and one seen off after that was started
+                # by somebody else.
                 load.command = replace(load.command, on=False)
                 entity_id = load.data.get(CONF_ENTITY)
                 if entity_id in self._seen_off:
@@ -2584,17 +2588,38 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
 
         @callback
-        def look(_event: Event[EventStateChangedData] | None = None) -> None:
+        def look(event: Event[EventStateChangedData]) -> None:
             if self._closing and self._replaced():
                 unfollow()
-            elif readings.on(self.hass, entity_id) is False:
-                self._seen_off[entity_id] = dt_util.utcnow().timestamp()
+            else:
+                self._note_off(device, entity_id, event.data["old_state"])
 
         if entity_id not in self._seen_off:
             self._seen_off[entity_id] = 0.0
             unfollow = async_track_state_change_event(self.hass, entity_id, look)
-        if readings.on(self.hass, entity_id) is False:
-            self._seen_off[entity_id] = dt_util.utcnow().timestamp()
+        self._note_off(device, entity_id)
+
+    def _note_off(
+        self, device: Car | Load, entity_id: str, before: State | None = None
+    ) -> None:
+        """Keep the time when the switch is off, unless HECS's start is on its way.
+
+        A slow switch still shows off for a while after HECS switched it on. Once HECS
+        has closed, nobody else watches for that start. As while HECS runs, one that did
+        not show within two minutes failed, and a later start is somebody else's.
+        """
+        now = dt_util.utcnow().timestamp()
+        off = readings.on(self.hass, entity_id) is False
+        if self._closing and isinstance(device, Load):
+            asked = device.control.awaiting_on
+            if asked is not None and now - asked < START_SHOWN_S:
+                if readings.on(self.hass, entity_id):
+                    device.control.awaiting_on = None  # it worked
+                return
+            if asked is not None and before is not None and before.state == STATE_OFF:
+                off = True  # it was, up to this moment
+        if off:
+            self._seen_off[entity_id] = now
 
     def _restarted(self, device: Car | Load) -> bool:
         """Whether somebody else switched it on after HECS last switched it.
