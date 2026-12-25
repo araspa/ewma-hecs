@@ -111,8 +111,10 @@ async def test_lead_101_a_lost_price_service_costs_the_live_price_only(
         await house.tick()
     assert seen == {("0.3", "0.5")}  # the usual price of the plan, and the meters
     assert house.hub.last_update_success
-    # It is tried again after ten minutes, not at every update.
-    assert service.lost_at == ["02:05:00", "02:15:00"]
+    # It is tried again after ten minutes, not at every update. Amber's action answers
+    # from memory, so it is not asked while Amber's own sensor gives no price.
+    silent = company == "amberelectric"
+    assert service.lost_at == ([] if silent else ["02:05:00", "02:15:00"])
     # An error nobody expects is told once, and not again at the second try.
     loud = [
         r
@@ -130,6 +132,8 @@ async def test_lead_101_a_lost_price_service_costs_the_live_price_only(
     # The service is back, and so is the live price.
     service.error = None
     service.rows = two_halves("2026-06-10T02:00", 0.15)
+    if silent:
+        hass.states.async_set(PRICE, "0.15")
     await house.jump(at("2026-06-10T02:25"))
     assert house.state("sensor", "price") == "0.15"
     assert house.sent() == []

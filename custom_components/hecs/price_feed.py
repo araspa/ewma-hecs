@@ -25,6 +25,7 @@ EVERY_S = 3600
 # Amber's own integration asks Amber every minute. Reading its answer costs nothing.
 AMBER_EVERY_S = 60
 AMBER_FRESH_S = 900  # older than this, the sensor's own list is trusted again
+AMBER_GONE_S = 900  # without a price for this long, the old ones are dropped
 AMBER_CHANNELS = ("general", "controlled_load", "feed_in")
 RETRY_S = 600
 WAIT_S = 60  # the other integration may still be starting
@@ -39,9 +40,11 @@ class PriceFeed:
 
     hass: HomeAssistant
     entity_id: str | None
-    table: Table = field(default_factory=list)
+    # None when what was known is too old to use. Empty when nothing was fetched.
+    table: Table | None = field(default_factory=list)
     _due: float = 0.0
     _lead_until: float = 0.0
+    _priced_at: float | None = None  # when Amber's sensors last gave a price
     _told: bool = False  # an error nobody expects is logged once, until it works again
 
     def leads(self, now: float) -> bool:
@@ -54,9 +57,17 @@ class PriceFeed:
 
     async def async_refresh(self, now: float) -> None:
         """Ask again when it is time. Old prices stay when there is no answer."""
-        if not self.entity_id or now < self._due:
+        if not self.entity_id:
             return
         entry = er.async_get(self.hass).async_get(self.entity_id)
+        if (
+            entry is not None
+            and entry.platform == "amberelectric"
+            and not self._watch_amber(entry, now)
+        ):
+            return
+        if now < self._due:
+            return
         ask = {
             "nordpool": self._nordpool,
             "tibber": self._tibber,
@@ -118,7 +129,7 @@ class PriceFeed:
                     raise
                 # Today is still right. Keep what is already known of tomorrow.
                 end = max(row[1] for row in table)
-                table += [row for row in self.table if row[0] >= end]
+                table += [row for row in self.table or () if row[0] >= end]
                 break
             # The action answers for each MWh, the sensor for each kWh.
             table += parse_table(answer, 0.001)
@@ -142,6 +153,35 @@ class PriceFeed:
             device = devices.async_get(entry.device_id) if entry.device_id else None
             homes = {k: v for k, v in homes.items() if device and k == device.name}
         return parse_table(homes)
+
+    def _watch_amber(self, entry: er.RegistryEntry, now: float) -> bool:
+        """Whether to ask Amber. Drops its prices after 15 minutes without a new one.
+
+        Amber's list is a forecast that changes all the time. Its action answers from
+        memory, also when Amber itself is away, so an answer does not show that the
+        prices are new. The sensors do. While they are away, the action could only
+        give the same old rows again, without the price now.
+        """
+        site, channel = amber_site(entry)
+        sensors = (
+            entry.entity_id,
+            amber_entity(self.hass, entry, f"{site}-current-{channel}"),
+        )
+        if any(readings.number(self.hass, sensor) is not None for sensor in sensors):
+            self._priced_at = now
+            if self.table is None:
+                self.table, self._due = [], now  # back again, so ask at once
+            return True
+        if self._priced_at is None:
+            # HECS has just started. The sensors tell when they stopped.
+            states = [self.hass.states.get(sensor) for sensor in sensors if sensor]
+            self._priced_at = max(
+                (state.last_changed.timestamp() for state in states if state),
+                default=0.0,
+            )
+        if now - self._priced_at >= AMBER_GONE_S:
+            self.table, self._lead_until = None, 0.0
+        return self.table == []  # nothing is known yet, as after a restart
 
     async def _amber(self, entry: er.RegistryEntry) -> Table | None:
         if not self.hass.services.has_service("amberelectric", "get_forecasts"):
