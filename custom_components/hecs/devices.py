@@ -157,30 +157,7 @@ def _plugged(
     known = value.strip().lower().replace("-", "_").replace(" ", "_")
     if known in readings.NOT_PLUGGED or known == "ev_disconnected":
         return False  # the same words, written with spaces
-    if known in readings.CHARGING or known in {
-        "on",
-        "connected",
-        "plugged",
-        "plugged_in",
-        "ev_connected",
-        "vehicle_connected",
-        "preparing",
-        "awaiting_start",
-        "ready_to_charge",
-        "paused",
-        "stopped",
-        "finishing",
-        "complete",
-        "completed",
-        "charging_complete",
-        "suspended_ev",
-        "suspended_evse",
-        "suspendedev",
-        "suspendedevse",
-        "b",
-        "b1",
-        "b2",
-    }:
+    if known == "on" or known in readings.CHARGING | readings.WAITING:
         return True
     return None
 

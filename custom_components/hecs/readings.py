@@ -44,6 +44,31 @@ NOT_PLUGGED = {
     "no_car",
 }
 CHARGING = {"charging", "c", "c1", "c2", "evcharging", "ev_charging", "charge"}
+# The cable is in, and the car does not charge.
+WAITING = {
+    "connected",
+    "plugged",
+    "plugged_in",
+    "ev_connected",
+    "vehicle_connected",
+    "preparing",
+    "awaiting_start",
+    "ready_to_charge",
+    "paused",
+    "stopped",
+    "finishing",
+    "complete",
+    "completed",
+    "charging_complete",
+    "suspended_ev",
+    "suspended_evse",
+    "suspendedev",
+    "suspendedevse",
+    "b",
+    "b1",
+    "b2",
+}
+NOT_CHARGING = NOT_PLUGGED | WAITING | {"not_charging", "idle"}
 GONE = {STATE_UNAVAILABLE, STATE_UNKNOWN, "", "none"}
 
 
@@ -187,11 +212,17 @@ def plugged(hass: HomeAssistant, entity_id: str | None) -> bool | None:
 
 
 def is_charging(hass: HomeAssistant, entity_id: str | None) -> bool | None:
-    """Whether a charger status text says it is charging right now."""
+    """Whether a charger status text says it is charging right now.
+
+    A word in neither list is unknown: Charging (solar) is not a stopped car.
+    """
     raw = text(hass, entity_id)
-    if raw is None or raw.lower() in (STATE_ON, STATE_OFF):
+    if raw is None:
         return None
-    return _word(raw) in CHARGING
+    word = _word(raw)
+    if word in CHARGING:
+        return True
+    return False if word in NOT_CHARGING else None
 
 
 def age(
