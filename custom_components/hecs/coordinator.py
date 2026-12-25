@@ -959,7 +959,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         stopped = curtail.active or curtail.pending is not None
         if not self.has_solar or not (limited or stopped):
             return False
-        if m.pv is None or m.pv < 0.1:
+        if m.pv is None:
+            return False
+        # This little is weak sun or the dark, unless it is what the house asks for:
+        # then the panels carry more than half of it, and may be able to do far more.
+        if m.pv < 0.1 and (m.load is None or m.load >= 2 * m.pv):
             return False
         full = m.soc is None or m.soc >= 97
         most = o.get(CONF_MAX_CHARGE)
