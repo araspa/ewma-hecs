@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -10,7 +12,13 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import detect, providers, readings
+from custom_components.hecs.core.solar import SolarArray
 
+EN = json.loads(
+    (
+        Path(__file__).parents[2] / "custom_components/hecs/translations/en.json"
+    ).read_text(encoding="utf-8")
+)
 ONE = "sensor.test_total_power"
 TWO = "sensor.test_other_power"
 IN = "sensor.test_charging_power"
@@ -104,3 +112,17 @@ async def test_lead_233_one_forecast_on_two_arrays_is_added_once(
     assert round(await total("first", "second"), 6) == 2.0
     # One forecast named by both arrays is 1 kWh, not 2 kWh.
     assert round(await total("first", "first"), 6) == 1.0
+
+
+def test_lead_234_the_sun_forecast_switch_says_the_location_is_sent() -> None:
+    """A switch that sends the home's location says so before the owner agrees."""
+    # The request really carries the place, rounded to two decimals (about 1 km).
+    north = 1 + 2345 / 10000
+    sent = providers.open_meteo_params(SolarArray("a", 1.0, 20.0, 0.0), north, north)
+    assert [sent["latitude"], sent["longitude"]] == ["1.23", "1.23"]
+    for flow in ("config", "options"):
+        steps = EN[flow]["step"]
+        # Control: the page Your house has the same switch and already says it.
+        assert "sends your location" in steps["house"]["data_description"]["open_meteo"]
+        text = steps["forecast"]["data_description"]["open_meteo"]
+        assert "sends your location, rounded to about a kilometre" in text

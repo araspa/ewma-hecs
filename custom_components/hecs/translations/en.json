@@ -162,7 +162,7 @@
           "more_panels": "I have panels that face another way"
         },
         "data_description": {
-          "open_meteo": "Asks Open-Meteo for the sun and weather near you. No account needed.",
+          "open_meteo": "Asks Open-Meteo for the sun and weather near you. It sends your location, rounded to about a kilometre. No account needed.",
           "forecast_entries": "Tick as many as you like. HECS trusts the best ones most.",
           "kwp": "Number of panels times watts each, divided by 1000.",
           "tilt": "0 is flat and 90 is upright. Most roofs are between 15 and 35.",
@@ -768,7 +768,7 @@
           "more_panels": "I have panels that face another way"
         },
         "data_description": {
-          "open_meteo": "Asks Open-Meteo for the sun and weather near you. No account needed.",
+          "open_meteo": "Asks Open-Meteo for the sun and weather near you. It sends your location, rounded to about a kilometre. No account needed.",
           "forecast_entries": "Tick as many as you like. HECS trusts the best ones most.",
           "kwp": "Number of panels times watts each, divided by 1000.",
           "tilt": "0 is flat and 90 is upright. Most roofs are between 15 and 35.",
