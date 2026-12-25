@@ -888,6 +888,9 @@ class Car:
                     self.reset_pending = True
                 if self.reset_pending and self._stop_confirmed():
                     await self._reset_current(ts, context)
+            elif charging and self.stopping and self._restarted():
+                # Somebody else's charge. The owner's current goes back after it.
+                self.stopping, self.reset_pending, self.problem = 0, False, None
             elif charging and self.stopping and ts - self.sent_at >= RESEND_S / 2:
                 self.stopping -= 1
                 await self._send(
