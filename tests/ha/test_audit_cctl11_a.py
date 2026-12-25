@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.hecs.core.planner import HOLD
 from custom_components.hecs.inverters import Request
 
-from .common import CHARGING, FLAT, FRONIUS, HOLDING, MODE, House
+from .common import CHARGING, FLAT, FRONIUS, HOLDING, MODE, NORMAL, House
 from .test_audit_cctl6_a import STORM
 from .test_audit_coord_life import wrap
 from .test_selftest import modes
@@ -112,3 +112,38 @@ async def test_lead_311_a_hold_that_worked_is_sent_once(
     house.battery = 3.0
     await house.minutes(5)
     assert house.sent() == []
+
+
+async def test_lead_312_a_refused_hold_is_asked_again_while_a_charge_waits(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """The house uses less again, so the plan charges, but that waits five minutes.
+
+    The refused hold does not wait with it: it goes out again a minute later.
+    """
+    await first_hold(hass, house, sky, missed=1)
+    house.load = 0.5
+    await house.minutes(1.5)
+    assert house.sent() == [HOLD_IT]
+    assert house.mode == HOLDING
+    await house.minutes(2.5)
+    assert house.sent() == [HOLD_IT]
+    await house.minutes(1.5)
+    assert modes(house) == [HOLDING, CHARGING]
+
+
+async def test_lead_312_watch_only_sends_no_hold(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """Watch only from the refused hold on: the charge is given back, nothing else."""
+    await first_hold(hass, house, sky, missed=99)
+    house.load = 0.5
+    assert house.entry
+    hass.config_entries.async_update_entry(
+        house.entry, options={**house.entry.options, "watch_only": True}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await house.minutes(7)
+    assert house.hub.watch_only
+    assert house.sent() == [(SELECT, {"entity_id": MODE, "option": NORMAL})]
+    assert house.mode == NORMAL

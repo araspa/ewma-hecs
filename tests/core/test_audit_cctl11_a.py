@@ -6,11 +6,12 @@ from __future__ import annotations
 import pytest
 
 from custom_components.hecs.core.battery_control import BatteryControl
-from custom_components.hecs.core.planner import CHARGE, HOLD, SELF_USE
+from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 
 # Into and out of the battery, from and to the grid, and from the panels, in kW.
 type Powers = tuple[float, float, float | None, float, float]
 BUYS: Powers = (5.0, 0.0, 6.0, 0.0, 0.0)
+SELLS: Powers = (0.0, 3.0, 0.0, 2.0, 0.0)
 RESTS: Powers = (0.0, 0.0, 1.0, 0.0, 0.0)
 SUN: Powers = (3.0, 0.0, 0.0, 0.0, 4.0)
 NO_GRID_METER: Powers = (5.0, 0.0, None, 0.0, 0.0)
@@ -136,4 +137,62 @@ def test_lead_311_without_permission_the_hold_is_not_asked_again() -> None:
     battery = held_after(CHARGE, 5.0, BUYS)
     battery.failed("no answer")
     sent = orders(battery, BUYS, change=60, permitted=False)
+    assert sent == [(30, SELF_USE)]
+
+
+# ------------------------------------------ lead-312: a new plan waits its turn
+
+
+@pytest.mark.parametrize(
+    ("before", "kw", "meters", "wish"),
+    [
+        (EXPORT, 3.0, SELLS, CHARGE),
+        (CHARGE, 5.0, BUYS, EXPORT),
+        (CHARGE, 5.0, BUYS, CHARGE),
+    ],
+)
+def test_lead_312_a_refused_hold_does_not_wait_with_the_new_plan(
+    before: str, kw: float, meters: Powers, wish: str
+) -> None:
+    """What the hold had to end goes on, so it is asked again a minute later.
+
+    The plan's own wish still waits its five minutes: 0 + 300 s.
+    """
+    battery = held_after(before, kw, meters)
+    battery.failed("no answer")
+    sent = orders(battery, meters, change=90, wish=wish, until=330)
+    assert sent == [(60, HOLD), (300, wish)]
+
+
+def test_lead_312_an_inverter_that_stays_away_is_asked_once_a_minute() -> None:
+    """Five tries a minute apart (0, 60, 120, 180, 240 s), never more, and it is told."""
+    battery = held_after(EXPORT, 3.0, SELLS)
+    battery.failed("no answer")
+    sent = orders(battery, SELLS, away=10_000, wish=CHARGE, until=270)
+    assert sent == [(when, HOLD) for when in (60, 120, 180, 240)]
+    assert battery.problem == REFUSED
+
+
+@pytest.mark.parametrize(
+    ("before", "meters", "refused"),
+    [
+        pytest.param(EXPORT, SELLS, False, id="the_hold_arrived"),
+        pytest.param(SELF_USE, RESTS, True, id="there_was_nothing_to_end"),
+    ],
+)
+def test_lead_312_no_other_hold_is_repeated(
+    before: str, meters: Powers, refused: bool
+) -> None:
+    """Nothing more goes out until the plan's turn."""
+    battery = held_after(before, 3.0, meters)
+    if refused:
+        battery.failed("no answer")
+    assert orders(battery, RESTS, wish=CHARGE, until=330) == [(300, CHARGE)]
+
+
+def test_lead_312_without_permission_the_battery_is_given_back() -> None:
+    """With control off or in Watch only no hold follows, whatever the plan wants."""
+    battery = held_after(EXPORT, 3.0, SELLS)
+    battery.failed("no answer")
+    sent = orders(battery, SELLS, change=60, wish=CHARGE, permitted=False)
     assert sent == [(30, SELF_USE)]
