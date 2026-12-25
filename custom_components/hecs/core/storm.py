@@ -91,6 +91,11 @@ _KIND = (
 _NOUN = r"(?:warnings?|alerts?|watch(?:es)?|advisor(?:y|ies))\b"
 _IS = r"(?:has|have|is|are|was|were|will)\b"
 _WORDS = rf"(?:(?!(?:and|or|storms?)\b|{_IS}|{_NOUN})[\w'-]+\s+)"  # between two of them
+_AREA = (  # words that name a part of a country
+    r"\b(?i:(?:north|south|east|west|central|inland|coast|district|region|area|zone"
+    r"|shire|count(?:y|ies)\b|suburb|valley|town|cit(?:y|ies)\b|hills?\b|ranges?\b"
+    r"|plains?\b|island|catchment|parts?\b|metro)\w*)"
+)
 _OTHER = re.compile(
     rf"(?:\b(?:this|these|all|both)\s+{_WORDS}{{0,3}})?\b{_KIND}"
     rf"(?:\s+{_WORDS}{{0,3}}{_NOUN}(?:\s+(?:and|or)\s+{_NOUN})?)?"
@@ -287,9 +292,7 @@ _END_PLACE = re.compile(  # "cancelled this morning for the south"
     re.IGNORECASE,
 )
 _DISTRICT = re.compile(
-    r"\b(?i:(?:north|south|east|west|central|inland|coast|district|region|area|zone"
-    r"|shire|count(?:y|ies)\b|suburb|valley|town|cit(?:y|ies)\b|hills?\b|ranges?\b"
-    r"|plains?\b|island|catchment|parts?\b|metro)\w*)"
+    _AREA +
     # A name, but not a time or "In Force" in a title.
     r"|\b(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:The|This|Now|Force|Effect"
     r"|Morning|Afternoon|Evening|Tonight)\b)[A-Z][a-z]"
@@ -298,6 +301,32 @@ _DISTRICT = re.compile(
 _WHOLE = re.compile(
     r"\b(?:all|whole|entire|every|^the|^your|^our)\s+(?:of\s+)?(?:the\s+)?(?:affected\s+)?"
     r"(?:area|region|district|zone|part|count(?:y|ie))s?\b",
+    re.IGNORECASE,
+)
+# "All suburbs" are all of a city, but not of "the city and the hills" or of a state.
+_ALL_TOWNS = re.compile(
+    r"(?:all|every)\s+(?:of\s+)?(?:the\s+)?(?:suburbs?|towns?|city|cities)\b"
+    r"(?:\s+and\s+(?:suburbs|towns))?(?:\s+(?:today|tonight|now))?\W*$",
+    re.IGNORECASE,
+)
+_WIDE = re.compile(
+    r"\b(?:state|province|territory|country|north|south|east|west|central|inland|coast"
+    r"|district|region|area|zone|shire|county|valley|hill|range|plain|island|catchment"
+    r"|part)(?!\w*\s+suburbs\b)",
+    re.IGNORECASE,
+)
+_PLACE_WORDS = (  # nothing but a place: "the north of Sample State"
+    rf"(?:(?>(?i:the|of|in|within|all|state)\b|[A-Z][a-z][\w'-]*|{_AREA})"
+    r"(?:\s+|\W*$))+$"
+)
+# "In Sample State" after "Example City" says where that city lies.
+_LIES_IN = re.compile(rf"\s+(?i:(?:with)?in)\s+{_PLACE_WORDS}")
+_FIRST_WORD = re.compile(
+    r"(?m:^)\W*[A-Z]\w*\b(?!\s+(?:is|are|was|were|has|have|and|[A-Z]\w*)\b)"
+)
+_MORE = re.compile(
+    r"\b(?:(?:also|too|as well|but|plus|elsewhere|others?|another|same|own|rest)\b"
+    r"|near|surround|still|remain|continu)",
     re.IGNORECASE,
 )
 # "Cancelled except for the hills" leaves the hills. An exception for another warning
@@ -522,7 +551,28 @@ def _storm_told(parts: list[str], but: int) -> list[str]:
     ]
 
 
-def _is_partial(rest: str, others: list[str]) -> bool:
+def _is_all_of_it(text: str, was_for: str, ended: str) -> bool:
+    """True when a text is about one place, and the warning ended for all of it."""
+    place = was_for
+    if (lies := _LIES_IN.search(was_for)) and _districts([was_for[: lies.start()]]):
+        place = was_for[: lies.start()]
+    if len(words := _districts(_NEXT_PLACE.split(place))) != 1:
+        return False
+    if _ALL_TOWNS.match(ended):
+        text = text.replace(ended, " ")
+        place = _NEXT_PLACE.split(place)[-1].strip()
+        if _WIDE.search(place) or not re.match(_PLACE_WORDS, place):
+            return False
+    elif not words[0] <= set(re.findall(r"[\w']+", ended.lower())):
+        return False
+    # Any other place in the text may be one that still has its warning.
+    known = "|".join(re.findall(r"[\w']+", was_for))
+    left = _WARNING.sub(" ", _FIRST_WORD.sub(" ", text))
+    left = re.sub(rf"\b(?:{known})\b", " ", left, flags=re.IGNORECASE)
+    return not (_DISTRICT.search(left) or _MORE.search(text))
+
+
+def _is_partial(rest: str, others: list[str], text: str) -> bool:
     """True when the last end in this sentence may be that of one district only."""
     if _EXCEPT.search(_OTHER.sub("~", rest)) or (others and _OLDER.search(rest)):
         return True
@@ -540,7 +590,10 @@ def _is_partial(rest: str, others: list[str]) -> bool:
     # In "for heavy rain for people in the hills" only the hills are a place.
     named = _ANY_PLACE.findall(others[0]) if others else its
     was_for = _districts(part for place in named for part in _NEXT_PLACE.split(place))
-    return not was_for or not all(place <= set().union(*ended) for place in was_for)
+    if was_for and all(place <= set().union(*ended) for place in was_for):
+        return False
+    first = next((place for place in named if _districts([place])), "")
+    return not _is_all_of_it(text, first, after[1] if after else its[-1])
 
 
 def _is_ended(text: str) -> bool:
@@ -559,7 +612,9 @@ def _is_ended(text: str) -> bool:
         rest = _GOES_ON.sub(lambda m: " " * len(m[0]), part)
         end = max((m.start() for m in _OVER.finditer(rest)), default=-1)
         ended_now = end >= 0 and _ends_storm(rest, in_force)
-        if ended_now and not _is_partial(rest, _storm_told(parts, at)):
+        if ended_now and not _is_partial(
+            rest, _storm_told(parts, at), "\n".join(parts)
+        ):
             ended = not (_REPLACED.search(rest) or _CARRIES_ON.search(rest, end))
         else:
             end = -1
