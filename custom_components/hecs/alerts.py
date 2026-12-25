@@ -48,7 +48,7 @@ from .const import (
     TOPIC_SAFETY,
 )
 from .core import ev
-from .core.planner import CHARGE, EXPORT
+from .core.planner import CHARGE, EXPORT, HOLD
 from .core.savings import rows_since
 from .core.tariff import parse_time
 from .devices import NOT_STARTING
@@ -65,6 +65,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PROBLEM_WAIT = timedelta(minutes=30)
 PROBLEM_REPEAT = timedelta(hours=6)
+BATTERY_GIVES_KW = 0.2  # as in core/battery_control.py: less than this is a hold
 HIGH_LOAD_KW = 4.0
 HIGH_LOAD_WAIT = timedelta(minutes=5)
 BATTERY_LOW_OVER = timedelta(minutes=30)
@@ -96,6 +97,7 @@ class Alerts:
         plug = options.get(CONF_PLUG_AT) or (DEFAULT_PLUG_AT if chosen else None)
         self.plug_at = _time(plug, PLUG_IN) if plug else PLUG_IN
         self.cheap: bool | None = None  # the cheap window as last announced
+        self.gave_in: float | None = None  # when the hold began that it gave power in
 
     def start(self) -> None:
         """Listen for as long as the entry is loaded."""
@@ -196,7 +198,9 @@ class Alerts:
         # until the battery is seen to follow. A release, and a hold on a
         # battery at rest, count as done without any reading.
         battery = self.hub.battery
-        seen = battery.mode in (CHARGE, EXPORT) or battery.let_go
+        seen = (
+            battery.mode in (CHARGE, EXPORT) or battery.let_go or self._hold_seen(data)
+        )
         if "inverter" not in data.problems and battery.confirmed and seen:
             self.push.clear("problem_inverter")
         rest = []
@@ -230,6 +234,16 @@ class Alerts:
             )
         else:
             self.push.clear("health")
+
+    def _hold_seen(self, data: Data) -> bool:
+        """Whether the battery gave power in this hold, and has now stopped."""
+        battery, out = self.hub.battery, data.meters.batt_out
+        if battery.mode != HOLD or battery.unsent or out is None:
+            return False
+        if out > BATTERY_GIVES_KW:
+            self.gave_in = battery.since
+            return False
+        return self.gave_in == battery.since
 
     # v2 X2: sun the selling limit will throw away today.
     def _sun_lost(self, now: datetime, data: Data) -> None:
