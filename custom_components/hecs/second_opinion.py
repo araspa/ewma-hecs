@@ -79,10 +79,16 @@ def build_review(hub: HecsCoordinator) -> str | None:
     day = dt_util.start_of_local_day(dt_util.parse_date(look.day))
     rows = hub.ledger.between(day.timestamp(), (day + timedelta(days=1)).timestamp())
 
+    # HECS counts a car it can neither start nor time as house use.
+    watched = any(not c.controllable and not c.has_timer for c in hub.cars.values())
+
     def used(r: HourRow) -> str:
-        if hub.use_known(r):
-            return f"house {r.base_load:.1f}, car {r.ev:.1f}"
-        return f"house and any car or load together {r.load:.1f}"
+        if not hub.use_known(r):
+            return f"house and any car or load together {r.load:.1f}"
+        if watched:
+            together = f"house and any watched car together {r.base_load:.1f}"
+            return f"{together}, other cars {r.ev:.1f}"
+        return f"house {r.base_load:.1f}, car {r.ev:.1f}"
 
     hours = [
         f"{dt_util.as_local(dt_util.utc_from_timestamp(r.ts)):%H}: sun {r.pv:.1f}, "
