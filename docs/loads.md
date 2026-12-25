@@ -88,6 +88,40 @@ hand or on its own timer. A notification when the status changes is a three-line
 Put a smart switch or a relay on it later, choose **Change spare sun load** for the load on the
 integration page, pick the switch, and HECS can run it for you.
 
+## A home that keeps its own automations
+
+Do your own automations already run the hot water, the car or other loads? You can keep them, and
+let HECS show and learn. Choose one of these:
+
+- Turn on **Watch only** under *Your house*. HECS then
+  [sends nothing at all](how-it-learns.md#watch-only-monitoring-mode).
+- Let HECS control the battery only. Set up the inverter, tell HECS about your cars and loads as
+  below, and turn on **Control**. Your own automations must then leave the battery alone: two
+  programs that steer the same battery
+  [will fight](safety.md#when-something-else-steers-the-battery).
+
+Tell HECS about each device that has its own power meter:
+
+- **A load.** Pick its **Power sensor** and leave **What to switch** empty.
+- **A car.** Pick **Charging power**, **Plugged in** and **Where the car is**. Leave **Charging
+  switch**, both lists of actions and both timer fields empty. Without **Plugged in** and **Where
+  the car is**, HECS cannot tell whether the car charges at home. It then learns nothing from the
+  hours in which the car charges.
+
+What HECS does with these devices:
+
+- It never switches them, in **Watch only** or with **Control** on.
+- It leaves what they use out of [**Always-on use**](how-it-learns.md#always-on-use).
+- It keeps what they use in the expected use of the house, by hour of the day, so the plan counts
+  on it.
+
+HECS learns when such a device runs, not why. If your own automation runs a load on spare sun
+only, HECS expects that load at its usual hours on a dull day too. The plan can then keep or buy
+more energy for the battery than that day needs.
+
+A device you do not tell HECS about counts as use of the house. If it runs at night, it raises
+**Always-on use**.
+
 ## Pool pump
 
 Pools need a certain number of hours a day, more in summer. Set the minutes to what your pool

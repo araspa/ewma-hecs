@@ -60,6 +60,9 @@ app. Then:
 - Everything else goes on: learning, the plan, the advice, the nightly score and the plan
   comparison.
 
+Your own automations run a car or a load? See
+[how to tell HECS about it](loads.md#a-home-that-keeps-its-own-automations).
+
 The **Latest plan score** sensor keeps two averages: `score_when_hecs_ran` with
 `days_hecs_ran`, and `score_when_others_ran` with `days_others_ran`. A day counts for HECS only
 if **Control** was on when the day began and still on when it was scored. So you can run SmartShift for a month, HECS for a month, and
