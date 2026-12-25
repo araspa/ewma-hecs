@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -15,6 +14,8 @@ from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.planner import SELF_USE, Limits, Slot, step
 from custom_components.hecs.core.replay import NOTE, NOTE_LITTLE, replay
 from custom_components.hecs.core.tariff import Tariff, Window
+
+from .effort import LINES_A_STEP, effort
 
 PERTH = timezone(timedelta(hours=8))
 SYDNEY = ZoneInfo("Australia/Sydney")
@@ -262,13 +263,20 @@ def test_tapered_battery_still_charges_as_planned() -> None:
 
 
 def test_thirty_five_days_replay_quickly() -> None:
+    """Each day is planned once, on a slow machine and on a fast one."""
     rows = self_use_rows(35)
-    began = time.perf_counter()
-    result = replay(rows, NIGHT, perth, SPEC, Limits())
-    took = time.perf_counter() - began
+    result, steps, lines = effort(
+        lambda: replay(rows, NIGHT, perth, SPEC, Limits()), step
+    )
     assert result is not None
     assert result.days == 35
-    assert took < 30.0
+    # Each day is planned with the next one in view, and only the last has none.
+    # Five choices an hour: self-use, hold and three charge rates. A plan of 48
+    # hours tries each at 41 battery levels in the 47 later hours, and each once in
+    # all 48: 47 x 41 x 5 + 48 x 5 = 9,875. The last one, of 24 hours, takes
+    # 23 x 41 x 5 + 24 x 5 = 4,835. So 34 x 9,875 + 4,835.
+    assert 0 < steps <= 340_585
+    assert lines <= LINES_A_STEP * steps
 
 
 def test_clock_in_utc_moves_the_days() -> None:

@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import random
-import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -25,6 +24,8 @@ from custom_components.hecs.core.planner import (
     step,
     three_days,
 )
+
+from .effort import LINES_A_STEP, effort
 
 SPEC = BatterySpec(capacity=10, max_charge=5, max_discharge=5, round_trip=0.9)
 START = datetime(2026, 7, 1, 0, 0, tzinfo=UTC)
@@ -345,10 +346,18 @@ def test_spare_energy_ignores_battery_exports():
     assert sum(spare_energy(plan)) > 0
 
 
-def test_planning_is_quick_enough():
-    start = time.perf_counter()
-    plan_battery(day(pv_peak=5, hours=36), 50, SPEC, Limits(allow_export=True))
-    assert time.perf_counter() - start < 2
+def test_planning_is_quick_enough() -> None:
+    """One plan does the work of one plan, on a slow machine and on a fast one."""
+    slots = day(pv_peak=5, hours=36)
+    plan, steps, lines = effort(
+        lambda: plan_battery(slots, 50, SPEC, Limits(allow_export=True)), step
+    )
+    assert len(plan.slots) == 72
+    # Six choices a slot: self-use, hold, three charge rates and selling. The table
+    # tries each at 41 battery levels in the 71 later slots, the plan itself tries
+    # each once in all 72: 71 x 41 x 6 + 72 x 6.
+    assert 0 < steps <= 17_898
+    assert lines <= LINES_A_STEP * steps
 
 
 # ------------------------------------------------------- several possible days
