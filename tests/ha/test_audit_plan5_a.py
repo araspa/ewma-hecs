@@ -211,3 +211,30 @@ async def test_lead_47_a_measured_zero_is_kept_over_two_restarts(house: House) -
     assert last["month"] == "2026-06"
     assert last["kw"] == 0
     assert last["cost"] == 0
+
+
+# ------------------------------------------------ lead-87: the first of the next month
+
+
+# The highest half hour so far is 6 kW and the aim is 2 kW. The next day belongs to
+# a new month on 30 June, and to the same month on 29 June.
+@pytest.mark.parametrize(
+    ("day", "next_limit"), [("30", 2.0), pytest.param("29", 6.0, id="control-29th")]
+)
+async def test_lead_87_a_new_month_starts_without_a_peak(
+    house: House, day: str, next_limit: float
+) -> None:
+    """A window in the next month is planned from the owner's aim, not this peak."""
+    house.freezer.move_to(at(f"2026-06-{day}T08:00"))
+    await house.start(with_demand())
+    house.hub.foresight.load({"demand": {"peak": 6.0, "month": "2026-06"}})
+    house.hub.replan()
+    await house.tick()
+    today = at(f"2026-06-{day}T08:00").date()
+    limits: dict[int, set[float]] = {}
+    for slot in house.hub.slots:
+        if 10 <= slot.start.hour < 14:
+            limits.setdefault((slot.start.date() - today).days, set()).add(slot.peak_kw)
+    assert limits[0] == {6.0}
+    assert limits[1] == {next_limit}
+    assert house.sent() == []

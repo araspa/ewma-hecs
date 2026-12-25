@@ -558,12 +558,14 @@ def three_days(
     ]
 
 
-def _peak_over(plan: Plan, slots: Sequence[Slot]) -> float:
-    """How many kW the plan's highest window slot tops the month's highest so far."""
-    over = 0.0
+def _peak_over(plan: Plan, slots: Sequence[Slot]) -> dict[int, float]:
+    """How many kW the plan's highest window slot tops the highest so far, per month."""
+    over: dict[int, float] = {}
     for made, slot in zip(plan.slots, slots, strict=False):
         if slot.peak_kw and made.hours:
-            over = max(over, made.grid_in / made.hours - slot.peak_kw)
+            month = slot.start.month
+            extra = made.grid_in / made.hours - slot.peak_kw
+            over[month] = max(over.get(month, 0.0), extra)
     return over
 
 
@@ -586,7 +588,7 @@ def plan_battery(
     table below can only charge for each slot by itself, which counts a new high
     once per slot and so avoids it too hard. So a few plans are made, each allowed
     a different new high for free, and the cheapest one wins with the new high
-    paid for once.
+    paid for once. Plans over the end of a month pay for a new high in each month.
     """
 
     def make(these: Sequence[Slot], rules: Limits) -> Plan:
@@ -612,18 +614,25 @@ def plan_battery(
         left = spec.capacity * made.slots[-1].soc / 100
         return made.cost - keep * left + limits.peak_cost * made.peak_over
 
-    plan.peak_over = _peak_over(plan, slots)
+    over = _peak_over(plan, slots)
+    plan.peak_over = sum(over.values())
     blind = make(slots, replace(limits, peak_cost=0.0))
     most = _peak_over(blind, slots)
+    half = {month: kw / 2 for month, kw in most.items()}
     best = plan
-    for lift in sorted({round(x, 2) for x in (plan.peak_over, most / 2, most)}):
-        if lift < 0.01:
+    # One value for each month, in the order the months come in the slots.
+    for lift in sorted(
+        {tuple(round(x, 2) for x in m.values()) for m in (over, half, most)}
+    ):
+        if max(lift, default=0.0) < 0.01:
             continue
+        free = dict(zip(over, lift, strict=True))
         lifted = [
-            replace(s, peak_kw=s.peak_kw + lift) if s.peak_kw else s for s in slots
+            replace(s, peak_kw=s.peak_kw + free[s.start.month]) if s.peak_kw else s
+            for s in slots
         ]
         other = make(lifted, limits)
-        other.peak_over = _peak_over(other, slots)
+        other.peak_over = sum(_peak_over(other, slots).values())
         if other.slots and real_cost(other) < real_cost(best) - 0.01:
             best = other
     return best

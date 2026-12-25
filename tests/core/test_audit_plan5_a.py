@@ -128,3 +128,47 @@ def test_lead_86_a_small_new_high_is_paid_for_once(
     before = planned_bill(begin, prices, uses, soc, most, kw, free, marked=False)
     least = least_bill(prices, uses, CAPACITY * soc / 100, most, kw, free)
     assert least - 0.01 <= after <= before + 0.01
+
+
+# ------------------------------------------------- lead-87: a window in the next month
+
+
+# From 22:30 on 30 June: three half hours in June, three in July, all in the window.
+# June has a high already; July has none, so only the owner's aim is free in it.
+@pytest.mark.parametrize(
+    ("prices", "uses", "soc", "most", "june", "july"),
+    [
+        ([0.3, 0.6, 0.2, 0.1, 0.45, 0.2], [1.4] * 6, 50, 9, 3.0, 1.0),
+        (
+            [0.6, 0.45, 0.3, 0.1, 0.1, 0.2],
+            [0.25, 0.1, 0.75, 0.5, 0.75, 1.4],
+            10,
+            2.5,
+            1.5,
+            0.5,
+        ),
+        pytest.param(
+            [0.3, 0.6, 0.2, 0.1, 0.45, 0.2],
+            [1.4] * 6,
+            50,
+            9,
+            1.0,
+            1.0,
+            id="control-same",
+        ),
+    ],
+)
+def test_lead_87_each_month_pays_for_its_own_high(
+    prices: list[float],
+    uses: list[float],
+    soc: float,
+    most: float,
+    june: float,
+    july: float,
+) -> None:
+    """A new high in July is paid for in July, and June keeps the high it has."""
+    begin = datetime(2026, 6, 30, 22, 30, tzinfo=UTC)
+    free: Free = [*[(6, june)] * 3, *[(7, july)] * 3]
+    after = planned_bill(begin, prices, uses, soc, most, 6.0, free)
+    least = least_bill(prices, uses, CAPACITY * soc / 100, most, 6.0, free)
+    assert least - 0.01 <= after <= least + 0.05

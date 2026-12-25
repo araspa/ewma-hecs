@@ -363,9 +363,10 @@ class Foresight:
         if tracker is not None:
             marks = window_slots(tracker.spec, [s.start for s in out])
             # On a slot 0 means no demand charge, so an aim of 0 is just above it.
-            limit = max(tracker.limit, LEAST_PEAK_KW)
             out = [
-                replace(s, peak_kw=limit) if on else s
+                replace(s, peak_kw=max(tracker.limit_at(s.start), LEAST_PEAK_KW))
+                if on
+                else s
                 for s, on in zip(out, marks, strict=True)
             ]
         return out

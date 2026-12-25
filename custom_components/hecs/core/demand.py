@@ -286,6 +286,11 @@ class DemandTracker:
         """Highest kW the block should average: the month's peak or the owner's aim."""
         return max(self._peak, self.spec.keep_under)
 
+    def limit_at(self, local: datetime) -> float:
+        """The limit at a local time: another month than this one has no peak yet."""
+        peak = self._peak if _month(local) == self._peak_month else 0.0
+        return max(peak, self.spec.keep_under)
+
     @property
     def headroom(self) -> float | None:
         """Power in kW that may be drawn for the rest of this block; None outside the window."""
