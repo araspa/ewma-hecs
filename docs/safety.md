@@ -233,9 +233,9 @@ is below zero.
 
 - A change you make to the limit by hand is left alone. HECS does not fight it. There are two
   exceptions:
-  - A value of 5 % or less of your own value. HECS takes it for its own 0 and puts your value back
+  - A value of 5 % or less of your own value: HECS takes it for its own 0 and puts your value back
     when selling pays again.
-  - Your own old value. HECS takes it for a limit that did not hold. It sets 0 again, up to three
+  - Your own old value: HECS takes it for a limit that did not hold. It sets 0 again, up to three
     times. Then it leaves your value, **Health** says so, and it does not try again that day. To
     sell sooner, turn off **Stop selling when the price to sell is below zero**.
 - Your own value is kept over a restart, and put back after one.
