@@ -193,7 +193,7 @@ THERMAL_STEP_S = 1800.0
 COMPARE_EVERY_S = 6 * 3600.0
 UNUSUAL_DAY_S = 3600.0  # more time than this away or with guests spoils a day
 UNCLEAR_S = 120.0  # an hour with more car power nobody can see is not learned
-UNCLEAR_KEEP_S = 48 * 3600.0
+UNCLEAR_KEEP_S = 8 * 24 * 3600.0  # the AI is told about the last seven days
 REAL_SUN = 0.01  # an hour with less than this share of a day's sun may be missing
 NO_ADVICE = "It needs an indoor temperature and a weather forecast"
 # Watch only: HECS hands back, once, what it started itself, then sends nothing

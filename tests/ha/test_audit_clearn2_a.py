@@ -1,18 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: sun that a selling limit holds back."""
+"""Audit: sun that a selling limit holds back, and how long unseen car power is marked."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.hecs.second_opinion import build_question
+
 from .common import House, at
 from .test_audit_coord_learn import DAY, morning, sun_day
 from .test_curtail import LIMIT as CURTAIL
 from .test_curtail import limits, prices, sunny
+from .test_learning import saved_day
 
 LIMIT = "sensor.test_flexible_export"
 KW = {"unit_of_measurement": "kW"}
@@ -159,3 +163,43 @@ async def test_lead_67_an_unreadable_limit_is_not_no_limit(
     assert house.state("binary_sensor", "solar_limited") == held
     seen = {made for _, made, _ in house.hub.solar.recent}
     assert seen == (set() if held == "on" else {2.0})
+
+
+# ------------------------------------- lead-110: a week of hours with unseen car power
+
+
+async def test_lead_110_unseen_car_power_is_remembered_as_long_as_the_ai_is_told(
+    house: House,
+) -> None:
+    """The AI hears about seven days, so the marks of all seven must still be there."""
+    house.freezer.move_to(at("2026-06-10T20:58:10"))
+    await house.start()
+    hub = house.hub
+    marked = {}
+    for back in range(1, 10):
+        rows = saved_day(date(2026, 6, 10) - timedelta(days=back), load=0.5)
+        if back != 3:  # Sunday 7 June had no car at all
+            # The first hour of the day is the oldest one that is told.
+            rows[0].load = 7.86
+            hub.unclear_s[rows[0].ts] = 3600.0
+            marked[back] = rows[0].ts
+        hub.ledger.rows |= {r.ts: r for r in rows}
+    hub.ledger.rows = dict(sorted(hub.ledger.rows.items()))
+    await house.minutes(4)  # the hour from 20:00 closes, and old marks are cleared
+    days = [
+        line.split(", house ")
+        for line in build_question(hub).splitlines()
+        if "day: solar " in line
+    ]
+    # By hand: 24 x 0.5 = 12 kWh on Sunday. On the others nobody can say.
+    assert [(day.split(":")[0], use) for day, use in days] == [
+        ("Wednesday", "use not known"),
+        ("Thursday", "use not known"),
+        ("Friday", "use not known"),
+        ("Saturday", "use not known"),
+        ("Sunday", "12.0 kWh"),
+        ("Monday", "use not known"),
+        ("Tuesday", "use not known"),
+    ]
+    # Older marks still go, so the list stays short.
+    assert marked[9] not in hub.unclear_s
