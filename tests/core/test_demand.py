@@ -163,7 +163,8 @@ def test_gap_edge_just_inside_and_just_over():
     push(tracker, at(1, 15, 3), 2.0)
     assert tracker.block == pytest.approx(2.0 * 180 / 3600 / 0.5)
     push(tracker, at(1, 15, 6, 1), 2.0)
-    assert tracker.block == pytest.approx(2.0 * 180 / 3600 / 0.5)
+    # The 181 unread seconds add nothing and are left out: 1619 of 1800 are known.
+    assert tracker.block == pytest.approx(2.0 * 180 / 1619)
 
 
 def test_long_gaps_are_not_guessed():
@@ -179,8 +180,8 @@ def test_unknown_readings_are_not_measured_time():
     push(tracker, at(1, 15, 1), None)
     push(tracker, at(1, 15, 2), float("nan"))
     push(tracker, at(1, 15, 3), 3.0)
-    # Only the first minute was measured.
-    assert tracker.block == pytest.approx(3.0 / 60 / 0.5)
+    # Only the first minute was measured: 3 kW for a minute, over 28 known minutes.
+    assert tracker.block == pytest.approx(3.0 / 28)
     # The two unread minutes are unknown, not free: 3 kW read is 3 kW expected.
     assert tracker.projected == pytest.approx(3.0)
 

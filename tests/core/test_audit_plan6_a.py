@@ -10,6 +10,7 @@ from itertools import product
 import pytest
 
 from custom_components.hecs.core.battery import BatterySpec
+from custom_components.hecs.core.demand import DemandSpec, DemandTracker
 from custom_components.hecs.core.planner import (
     CHARGE,
     HOLD,
@@ -227,3 +228,42 @@ def test_lead_157_the_end_of_another_warning_leaves_the_storm(other: str) -> Non
 def test_lead_157_the_end_of_both_warnings_still_ends_the_storm(end: str) -> None:
     """Control: a sentence that ends this warning too still ends the storm."""
     assert storm_in([f"{STORM} {end}"]) is None
+
+
+# ------------------------------------------------ lead-158: minutes nobody read
+
+
+def demand_after(*minutes: tuple[int, float | None]) -> DemandTracker:
+    """A demand window at 16:00, read every 30 seconds: (how many minutes, kW)."""
+    tracker = DemandTracker(DemandSpec(rate=0.35, start=16 * 60, end=21 * 60))
+    now = datetime(2026, 6, 10, 16, 0, tzinfo=UTC)
+    for count, kw in minutes:
+        for _ in range(2 * count):
+            tracker.update(now.timestamp(), now, kw)
+            now += timedelta(seconds=30)
+    return tracker
+
+
+@pytest.mark.parametrize("unread", [1, 5, 9])
+def test_lead_158_an_unread_meter_does_not_lower_the_heading(unread: int) -> None:
+    """Twenty minutes at 6 kW and then no reading is heading for 6 kW, not for 4."""
+    tracker = demand_after((20, 6.0), (unread, None))
+    assert tracker.projected == pytest.approx(6.0)
+
+
+def test_lead_158_a_meter_that_reads_nothing_bought_does_lower_it() -> None:
+    """Control: twenty minutes at 6 kW and then a real 0 kW is heading for 4 kW."""
+    tracker = demand_after((20, 6.0), (1, 0.0))
+    # 6 kW for 20 minutes is 2 kWh, over half an hour that is 4 kW.
+    assert tracker.projected == pytest.approx(4.0)
+
+
+def test_lead_158_minutes_nobody_read_are_not_free_in_the_half_hour_so_far() -> None:
+    """The half hour so far leaves out the minutes that were never read."""
+    # 6 kW until 16:10, unread until 16:20, then 6 kW until the last look at 16:29:30.
+    # That is 1170 seconds at 6 kW, or 1.95 kWh. The 10 unread minutes are left out, so
+    # it is spread over the other 20 minutes of the half hour: 5.85 kW.
+    tracker = demand_after((10, 6.0), (10, None), (10, 6.0))
+    assert tracker.block == pytest.approx(5.85)
+    # Control: without a gap, 1770 of the 1800 seconds at 6 kW are 5.9 kW.
+    assert demand_after((30, 6.0)).block == pytest.approx(5.9)

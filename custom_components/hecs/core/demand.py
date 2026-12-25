@@ -242,10 +242,6 @@ class DemandTracker:
             self._guard = False
 
     @property
-    def _hours(self) -> float:
-        return self.spec.block_s / 3600
-
-    @property
     def _left(self) -> float:
         return self.spec.block_s - self._into
 
@@ -272,13 +268,16 @@ class DemandTracker:
     @property
     def block(self) -> float:
         """Average kW of the running block if it stopped drawing now."""
-        return self._used / self._hours if self._start is not None else 0.0
+        return self._used / self._known
 
     @property
     def projected(self) -> float:
-        """Average kW the running block ends at if the last reading carries on."""
-        if self._start is None or self._last_kw is None:
-            return self.block
+        """Average kW the running block ends at if the last reading carries on.
+
+        While the reading is unknown, the measured part of the block carries on.
+        """
+        if self._last_kw is None:
+            return self._used / (self._measured / 3600) if self._measured else 0.0
         return (self._used + self._last_kw * self._left / 3600) / self._known
 
     @property
