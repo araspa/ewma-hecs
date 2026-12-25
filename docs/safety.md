@@ -231,9 +231,13 @@ is below zero.
 
 **Selling stopped** is on while the limit is held at 0. Its *note* attribute says why.
 
-- A change you make to the limit by hand is left alone. HECS does not fight it. The one
-  exception is a value of 5 % or less of your own value: HECS takes it for its own 0 and puts your
-  value back when selling pays again.
+- A change you make to the limit by hand is left alone. HECS does not fight it. There are two
+  exceptions:
+  - A value of 5 % or less of your own value. HECS takes it for its own 0 and puts your value back
+    when selling pays again.
+  - Your own old value. HECS takes it for a limit that did not hold. It sets 0 again, up to three
+    times. Then it leaves your value, **Health** says so, and it does not try again that day. To
+    sell sooner, turn off **Stop selling when the price to sell is below zero**.
 - Your own value is kept over a restart, and put back after one.
 - If you pick another setting, HECS first puts your value back in the old one.
 - If the price has been unknown for 15 minutes, your value goes back.
