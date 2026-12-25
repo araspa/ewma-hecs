@@ -13,13 +13,13 @@ that matters, so:
 * putting the owner's value back is never given up: after the quick tries it is
   tried again every hour until the setting shows it;
 * a device that rounds what it is given (92 becomes 90) is not taken for a change
-  by hand;
+  by hand, however late it answers;
 * the owner's value survives a restart.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import Any
 
@@ -29,7 +29,6 @@ RETRY_S = 120.0  # a sleeping car can take a minute or two to accept a write
 RETRIES = 3  # write again this many times in a row, then stop waking it up
 SLOW_RETRY_S = 3600.0  # after that, the owner's value is tried again this often
 SETTLE_S = 60.0  # a setting can take this long to show a write
-ADOPT_S = 300.0  # a rounded value shows up within this long of the write
 ROUND = 5.0  # a device may round what it is given by up to this much
 NOTHING = float("nan")  # a stand-in for "no wanted value seen yet"
 
@@ -50,9 +49,10 @@ class Raised:
 
     saved: float | None = None  # the owner's value to put back
     written: float | None = None  # the raised value HECS last wrote
-    before: float | None = None  # the raised value written before that one
+    before: float | None = None  # the raised value it showed before that one
     shown: float | None = None  # what the device shows for it, when it rounds
     confirmed: bool = False  # the value last written has been seen on the device
+    late: set[float] = field(default_factory=set)  # older writes it may still show
     hands_off: bool = False
     restoring: bool = False
     sent_at: float = float("-inf")
@@ -102,6 +102,19 @@ class Raised:
         self.saved = current
         return self._send(ts, wanted, restore=False)
 
+    def _rounded(self, current: float, saved: float, tolerance: float) -> bool:
+        """The written value never showed, and this one is close to it.
+
+        The device rounded what it was given, so this value is ours too. A sleeping
+        car may show it hours after the write, or after a restart.
+        """
+        if self.written is None or self.confirmed or self.shown is not None:
+            return False
+        known = (saved, self.written, self.before, *self.late)
+        if current < saved or any(_near(current, one, tolerance) for one in known):
+            return False
+        return abs(current - self.written) <= ROUND
+
     def _while_held(
         self,
         ts: float,
@@ -113,6 +126,8 @@ class Raised:
         restore = wanted is None or wanted <= saved
         target = saved if restore or wanted is None else wanted
         sent = not restore and _near(target, self.written, tolerance)
+        if self._rounded(current, saved, tolerance):
+            self.shown = current
         if _near(current, target, tolerance) or (
             sent and _near(current, self.shown, tolerance)
         ):
@@ -123,20 +138,9 @@ class Raised:
             if not sent:
                 self.before, self.written, self.shown = self.written, target, None
             self.restoring, self.confirmed = False, True
+            self.late.clear()
             return None
-        if (
-            sent
-            and not self.confirmed
-            and ts - self.sent_at <= ADOPT_S
-            and current > saved + tolerance
-            and abs(current - target) <= ROUND
-        ):
-            # The written value never showed, and this one is close to it: the
-            # device rounded what it was given. That value is ours too.
-            self.shown, self.confirmed = current, True
-            self.odd_since, self.tries = None, 0
-            return None
-        ours = (saved, self.written, self.before, self.shown)
+        ours = (saved, self.written, self.before, self.shown, *self.late)
         # Once the raised value was seen on the device, the owner's old value
         # coming back is the owner's doing, not a write that got lost.
         back = not restore and self.confirmed and _near(current, saved, tolerance)
@@ -145,7 +149,9 @@ class Raised:
             return None
         self.odd_since = None
         if restore != self.restoring or (not restore and not sent):
-            return self._send(ts, target, restore=restore)
+            # A raised value that shows now may go on showing for a while.
+            shows = current if current > saved + tolerance else self.written
+            return self._send(ts, target, restore=restore, shows=shows)
         if ts - self.sent_at < RETRY_S:
             return None
         if self.tries >= RETRIES:
@@ -168,9 +174,17 @@ class Raised:
         self._release()
         self.hands_off = wanted is not None
 
-    def _send(self, ts: float, value: float, *, restore: bool) -> float:
-        if not restore:
-            self.before, self.written, self.shown = self.written, value, None
+    def _send(
+        self, ts: float, value: float, *, restore: bool, shows: float | None = None
+    ) -> float:
+        if restore:
+            if self.confirmed and self.shown is None:
+                # Seen as it was written, so nothing else counts as rounded.
+                self.shown = self.written
+        else:
+            if self.written is not None:
+                self.late.add(self.written)
+            self.before, self.written, self.shown = shows, value, None
         self.restoring, self.confirmed = restore, False  # not seen in place yet
         self.sent_at, self.tries, self.odd_since = ts, 0, None
         return value
@@ -178,6 +192,7 @@ class Raised:
     def _release(self) -> None:
         self.saved = self.written = self.before = self.shown = None
         self.restoring = self.confirmed = False
+        self.late.clear()
         self.sent_at, self.tries, self.odd_since = float("-inf"), 0, None
 
     def dump(self) -> dict[str, Any]:
