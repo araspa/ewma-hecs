@@ -813,6 +813,9 @@ class Guard:
         """The meters went away: a running test cannot judge anything."""
         if self.selftest.active:
             self.selftest.cancel(now)
+            # The coordinator puts the battery back itself while it is blind.
+            self.selftest.tick(now, Reading(None, None, None))
+            self._finished()
 
     def sent(self) -> None:
         """A battery order went out. Counted for the trial's report."""
