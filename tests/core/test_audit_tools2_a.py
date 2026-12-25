@@ -83,3 +83,23 @@ def test_gapdev_02_the_first_word_of_a_marked_list_counts(
     own = privacy_check.words()
     assert kinds("Zorblax lives here", own) == ["private word number 1"]
     assert kinds("Quimby too", own) == ["private word number 2"]
+
+
+# --- gapdev-03
+def test_gapdev_03_a_file_is_searched_or_named(repo, tmp_path: Path) -> None:
+    """No file is passed over in silence, now or in an earlier commit."""
+    (tmp_path / "ha.log").write_bytes(f"host {HOST}\r\n".encode("utf-16"))
+    (tmp_path / "home.db").write_bytes(b"SQLite\0" + HOST.encode())
+    (tmp_path / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0")
+    save(repo)
+    now = list(privacy_check.in_files([]))
+    assert f"ha.log:1: {ADDRESS} (192...)" in now
+    assert "home.db: not searched, it is not text" in now
+    assert not [item for item in now if "icon.png" in item]
+    (tmp_path / "ha.log").unlink()
+    (tmp_path / "home.db").unlink()
+    save(repo)
+    past = [item.split(" ", 2)[2] for item in privacy_check.in_history([])]
+    assert f"ha.log: {ADDRESS} (192...)" in past
+    assert "home.db: not searched, it is not text" in past
+    assert not [item for item in past if "icon.png" in item]

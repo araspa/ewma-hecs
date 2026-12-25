@@ -13,6 +13,7 @@ A line that is fine on purpose can carry the comment: privacy: ok
 
 from __future__ import annotations
 
+import codecs
 import os
 import re
 import subprocess
@@ -59,14 +60,39 @@ TEST_ADDRESS = re.compile(r"^10\.0\.0\.\d+$")
 # A coordinate pair and an SVG path look the same.
 NO_COORDINATES = (".svg",)
 IMAGE_METADATA = (b"eXIf", b"tEXt", b"zTXt", b"iTXt", b"Exif\x00")
+# Pictures hold no text to search. Any other file that is not text is reported.
+PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico")
+BINARY = re.compile(r'^Binary files .* and "?b/(.*?)"? differ$')
+# The longer marks come first: a UTF-32 mark starts like a UTF-16 one.
+MARKS = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
 
 
-def git(*args: str) -> str:
+def git_bytes(*args: str) -> bytes:
     """Fail closed if Git cannot supply the files or history."""
     result = subprocess.run(
         ["git", "-C", str(ROOT), *args], capture_output=True, check=True
     )
-    return result.stdout.decode("utf-8", "replace")
+    return result.stdout
+
+
+def git(*args: str) -> str:
+    """The same, as text."""
+    return git_bytes(*args).decode("utf-8", "replace")
+
+
+def text_of(raw: bytes) -> str | None:
+    """The text in a file, or None when it is not text."""
+    for mark, encoding in MARKS:
+        if raw.startswith(mark):
+            return raw.decode(encoding, "replace")
+    if b"\0" in raw[:8192]:
+        return None
+    return raw.decode("utf-8", "replace")
 
 
 def words() -> list[re.Pattern[str]]:
@@ -152,17 +178,32 @@ def in_files(own: list[re.Pattern[str]]) -> Iterator[str]:
         for what in look(name, "", own):
             yield f"{what} in the file name {name}"
         raw = path.read_bytes()
-        if b"\0" in raw[:8192]:
+        text = text_of(raw)
+        if text is None:
             if any(mark in raw for mark in IMAGE_METADATA):
                 yield f"{name}: the image carries hidden metadata"
+            if not name.lower().endswith(PICTURES):
+                yield f"{name}: not searched, it is not text"
             continue
-        text = raw.decode("utf-8", "replace")
         if name.endswith((".md", ".rst", ".py")):
             for number in narrative(text):
                 yield f"{name}:{number}: review first-person installation details"
         for number, line in enumerate(text.splitlines(), 1):
             for what in look(line, name, own):
                 yield f"{name}:{number}: {what}"
+
+
+def in_binary(commit: str, path: str, own: list[re.Pattern[str]]) -> Iterator[str]:
+    """A file Git shows no lines of, read from the commit itself."""
+    if path.lower().endswith(PICTURES):
+        return
+    text = text_of(git_bytes("cat-file", "blob", f"{commit}:{path}"))
+    if text is None:
+        yield f"commit {commit} {path}: not searched, it is not text"
+        return
+    for line in text.splitlines():
+        for what in look(line, path, own):
+            yield f"commit {commit} {path}: {what}"
 
 
 def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
@@ -184,6 +225,8 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
             commit, name = line[7:], ""
         elif line.startswith("+++ "):
             name = line[6:]
+        elif binary := BINARY.match(line):
+            yield from in_binary(commit, binary[1], own)
         elif not name or line.startswith("+"):
             # This exact historical fixture is a synthetic asymmetric covariance
             # matrix. Keep all other lines, revisions and user word checks active.
