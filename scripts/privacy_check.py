@@ -65,6 +65,9 @@ SAFE_EMAIL = re.compile(
 )
 # The house in the tests is made up, and so are its addresses.
 TEST_ADDRESS = re.compile(r"^10\.0\.0\.\d+$")
+# The one text of a settings box that offers a made-up address as an example.
+EXAMPLE_FILE = "custom_components/hecs/translations/en.json"
+EXAMPLE_TEXT = re.compile(r'"For example 10\.0\.0\.20\."')
 # A coordinate pair and an SVG path look the same.
 NO_COORDINATES = (".svg",)
 IMAGE_METADATA = (b"eXIf", b"tEXt", b"zTXt", b"iTXt", b"Exif\x00")
@@ -140,10 +143,11 @@ def look(line: str, name: str, own: list[re.Pattern[str]]) -> Iterator[str]:
             if kind == "email address" and SAFE_EMAIL.search(found):
                 continue
             # A made-up address: in the tests, or offered to the owner as an example.
-            if TEST_ADDRESS.match(found) and (
-                name.startswith("tests/")
-                or line[: match.start()].endswith("For example ")
-            ):
+            offered = name == EXAMPLE_FILE and any(
+                text.start() < match.start() < text.end()
+                for text in EXAMPLE_TEXT.finditer(line)
+            )
+            if TEST_ADDRESS.match(found) and (name.startswith("tests/") or offered):
                 continue
             if kind == "private network address" and whole_network(
                 found, line[match.end() :]
