@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
-from scripts import privacy_check
+from scripts import build_release, privacy_check
 
 # Every private-looking string is put together here, so that none stands in the file.
 HOST = ".".join(("192", "168", "44", "7"))
@@ -157,3 +158,44 @@ def test_release_04_tags_merges_and_marked_lines_are_read(
     assert kinds("the range fc00" + "::/7 and ::1 at 12:34:56") == []
     assert kinds("latitude" + ": -12." + "34") == ["map coordinates"]
     assert kinds("flat: 0." + "25") == []
+
+
+# --- release-05
+def test_release_05_the_zip_holds_only_what_git_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stray file never ships, and the same source gives the same bytes."""
+    real = build_release.ROOT
+    for name in (".github/release-licence.md", "hacs.json", "LICENSE", "NOTICE"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes((real / name).read_bytes())
+    source = tmp_path / "custom_components" / "hecs"
+    source.mkdir(parents=True)
+    (source / "manifest.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+    (source / "const.py").write_text("A = 1\n", encoding="utf-8")
+    (tmp_path / "CHANGELOG.md").write_text("## 1.0.0\nText\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text(".env\n", encoding="utf-8")
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "name@example.com")
+    monkeypatch.setattr(privacy_check, "ROOT", tmp_path)
+    for args in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "One")):
+        privacy_check.git(*args)
+    for name in (".env", "secrets.yaml", "notes.txt"):
+        (source / name).write_text("stray\n", encoding="utf-8")
+    monkeypatch.setattr(build_release, "ROOT", tmp_path)
+    monkeypatch.setattr(build_release, "SOURCE", source)
+
+    assert build_release.main("v1.0.0") == 0
+    with ZipFile(tmp_path / "hecs.zip") as archive:
+        assert sorted(archive.namelist()) == [
+            "LICENSE",
+            "NOTICE",
+            "const.py",
+            "manifest.json",
+        ]
+        assert archive.read("const.py") == (source / "const.py").read_bytes()
+    first = (tmp_path / "hecs.zip").read_bytes()
+    os.utime(source / "const.py", (1_600_000_000, 1_600_000_000))
+    assert build_release.main("v1.0.0") == 0
+    assert (tmp_path / "hecs.zip").read_bytes() == first

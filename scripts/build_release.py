@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -22,6 +23,31 @@ def notes(version: str) -> str:
         re.M | re.S,
     )
     return match.group(1).strip() if match else ""
+
+
+def packed() -> list[Path]:
+    """The integration's files. In a checkout, only the ones Git holds."""
+    every = sorted(
+        path
+        for path in SOURCE.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    )
+    if not (SOURCE.parent.parent / ".git").exists():
+        print("Not a Git checkout: packing every file in the integration folder")
+        return every
+    listed = subprocess.run(
+        ["git", "-C", str(SOURCE), "ls-files", "-z"], capture_output=True, check=True
+    )
+    held = {SOURCE / name for name in listed.stdout.decode().split("\0") if name}
+    return [path for path in every if path in held]
+
+
+def add(archive: zipfile.ZipFile, path: Path, name: str) -> None:
+    """One file, with a fixed date so that the same source gives the same bytes."""
+    info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o100644 << 16
+    archive.writestr(info, path.read_bytes())
 
 
 def main(tag: str) -> int:
@@ -42,13 +68,12 @@ def main(tag: str) -> int:
     (ROOT / "release-notes.md").write_text(text + "\n", encoding="utf-8")
     target = ROOT / json.loads((ROOT / "hacs.json").read_text())["filename"]
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(SOURCE.rglob("*")):
+        for path in packed():
             # HACS unpacks this straight into custom_components/hecs.
-            if path.is_file() and "__pycache__" not in path.parts:
-                archive.write(path, path.relative_to(SOURCE).as_posix())
+            add(archive, path, path.relative_to(SOURCE).as_posix())
         # The licence and its notice travel with every copy.
         for name in ("LICENSE", "NOTICE"):
-            archive.write(ROOT / name, name)
+            add(archive, ROOT / name, name)
     print(f"Built {target.name} for {version}")
     return 0
 
