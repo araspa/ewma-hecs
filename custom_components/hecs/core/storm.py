@@ -251,10 +251,14 @@ _NO_OBJECT = re.compile(
 # ends yet. "Current until 5 pm has been cancelled" is one, and so is "after the storm
 # passed the warning was cancelled".
 _THE = r"(?:the|this|these|an?|any|all)\b"
+_PART_OF_DAY = (
+    r"(?:(?:mid-?)?(?:day|night|morning|afternoon|evening)|noon|overnight|dawn|dusk|dark"
+    r"|daybreak|nightfall|daylight|sun(?:rise|set|up|down)|(?:first|last)\s+light"
+    r"|(?:early|small)\s+hours(?:\s+of)?"
+    r"|(?:breakfast|lunch|dinner|night|bed)time|breakfast|lunch|dinner)\b"
+)
 _DAY_TIME = (  # "issued before dawn has been", up to the word of the end
-    r"(?:the\s+)?(?:dawn|dusk|daybreak|nightfall|daylight|sun(?:up|down)"
-    r"|(?:first|last)\s+light|night(?:time)?|breakfast|lunch(?:time)?|dinner(?:time)?"
-    rf"|bedtime)\b(?=\s+(?:(?:today|tonight|tomorrow|yesterday|(?:on\s+)?\w+day"
+    rf"(?:the\s+)?{_PART_OF_DAY}(?=\s+(?:(?:tonight|tomorrow|(?:on\s+)?\w+day"
     r"|this\s+(?:morning|afternoon|evening)|(?:for|in|over|across)\s+the\s+\w+)\s+)*"
     rf"(?:{_IS}\s+(?:(?:now|also|already|just|since|been|all|both)\s+)*)?$)"
 )
@@ -297,11 +301,11 @@ _TOLD = re.compile(
     rf"\b{_TELL}\s+(?:(?<=\bgave )(?:us|you|everyone|residents|people)\s+)?(?:an?|the)\s+$",
     re.IGNORECASE,
 )
-_NAMED_TIME = "noon|midday|midnight|dawn|dusk|sunrise|sunset|dark|lunch"
 _AT_TIME = (
     r"(?:\s+(?:at|by|on|around|about|just|shortly|soon|early|earlier|late|later|this|last"
-    rf"|today|tonight|yesterday|now|{_NAMED_TIME}|morning|afternoon|evening|night|am|pm"
-    rf"|\d[\w:.]*|\w+day|(?:after|before)(?=\s+(?:\d|(?:{_NAMED_TIME})\b))"
+    rf"|tonight|now|am|pm|\d[\w:.]*|(?!mid)\w+day|{_PART_OF_DAY}"
+    r"|(?:after|before)(?=\s+\d)"
+    rf"|(?:after|before|in|during|the)(?=\s+(?:the\s+)?(?:(?:early|late)\s+)?{_PART_OF_DAY})"
     r"|(?<=\d )(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*))*"
 )
 _OF_THIS = re.compile(
@@ -344,7 +348,7 @@ _ITS_PLACE = re.compile(  # "the warning for the south"
     re.IGNORECASE,
 )
 _END_PLACE = re.compile(  # "cancelled this morning for the south"
-    r"(?:cancell?ed|no longer|expired|all clear)"
+    rf"(?:cancell?ed|no longer(?: in (?:force|effect))?|expired|all clear){_AT_TIME}"
     rf"(?:\s+(?!{_IN}|{_NOUN}|(?:and|but|to|of)\b)[\w:-]+){{0,4}}\s+{_WHERE}",
     re.IGNORECASE,
 )
