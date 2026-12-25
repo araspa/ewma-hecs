@@ -120,6 +120,8 @@ class Ledger:
     live_s: dict[int, float] = field(default_factory=dict, repr=False)
     # Seconds with a known outside temperature, for the open hour only. Not saved.
     temp_s: dict[int, float] = field(default_factory=dict, repr=False)
+    # The hour that runs, with its average prices to buy and sell so far.
+    hour_mean: tuple[int, float, float] | None = field(default=None, repr=False)
 
     def add(self, snap: Snapshot) -> list[HourRow]:
         """Add a reading. Returns hours that have just closed."""
@@ -181,16 +183,22 @@ class Ledger:
             if not b.usual:
                 row.unusual_s += seconds
             if rate.keep_price:
-                # The average covers only the time the price was kept, not the hour.
-                kept = self.kept_s.get(hour, 0.0)
-                self.kept_s[hour] = kept + seconds
+                self.kept_s[hour] = self.kept_s.get(hour, 0.0) + seconds
                 if rate.live_price:
                     self.live_s[hour] = self.live_s.get(hour, 0.0) + seconds
-                share = seconds / (kept + seconds)
-                old_in = rate.price_in if row.price_in is None else row.price_in
-                old_out = rate.price_out if row.price_out is None else row.price_out
-                row.price_in = old_in + (rate.price_in - old_in) * share
-                row.price_out = old_out + (rate.price_out - old_out) * share
+            # The average covers the whole hour, like its cost: an event can be set
+            # or cancelled, and a live price can come or go, in the middle of it.
+            old_in, old_out = rate.price_in, rate.price_out
+            if self.hour_mean is not None and self.hour_mean[0] == hour:
+                _, old_in, old_out = self.hour_mean
+            elif row.price_in is not None and row.price_out is not None:
+                old_in, old_out = row.price_in, row.price_out  # after a restart
+            share = seconds / (row.seconds + seconds)
+            mean_in = old_in + (rate.price_in - old_in) * share
+            mean_out = old_out + (rate.price_out - old_out) * share
+            self.hour_mean = hour, mean_in, mean_out
+            if rate.keep_price or row.price_in is not None:
+                row.price_in, row.price_out = mean_in, mean_out
             row.seconds += seconds
             start = end
 
