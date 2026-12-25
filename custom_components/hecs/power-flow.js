@@ -134,9 +134,16 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     // HECS reads a power sensor without a unit as W, and setup accepts it.
     const { unit_of_measurement: unit, device_class: kind } =
       s?.attributes || {};
-    const scale = { W: 1, kW: 1000, MW: 1000000, mW: 0.001 }[
-      unit || (kind === "power" ? "W" : "")
-    ];
+    // The other units are those Home Assistant converts, as power() in readings.py.
+    const scale = {
+      W: 1,
+      kW: 1000,
+      MW: 1e6,
+      GW: 1e9,
+      TW: 1e12,
+      mW: 0.001,
+      "BTU/h": 0.29307107,
+    }[unit || (kind === "power" ? "W" : "")];
     const n = num(s?.state);
     return !Number.isFinite(scale) || n === null ? null : n * scale;
   }

@@ -627,6 +627,45 @@ async def no_unit(page: Page) -> None:
     print("Power without a unit passed")
 
 
+async def power_units(page: Page) -> None:
+    """A meter shows in every unit of power that HECS itself reads."""
+    # 1 BTU per hour is 0.293 W, so 10000 of them are 2.93 kW and 500 are
+    # 146.5 W. Giga is 10 to the power 9 and tera 10 to the power 12. A BTU
+    # alone is energy and VA is not W, so both stay unknown.
+    for value, unit, seen in (
+        ("3400", "W", "3.4 kW"),
+        ("3.4", "kW", "3.4 kW"),
+        ("0.0034", "MW", "3.4 kW"),
+        ("520000", "mW", "520 W"),
+        ("3400", "BTU", "Unavailable"),
+        ("3400", "VA", "Unavailable"),
+        ("unknown", "BTU/h", "Unavailable"),
+        ("10000", "BTU/h", "2.93 kW"),
+        ("500", "BTU/h", "147 W"),
+        ("0", "BTU/h", "0 W"),
+        ("-100", "BTU/h", "Check meter"),
+        ("0.0000034", "GW", "3.4 kW"),
+        ("3.4e-9", "TW", "3.4 kW"),
+    ):
+        sample = fixture("car", "pool")
+        for device in sample["config"]["devices"]:
+            sample["hass"]["states"][device["power"]].update(
+                state=value,
+                attributes={"device_class": "power", "unit_of_measurement": unit},
+            )
+        card = await mount(page, sample)
+        for key, rest in (("car", ["Electric car", "53%"]), ("pool", ["Pool pump"])):
+            lines = (await node(card, key).inner_text()).split("\n")
+            require(lines == [*rest, seen], f"{value} {unit}: {lines}")
+    # The owner can show House usage now in any of these units too.
+    sample = fixture()
+    home = sample["hass"]["states"][sample["config"]["entities"]["house_power"]]
+    home["state"] = "10000"
+    home["attributes"]["unit_of_measurement"] = "BTU/h"
+    await watts(await mount(page, sample), "home", 2931)
+    print("Every unit of power passed")
+
+
 async def opened_reading(page: Page) -> None:
     """Solar, Grid and Battery open a reading of their own, never Home's use."""
     # Made-up paths in kW, the rest are 0. Each circle opens the path that
@@ -1041,6 +1080,7 @@ async def main() -> None:
             await plug_words(page)
             await below_zero(page)
             await no_unit(page)
+            await power_units(page)
             await opened_reading(page)
             await climate_words(page)
             await arrow_note(page)
