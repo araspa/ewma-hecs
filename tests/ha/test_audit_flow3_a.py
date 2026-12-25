@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Settings pages that are not skipped, and bill prices that are asked about."""
+"""Settings pages, bill prices that are asked about and twice-saved inverters."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hecs import links
 from custom_components.hecs.const import DOMAIN
-from custom_components.hecs.link import Reading
+from custom_components.hecs.link import LinkConfig, Reading
+from custom_components.hecs.links import Links
 
-from .common import FLAT, GRID
+from .common import BASE, FLAT, GRID
 from .test_config_flow import (  # noqa: F401 - two of them are fixtures
     BILL,
     HYBRID,
@@ -27,6 +30,7 @@ from .test_config_flow import (  # noqa: F401 - two of them are fixtures
     settings,
     to_plan,
 )
+from .test_links import SAVED
 
 # ------------------------------------------------------------------- lead-144
 
@@ -175,3 +179,46 @@ async def test_lead_146_two_periods_with_one_figure_are_both_asked_about(
         assert walk.errors == {"rate": "price_from_bill"}
         await walk.answer("plan_window")
     assert walk.step != "plan_window"
+
+
+# ------------------------------------------------------------------- lead-140
+
+
+async def test_lead_140_settings_use_the_running_connection_for_a_twice_saved_one(
+    hass: HomeAssistant, place: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The settings do not open a second connection to an inverter HECS is reading."""
+    meters(hass)
+    one = {**SAVED, "serial": "H34A00TEST0001"}
+    options = {**BASE, "links": [one, {**one, "host": "10.0.0.77"}]}
+    entry = MockConfigEntry(domain=DOMAIN, title="HECS", options=options)
+    entry.add_to_hass(hass)
+    running = Links(options)
+    running.reading = Reading(pv=3.4, battery=2.0, soc=55)
+    entry.runtime_data = SimpleNamespace(links=running)
+    opened: list[str] = []
+
+    async def open_link(config: LinkConfig) -> Any:
+        opened.append(config.host)
+        raise OSError("this inverter takes one program at a time")
+
+    monkeypatch.setattr(links, "open_link", open_link)
+    walk = await (await settings(hass, entry)).choose("init", "grid")
+    await walk.answer("grid", grid_power=[GRID])
+    assert walk.step == "check"
+    assert opened == []
+
+
+async def test_lead_140_a_second_saving_does_not_hide_the_battery_size(
+    hass: HomeAssistant, place: str
+) -> None:
+    """A connection that is not used does not decide what is filled in."""
+    one = {**SAVED, "serial": "H34A00TEST0001"}
+    stale = {**one, "host": "10.0.0.77", "modes": [], "capacity": None}
+    options = {key: value for key, value in BASE.items() if key != "capacity"}
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="HECS", options={**options, "links": [one, stale]}
+    )
+    entry.add_to_hass(hass)
+    walk = await (await settings(hass, entry)).choose("init", "battery")
+    assert walk.offered().get("capacity") == 10.0

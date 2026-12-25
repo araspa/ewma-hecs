@@ -224,6 +224,7 @@ from .links import (
     controllable,
     covered,
     home_networks,
+    inverters,
     limits,
     same_place,
     to_option,
@@ -1674,7 +1675,7 @@ class HouseSteps(PlanSteps):
             if any(
                 not saved.get("capacity")
                 and (saved.get("modes") or "soc" in saved["reads"])
-                for saved in self.options.get(CONF_LINKS) or ()
+                for saved in inverters(self.options)
             ):
                 sizes_read.pop(CONF_CAPACITY, None)
             shown = {**self.found, **sizes_read, **self.options}
@@ -2649,7 +2650,7 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
     async def _link_reading(self) -> Reading | None:
         """Most inverters talk to one program at a time, so ask HECS if it runs."""
         hub = getattr(self.config_entry, "runtime_data", None)
-        if hub and hub.links.saved == list(self.options.get(CONF_LINKS) or ()):
+        if hub and hub.links.saved == inverters(self.options):
             return cast("Reading | None", hub.links.reading)
         return await super()._link_reading()
 
