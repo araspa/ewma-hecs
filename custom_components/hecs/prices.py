@@ -9,6 +9,7 @@ from math import isfinite
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import readings
@@ -56,6 +57,8 @@ PRICE_KEYS = (
 # Keys that carry their own unit. Their prices are in that unit, whatever the
 # state of the sensor is measured in.
 KEY_UNITS = {"price_ct_per_kwh": "ct/kWh"}
+# Amber's prices end on the minute, and the next one starts one second later.
+AMBER_HOLE = timedelta(seconds=2)
 
 
 def build_windows(items: Any, direction: str) -> list[Window]:
@@ -213,8 +216,31 @@ def live_table(hass: HomeAssistant, entity_id: str | None, extra: float = 0.0) -
     if current is not None and not any(s <= now < e for s, e, _ in table):
         start, end = current_interval(state.attributes, now)
         later = [s for s, _, _ in table if s > now]
-        table.insert(0, (start, min([end, *later]), current * scale + extra))
+        end = min([end, *later])
+        if is_amber(hass, entity_id):
+            # The next price starts just after the minute on which this one ends.
+            end = end.replace(second=0, microsecond=0)
+        table.insert(0, (start, end, current * scale + extra))
     return table
+
+
+def is_amber(hass: HomeAssistant, entity_id: str | None) -> bool:
+    """Whether Home Assistant's own Amber integration made this entity."""
+    entry = er.async_get(hass).async_get(entity_id) if entity_id else None
+    return entry is not None and entry.platform == "amberelectric"
+
+
+def join_rows(table: Table) -> Table:
+    """Start each price where the one before it ends, when only a second is missing.
+
+    A longer hole is a price that nobody gave, so it stays unknown.
+    """
+    joined: Table = []
+    for start, end, price in table:
+        before = joined[-1][1] if joined else start
+        near = before < start <= before + AMBER_HOLE
+        joined.append((before if near else start, end, price))
+    return joined
 
 
 def current_interval(
@@ -260,8 +286,13 @@ def refresh_live(
         [(start, end, price + extra) for start, end, price in buying or ()],
         lead[0],
     )
+    if is_amber(hass, options.get(CONF_LIVE_IMPORT)):
+        table = join_rows(table)
     if table:
         tariff.dynamic_import = table
-    tariff.dynamic_export = _with_fetched(
+    sold = _with_fetched(
         live_table(hass, options.get(CONF_LIVE_EXPORT)), selling or [], lead[1]
     )
+    if is_amber(hass, options.get(CONF_LIVE_EXPORT)):
+        sold = join_rows(sold)
+    tariff.dynamic_export = sold
