@@ -171,7 +171,7 @@ class Bill:
     no_solar: float
     supply: float
     days: int  # with at least one measured hour
-    missing_hours: float = 0.0  # not measured, between the first and the last hour
+    missing_hours: float = 0.0  # not measured
 
     @property
     def saved_battery(self) -> float:
@@ -184,8 +184,17 @@ class Bill:
         return self.no_solar - self.actual
 
 
-def bill(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> Bill:
-    """Compare the real cost with the same house without its battery or solar."""
+def bill(
+    rows: Sequence[HourRow],
+    tariff: Tariff,
+    clock: Clock,
+    period: tuple[float, float] | None = None,
+) -> Bill:
+    """Compare the real cost with the same house without its battery or solar.
+
+    `period` is the start and end of the time that the bill is about. Without it,
+    the bill is about the first hour up to the last.
+    """
     actual = no_battery = no_solar = 0.0
     days = set()
     rates = rates_in_force(rows, tariff, clock)
@@ -213,12 +222,20 @@ def bill(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> Bill:
         no_solar + supply,
         supply,
         len(days),
-        _missing_hours(rows),
+        _missing_hours(rows, period),
     )
 
 
-def _missing_hours(rows: Sequence[HourRow]) -> float:
-    """Hours without readings from the first row up to the last, which may be open."""
+def _missing_hours(
+    rows: Sequence[HourRow], period: tuple[float, float] | None
+) -> float:
+    """Hours without readings in the period, or else from the first row up to the last.
+
+    That last row may be open.
+    """
+    if period is not None:
+        measured = sum(min(row.seconds, 3600.0) for row in rows)
+        return max(period[1] - period[0] - measured, 0.0) / 3600
     if not rows:
         return 0.0
     first, last = min(row.ts for row in rows), max(row.ts for row in rows)

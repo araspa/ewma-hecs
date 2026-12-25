@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import pytest
+
+from custom_components.hecs.core.ledger import HourRow
 
 from .common import FLAT, TOU, House, at
 
@@ -59,3 +63,43 @@ async def test_lead_57_a_bill_made_at_midnight_itself(house: House) -> None:
     await house.jump(at("2026-06-11T00:00:00"))
     await house.tick()  # to 00:01
     assert float(house.state("sensor", "cost_today")) == pytest.approx(1.02, abs=0.011)
+
+
+# Each case: the hours measured in full on 2 June, then the hours without readings
+# of the day and of the month at 15:00. The month is 24 hours of 1 June longer.
+@pytest.mark.parametrize(
+    ("hours", "today", "month"),
+    [
+        pytest.param(range(6, 15), 6.0, 30.0, id="started-at-six"),
+        pytest.param(range(10), 5.0, 29.0, id="nothing-since-ten"),
+        pytest.param(range(6, 10), 11.0, 35.0, id="both"),
+        pytest.param([*range(5), *range(8, 15)], 3.0, 27.0, id="a-gap-between"),
+        pytest.param(range(-24, 15), 0.0, 0.0, id="control-all-measured"),
+    ],
+)
+async def test_lead_65_hours_without_readings_count_from_midnight_to_now(
+    house: House, hours: Iterable[int], today: float, month: float
+) -> None:
+    """Time before the first reading and after the last one was not measured either."""
+    await house.start({**BARE, "plan": FLAT})
+    day = int(at("2026-06-02T00:00").timestamp())
+    stamps = [day + hour * 3600 for hour in hours]
+    house.hub.ledger.rows = {ts: HourRow(ts=ts, seconds=3600) for ts in stamps}
+    data = house.hub.data
+    house.hub._money(at("2026-06-02T15:00"), data)
+    assert data.today is not None
+    assert data.month is not None
+    assert data.today.missing_hours == pytest.approx(today)
+    assert data.month.missing_hours == pytest.approx(month)
+
+
+async def test_lead_65_the_sensor_says_how_much_of_today_is_missing(
+    house: House,
+) -> None:
+    """HECS that starts at noon has not measured the twelve hours before it."""
+    house.freezer.move_to(at("2026-06-02T12:00"))
+    await house.start({**BARE, "plan": FLAT})
+    await house.minutes(6)
+    assert house.attributes("sensor", "cost_today")["hours_missing"] == 12.0
+    assert house.attributes("sensor", "cost_month")["hours_missing"] == 36.0
+    assert house.written() == []

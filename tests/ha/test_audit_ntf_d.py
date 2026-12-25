@@ -96,10 +96,10 @@ async def test_money_16_the_cost_sensors_say_how_many_hours_are_missing(
         ts = int(at(when).timestamp())
         house.hub.ledger.rows[ts] = HourRow(ts=ts, seconds=3600)
     await house.minutes(6)
-    # Today 08:00 to 12:00 is 4 hours, of which 08:00 and 11:00 were measured.
-    assert house.attributes("sensor", "cost_today")["hours_missing"] == 2.0
-    # The month runs from 8 June 10:00: 50 hours, of which 3 were measured.
-    assert house.attributes("sensor", "cost_month")["hours_missing"] == 47.0
+    # Midnight to 12:00 is 12 hours, of which 08:00 and 11:00 were measured.
+    assert house.attributes("sensor", "cost_today")["hours_missing"] == 10.0
+    # The month up to 10 June 12:00 is 228 hours, of which 3 were measured.
+    assert house.attributes("sensor", "cost_month")["hours_missing"] == 225.0
     folder = Path(custom_components.hecs.__file__).parent
     words = json.loads((folder / "translations" / "en.json").read_text("utf-8"))
     for key in ("cost_today", "cost_month"):
