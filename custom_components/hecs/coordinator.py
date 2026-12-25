@@ -2634,6 +2634,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             entity_id, asked = device.data.get(CONF_ENTITY), device.control.switched_at
         state = self.hass.states.get(entity_id) if entity_id else None
         off = self._seen_off.get(entity_id or "", 0.0)
+        if (
+            isinstance(device, Car)
+            and state is not None
+            and state.context.user_id is None
+            and state.last_changed == device.same_on
+        ):
+            return False  # its own meter showed the same charge all the time
         if isinstance(device, Load) and device.command.on is not False:
             off = 0.0  # HECS asked for it to be on, and a slow switch showed off first
         return (

@@ -228,3 +228,24 @@ async def test_lead_329_control_a_user_start_stays_theirs_when_the_switch_was_aw
     switch(house, 2, "on")
     await house.minutes(5)
     assert house.sent() == []
+
+
+@pytest.mark.parametrize(
+    "ours", [True, False], ids=["same_charge", "control-new_charge"]
+)
+async def test_lead_334_a_stop_is_still_owed_when_hecs_is_deleted(
+    house: House, ours: bool
+) -> None:
+    """The switch shows off for 18 seconds and then on, and the owner deletes HECS.
+
+    HECS asks once more for the stop of its own charge. A new charge is left alone.
+    """
+    await owes_a_stop(house)
+    switch(house, 2, "off")
+    for _ in range(2):
+        meter(house, 8, CHARGES if ours else IDLE)
+    switch(house, 2, "on")
+    meter(house, 50, CHARGES)  # the charger had its time for the first order
+    assert await house.hass.config_entries.async_remove(house.entry.entry_id)
+    await house.hass.async_block_till_done()
+    assert house.sent()[:1] == ([STOP] if ours else [])
