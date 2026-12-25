@@ -251,7 +251,7 @@ class LoadController:
         return False
 
     def dump(self) -> dict[str, Any]:
-        """State worth keeping across a restart on the same day."""
+        """State worth keeping across a restart, also one that spans midnight."""
         return {
             "ours": self.ours,
             "hands_off": self.hands_off,
