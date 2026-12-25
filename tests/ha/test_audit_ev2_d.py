@@ -189,26 +189,29 @@ async def silent(house: House) -> AsyncIterator[Callable[[str], None]]:
         ("air", "climate.set_temperature"),
     ],
 )
-async def test_lead_39_a_load_that_never_answers_is_given_a_minute(
+async def test_lead_39_a_load_that_never_answers_is_left_after_30_s(
     hass: HomeAssistant,
     house: House,
     silent: Callable[[str], None],
     kind: str,
     action: str,
 ) -> None:
-    """One silent device cannot hold up the update of the whole house."""
+    """One silent load cannot hold up the update of the whole house.
+
+    The order goes out as in an update, which leaves a load after half a minute.
+    """
     await add_pump(house)
     Air(hass)
     await house.start(parts=[pump(), air()])
     load = house.hub.loads[kind]
     assert load.data["entity"] == {"pump": PUMP, "air": CLIMATE}[kind]
     load.command, load.cooling = LoadCommand(True, "Testing"), True
-    assert await seconds_taken(house, load.apply(None)) == 0  # control: it answers
+    send = house.hub._send
+    assert await seconds_taken(house, send(load, load.apply(None))) == 0  # control
     assert load.problem is None
     silent(action)
-    assert await seconds_taken(house, load.apply(None)) == 60
-    what = "set its temperature" if "temperature" in action else "switch it"
-    assert load.problem == f"Could not {what}: no answer"
+    assert await seconds_taken(house, send(load, load.apply(None))) == 30
+    assert load.problem == "Could not switch it: no answer"
 
 
 async def test_lead_39_a_start_action_that_never_answers_is_given_a_minute(
