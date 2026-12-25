@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""What must be on the disk soon after an order."""
+"""What must be on the disk soon after an order, and what a new power plan forgets."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import links
+from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.link import Reading
 
-from .common import FLAT, House
+from .common import BASE, FLAT, House, at
 from .test_audit_clife2_a import (  # noqa: F401 - one of them is a fixture
     FOUND,
     LIMIT,
@@ -19,10 +21,12 @@ from .test_audit_clife2_a import (  # noqa: F401 - one of them is a fixture
     power_cut,
     registers,
 )
-from .test_audit_coord_life import OFF, crash, start_again
+from .test_audit_cmoney_a import measured
+from .test_audit_coord_life import OFF, crash, start_again, stop
 from .test_audit_ev2_b import Slow, fast_night, slow  # noqa: F401 - a fixture
 from .test_cars import SWITCH, choose
 from .test_links import direct
+from .test_prices import LIVE, PRICE
 
 # ------------------------------------------------------- lead-139 and hardware-03
 
@@ -136,3 +140,94 @@ async def test_platform_01_a_power_cut_just_after_a_lower_current(
     await house.minutes(1)
     assert house.sent(OFF) == [(OFF, {"entity_id": SWITCH})]
     assert not slow.on
+
+
+# --------------------------------------------------------------------- lead-55
+
+BARE = {"has_battery": False, "has_solar": False}
+FEED = "sensor.test_feed_in"
+
+
+async def three_live_hours(house: House, sold: str | None) -> None:
+    """From 12:00 to 15:00 the house buys 1 kW at a live price of 0.05."""
+    states = house.hass.states
+    house.freezer.move_to(at("2026-06-10T12:00"))
+    house.battery, house.load = 0.0, 1.0
+
+    def prices() -> None:
+        states.async_set(PRICE, "0.05", force_update=True)
+        if sold is not None:
+            states.async_set(FEED, sold, force_update=True)
+
+    prices()
+    await house.start({**BARE, "plan": {**LIVE, "live_export": FEED}})
+    for _ in range(62):  # to 15:06
+        prices()
+        await house.tick(seconds=180)
+    rows = [r for r in house.hub.ledger.rows.values() if r.complete]
+    assert [r.cost for r in rows] == [pytest.approx(0.05)] * 3
+
+
+async def move_to_fixed(house: House) -> None:
+    """The owner picks a plan of 0.30 a kWh and 1.00 a day."""
+    assert house.entry is not None
+    house.hass.config_entries.async_update_entry(
+        house.entry, options={**BASE, **BARE, "plan": FLAT}
+    )
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert not house.hub.tariff.live
+
+
+def own_cost(house: House) -> float | None:
+    """What the comparison says about the plan of the house."""
+    return dict(house.hub.compare(7)[1])["Test plan"]
+
+
+@pytest.mark.parametrize("sold", [None, "0.02"], ids=["no_reading", "control_read"])
+async def test_lead_55_hours_of_the_live_plan_are_no_special_prices(
+    hass: HomeAssistant, house: House, sold: str | None
+) -> None:
+    """A fixed plan is priced at its own price over the days before it began.
+
+    Three hours of 1 kW at 0.30 and one daily charge of 1.00 are 1.90. At the live
+    price of 0.05 they would be 1.15.
+    """
+    await three_live_hours(house, sold)
+    await move_to_fixed(house)
+    assert own_cost(house) == pytest.approx(1.90)
+    await stop(house)  # and it still is after another restart
+    await start_again(house)
+    assert own_cost(house) == pytest.approx(1.90)
+
+
+async def test_lead_55_a_special_price_after_the_move_still_counts(
+    house: House,
+) -> None:
+    """A free hour on the new plan stays free.
+
+    Three hours of 1 kW at 0.30, one hour of 5 kW at 0.00 and 1.00 for the day are 1.90.
+    Without the special price the free hour would add 1.50.
+    """
+    await three_live_hours(house, None)
+    await move_to_fixed(house)
+    await house.jump(at("2026-06-10T19:00"))
+    measured(house, at("2026-06-10T17:00"), 1, 0.0, kw=5.0, kept=True)
+    assert own_cost(house) == pytest.approx(1.90)
+
+
+@pytest.mark.parametrize("odd", ["missing", None, "noon"])
+async def test_lead_55_a_file_without_the_time_still_loads(
+    house: House, hass_storage: dict[str, Any], odd: str | None
+) -> None:
+    """With a file of an older version every special price counts, as it did there."""
+    await house.start({**BARE, "plan": FLAT})
+    assert house.entry
+    await stop(house)
+    data = hass_storage[f"{DOMAIN}.{house.entry.entry_id}"]["data"]
+    data.pop("live_until", None)
+    if odd != "missing":
+        data["live_until"] = odd
+    await start_again(house)
+    await house.jump(at("2026-06-10T19:00"))
+    measured(house, at("2026-06-10T17:00"), 1, 0.0, kw=5.0, kept=True)
+    assert own_cost(house) == pytest.approx(1.00)  # the day alone, the hour was free

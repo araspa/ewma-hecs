@@ -386,6 +386,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.morning: dict[str, Any] = {}  # this morning's forecast, for scoring
         self.lowest_soc: float | None = None
         self.since: float | None = None  # when HECS first ran in this house
+        self.live_until = 0.0  # when the own plan last had live prices
         self.ai: dict[str, Any] = {}
         self.ai_usage = AIUsage()
         self.comparison = Comparison(self)
@@ -540,6 +541,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._restore_events(saved.get("events"))
         since = saved.get("since")
         self.since = float(since) if isinstance(since, int | float) else None
+        until = saved.get("live_until")  # not in a file of 2.1.10 or older
+        self.live_until = float(until) if isinstance(until, int | float) else 0.0
         low = saved.get("lowest_soc")
         self.lowest_soc = float(low) if isinstance(low, int | float) else None
         self.unclear_s = {
@@ -678,6 +681,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "lowest_soc": self.lowest_soc,
             "unclear_s": {str(ts): s for ts, s in self.unclear_s.items()},
             "since": self.since,
+            "live_until": self.live_until,
             "loads": {
                 k: {**v.control.dump(), "entity": v.data.get(CONF_ENTITY)}
                 for k, v in self.loads.items()
@@ -1182,6 +1186,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             await feed.async_refresh(now)
         await self.guard.async_storm(now)
         self._prices(here, data)
+        if self.tariff.live:
+            self.live_until = now
         if self.care.observe(now, here, meters, data):
             self._replan = True  # a pool's run time changed with the water
         self._record(now, here, meters, data)
@@ -3968,7 +3974,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # On a fixed plan only a special price is kept, and never as a live one.
         kept, live = self.ledger.kept_s, self.ledger.live_s
         special = {
-            r.ts for r in rows if not own.live and r.ts in kept and not live.get(r.ts)
+            r.ts
+            for r in rows
+            if not own.live
+            and r.ts in kept
+            and not live.get(r.ts)
+            and r.ts >= self.live_until
         }
         demand: float | None = None if self.foresight.demand_problem else 0.0
         if tracker := self.foresight.demand:
