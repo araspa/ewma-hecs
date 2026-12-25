@@ -19,6 +19,8 @@ from homeassistant.util import dt as dt_util
 
 from . import readings
 from .const import (
+    CONF_ALWAYS_ON_FROM,
+    CONF_ALWAYS_ON_UNTIL,
     CONF_ENTITY,
     CONF_POWER,
     DOMAIN,
@@ -32,7 +34,7 @@ from .const import (
     STALE_AFTER_S,
     STORE_INSIGHT,
 )
-from .core.baseload import Baseload
+from .core.baseload import NIGHT_HOURS, Baseload
 from .core.insights import MIN_DAYS, MIN_HOURS, insights
 from .core.insights import Insight as Finding
 from .core.ledger import HourRow, Ledger, Snapshot
@@ -56,6 +58,13 @@ def _local(ts: float) -> datetime:
     return dt_util.as_local(dt_util.utc_from_timestamp(ts))
 
 
+def night_hours(options: Mapping[str, Any]) -> tuple[int, ...]:
+    """The hours the owner chose for the always-on use, or the usual ones."""
+    start = options.get(CONF_ALWAYS_ON_FROM, NIGHT_HOURS[0])
+    end = options.get(CONF_ALWAYS_ON_UNTIL, NIGHT_HOURS[-1] + 1)
+    return tuple(range(start, end))
+
+
 def complete_days(rows: Sequence[HourRow]) -> int:
     """Local days with enough complete hours for the insights to count them."""
     hours: dict[date, int] = {}
@@ -71,7 +80,7 @@ class Insight:
     def __init__(self, hub: HecsCoordinator) -> None:
         """Start empty. Nothing is known until hours close or a store is read."""
         self.hub = hub
-        self.baseload = Baseload()
+        self.baseload = Baseload(night_hours=night_hours(hub.options))
         # What `watch` adds up. Not saved: a restart costs a home with such devices
         # one hour of the figure.
         self.watched = Ledger(keep_hours=48)
@@ -107,8 +116,11 @@ class Insight:
 
     def dump(self) -> dict[str, Any]:
         """What to keep."""
+        baseload = self.baseload.dump()
+        if night_hours(self.hub.config_entry.options) != self.baseload.night_hours:
+            baseload["hours"] = []  # the owner has just chosen other hours
         return {
-            "baseload": self.baseload.dump(),
+            "baseload": baseload,
             "rising_told": self.rising_told,
             "replay_told": self.replay_told,
         }
@@ -265,13 +277,14 @@ class Insight:
     # --------------------------------------------------------------- each tick
 
     async def async_tick(self, here: datetime) -> None:
-        """Close last night after 05:00, find savings once a day, replay weekly."""
+        """Close the night after its last hour, find savings daily, replay weekly."""
         if self._busy:
             return
         morning = here.date() if here.hour >= MORNING_HOUR else None
-        if morning is not None and self._closed != morning:
-            self._closed = morning
-            self.baseload.close(morning)
+        night_over = here.hour > self.baseload.night_hours[-1]  # usually at 05:00
+        if night_over and self._closed != here.date():
+            self._closed = here.date()
+            self.baseload.close(here.date())
             self.hub.save_soon()
         looking = here.date() - timedelta(days=0 if morning else 1)
         if self._looked_for != looking:

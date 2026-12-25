@@ -96,6 +96,8 @@ CONF_WATCH_ONLY: Final = "watch_only"
 CONF_IMPORT_LIMIT: Final = "import_limit"
 CONF_EXPORT_LIMIT: Final = "export_limit"
 CONF_EXPORT_LIMIT_ENTITY: Final = "export_limit_entity"
+CONF_ALWAYS_ON_FROM: Final = "always_on_from"
+CONF_ALWAYS_ON_UNTIL: Final = "always_on_until"
 
 # Who gets the spare sun
 CONF_SPARE_ORDER: Final = "spare_order"

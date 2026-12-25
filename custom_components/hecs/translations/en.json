@@ -297,6 +297,17 @@
               "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
               "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
             }
+          },
+          "always_on": {
+            "name": "Always-on use",
+            "data": {
+              "always_on_from": "Look from",
+              "always_on_until": "Look until"
+            },
+            "data_description": {
+              "always_on_from": "The hour of the day, so 1 is 01:00. HECS looks for the lowest steady use between these hours. Choose hours when as little as possible runs.",
+              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure takes about a week to follow."
+            }
           }
         }
       },
@@ -878,6 +889,17 @@
               "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
               "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
             }
+          },
+          "always_on": {
+            "name": "Always-on use",
+            "data": {
+              "always_on_from": "Look from",
+              "always_on_until": "Look until"
+            },
+            "data_description": {
+              "always_on_from": "The hour of the day, so 1 is 01:00. HECS looks for the lowest steady use between these hours. Choose hours when as little as possible runs.",
+              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure takes about a week to follow."
+            }
           }
         }
       },
@@ -1155,6 +1177,7 @@
       "no_answer": "Check the address, port and local access settings. Some inverters accept only one connection at a time.",
       "order_twice": "Pick each one only once.",
       "share_backwards": "This must not be lower than the level above it.",
+      "always_on_hours": "Choose whole hours on one day, with the end at least three hours after the start.",
       "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
       "no_plans": "No plans found for this retailer and postcode",
       "postcode_needed": "Enter a four-digit postcode, including any leading zero.",

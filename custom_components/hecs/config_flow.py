@@ -56,6 +56,8 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_AI_VOTE,
     CONF_ALARMS,
     CONF_ALERTS,
+    CONF_ALWAYS_ON_FROM,
+    CONF_ALWAYS_ON_UNTIL,
     CONF_ARRAYS,
     CONF_BASE_RATE,
     CONF_BATTERY_CHARGE,
@@ -202,6 +204,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     UNIT_WHOLE,
 )
 from .core import bill, ev
+from .core.baseload import MIN_HOURS, NIGHT_HOURS
 from .core.cdr import Listed, plans_for, to_plan
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .foresight import demand_spec  # v2 X2
@@ -467,6 +470,11 @@ def _ai_cost_errors(data: Mapping[str, Any]) -> dict[str, str]:
     return errors
 
 
+# The hours HECS learns the always-on use from, unless the owner chooses others.
+_ALWAYS_ON_HOURS = {
+    CONF_ALWAYS_ON_FROM: NIGHT_HOURS[0],
+    CONF_ALWAYS_ON_UNTIL: NIGHT_HOURS[-1] + 1,
+}
 _DEMAND_GROUP = {"demand": DEMAND_KEYS}
 _RUN_GROUP = {"schedule": (CONF_FROM, CONF_TO, CONF_MIN_ON, CONF_MIN_OFF)}
 _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
@@ -486,6 +494,7 @@ _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
             CONF_PRESENCE,
         ),
         "warnings": (CONF_STORM, CONF_WARNING_ENTITIES, CONF_GUST_WEATHER, CONF_ALARMS),
+        "always_on": tuple(_ALWAYS_ON_HOURS),
     },
     "alerts": {
         "timing": (CONF_QUIET_START, CONF_QUIET_END, CONF_REPORT_AT, CONF_PLUG_AT),
@@ -1955,6 +1964,15 @@ class HouseSteps(PlanSteps):
         first = not isinstance(self, OptionsFlow)
         if first:  # v2 N: nothing here is needed to start
             schema = schema.extend({vol.Optional(CONF_SKIP, default=False): YES})
+        else:
+            schema = schema.extend(
+                {
+                    vol.Required(key, default=self.options.get(key, usual)): _number(
+                        0, 23, 1
+                    )
+                    for key, usual in _ALWAYS_ON_HOURS.items()
+                }
+            )
         if user_input is not None:
             user_input = _answers("house", user_input)
             if user_input.pop(CONF_SKIP, False):
@@ -1962,6 +1980,14 @@ class HouseSteps(PlanSteps):
                 if user_input.get(CONF_WATCH_ONLY):
                     self.options[CONF_WATCH_ONLY] = True
                 return await self._next()
+            if not first:
+                start, end = (user_input[key] for key in _ALWAYS_ON_HOURS)
+                if start % 1 or end % 1 or end - start < MIN_HOURS:
+                    errors = {CONF_ALWAYS_ON_UNTIL: "always_on_hours"}
+                    return self._form("house", schema, user_input, errors)
+                for key, usual in _ALWAYS_ON_HOURS.items():
+                    hour = int(user_input[key])
+                    user_input[key] = None if hour == usual else hour
             self._keep(schema.schema, user_input)
             for key in (CONF_WATCH_ONLY, CONF_CURTAIL):
                 if not self.options.get(key):

@@ -16,7 +16,8 @@ from typing import Any
 
 from .ewma import saved_number
 
-# 01:00 to 05:00 local: the house is asleep and the sun is down all year.
+# 01:00 to 05:00 local: the house is asleep and the sun is down all year. An owner
+# whose night is busy can choose other hours.
 NIGHT_HOURS = (1, 2, 3, 4)
 # Fewer hours than this and one odd reading could set the whole night.
 MIN_HOURS = 3
@@ -64,20 +65,21 @@ def _rows(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
-def _night_hour(hour: Any) -> bool:
-    return isinstance(hour, int) and not isinstance(hour, bool) and hour in NIGHT_HOURS
-
-
 @dataclass
 class Baseload:
     """The always-on use of the house, learned from the small hours."""
 
     nights: dict[date, float] = field(default_factory=dict)  # kW per finished night
     hours: dict[date, dict[int, float]] = field(default_factory=dict)  # open nights
+    night_hours: tuple[int, ...] = NIGHT_HOURS  # in order, all of one day
+
+    def _night_hour(self, hour: Any) -> bool:
+        whole = isinstance(hour, int) and not isinstance(hour, bool)
+        return whole and hour in self.night_hours
 
     def add(self, day: date, hour: int, kw: float) -> None:
         """One hour's average house use, cars and controlled loads already taken off."""
-        if not _night_hour(hour) or not _fine(kw) or day in self.nights:
+        if not self._night_hour(hour) or not _fine(kw) or day in self.nights:
             return
         self.hours.setdefault(day, {})[hour] = float(kw)
         for old in sorted(self.hours)[:-MAX_OPEN]:
@@ -172,7 +174,7 @@ class Baseload:
                 continue
             day, kw = _day(row[0]), saved_number(row[2], -1.0)
             hour = row[1]
-            if day is None or kw < 0 or day in nights or not _night_hour(hour):
+            if day is None or kw < 0 or day in nights or not self._night_hour(hour):
                 continue
             hours.setdefault(day, {})[hour] = kw
         self.nights = {d: nights[d] for d in sorted(nights)[-KEEP_NIGHTS:]}

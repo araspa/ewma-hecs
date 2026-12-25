@@ -177,7 +177,8 @@ rise is an early sign of a fault.
 HECS takes the lowest steady use between 01:00 and 05:00 each night. **Always-on use** is the
 typical value over the last 7 nights, in watts. Its attributes give the kWh and the cost for a
 year. It stays unknown until three nights have been seen. If the last week is at least 20 % and
-30 W above the three weeks before, HECS can tell you once, if you chose that alert.
+30 W above the three weeks before, HECS can tell you once, if you chose that alert. If a lot runs
+in your home at night, you can choose other hours of the day under **Your house** in **Configure**.
 
 A car or hot water on a cheap night rate runs at night too, but it is not always on. So HECS takes
 these off first:
