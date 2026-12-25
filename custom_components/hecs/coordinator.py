@@ -1434,7 +1434,6 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # The plan books a car it can start or time. Any other car is house use to it.
         booked = [c for c in self.cars.values() if c.controllable or c.has_timer]
         car_kw = sum(c.state.home_kw for c in booked)
-        watched_kw = sum(c.state.home_kw for c in self.cars.values()) - car_kw
         # A load whose switch cannot be read still has the power its own meter reads.
         flex_kw = sum(
             x.kw
@@ -1471,8 +1470,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if closed:
             oldest = now - UNCLEAR_KEEP_S
             self.unclear_s = {t: s for t, s in self.unclear_s.items() if t > oldest}
-        if watched_kw < CHARGING_KW:  # a car that charges all night is not always on
-            self.insight.hours_closed([r for r in closed if self.use_known(r)])  # v2 Y2
+        self.insight.watch(snap, before)  # a car that charges all night: not always on
+        self.insight.hours_closed([r for r in closed if self.use_known(r)])  # v2 Y2
         for row in closed:
             self._shadow_hour(row)
         data.load_kw = m.load

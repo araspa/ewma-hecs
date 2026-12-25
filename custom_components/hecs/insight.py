@@ -17,22 +17,28 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components import persistent_notification
 from homeassistant.util import dt as dt_util
 
+from . import readings
 from .const import (
+    CONF_ENTITY,
+    CONF_POWER,
     DOMAIN,
     INSIGHT_DAYS,
+    KIND_AC,
     MORNING_HOUR,
     OLD_HOUSE_S,
     PUSH_REPLAY,
     REPLAY_EVERY_S,
     REPLAY_RETRY_S,
+    STALE_AFTER_S,
     STORE_INSIGHT,
 )
 from .core.baseload import Baseload
 from .core.insights import MIN_DAYS, MIN_HOURS, insights
 from .core.insights import Insight as Finding
-from .core.ledger import HourRow
+from .core.ledger import HourRow, Ledger, Snapshot
 from .core.replay import Replay, replay
 from .core.savings import hour_rates
+from .devices import CHARGING_KW, Car, Load
 from .text import money
 
 if TYPE_CHECKING:
@@ -66,6 +72,10 @@ class Insight:
         """Start empty. Nothing is known until hours close or a store is read."""
         self.hub = hub
         self.baseload = Baseload()
+        # What `watch` adds up. Not saved: a restart costs a home with such devices
+        # one hour of the figure.
+        self.watched = Ledger(keep_hours=48)
+        self._elsewhere: set[str] = set()  # loads seen to run while switched off
         self.rising_told = False  # the always-on alert has been said for this rise
         self.replay_told = False  # the replay notification has been sent, ever
         self.found: list[Finding] = []
@@ -105,13 +115,112 @@ class Insight:
 
     # ------------------------------------------------------- always-on use
 
+    def watch(self, snap: Snapshot, before: Snapshot | None) -> None:
+        """Add up what watched cars and loads use, which `base_load` still holds.
+
+        The plan needs that use, as HECS cannot move it. It is not always on, though.
+        `before` is the reading that the main ledger measures from.
+        """
+        kw = self._watched_kw()
+        if before is None or kw is None:
+            self.watched.last = None  # nobody knows what this time held
+        if kw is not None:
+            kw = min(kw, snap.base_load)
+            self.watched.add(Snapshot(snap.ts, pv=0, load=kw, grid_in=0, grid_out=0))
+
+    def _watched_cars(self) -> list[Car]:
+        """The cars that HECS can neither start nor time."""
+        cars = self.hub.cars.values()
+        return [c for c in cars if not c.controllable and not c.has_timer]
+
+    def _watched_kw(self) -> float | None:
+        """What watched cars and loads take by their own meters. None: not known."""
+        found = [self._car_kw(car) for car in self._watched_cars()]
+        found += [self._load_kw(load) for load in self.hub.loads.values()]
+        known = [kw for kw in found if kw is not None]
+        return sum(known) if len(known) == len(found) else None
+
+    def _car_kw(self, car: Car) -> float | None:
+        """What a watched car takes here. A charge without a meter is only a guess."""
+        state, meter = car.state, car.data.get(CONF_POWER)
+        if state.plugged is False or state.home is False:
+            return 0.0
+        if meter is None:
+            return None if state.home_kw >= CHARGING_KW else 0.0
+        return None if self._meter_kw(meter) is None else state.home_kw
+
+    def _load_kw(self, load: Load) -> float | None:
+        """What the meter of a load reads while the load is not counted as flexible."""
+        meter = load.data.get(CONF_POWER)
+        if meter is None or load.kind == KIND_AC:
+            return 0.0
+        kw = self._meter_kw(meter)
+        if not load.controllable:
+            return kw
+        if load.is_on is False and self._runs_elsewhere(load, meter, kw):
+            return kw
+        # Its switch says on or nothing, so what its meter reads is taken off already.
+        lost = load.is_on is None and kw is None and load.key in self._elsewhere
+        return None if lost else 0.0
+
+    def _runs_elsewhere(self, load: Load, meter: str, kw: float | None) -> bool:
+        """Whether something else runs this load while its own switch says off.
+
+        Known once its meter has shown a run long after the switch last changed. A
+        meter that is only late does not count.
+        """
+        switch = self.hub.hass.states.get(load.data[CONF_ENTITY])
+        shown = self.hub.hass.states.get(meter)
+        if (
+            kw is not None
+            and kw >= max(0.05, 0.1 * load.control.spec.kw)
+            and switch is not None
+            and shown is not None
+            and (shown.last_reported - switch.last_changed).total_seconds()
+            >= STALE_AFTER_S
+        ):
+            self._elsewhere.add(load.key)
+        return load.key in self._elsewhere
+
+    def _meter_kw(self, meter: str) -> float | None:
+        """A meter in kW. At rest it may stay quiet, otherwise an old reading is lost."""
+        kw = readings.power(self.hub.hass, [meter])
+        age = readings.age(self.hub.hass, [meter])
+        if kw is None or age is None or (kw >= 0.01 and age > STALE_AFTER_S):
+            return None
+        return max(kw, 0.0)
+
+    def _watches(self) -> bool:
+        """Whether house use may hold a car or a load that HECS only watches."""
+        return bool(
+            self._elsewhere
+            or self._watched_cars()
+            or any(
+                load.data.get(CONF_POWER)
+                and load.kind != KIND_AC
+                and not load.controllable
+                for load in self.hub.loads.values()
+            )
+        )
+
     def hours_closed(self, rows: Sequence[HourRow]) -> None:
-        """Hours the ledger has just closed. Only complete ones count."""
+        """Hours the ledger has just closed. Only complete ones count.
+
+        An hour also has to be known for all its time from the meters of watched cars
+        and loads, in a home that has them.
+        """
+        watches = self._watches()
         for row in rows:
             if not row.complete or row.seconds <= 0:
                 continue
+            kwh = 0.0
+            if watches:
+                watched = self.watched.rows.get(row.ts)
+                if watched is None or watched.seconds < row.seconds - 1:
+                    continue
+                kwh = watched.load
             here = _local(row.ts)
-            kw = row.base_load * 3600 / row.seconds
+            kw = max(row.base_load - kwh, 0.0) * 3600 / row.seconds
             self.baseload.add(here.date(), here.hour, kw)
 
     def yearly_cost(self) -> float | None:
