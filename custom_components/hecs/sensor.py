@@ -167,9 +167,9 @@ def _plan_costs(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     plans = data.plans if days else []
     retimed = data.plans_retimed if days else {}
     return {
-        "switch_would_save": None if saving is None else round(saving, 2),
+        "switch_would_save": None if saving is None else _plain(saving, 2),
         "last_30_days": {
-            n: "not comparable" if c is None else round(c, 2) for n, c in plans
+            n: "not comparable" if c is None else _plain(c, 2) for n, c in plans
         },
         "days_compared": days,
         "waiting_note": None
@@ -178,7 +178,7 @@ def _plan_costs(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
         "own_plan_note": _own_plan_note(hub, data),
         "switch_note": _switch_note(hub, data),
         "battery_retimed_best_case": {
-            n: round(c, 2) for n, c in retimed.items() if c is not None
+            n: _plain(c, 2) for n, c in retimed.items() if c is not None
         },
         "added_by_hecs": data.plans_added,
         "complete_periods": hub.seasons,
@@ -208,7 +208,7 @@ def _plan(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
         "action": data.action,
         "planned_action": data.plan.action,
         "weather_risk": data.weather_risk,
-        "energy_cost": None if blind else round(data.plan.energy_cost, 4),
+        "energy_cost": None if blind else _plain(data.plan.energy_cost, 4),
         "wear_cost": None if blind else round(data.plan.wear_cost, 4),
         "discharged_kwh": None if blind else round(data.plan.discharged_kwh, 3),
         "target_soc": None if blind else data.plan.target_soc,
@@ -317,9 +317,9 @@ def _missed(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     lost, _ = totals(hub.hindsight)
     return {
         "day": look.day,
-        "paid": round(look.paid, 2),
-        "best_possible": round(look.perfect, 2),
-        "without_planning": round(look.simple, 2),
+        "paid": _plain(look.paid, 2),
+        "best_possible": _plain(look.perfect, 2),
+        "without_planning": _plain(look.simple, 2),
         "from_running_short": round(look.short, 2),
         "from_buying_too_much": round(look.spare, 2),
         "from_other_causes": round(max(look.lost - look.short - look.spare, 0.0), 2),
@@ -442,12 +442,12 @@ def _field(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     r = trial.total()
     spec = hub.battery_spec()
     return {
-        "measured_cost": round(r.paid, 4) if r.matched else None,
+        "measured_cost": _plain(r.paid, 4) if r.matched else None,
         "modelled_cost": _plain(r.simulated - r.credit + r.wear, 4)
         if r.matched
         else None,
-        "raw_modelled_cost": round(r.simulated, 4) if r.matched else None,
-        "stock_credit": round(r.credit, 4) if r.matched else None,
+        "raw_modelled_cost": _plain(r.simulated, 4) if r.matched else None,
+        "stock_credit": _plain(r.credit, 4) if r.matched else None,
         "wear_difference": _plain(r.wear, 4) if r.matched else None,
         "matched_intervals": r.matched,
         "rejected_intervals": r.rejected,
@@ -510,11 +510,11 @@ def _test_run(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     return {
         "day": last.day,
         "hours": last.hours,
-        "paid": round(last.paid, 2),
-        "hecs_would_have_paid": round(last.hecs, 2),
+        "paid": _plain(last.paid, 2),
+        "hecs_would_have_paid": _plain(last.hecs, 2),
         "days_compared": total.days,
-        "paid_in_those_days": total.paid,
-        "hecs_in_those_days": total.hecs,
+        "paid_in_those_days": _plain(total.paid, 2),
+        "hecs_in_those_days": _plain(total.hecs, 2),
         "saved_in_those_days": _plain(total.saved, 2),
         "days_hecs_cheaper": total.hecs_cheaper,
     }
@@ -526,10 +526,10 @@ def _replay(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     best = done.best_day if done else None
     return {
         "days": done.days if done else None,
-        "actual": round(done.actual, 2) if done else None,
-        "planned": round(done.planned, 2) if done else None,
+        "actual": _plain(done.actual, 2) if done else None,
+        "planned": _plain(done.planned, 2) if done else None,
         "best_day": best[0].isoformat() if best else None,
-        "best_day_saving": round(best[1], 2) if best else None,
+        "best_day_saving": _plain(best[1], 2) if best else None,
         "note": done.note if done else None,
     }
 
@@ -938,8 +938,8 @@ def _brief(session: Session | None) -> dict[str, Any]:
         "from_battery_kwh": round(session.battery_kwh, 2),
         "from_grid_kwh": round(session.grid_kwh, 2),
         "sun_share": round(session.sun_share * 100),
-        "cost": round(session.cost, 2),
-        "price_per_kwh": round(session.price, 3),
+        "cost": _plain(session.cost, 2),
+        "price_per_kwh": _plain(session.price, 3),
     }
 
 

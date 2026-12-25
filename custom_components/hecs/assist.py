@@ -53,8 +53,13 @@ def _clock(when: datetime) -> str:
     return f"{day}{here:%H:%M}"
 
 
+def _plain(value: float, places: int) -> float:
+    """Round. A rounding rest below zero is nothing, not minus nothing."""
+    return round(value, places) + 0.0
+
+
 def _round(value: float | None, places: int = 1) -> float | None:
-    return None if value is None else round(value, places)
+    return None if value is None else _plain(value, places)
 
 
 # ----------------------------------------------------------------- answers
@@ -124,7 +129,7 @@ def coming_up(hub: HecsCoordinator) -> dict[str, Any]:
             {
                 "from": _clock(slot.start),
                 "planned_battery_action": DOING.get(slot.action, slot.action),
-                "price_to_buy": round(slot.buy, 4),
+                "price_to_buy": _plain(slot.buy, 4),
                 # A plan made without a level started from a guess of it.
                 "battery_percent_at_slot_end": None
                 if hub._planned_blind
@@ -207,7 +212,7 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
     result: dict[str, Any] = {
         "start_at": _clock(datetime.fromtimestamp(start, UTC)),
         "for_hours": hours,
-        "price_then": round(price, 4),
+        "price_then": _plain(price, 4),
         "price_now": _round(hub.data.price, 4),
         "price_unit": _per_kwh(hub),
         "on_spare_sun": sunny,
@@ -230,9 +235,9 @@ def yesterday(hub: HecsCoordinator) -> dict[str, Any]:
     return {
         "day": look.day,
         "currency": hub.hass.config.currency,
-        "paid_for_energy": round(look.paid, 2),
-        "best_possible": round(look.perfect, 2),
-        "with_no_planning": round(look.simple, 2),
+        "paid_for_energy": _plain(look.paid, 2),
+        "best_possible": _plain(look.perfect, 2),
+        "with_no_planning": _plain(look.simple, 2),
         "missed_saving": round(look.lost, 2),
         "score_percent": _round(look.score, 0),
         "main_reason": review.get("text"),
