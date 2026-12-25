@@ -184,14 +184,21 @@ class Insight:
         kw = self._meter_kw(meter)
         if kw is None:
             return None
-        if state.plugged and state.home:
-            return state.home_kw
+        # The meter counts, also above the most that the car's form allows.
         # A plug or a place that gives no reading now may hide a car that has left.
         # An owner who chose neither has a meter that counts, as it does for a load.
-        lost = (car.data.get(CONF_PLUGGED) and state.plugged is None) or (
-            car.tracker and state.home is None
+        lost = (
+            (car.data.get(CONF_PLUGGED) and state.plugged is None)
+            or (car.tracker and state.home is None)
+            or self._older_than_arrival(car, meter)
         )
         return None if lost and kw >= CHARGING_KW else kw
+
+    def _older_than_arrival(self, car: Car, meter: str) -> bool:
+        """Whether the meter last spoke before the car came home. It may be elsewhere."""
+        shown = self.hub.hass.states.get(meter)
+        place = self.hub.hass.states.get(car.tracker) if car.tracker else None
+        return bool(shown and place and shown.last_reported < place.last_changed)
 
     def _load_kw(self, load: Load) -> float | None:
         """What the meter of a load reads while the load is not counted as flexible."""
