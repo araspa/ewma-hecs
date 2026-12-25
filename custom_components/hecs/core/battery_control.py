@@ -63,7 +63,7 @@ class BatteryControl:
     missed: str | None = None  # an order that was given up and not made good yet
     unsent: bool = False  # the last order never reached the inverter
     going: str | None = None  # a charge or sale on the meters, never in normal use
-    ending: tuple[str | None, ...] = ()  # what the last release had to end
+    ending: tuple[str | None, ...] = ()  # what the last release or hold had to end
     let_go: bool = False  # the meters showed it end after the release
     once: bool = False  # a release that arrived is not repeated
     seen: bool = True  # the battery's power could be read at the last look
@@ -73,6 +73,11 @@ class BatteryControl:
     def forced(self) -> bool:
         """Whether the meters show a charge or sale that normal use never does."""
         return self.going is not None
+
+    @property
+    def _never_ended(self) -> bool:
+        """Whether an order to end a charge or sale never reached the inverter."""
+        return self.unsent and (CHARGE in self.ending or EXPORT in self.ending)
 
     def look(
         self,
@@ -147,7 +152,8 @@ class BatteryControl:
             if self.tries >= GIVE_UP_AFTER and not self.unsent:
                 self.missed = self.mode
             self.since, self.tries, self.problem = ts, 0, None
-            self.ending = (self.mode, self.going) if mode == SELF_USE else ()
+            calm = mode in (SELF_USE, HOLD)
+            self.ending = (self.mode, self.going) if calm else ()
             self.let_go = False
             return self._send(ts, mode, kw, target_soc, reason)
         age = ts - self.sent_at
@@ -216,6 +222,8 @@ class BatteryControl:
                 self.owned = False
                 # Trusted, not seen: it does not make good an order that failed.
                 self.confirmed = self.missed is None
+            elif self.mode == HOLD:
+                self.ending = ()  # a charge that starts later is somebody else's
         elif ts - self.since >= CONFIRM_AFTER_S:
             self.confirmed = False
             # The battery cannot ignore an order that never reached the inverter.
@@ -233,12 +241,14 @@ class BatteryControl:
         if self.mode == EXPORT:
             done = soc is not None and soc <= self.target_soc + 1
             return done or battery_out >= max(0.25 * self.kw, 0.3)
-        if self.mode == HOLD:
-            return battery_out <= 0.2
         # Most releases cannot be seen in the power, so a clean send is trusted. Only
         # the charge or sale that HECS had to end, still going, shows that nothing
         # happened. Any other one is not HECS's to end.
-        return not self.unsent and not (self.forced and self.going in self.ending)
+        goes_on = self.forced and self.going in self.ending
+        if self.mode == HOLD:
+            # A battery that still charges gives nothing out either.
+            return battery_out <= 0.2 and not goes_on and not self._never_ended
+        return not self.unsent and not goes_on
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping, so a restart still knows what it started."""
