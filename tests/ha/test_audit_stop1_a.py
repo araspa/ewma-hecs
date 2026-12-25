@@ -3,18 +3,21 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import Context
+from homeassistant.core import Context, ServiceCall
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockUser
 
 from .common import House
 from .test_audit_cctl7_a import deaf, running, shows
 from .test_audit_clife2_b import breakable
-from .test_audit_coord_life import OFF, ON, disable
+from .test_audit_coord_life import OFF, ON, disable, start_again, stop
 from .test_audit_csafe_a import delete
 from .test_cars import SWITCH
-from .test_loads import PUMP
+from .test_loads import PUMP, device
 
 
 @pytest.fixture(autouse=True)
@@ -98,3 +101,85 @@ async def test_lead_298_what_hecs_started_is_still_stopped_on_deleting(
     await delete(house)
     assert house.sent() == [(OFF, {"entity_id": switch})]
     assert house.hass.states.is_state(switch, "off")
+
+
+# --------------------------------------------------------------- lead-306
+
+
+async def enable(house: House) -> None:
+    """The owner enables HECS again. The run may last 15 minutes and 5 without sun."""
+    assert house.entry
+    house.freezer.tick(600)
+    house.report()
+    house.calls.clear()
+    await house.hass.config_entries.async_set_disabled_by(house.entry.entry_id, None)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    await house.minutes(25)
+
+
+@FAILED
+@pytest.mark.parametrize("away", [False, True], ids=["stayed_on", "dropped_out"])
+async def test_lead_306_what_hecs_started_is_stopped_after_enabling(
+    house: House, how: str, away: bool
+) -> None:
+    """A pump that only dropped out for a moment was not started by somebody else."""
+    await running(house, PUMP)
+    fails(house, PUMP, how)
+    await disable(house)
+    if away:
+        shows(house, PUMP, STATE_UNAVAILABLE, "on")
+    answers_again(house, PUMP)
+    await enable(house)
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
+    assert house.hass.states.is_state(PUMP, "off")
+
+
+@FAILED
+@pytest.mark.parametrize("in_app", [True, False], ids=["by_user", "at_the_device"])
+async def test_lead_306_a_start_by_somebody_is_left_on_after_enabling(
+    house: House, hass_admin_user: MockUser, how: str, in_app: bool
+) -> None:
+    """Off and on again while HECS was disabled: that run is not for HECS to end."""
+    await running(house, PUMP)
+    fails(house, PUMP, how)
+    await disable(house)
+    answers_again(house, PUMP)
+    await by_somebody(house, PUMP, hass_admin_user if in_app else None)
+    await enable(house)
+    assert house.sent() == []
+    assert house.hass.states.is_state(PUMP, "on")
+
+
+async def test_lead_306_a_slow_start_by_hecs_is_no_start_by_somebody(
+    house: House,
+) -> None:
+    """HECS started the pump again, and its switch still showed off for a while.
+
+    The stop before that worked. Then the switch takes the order to go on, tells its
+    power while still off, and shows on five seconds later. HECS is loaded again, and
+    still ends its own run of five hours.
+    """
+    await running(house, PUMP)
+    await house.control(on=False)
+    await house.tick()
+    assert house.hass.states.is_state(PUMP, "off")
+
+    async def accepted(_call: ServiceCall) -> None:
+        """The switch takes the order. Its state follows seconds later."""
+
+    house.hass.services.async_register("input_boolean", "turn_on", accepted)
+    await house.control()
+    house.calls.clear()
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=300)
+    if not house.sent():
+        await house.tick()
+    assert house.sent() == [(ON, {"entity_id": PUMP})]
+    for state in ("off", "on"):
+        house.freezer.tick(5)
+        house.hass.states.async_set(PUMP, state, {"power": 1.0})
+    await stop(house)
+    await start_again(house)
+    assert house.hub.loads["pump"].control.ours
+    house.calls.clear()
+    await house.jump(dt_util.now() + timedelta(hours=6))
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
