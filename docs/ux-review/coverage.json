@@ -3696,6 +3696,156 @@
    "notes": ""
   },
   {
+   "id": "alert:advice",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_advice_once_a_week_and_never_the_same_twice"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_limit_back",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_limit_put_back_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_limit_failed",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_limit_that_will_not_go_back_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_ready",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_car_at_its_target_is_ready"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:charger_no_power",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_charger_with_no_power_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:hot_water",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_hot_water_boost_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:negative_price",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_price_below_zero_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:pool",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_warm_pool_water_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:replay",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_the_replay_reaches_the_phone"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:self_test",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_the_test_result_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:source_silent",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_quiet_battery_level_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:stepped_aside",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_stepped_aside_is_told_once_and_taken_back"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:storm_seen",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_watch_only_never_claims_the_storm_reserve"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:storm_watch",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_storm_is_told_with_its_reason"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:test",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_the_test_button"
+   ],
+   "notes": ""
+  },
+  {
    "id": "doc:ai-comparison",
    "kind": "doc",
    "source": "docs/ai-comparison.md",
@@ -3913,7 +4063,7 @@
    "notes": ""
   }
  ],
- "scope_sha256": "8f051505aaed6d6f28bb244483bb856db86ceaac00180af74379b0d7c8cb67dc",
+ "scope_sha256": "991b646e5b71d5ac934875c6f490ce6f2c8a4da4596c0a35a933e7189bd46a04",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

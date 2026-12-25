@@ -165,6 +165,53 @@ def _alerts(root: Path) -> set[str]:
     return found
 
 
+def _phone(root: Path) -> set[str]:
+    """The key of every message push.py words that HECS can send.
+
+    push.py's own (the weekly tip and the test), and each one another module
+    names. Words that no module names yet reach nobody, so they are not listed.
+    """
+    const = dict(
+        re.findall(
+            r'^(PUSH_[A-Z_]+): Final = "([a-z_]+)"', _source(root, "const.py"), re.M
+        )
+    )
+    worded: set[str] = set()
+    for node in ast.parse(_source(root, "push.py")).body:
+        if (
+            isinstance(node, ast.AnnAssign)
+            and ast.unparse(node.target) == "MESSAGES"
+            and isinstance(node.value, ast.Dict)
+        ):
+            worded = {_key(key, const) for key in node.value.keys if key}
+    if not worded or "" in worded:
+        raise ValueError("push.py: cannot name the messages")
+    found: set[str] = set()
+    for path in (root / "custom_components/hecs").glob("*.py"):
+        if path.name == "const.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        named = {
+            const[node.id]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and node.id in const
+        }
+        if path.name == "push.py":
+            found |= named - worded
+            continue
+        found |= named
+        # A key written out in the call counts the same.
+        found |= {
+            call.args[0].value
+            for call in ast.walk(tree)
+            if isinstance(call, ast.Call)
+            and ast.unparse(call.func).endswith(("push.news", "push.tell"))
+            and call.args
+            and isinstance(call.args[0], ast.Constant)
+        }
+    return found
+
+
 def discover(root: Path) -> dict[str, dict[str, str]]:
     """Every part a person can meet, by kind, then id to where it was found."""
     s = _strings(root)
@@ -241,8 +288,9 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     for key in re.findall(r'^    "([a-z_]+)": \(', assist, re.MULTILINE):
         add("voice", f"voice:{key}", "assist.py ANSWERS")
 
-    for key in sorted(_alerts(root)):
-        add("alert", f"alert:{key}", "alerts.py")
+    alerts = _alerts(root)
+    for key in sorted(alerts | _phone(root)):
+        add("alert", f"alert:{key}", "alerts.py" if key in alerts else "push.py")
 
     for page in sorted((root / "docs").glob("*.md")):
         add("doc", f"doc:{page.stem}", f"docs/{page.name}")

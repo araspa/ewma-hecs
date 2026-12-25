@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 from pathlib import Path
 from types import ModuleType
 
@@ -92,6 +93,32 @@ def test_lead_235_a_private_path_in_history_is_not_repeated(
     assert f"{start} (hidden)/blob.dat: not searched, it is not text" in found
     # Control: an ordinary path is printed in full.
     assert f"{start} docs/plain.txt: email address (jan...)" in found
+
+
+def test_lead_236_every_message_the_phone_can_get_is_listed(tmp_path: Path) -> None:
+    """A message push.py words is listed for review as soon as HECS can send it."""
+    alerts = set(ux.discover(ROOT)["alert"])
+    # Control: the messages alerts.py sends were always listed.
+    assert {"alert:sun_lost", "alert:stale", "alert:night"} <= alerts
+    # Read by hand from care.py, guard.py and insight.py, then push.py's own two.
+    sent = {"car_ready", "charger_no_power", "car_limit_back", "car_limit_failed"}
+    sent |= {"hot_water", "pool", "stepped_aside", "self_test", "storm_watch"}
+    sent |= {"storm_seen", "source_silent", "negative_price", "replay"}
+    sent |= {"advice", "test"}
+    assert {f"alert:{key}" for key in sent} - alerts == set()
+    # Words that nothing sends cannot be met, until a module sends them.
+    assert not alerts & {"alert:goal_at_risk", "alert:slow_charge"}
+    shutil.copytree(
+        ROOT / "custom_components/hecs", tmp_path / "custom_components/hecs"
+    )
+    (tmp_path / "custom_components/hecs/later.py").write_text(
+        "def warn(push):\n"
+        "    push.news(PUSH_GOAL_AT_RISK)\n"
+        '    push.tell("slow_charge")\n',
+        encoding="utf-8",
+    )
+    later = set(ux.discover(tmp_path)["alert"])
+    assert {"alert:goal_at_risk", "alert:slow_charge"} <= later
 
 
 # Each name is a test that pytest can collect but does not run, or may not.
