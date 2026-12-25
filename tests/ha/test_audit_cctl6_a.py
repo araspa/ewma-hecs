@@ -8,6 +8,9 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.hecs.guard import UNTESTED
 
 from .common import CHARGING, FLAT, FRONIUS, GRID, NORMAL, SELLING, House, at
 from .test_audit_amber_a import (
@@ -20,10 +23,17 @@ from .test_audit_amber_a import (
     row,
     rows,
 )
-from .test_audit_cctl4_a_amber import away, written
+from .test_audit_cctl4_a_amber import away, silent_sensor, written
+from .test_prices import DEMAND
 from .test_selftest import modes, press
 
 STORM = "binary_sensor.test_storm_warning"
+
+
+def health(house: House) -> list[str]:
+    """What the health sensor says is wrong. That no test was run does not count."""
+    said = house.attributes("sensor", "health")["problems"]
+    return [text for text in said if text != UNTESTED]
 
 
 # ------------------------------------- lead-104: the end of the test itself
@@ -145,3 +155,36 @@ async def test_lead_252_nothing_is_bought_for_a_sale_that_is_refused(
         assert modes(house) == []
     else:
         assert modes(house)[0] == CHARGING
+
+
+# ------------------------------------- lead-250: a demand sensor that is gone
+
+
+async def test_lead_250_the_owner_hears_that_the_demand_sensor_is_silent(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """Health names the sensor, and disabling it brings the grid charge back."""
+    await silent_sensor(hass, house, sky)
+    assert house.written() == []
+    said = [text for text in health(house) if "demand window" in text]
+    assert len(said) == 1
+    assert "amber demand" in said[0]
+    assert "no planned charge from the grid" in said[0]
+    er.async_get(hass).async_update_entity(
+        DEMAND, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await house.minutes(2)
+    assert health(house) == []
+    assert modes(house) == [CHARGING]
+
+
+async def test_lead_250_a_sensor_that_answers_is_no_problem(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """For 15 minutes the last answer counts, and nothing is wrong yet."""
+    await silent_sensor(hass, house, sky)
+    hass.states.async_set(DEMAND, "off")
+    await house.tick()
+    hass.states.async_set(DEMAND, "unavailable")
+    await house.minutes(10)
+    assert health(house) == []

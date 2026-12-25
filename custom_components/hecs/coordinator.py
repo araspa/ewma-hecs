@@ -23,6 +23,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -168,7 +169,12 @@ from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
 from .links import Links
 from .meters import Meters, read_meters
 from .plans import company_plans
-from .price_feed import PriceFeed, amber_demand_window
+from .price_feed import (
+    PriceFeed,
+    amber_demand_window,
+    amber_entity,
+    amber_site,
+)
 from .prices import amber_price_missing, build_tariff, refresh_live
 from .providers import NOT_ASKED, OPEN_METEO, SLOT_S, Forecasts
 from .push import Push  # v2 N
@@ -207,6 +213,11 @@ NO_LIVE_SALE = "There is no live price to sell, so HECS does not sell from the b
 DEMAND_UNKNOWN = (
     "Amber does not say whether the demand window is on, "
     "so HECS does not charge from the grid"
+)
+DEMAND_SILENT = (
+    "{name} does not say whether the demand window is on, so HECS starts no planned "
+    "charge from the grid. Look at the Amber integration. If your plan has no demand "
+    "window, disable that sensor in Home Assistant"
 )
 POWER_UNITS = {"W": 0.001, "kW": 1.0, "MW": 1000.0}  # to kW
 HOLIDAY_KEEP_DAYS = 62  # how long a public holiday answer is kept
@@ -1420,6 +1431,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             data.problems["price"] = (
                 PRICE_OLD if old else "There is no live price, so the fallback is used"
             )
+        data.problems.pop("demand_window", None)
+        if (
+            self.has_battery
+            and self.allow_grid_charge
+            and "price" not in data.problems
+            and (name := self._silent_demand_sensor())
+        ):
+            data.problems["demand_window"] = DEMAND_SILENT.format(name=name)
         data.price = self.tariff.import_rate(here)
         data.sell = self.tariff.export_price(here)
         data.period = self.tariff.period_name(here)
@@ -1444,6 +1463,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         low, high = min(prices), max(prices)
         spread = high - low
         data.cheap = spread > 0.01 and data.price <= low + 0.2 * spread
+
+    def _silent_demand_sensor(self) -> str | None:
+        """The name of Amber's demand window sensor while its answer is unknown."""
+        price = (self.options.get(CONF_PLAN) or {}).get(CONF_LIVE_IMPORT)
+        entry = er.async_get(self.hass).async_get(price) if price else None
+        if entry is None or amber_demand_window(self.hass, price) is not None:
+            return None
+        site, _ = amber_site(entry)
+        found = amber_entity(self.hass, entry, f"{site}-demand_window")
+        return self._friendly(found) if found else None
 
     def _seasonal(self, here: datetime) -> dict[str, dict[str, Any]]:
         """Price completed calendar days without changing batteries or loads."""
