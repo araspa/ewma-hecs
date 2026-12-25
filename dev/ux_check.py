@@ -21,6 +21,7 @@ to verify those behaviours on the current revision.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -224,12 +225,37 @@ def _anchor(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
 
 
+def _is_test(root: Path, path: str, name: str) -> bool:
+    """A test pytest collects: in tests/test_*.py, at the top or in a Test class."""
+    file = root / path
+    if (
+        Path(path).parts[:1] != ("tests",)
+        or not file.match("test_*.py")
+        or not name.startswith("test_")
+        or not file.is_file()
+    ):
+        return False
+    try:
+        body = ast.parse(file.read_text(encoding="utf-8")).body
+    except SyntaxError:
+        return False
+    body += [
+        item
+        for node in body
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test")
+        for item in node.body
+    ]
+    return any(
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name
+        for node in body
+    )
+
+
 def _evidence_exists(root: Path, ref: str) -> bool:
     """A file in the repo, a heading in a guide, or a test that exists."""
     if "::" in ref:
         path, _, test = ref.partition("::")
-        file = root / path
-        return file.is_file() and f"def {test}(" in file.read_text(encoding="utf-8")
+        return _is_test(root, path, test)
     path, _, part = ref.partition("#")
     file = root / path
     if not file.is_file() or not file.stat().st_size:
