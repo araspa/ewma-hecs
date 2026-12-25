@@ -103,7 +103,7 @@ def power(hass: HomeAssistant, entity_ids: Iterable[str] | None) -> float | None
     """The sum in kW. One missing meter makes the whole sum unknown."""
     total = 0.0
     seen = False
-    for entity_id in entity_ids or ():
+    for entity_id in dict.fromkeys(entity_ids or ()):  # saved twice counts once
         value = number(hass, entity_id)
         if value is None:
             return None

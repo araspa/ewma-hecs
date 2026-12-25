@@ -167,7 +167,8 @@ class Forecasts:
         # The request holds the home's location, so no answer means no.
         self._open_meteo = bool(options.get(CONF_OPEN_METEO, False))
         self._arrays = [SolarArray(**a) for a in options.get(CONF_ARRAYS) or ()]
-        self._entries = list(options.get(CONF_FORECAST_ENTRIES) or ())
+        # A forecast that was saved twice is added once.
+        self._entries = list(dict.fromkeys(options.get(CONF_FORECAST_ENTRIES) or ()))
         self._weather_entity = options.get(CONF_WEATHER)
         # Never asked, and no weather entity to stand in.
         self._unasked = (

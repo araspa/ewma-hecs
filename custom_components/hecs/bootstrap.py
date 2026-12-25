@@ -57,7 +57,8 @@ def _total(means: Means, ids: list[str] | None, hour: int) -> float | None:
     """Sum of sensors for an hour; None when any of them has no data."""
     if not ids:
         return None
-    values = [means.get(i, {}).get(hour) for i in ids]
+    # A sensor that was saved twice counts once.
+    values = [means.get(i, {}).get(hour) for i in dict.fromkeys(ids)]
     return None if None in values else sum(v for v in values if v is not None)
 
 
