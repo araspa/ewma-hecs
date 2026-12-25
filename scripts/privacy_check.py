@@ -104,7 +104,11 @@ def look(line: str, name: str, own: list[re.Pattern[str]]) -> Iterator[str]:
             found = match.group(0)
             if kind == "email address" and SAFE_EMAIL.search(found):
                 continue
-            if name.startswith("tests/") and TEST_ADDRESS.match(found):
+            # A made-up address: in the tests, or offered to the owner as an example.
+            if TEST_ADDRESS.match(found) and (
+                name.startswith("tests/")
+                or line[: match.start()].endswith("For example ")
+            ):
                 continue
             if kind == "private network address" and whole_network(
                 found, line[match.end() :]

@@ -56,3 +56,7 @@ def test_gapdev_12_a_full_stop_or_a_label_does_not_hide_a_detail() -> None:
     assert kinds(f"The range {network}/16 is private.") == []
     assert kinds(f"version {HOST}.5") == []
     assert kinds("key " + ":".join(["aa"] * 8)) == []
+    # The made-up address a settings box offers stays allowed, only in those words.
+    assert kinds("For example 10.0.0.20.") == []
+    assert kinds("The box is at 10.0.0.20.") == [ADDRESS]
+    assert kinds(f"For example {HOST}.") == [ADDRESS]
