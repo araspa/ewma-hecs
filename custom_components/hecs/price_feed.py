@@ -14,8 +14,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from . import readings
+from .const import DOMAIN
 from .devices import NO_ANSWER, REFUSED
 from .prices import Table, moment, parse_table
 
@@ -32,6 +34,11 @@ WAIT_S = 60  # the other integration may still be starting
 TIMEOUT_S = 30  # the battery must not wait for a slow price service
 NORDPOOL_ZONE = "Europe/Oslo"  # its price day, wherever the house is
 SELLING_WORDS = ("export", "feed", "earn", "sell")
+# What each demand window sensor of Amber last said, and when. In memory only: it
+# outlives a reload of HECS, not a restart of Home Assistant.
+DEMAND_ANSWERS: HassKey[dict[str, tuple[bool, float]]] = HassKey(
+    f"{DOMAIN}_amber_demand"
+)
 
 
 @dataclass
@@ -60,12 +67,11 @@ class PriceFeed:
         if not self.entity_id:
             return
         entry = er.async_get(self.hass).async_get(self.entity_id)
-        if (
-            entry is not None
-            and entry.platform == "amberelectric"
-            and not self._watch_amber(entry, now)
-        ):
-            return
+        if entry is not None and entry.platform == "amberelectric":
+            # Read on every update, so that the last answer is known when it stops.
+            amber_demand_window(self.hass, self.entity_id)
+            if not self._watch_amber(entry, now):
+                return
         if now < self._due:
             return
         ask = {
@@ -302,12 +308,31 @@ def _first(items: Any) -> str | None:
     return next(iter(items), None)
 
 
-def amber_demand_window(hass: HomeAssistant, price_entity: str | None) -> bool:
-    """Whether Amber says the network's demand window is on now."""
-    entry = er.async_get(hass).async_get(price_entity) if price_entity else None
+def amber_demand_window(hass: HomeAssistant, price_entity: str | None) -> bool | None:
+    """Whether Amber says the network's demand window is on now. None is unknown.
+
+    When the sensor stops answering, its last answer holds for 15 minutes. A sensor
+    that never said yes or no belongs to a plan without a demand window, so the
+    answer is no, as it is for a home without Amber or without that sensor.
+    """
+    registry = er.async_get(hass)
+    entry = registry.async_get(price_entity) if price_entity else None
     if entry is None or entry.platform != "amberelectric":
         return False
     site, _ = amber_site(entry)
     found = amber_entity(hass, entry, f"{site}-demand_window")
-    state = hass.states.get(found) if found else None
-    return state is not None and state.state == "on"
+    sensor = registry.async_get(found) if found else None
+    if sensor is None:
+        return False
+    answers = hass.data.setdefault(DEMAND_ANSWERS, {})
+    if sensor.disabled:
+        answers.pop(sensor.entity_id, None)
+        return False
+    now = dt_util.utcnow().timestamp()
+    state = hass.states.get(sensor.entity_id)
+    if state is not None and state.state in ("on", "off"):
+        answers[sensor.entity_id] = (state.state == "on", now)
+    if sensor.entity_id not in answers:
+        return False
+    answer, said_at = answers[sensor.entity_id]
+    return answer if now - said_at < AMBER_GONE_S else None
