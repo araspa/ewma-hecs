@@ -7,19 +7,21 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.hecs.core.ledger import HourRow
 
 from .common import FLAT, TOU, House, at, part
-from .test_audit_ctl_b import delete
-from .test_audit_ev2_a import COOL, COOL_TO, STOP, refuse, warm_room
+from .test_audit_ctl_b import OTHER, delete, sunny_pump
+from .test_audit_ev2_a import COOL, COOL_TO, OFF, ON, STOP, refuse, warm_room
 from .test_audit_ev_b import Wallbox
 from .test_car_timer import TIMER
-from .test_cars import CAR, PLUG
-from .test_loads import add_pump, device, pump
+from .test_cars import CAR, PLUG, SWITCH, choose
+from .test_loads import PUMP, add_pump, device, pump
 
 WATCHED = {"switch": "", "current": ""}
+SHARED = "Not controlled, because its switch is used twice"
 
 
 @pytest.fixture
@@ -154,3 +156,110 @@ async def test_energy_07_the_peak_target_leaves_out_a_car_with_a_timer(
     found = house.attributes("sensor", "why")["peak_protection"]
     assert found["target_soc"] == pytest.approx(target, abs=0.5)
     assert house.written() == []
+
+
+# ---------------------------------------------------------------------- setup-05
+
+
+def second(entity: str) -> Any:
+    """Another load, on the plug given."""
+    data = {"name": "Second", "kind": "other", "entity": entity, "kw": 1.0}
+    return part("load", "second", "Second", data)
+
+
+def blocked(house: House) -> dict[str, str]:
+    """What Health says about cars and loads."""
+    found = house.hub.data.problems
+    return {k: v for k, v in found.items() if k.startswith(("car_", "load_"))}
+
+
+def told(name: str) -> str:
+    """What Health says about a load whose switch is used twice."""
+    return (
+        f"{name}: not controlled. Another car or load in HECS uses the same switch. "
+        "Give each its own switch in settings."
+    )
+
+
+async def test_setup_05_two_loads_on_one_switch_are_left_alone(
+    house: House, sky: Any
+) -> None:
+    """Two loads saved with one switch would switch each other, so neither runs."""
+    await add_pump(house)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.soc, house.pv = 100, 5.0
+    await house.start(parts=[pump(), second(PUMP)])
+    await house.control()
+    await house.minutes(10)
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=60)
+    await house.minutes(3)
+    assert house.sent() == []
+    assert blocked(house) == {
+        "load_pump": told("Test pump"),
+        "load_second": told("Second"),
+    }
+    assert house.state("sensor", "pump_load_status") == SHARED
+    assert house.state("sensor", "second_load_status") == SHARED
+
+
+async def test_setup_05_control_two_loads_with_their_own_switch_run(
+    house: House, sky: Any
+) -> None:
+    """With a switch each, spare sun runs both loads and Health is quiet."""
+    await sunny_pump(house)
+    entry = house.entry
+    assert entry
+    house.hass.config_entries.async_add_subentry(entry, saved(OTHER))
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    await house.control()
+    await house.minutes(10)
+    on = [data["entity_id"] for _, data in house.sent(ON)]
+    assert sorted(on) == sorted([PUMP, OTHER])
+    assert house.sent(OFF) == []
+    assert blocked(house) == {}
+
+
+def saved(entity: str) -> ConfigSubentry:
+    """A second load, as an older version of HECS could save it."""
+    found = second(entity)
+    return ConfigSubentry(
+        data=found["data"],
+        subentry_id="second",
+        subentry_type="load",
+        title="Second",
+        unique_id=None,
+    )
+
+
+async def test_setup_05_a_load_that_hecs_started_is_still_switched_off(
+    house: House, sky: Any
+) -> None:
+    """The clash comes while the pump runs for HECS. It gets its stop, once."""
+    await sunny_pump(house)
+    await house.control()
+    await house.minutes(6)
+    assert house.sent() == [(ON, {"entity_id": PUMP})]
+    assert house.entry
+    house.hass.config_entries.async_add_subentry(house.entry, saved(PUMP))
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    await house.minutes(10)
+    assert house.sent() == [(ON, {"entity_id": PUMP}), (OFF, {"entity_id": PUMP})]
+
+
+async def test_setup_05_a_car_and_a_load_on_one_switch_are_left_alone(
+    house: House, box: Wallbox, sky: Any
+) -> None:
+    """A charger that is also saved as a load is switched by neither of them."""
+    house.pv = 5.0
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    parts = [part("car", "car", "Test car", CAR), second(SWITCH)]
+    await house.start({"plan": FLAT}, parts)
+    await house.control()
+    await choose(house, "solar")
+    await house.minutes(10)
+    assert house.sent() == []
+    assert blocked(house) == {
+        "car_car": "Test car: charging blocked. Check for shared vehicle sensors "
+        "or controls in settings.",
+        "load_second": told("Second"),
+    }

@@ -440,11 +440,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     # ---------------------------------------------------------------- set-up
 
     def _read_subentries(self) -> None:
+        # A load has one switch. Two devices on one switch would undo each other.
         self._mapping_conflicts = car_mapping_conflicts(
             {
                 sub.subentry_id: sub.data
-                for sub in self.config_entry.subentries.values()
                 if sub.subentry_type == SUB_CAR
+                else {CONF_SWITCH: sub.data.get(CONF_ENTITY)}
+                for sub in self.config_entry.subentries.values()
+                if sub.subentry_type in (SUB_CAR, SUB_LOAD)
             }
         )
         for sub in self.config_entry.subentries.values():
@@ -2058,6 +2061,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 continue
             if left <= 1 or load.control.hands_off or self._house_blocks(load):
                 continue
+            if load.key in self._mapping_conflicts:
+                continue
             kw = load.control.spec.kw
             start, end = self._window(here, load)
             minimum = load.control.spec.min_on_s
@@ -3079,6 +3084,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if load.controllable:
                 await self._send(load, load.apply(Context()))
             return spare
+        if load.key in self._mapping_conflicts:
+            # HECS takes back what it started, and starts nothing.
+            load.command = load.control.stop(
+                now, load.is_on, "Not controlled, because its switch is used twice"
+            )
+            await self._send(load, load.apply(Context()))
+            return spare
         booking = self.bookings.get(load.key)
         booked = bool(booking and 0 in booking.slots)
         satisfied = load.done
@@ -3428,7 +3440,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 problems[f"carmeter_{car.key}"] = f"{car.name}: {words}"
         for load in self.loads.values():
             problems.pop(f"load_{load.key}", None)
-            if load.problem:
+            if load.key in self._mapping_conflicts:
+                problems[f"load_{load.key}"] = (
+                    f"{load.name}: not controlled. Another car or load in HECS uses the same switch. Give each its own switch in settings."
+                )
+            elif load.problem:
                 problems[f"load_{load.key}"] = f"{load.name}: {load.problem}"
             elif load.kind == KIND_POOL and load.is_on and load.powered is not True:
                 problems[f"load_{load.key}"] = (
