@@ -74,7 +74,9 @@ buy or operate equipment. A goal can still cause extra buying if control is enab
 
 1. During the lower-price block, find its immediate transition to the highest price
    in the next day. Require a visible end to the peak and consecutive intervals.
-   Use a single local peak day with whole-hour boundaries aligned to the hourly ledger.
+   Use a single local peak day with boundaries on whole hours of the local clock. In a time zone
+between whole hours, an hour of history that lies across a boundary counts in part. In zones 45
+minutes off a whole hour, the learning from the hours after the peak is not used.
    Skip unsupported clock changes and blocks over 12 hours.
 2. From the previous 14 local days keep at least seven matching blocks with every
    hourly row present, meeting the ledger coverage threshold and free of flagged
@@ -151,9 +153,8 @@ protection and owner overrides. A missing goal can be expected. It is possible f
 a goal to be useful on a cloudy evening and waste money the next sunny day.
 Seasonal changes, tiny samples, refill value, taper, scheduled loads and errors in
 solar forecasts all violate the simple inventory assumptions. The rank is not a
-calibrated confidence level. The ledger excludes controllable non-climate flexible loads
-from peak history. If any car can be controlled, the shared historical EV channel is
-also subtracted. In mixed fleets check that monitored cars still appear in the forecast. In Watch only,
+calibrated confidence level. The ledger excludes controllable non-climate flexible loads from peak history. Cars that HECS
+can start, stop or time are also subtracted. A car HECS only watches stays in house use. In Watch only,
 the displayed plan is hypothetical.
 
 ## Heat, cooling and the value of time

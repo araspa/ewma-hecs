@@ -108,3 +108,18 @@ def test_requests_dashboard_names_what_the_card_shows() -> None:
     )
 
 
+# ==== 6
+def test_requests_energy_and_automations_match_the_program() -> None:
+    """Peak boundaries, watched cars and the charge actions are told as they work."""
+    _quotes("docs/energy-model.md", "45 minutes off a whole hour")
+    _quotes("docs/energy-model.md", "A car HECS only watches stays in house use")
+    _quotes(
+        "docs/automations.md",
+        "A restart of Home Assistant or a reload of HECS ends the charge",
+        "no more than the goal needs",
+        "**Charge up to**",
+        "If a chosen phone cannot be reached",
+    )
+    _program("translations/en.json", "Charge up to")
+
+

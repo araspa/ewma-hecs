@@ -57,9 +57,12 @@ with.
 
 **With `by`, nothing charges now.** HECS sets a goal instead: the battery is to be at least at
 `target` by that time. The plan buys power for it only if it has to. The goal shows in **Battery goal status**. It clears when the time passes or on
-`hecs.back_to_auto`. A goal may buy power even with **Charge from the grid** off. The action
+`hecs.back_to_auto`. A goal may buy power even with **Charge from the grid** off. It then buys no more than the goal needs. The action
 gives an error when there is no battery or the time is not after now. A time with no time zone is
 local time.
+
+A restart of Home Assistant or a reload of HECS ends the charge. HECS leaves a notification that
+says so and does not start again by itself.
 
 For a goal every day, use **Battery goal** and **Battery goal by** on the HECS device instead.
 
@@ -70,7 +73,7 @@ Charges a car now at full speed. Needs **Control** on and the car plugged in.
 | Field | Needed | Meaning |
 | --- | --- | --- |
 | `device_id` | Yes | The car's device in HECS |
-| `target` | | Stop at this level, 20 to 100 percent |
+| `target` | | Stop at this level, 20 to 100 percent. It also becomes the car's **Charge up to** level. Leave it out to keep the level it has |
 
 ### `hecs.run_load`
 
@@ -450,7 +453,7 @@ alerts settings. See [the wizard](wizard.md#12-alerts).
   time-sensitive and use the *HECS urgent* channel.
 - **Over is over.** When the thing a message was about is over, HECS takes the message away.
 - **Test.** **Send a test alert** works in **Watch only** too. It ignores topics and quiet hours.
-  With no phone chosen, it shows in the notifications panel.
+  With no phone chosen, it shows in the notifications panel. If a chosen phone cannot be reached, a message in Home Assistant names it.
 
 A house set up before topics existed keeps its old list of alerts, and its messages look as they
 did before.
