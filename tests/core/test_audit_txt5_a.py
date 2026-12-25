@@ -74,3 +74,18 @@ def test_lead_294_control_a_real_limit_is_still_covered() -> None:
     assert plan.slots[0].lost == pytest.approx(5.0)
     assert "limit" in plan.reason
     assert "curtail" in plan.reason
+
+
+def test_lead_295_the_amber_guides_follow_the_rules_without_a_price() -> None:
+    """No price means no planned hold; a silent sensor or sale price is explained."""
+    amber = _part("docs/power-plans.md", "### Amber Electric", "## Demand charges")
+    # Control: the part is the Amber list.
+    assert "no planned charge from the grid" in amber
+    assert "no planned hold" in amber
+    assert "only the price to sell" in amber
+    assert "Health names the sensor" in amber
+    guide = (ROOT / "docs/troubleshooting.md").read_text(encoding="utf-8")
+    heads = [line for line in guide.splitlines() if line.startswith("### ")]
+    assert any("price is out of date" in head for head in heads)
+    assert any("price to sell" in head for head in heads)
+    assert any("demand window is on" in head for head in heads)

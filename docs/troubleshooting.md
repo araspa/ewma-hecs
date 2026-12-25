@@ -182,6 +182,20 @@ The live price stopped coming, so HECS does not act on an old one. Look at the p
 *There is no live price, so the fallback is used* means there is no price for now, and HECS uses
 the prices you typed. With Amber you also see this when its sensors gave no price for 15 minutes.
 
+### There is no live price to sell
+
+This line also reads *The price to sell is out of date*. The price to buy is there, but the price
+to sell is missing or too old. HECS uses the price to sell that you typed for its sums. With Amber
+it also does not sell from the battery by itself until the price is back. Look at the price
+integration.
+
+### ... does not say whether the demand window is on
+
+The demand window sensor of Amber has not answered for 15 minutes. HECS starts no planned charge
+from the grid until it does. A charge you ask for yourself, storm watch and a special price still
+charge. Look at the Amber integration. If your plan has no demand window, disable that sensor in
+Home Assistant.
+
 ### The demand charge settings do not make sense
 
 Something in the demand charge part of your plan cannot be used. HECS does not track the charge
