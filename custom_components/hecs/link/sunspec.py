@@ -230,6 +230,8 @@ class SunspecLink(ModbusLink):
             pv, battery = await self._strings()
             regs = await self._model(124, 26)
             soc = scaled(u16(regs, CHASTATE), s16(regs, 22))
+            if not scaled(u16(regs, WCHAMAX), s16(regs, 18)):
+                battery = soc = None  # no greatest power any more: silent, not empty
         elif self.battery_silent and self._is("solaredge"):
             pv = None  # its solar value is what the battery left over
         elif self.battery_silent or (self._is("fronius") and 124 in self._models):
