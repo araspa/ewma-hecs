@@ -1310,7 +1310,7 @@ class Car:
     def _fitted(self, amps: float, *, own: bool = False) -> float:
         """The highest current the charger can be set to within this one.
 
-        The owner's own may be below the lowest that HECS charges at.
+        The owner's own may be outside the range that HECS charges in.
         """
         state = self.hass.states.get(self.data[CONF_CURRENT])
         if state is None or state.attributes.get("restored"):
@@ -1323,7 +1323,7 @@ class Car:
             raise HomeAssistantError("Invalid charger current settings")
         # Snap down, never up. Even when the hardware minimum exceeds our
         # configured minimum, the requested amps remain a hard upper bound.
-        limit = min(amps, high, spec.max_amps)
+        limit = min(amps, high) if own else min(amps, high, spec.max_amps)
         value = round(low + floor((limit - low) / step + 1e-9) * step, 6)
         if not (low if own else max(low, spec.min_amps)) <= value <= limit:
             raise HomeAssistantError(

@@ -197,3 +197,22 @@ async def test_lead_289_control_an_order_of_the_owners_own_current_owes_nothing(
     await house.minutes(5)
     assert box.said() == []
     assert box.amps == 32
+
+
+# --------------------------------------------------------------------- lead-290
+
+
+@pytest.mark.parametrize("highest", [32, 16])  # 32 is the control
+async def test_lead_290_a_current_above_our_own_highest_goes_back(
+    house: House, box: Wallbox, highest: int
+) -> None:
+    """The owner had 32 A. HECS may charge at 16 A at most, and gives the 32 A back."""
+    box.soc = 30
+    await begin(house, "2026-06-10T20:00", "now", max_amps=highest)
+    await house.minutes(3)
+    assert box.said() == [("amps", float(highest)), ("on", None)]
+    await choose(house, "off")
+    await house.minutes(3)
+    assert not box.on
+    assert box.said()[2:] == [("off", None), ("amps", 32.0)]
+    assert box.amps == 32
