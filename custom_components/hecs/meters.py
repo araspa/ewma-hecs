@@ -73,7 +73,14 @@ def read_meters(
     ) -> tuple[float | None, float | None]:
         direct = getattr(link, name, None)
         if direct is not None and not o.get(net) and not o.get(first):
-            return max(direct, 0.0), max(-direct, 0.0)
+            if o.get(layout) != LAYOUT_SPLIT or not o.get(second):
+                return max(direct, 0.0), max(-direct, 0.0)
+            # The sensor the owner picked says its own direction, the link the other.
+            own = readings.power(hass, o.get(second))
+            if own is None:
+                missing.append(name)
+                return None, None
+            return max(direct, 0.0), abs(own)
         if o.get(layout) == LAYOUT_SPLIT:
             a = readings.power(hass, o.get(first))
             b = readings.power(hass, o.get(second))
