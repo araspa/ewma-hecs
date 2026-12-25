@@ -116,6 +116,55 @@ def _source(root: Path, name: str) -> str:
     return (root / "custom_components/hecs" / name).read_text(encoding="utf-8")
 
 
+# The calls in alerts.py that send a message, and where each takes its key.
+SENDS = {"self._say": 1, "self._tell": 0, "self.push.say": 1, "self.push.tell": 0}
+
+
+def _key(node: ast.expr, named: dict[str, str]) -> str:
+    """The fixed start of a message key, without the part that differs per car."""
+    if isinstance(node, ast.JoinedStr) and node.values:
+        node = node.values[0]
+    if isinstance(node, ast.FormattedValue):
+        node = node.value
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.strip("_")
+    return named.get(node.id, "") if isinstance(node, ast.Name) else ""
+
+
+def _alerts(root: Path) -> set[str]:
+    """The key of every message alerts.py sends. One it cannot read is an error."""
+    # Keys kept in const.py, such as PUSH_REPORT = "night", count the same.
+    const = dict(
+        re.findall(
+            r'^(PUSH_[A-Z_]+): Final = "([a-z_]+)"', _source(root, "const.py"), re.M
+        )
+    )
+    found: set[str] = set()
+    for function in ast.walk(ast.parse(_source(root, "alerts.py"))):
+        # _say and _tell only pass on the key their caller gave.
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if function.name in ("_say", "_tell"):
+            continue
+        named = dict(const)
+        for node in ast.walk(function):
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                named[node.targets[0].id] = _key(node.value, const)
+        for call in ast.walk(function):
+            if not isinstance(call, ast.Call):
+                continue
+            at = SENDS.get(ast.unparse(call.func))
+            if at is None:
+                continue
+            key = _key(call.args[at], named) if len(call.args) > at else ""
+            if not key:
+                raise ValueError(
+                    f"alerts.py line {call.lineno}: cannot name the message"
+                )
+            found.add(key)
+    return found
+
+
 def discover(root: Path) -> dict[str, dict[str, str]]:
     """Every part a person can meet, by kind, then id to where it was found."""
     s = _strings(root)
@@ -192,20 +241,8 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     for key in re.findall(r'^    "([a-z_]+)": \(', assist, re.MULTILINE):
         add("voice", f"voice:{key}", "assist.py ANSWERS")
 
-    alerts = _source(root, "alerts.py")
-    for key in re.findall(r'_say\(\s*(?:now|dt_util\.now\(\)),\s*f?"([a-z_]+)', alerts):
-        add("alert", f"alert:{key.strip('_')}", "alerts.py")
-    # Keys kept in const.py, such as PUSH_REPORT = "night", count the same.
-    const = dict(
-        re.findall(
-            r'^(PUSH_[A-Z_]+): Final = "([a-z_]+)"', _source(root, "const.py"), re.M
-        )
-    )
-    for name in re.findall(
-        r'_say\(\s*(?:now|dt_util\.now\(\)),\s*f?"?\{?(PUSH_[A-Z_]+)', alerts
-    ):
-        if name in const:
-            add("alert", f"alert:{const[name]}", "alerts.py")
+    for key in sorted(_alerts(root)):
+        add("alert", f"alert:{key}", "alerts.py")
 
     for page in sorted((root / "docs").glob("*.md")):
         add("doc", f"doc:{page.stem}", f"docs/{page.name}")

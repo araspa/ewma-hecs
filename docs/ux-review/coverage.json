@@ -3623,6 +3623,77 @@
     "docs/ux-review/entities.md"
    ],
    "notes": "Per-car permission, preview isolation and solar refill checks in simulated Home Assistant."
+  },
+  {
+   "id": "alert:sun",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_ports.py::test_sun_is_sold_past_an_unplugged_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:sun_lost",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_notify_a.py::test_entities_10_sun_lost_is_said_once_a_day_across_a_restart"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:always_on",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_always_on.py::test_a_rise_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:cheap_start",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_cheap_power_starts_and_ends",
+    "tests/ha/test_audit_amber_a.py::test_lead_122_the_cheap_power_message_names_the_end"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:cheap_end",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_cheap_power_starts_and_ends"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:stale",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_notify_a.py::test_entities_06_stopped_reading_is_cleared_after_a_restart"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:problem_inverter",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_ctl5_a.py::test_lead_159_letting_go_does_not_take_the_message_away"
+   ],
+   "notes": ""
   }
  ],
  "scope_sha256": "9385603d658ae120fb803ab7e7eab93a9f6865bfd97f301dd910a7e232059b2a",

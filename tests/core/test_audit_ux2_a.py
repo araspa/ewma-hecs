@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 from pathlib import Path
 from types import ModuleType
 
@@ -75,3 +76,40 @@ def test_gapdev_05_only_a_test_that_exists_counts_as_proof(tmp_path: Path) -> No
     # Control: real tests still count.
     real = ["test_real", "test_waits", "test_method"]
     assert all(ux._evidence_exists(tmp_path, f"tests/test_a.py::{n}") for n in real)
+
+
+def test_gapdev_06_every_alert_is_listed_for_review() -> None:
+    """A message is found however its key is written, so it cannot skip review."""
+    alerts = set(ux.discover(ROOT)["alert"])
+    # Control: keys written out in the call were always found.
+    assert {"alert:morning", "alert:plug", "alert:full"} <= alerts
+    # The key is in a local name (spare sun), or sent past _say (the phone alerts).
+    hidden = {"sun", "sun_lost", "always_on", "cheap_start", "cheap_end"}
+    hidden |= {"stale", "problem_inverter"}
+    assert {f"alert:{key}" for key in hidden} - alerts == set()
+
+
+def _tree(tmp_path: Path, alerts: str) -> list[str]:
+    """A copy of what the check reads, with alerts.py replaced."""
+    shutil.copytree(
+        ROOT / "custom_components/hecs", tmp_path / "custom_components/hecs"
+    )
+    (tmp_path / "custom_components/hecs/alerts.py").write_text(alerts, "utf-8")
+    index = tmp_path / "coverage.json"
+    index.write_text('{"items": []}', encoding="utf-8")
+    gaps, _ = ux.check(tmp_path, index)
+    return [g for g in gaps if g.startswith("cannot discover")]
+
+
+def test_gapdev_06_a_message_the_finder_cannot_name_is_a_gap(tmp_path: Path) -> None:
+    """A send whose key the finder cannot read is reported, never skipped."""
+    alerts = (
+        "class Alerts:\n"
+        "    def morning(self, now):\n"
+        '        self._say(now, "morning", "Hello.", None)\n\n'
+        "    def other(self, now, key):\n"
+        '        self._say(now, key, "Hello.", None)\n'
+    )
+    assert _tree(tmp_path, alerts) == [
+        "cannot discover surfaces: alerts.py line 6: cannot name the message"
+    ]
