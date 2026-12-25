@@ -83,3 +83,40 @@ def test_lead_111_control_the_rest_after_the_stop_at_disable() -> None:
     again = _restarted(controller)
     # Off since 1200 s, so with 600 s of rest it may start again at 1800 s.
     assert _orders(again, False, 1230, 3000, SUN) == [(1800, True)]
+
+
+# --------------------------------------------------------------------- lead-25
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_lead_25_a_stop_by_hand_after_a_refused_order_lasts_the_day(
+    restart: bool,
+) -> None:
+    """An order to stop that never worked does not turn a later stop into HECS's."""
+    controller = _told_to_stop()  # and the plug refused
+    if restart:
+        controller = _restarted(controller)
+    # The sun is back at once and the pump runs on. A person stops it at 5010 s.
+    assert _orders(controller, True, 1230, 5010, SUN) == []
+    assert _orders(controller, False, 5010, 5010 + 5 * HOUR, SUN) == []
+    controller.new_day()
+    # A new day, a new chance. The sun was never seen to go, so it starts at once.
+    assert _orders(controller, False, 90000, 90300, SUN) == [(90000, True)]
+
+
+def test_lead_25_control_a_switch_that_shows_it_late_was_stopped_by_hecs() -> None:
+    """The sun is back before the plug shows that it went off, 90 s after the order."""
+    controller = _told_to_stop()
+    assert _orders(controller, True, 1230, 1290, SUN) == []
+    # Ordered off at 1200 s, so with 600 s of rest it may start again at 1800 s.
+    assert _orders(controller, False, 1290, 3000, SUN) == [(1800, True)]
+
+
+def test_lead_25_control_a_switch_that_was_away_was_stopped_by_hecs() -> None:
+    """Nobody saw it on after the order, so it is not said to have refused."""
+    controller = _told_to_stop()
+    for ts in range(1230, 3000, 30):
+        controller.observe(ts, None)
+        assert controller.decide(loads.SOLAR, ts, None, SUN).on is None
+    # It is back at 3000 s and off, long rested, and the sun never went.
+    assert _orders(controller, False, 3000, 4000, SUN) == [(3000, True)]

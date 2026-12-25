@@ -92,8 +92,10 @@ class LoadController:
             self._restored = False
             # A load that was on when we left and is off now had a stop we did not see.
             self.last_on = (self.ours or self.last_on) and self.awaiting_on is None
-        if is_on and not self.ours:
-            self._asked_off = False  # somebody else's run, so its stop is theirs too
+        if is_on and (not self.ours or ts - self.switched_at >= 120):
+            # Somebody else's run, or an order to stop that did not work. A later stop
+            # is not HECS's.
+            self._asked_off = False
         if (
             self.last_ts is not None
             and self.last_on
