@@ -14,9 +14,17 @@ from typing import Any
 import probatio as vol
 from aiohttp import ClientError
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.script import Script, async_validate_actions_config
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
@@ -89,6 +97,7 @@ _LOGGER = logging.getLogger(__name__)
 CHARGING_KW = 0.3
 CARRY_KW = 1.0  # with no word from the car, less than this may be it heating itself
 RESEND_S = 90.0
+LATE_METER_S = 10.0  # a meter may show a charge for this long after it has ended
 MAX_TRIES = 3
 MORE_TRIES = 5  # for a higher current that fails, this far apart
 MORE_AGAIN_S = 60.0  # and then only every RESET_AGAIN_S
@@ -275,6 +284,9 @@ class Car:
     stop_at: float | None = None  # when HECS last sent an order to stop
     # When switches told to stop were last seen off, as the coordinator follows them.
     seen_off: Mapping[str, float] = field(default_factory=dict)
+    # When the switch last went on again while its meter showed the same charge.
+    same_on: datetime | None = None
+    unwatch: CALLBACK_TYPE | None = None  # ends the watch for that
     switched_at: float = float("-inf")  # when HECS last turned the switch on
     on_since: datetime | None = None  # and when the switch then went on
     switch_lost: bool = False  # it was on from our start when its report went missing
@@ -796,7 +808,8 @@ class Car:
 
         One that was only away for a moment has a new time of change too. So it was
         seen off since that order, or a person stands behind the change. None when it
-        did change, and nobody watched it since such an order.
+        did change, and nobody watched it since such an order. The car's own meter may
+        show that the old charge never ended, see _watch_charge.
         """
         switch_id = self.data.get(CONF_SWITCH) or ""
         state = self.hass.states.get(switch_id)
@@ -810,8 +823,62 @@ class Car:
             return None
         if state.context.user_id is not None:
             return True
+        if state.last_changed == self.same_on:
+            return False
         off = self.seen_off.get(switch_id)
         return None if off is None else off >= self.sent_at
+
+    def _watch_charge(self) -> None:
+        """After an order to stop, see whether the same charge goes on.
+
+        A switch may show off because it was told to, and on again when a charger that
+        never got the order is next asked. Then the car's own meter showed the charge
+        all the time. Any gap in that, or a user behind the start, is no such proof.
+        """
+        switch_id, meter = self.data.get(CONF_SWITCH), self.data.get(CONF_POWER)
+        if self.unwatch or not switch_id or not meter:
+            return
+        self.same_on = None
+        kept = True
+        off_at: float | None = None
+
+        @callback
+        def look(event: Event[EventStateChangedData]) -> None:
+            nonlocal kept, off_at
+            now = dt_util.utcnow().timestamp()
+            if not self.stopping or now - self.sent_at > RESUME_WITHIN_S:
+                self._end_watch()
+                return
+            power = self._power(self._arrival())
+            if power is None or power < CHARGING_KW:
+                kept = False
+                if power is not None:
+                    self.same_on = None  # that charge has ended by now
+            old, new = event.data["old_state"], event.data["new_state"]
+            if event.data["entity_id"] != switch_id or new is None:
+                return
+            if old is not None and old.state == new.state:
+                return
+            on = readings.on(self.hass, switch_id)
+            if on is False:
+                off_at = now
+            elif on and new.context.user_id is not None:
+                kept = False
+            elif on and off_at is not None:
+                shown = self.hass.states.get(meter)
+                told = shown.last_reported.timestamp() if shown else 0.0
+                kept = kept and told >= off_at + LATE_METER_S
+                if kept:
+                    self.same_on = new.last_changed
+
+        self.unwatch = async_track_state_change_event(
+            self.hass, [switch_id, meter], look
+        )
+
+    def _end_watch(self) -> None:
+        if self.unwatch:
+            self.unwatch()
+            self.unwatch = None
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
@@ -1228,6 +1295,8 @@ class Car:
             # The owner may have chosen another current while HECS was off.
             self._forget_original()
         self.sent_at, self.sent_amps = ts, command.amps
+        if command.on:
+            self._end_watch()
         if start:
             self.tries += 1
         if command.on and self.original_amps is None:
@@ -1284,6 +1353,7 @@ class Car:
                     await switch(hass, data[CONF_SWITCH], True, context)
             else:
                 self.reset_pending, self.stop_at = True, ts
+                self._watch_charge()
                 if data.get(CONF_STOP):
                     await run_actions(
                         hass,
