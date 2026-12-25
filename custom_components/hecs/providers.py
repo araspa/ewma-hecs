@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -63,6 +64,12 @@ Slots = dict[int, float]
 
 class ForecastError(HomeAssistantError):
     """A forecast could not be fetched."""
+
+
+def _reason(err: Exception) -> str:
+    """Why it failed, never with the address asked: that holds the home's location."""
+    text = re.sub(r"\S*://\S*", "address left out", str(err))
+    return text or type(err).__name__
 
 
 def slots_from_wh(table: Mapping[str, float | int]) -> Slots:
@@ -187,8 +194,8 @@ class Forecasts:
                 await job()
             self.good_at = now
         except (HomeAssistantError, aiohttp.ClientError, TimeoutError) as err:
-            self.problems[name] = str(err) or type(err).__name__
-            _LOGGER.debug("Forecast %s failed: %s", name, err)
+            self.problems[name] = _reason(err)
+            _LOGGER.debug("Forecast %s failed: %s", name, self.problems[name])
             if "429" in str(err):
                 self._next[name] = now + BLOCKED_S
         except Exception as err:  # a forecast must never stop the house
