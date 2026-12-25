@@ -94,8 +94,9 @@ class LoadController:
         if self.awaiting_on is not None:
             if is_on is True:
                 self.awaiting_on = None
-            elif ts - self.awaiting_on >= 120:
-                # Do not claim a later manual start after a failed request.
+            elif is_on is False and ts - self.awaiting_on >= 120:
+                # Do not claim a later manual start after a failed request. A switch
+                # that cannot be read has not said that it failed.
                 self.ours = False
                 self.awaiting_on = None
         if is_on is None:
