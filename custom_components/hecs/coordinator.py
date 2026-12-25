@@ -1080,6 +1080,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if load.command.on is False and load.is_on is False:
                 # Off as HECS asked, so a later start is somebody else's.
                 load.control.ours = False
+            elif load.command.on is None and load.control.ours:
+                # Out of reach, so there was no order to give. It is owed all the same,
+                # and one seen off from now on was started by somebody else after that.
+                load.command = replace(load.command, on=False)
+                entity_id = load.data.get(CONF_ENTITY)
+                if entity_id in self._seen_off:
+                    self._seen_off[entity_id] = 0.0  # from before HECS started it
+                self._follow_stop(load)
         for key, car in self.cars.items():
             if car.sent_at == now and car.problem is None:
                 started.discard(key)  # it took the order, also when asked once more

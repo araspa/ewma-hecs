@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
@@ -183,3 +184,62 @@ async def test_lead_306_a_slow_start_by_hecs_is_no_start_by_somebody(
     house.calls.clear()
     await house.jump(dt_util.now() + timedelta(hours=6))
     assert house.sent() == [(OFF, {"entity_id": PUMP})]
+
+
+# ------------------------------------------------ no order could be given at all
+
+
+async def out_of_reach(house: House, switch: str) -> None:
+    """HECS is disabled while the pump, or the plug sensor of the car, is away."""
+    await running(house, switch)
+    gone = PUMP if switch == PUMP else "binary_sensor.test_plug"
+    before = house.hass.states.get(gone)
+    assert before is not None
+    house.hass.states.async_set(gone, STATE_UNAVAILABLE)
+    house.calls.clear()
+    await disable(house)
+    assert house.sent() == []
+    house.freezer.tick(60)
+    house.hass.states.async_set(gone, before.state, before.attributes)
+
+
+@pytest.mark.parametrize(
+    ("switch", "then"),
+    [
+        pytest.param(PUMP, delete, id="pump_deleted"),
+        pytest.param(PUMP, enable, id="pump_enabled"),
+        pytest.param(SWITCH, delete, id="charger_deleted"),
+    ],
+)
+@pytest.mark.parametrize("in_app", [True, False], ids=["by_user", "at_the_device"])
+async def test_lead_298_a_start_after_a_stop_that_was_not_sent_is_left_alone(
+    house: House, hass_admin_user: MockUser, switch: str, then: Any, in_app: bool
+) -> None:
+    """HECS could not reach it when it was disabled. A later start is not HECS's."""
+    await out_of_reach(house, switch)
+    await by_somebody(house, switch, hass_admin_user if in_app else None)
+    house.calls.clear()
+    await then(house)
+    assert house.sent() == []
+    assert house.hass.states.is_state(switch, "on")
+
+
+@pytest.mark.parametrize(
+    ("switch", "then"),
+    [
+        pytest.param(PUMP, delete, id="pump_deleted"),
+        pytest.param(PUMP, enable, id="pump_enabled"),
+        pytest.param(SWITCH, delete, id="charger_deleted"),
+    ],
+)
+async def test_lead_298_what_was_out_of_reach_is_stopped_later(
+    house: House, switch: str, then: Any
+) -> None:
+    """It came back still running for HECS, so HECS stops it when it can."""
+    await out_of_reach(house, switch)
+    house.freezer.tick(60)
+    house.report()
+    house.calls.clear()
+    await then(house)
+    assert house.sent() == [(OFF, {"entity_id": switch})]
+    assert house.hass.states.is_state(switch, "off")
