@@ -19,6 +19,7 @@ from homeassistant.util.hass_dict import HassKey
 from . import assist, dashboard, home
 from .alerts import Alerts
 from .bootstrap import async_backfill
+from .care import NOT_BACK
 from .const import DOMAIN
 from .coordinator import HAND_BACK, HecsConfigEntry, HecsCoordinator
 from .second_opinion import SecondOpinion
@@ -61,7 +62,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool
         # It is tried again from the start, so do not keep the battery meanwhile.
         await coordinator.async_close()
         raise
-    persistent_notification.async_dismiss(hass, HAND_BACK)  # somebody is back
+    for note in (HAND_BACK, NOT_BACK):  # somebody is back
+        persistent_notification.async_dismiss(hass, note)
     entry.runtime_data = coordinator
     hass.data.setdefault(STOPPED, {}).pop(entry.entry_id, None)
 

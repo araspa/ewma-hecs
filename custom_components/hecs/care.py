@@ -105,6 +105,7 @@ _CHARGER = (
     CONF_STOP,
 )
 LEFT_ON = "hecs_left_on"  # the note about a car or load that could not be stopped
+NOT_BACK = "hecs_not_put_back"  # the note about a setting that stayed changed
 LEFT_WAIT_S = 600.0  # an old switch may show up this long after HECS starts
 
 
@@ -417,6 +418,51 @@ class Care:
                 await self._guarded(
                     f"boost {load.key}", self._boost(now, load, allowed)
                 )
+        if stopping:
+            self._tell_not_back()
+
+    def _tell_not_back(self) -> None:
+        """Tell the owner which settings HECS changed and could not put back."""
+        unit = self.hass.config.units.temperature_unit
+        names = [
+            f"the charge limit {item.entity_id} ({item.saved:g}%)"
+            for item in self.orphans
+        ]
+        for car in self.hub.cars.values():
+            what = f"the charge limit of {car.name}"
+            shown = readings.number(self.hass, car.limit_entity)
+            if car.limit_entity and self._not_back(car.limit, what, shown):
+                names.append(f"{what} ({car.limit.saved:g}%)")
+        for load in self.hub.loads.values():
+            what = f"the set temperature of {load.name}"
+            state = self.hass.states.get(str(load.data.get(CONF_ENTITY)))
+            shown = _number(state.attributes.get("temperature")) if state else None
+            if self._not_back(load.boosted, what, shown):
+                names.append(f"{what} ({load.boosted.saved:g}{unit})")
+        persistent_notification.async_dismiss(self.hass, NOT_BACK)
+        if names:
+            persistent_notification.async_create(
+                self.hass,
+                f"HECS stopped, but could not put back {', '.join(names)}. "
+                "Please check it yourself.",
+                "Check what was not put back",
+                NOT_BACK,
+            )
+
+    def _not_back(self, raised: Raised, what: str, shown: float | None) -> bool:
+        """Whether the owner's value is still owed, and no write is on its way.
+
+        A value that somebody else chose since then is theirs, so it is no news.
+        """
+        if not raised.held:
+            return False
+        if shown is None:
+            return True  # unknown is not put back
+        ours = (raised.written, raised.before, raised.shown)
+        if not any(value is not None and abs(shown - value) <= 0.5 for value in ours):
+            return False
+        given_up = raised.tries >= RETRIES or what in self.failed
+        return given_up or not raised.restoring
 
     def _mapping_current(self, car: Car) -> bool:
         """The old coordinator may still be stopping after settings changed."""
