@@ -217,9 +217,12 @@ its switch says off, that happens when HECS first sees it run.
 The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
 HECS leaves that hour out. It does the same for a load that it can switch when neither the switch
 nor a meter gives a reading and the house uses enough for that load to run. It does so for one day
-at most, and not at all when the load was off at its last reading. When the switch says on and
-only the meter gives no reading, it leaves the hours out for a day too. After that it takes off
-the power you typed for the load. It also leaves an hour
+at most, and not at all when the load was off at its last reading. A load that ran in the last week
+while its switch said off is different: when its meter gives no reading and the switch does not say
+on, HECS leaves the hours out until a week after the last such run. When the switch says on and
+only the meter gives no power, it leaves the hours out for a day, counted from the last power it
+read. After that it takes off the power you typed for the load. Many meters report only a change, so
+a quiet meter that last showed next to nothing still counts. HECS also leaves an hour
 out when those meters show more than the whole house used, because then a meter is wrong or shows
 use from somewhere else. It leaves the hour out too when a watched car charges and HECS cannot tell
 how much it takes, or when the sensor for its plug or its place gives no reading. For a watched car
@@ -337,3 +340,5 @@ The dashboard also shows separate mean errors in kWh over the previous
 [Choose a provider, compare costs and see the limits](ai-comparison.md).
 [Bill reading](wizard.md) and [voice questions](automations.md#ask-by-voice)
 are separate features.
+
+The sums behind this are in [maths and physics](maths-and-physics.md).

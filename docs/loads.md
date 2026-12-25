@@ -182,13 +182,13 @@ This one is different. HECS asks for comfort limits instead of minutes:
 
 | Question | Suggested | Meaning |
 | --- | --- | --- |
-| **Cool to** | 22 °C | How cool to make it when it runs early |
+| **Cool down to** | 22 °C | How cool to make it when it runs early |
 | **Too hot** | 26 °C | Where you stop being comfortable |
-| **Heat to** | 21 °C | How warm to make it when it runs early |
+| **Warm up to** | 21 °C | How warm to make it when it runs early |
 | **Too cold** | 18 °C | Where you stop being comfortable |
 
-The wider the gap between *cool to* and *too hot*, the more heat the house can store, and the more
-you can save.
+The wider the gap between *cool down to* and *too hot*, the more heat the house can store, and the
+more you can save.
 
 | Mode | What it does with the advice |
 | --- | --- |
