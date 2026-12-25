@@ -74,7 +74,7 @@ def words() -> list[re.Pattern[str]]:
     path = os.environ.get("HECS_PRIVATE_WORDS")
     if not path:
         return []
-    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
     return [
         re.compile(rf"(?<![A-Za-z]){re.escape(w.strip())}(?![A-Za-z])", re.I)
         for w in lines

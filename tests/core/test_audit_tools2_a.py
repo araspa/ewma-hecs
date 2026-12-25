@@ -70,3 +70,16 @@ def test_gapdev_01_capitals_do_not_decide_what_is_private() -> None:
     assert kinds(EMAIL.upper()) == ["email address"]
     assert kinds(f"car {vin.upper()}") == ["VIN"]
     assert kinds(EMAIL) == ["email address"]
+
+
+# --- gapdev-02
+def test_gapdev_02_the_first_word_of_a_marked_list_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A word list saved with a byte order mark loses none of its words."""
+    listed = tmp_path / "words.txt"
+    listed.write_bytes(b"\xef\xbb\xbfZorblax\r\nQuimby\r\n")
+    monkeypatch.setenv("HECS_PRIVATE_WORDS", str(listed))
+    own = privacy_check.words()
+    assert kinds("Zorblax lives here", own) == ["private word number 1"]
+    assert kinds("Quimby too", own) == ["private word number 2"]
