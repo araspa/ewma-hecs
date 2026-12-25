@@ -527,12 +527,10 @@ def _was_told(before: str, after: str) -> bool:
         rf"{_MORE.pattern}|\b(?:new|only|{_BUT})", after, re.I
     ):
         return False
-    if tail := re.split(r"[^\w\s:'-]|\band\b", after, maxsplit=1)[1:]:
-        # "... and the hills are next": a second thought on a storm or a place.
-        if _DISTRICT.search(tail[0]) or re.search(
-            rf"\bstorm|{_STORM_WORDS}|{_NOUN}", tail[0]
-        ):
-            return False
+    # "... and the hills are next": a second thought on a storm or a place.
+    tail = "".join(re.split(r"[^\w\s:'-]|\band\b", after, maxsplit=1)[1:])
+    if _DISTRICT.search(tail) or re.search(rf"\bstorm|{_STORM_WORDS}|{_NOUN}", tail):
+        return False
     if _OF_THIS.match(after):
         return True
     # "For the city at 4 pm", but not "for the city markets".
