@@ -190,9 +190,10 @@ with it:
 - If the demand window sensor stops answering, HECS uses its last answer for 15 minutes. After
   that, and also 15 minutes after a restart when the sensor never answered, HECS starts no
   planned charge from the grid and does not hold the battery until the sensor answers again. It
-  ends one that is running. A charge you asked for yourself, storm watch, a battery goal and a
-  special price go on. Health names the sensor. If your plan has no demand window, disable that
-  sensor in Home Assistant.
+  ends one that is running. A charge you asked for yourself, storm watch and a special price
+  go on. If you asked for a battery level by a set time, planned holds go on, but HECS does not
+  buy for it until the sensor answers. Health names the sensor. If your plan has no demand
+  window, disable that sensor in Home Assistant.
 - If no fresh prices come from Amber's integration for 15 minutes, HECS goes back to the list on
   the forecast sensor. If Amber's price sensors give no price for 15 minutes, HECS drops the old
   prices, uses your normal price and tells you. Until a price is back, it starts no planned

@@ -193,7 +193,8 @@ integration.
 
 The demand window sensor of Amber has not answered for 15 minutes. HECS starts no planned charge
 from the grid until it does. A charge you ask for yourself, storm watch and a special price still
-charge. Look at the Amber integration. If your plan has no demand window, disable that sensor in
+charge. If you asked for a battery level by a set time, HECS does not buy for it until the sensor
+answers. Look at the Amber integration. If your plan has no demand window, disable that sensor in
 Home Assistant.
 
 ### The demand charge settings do not make sense
