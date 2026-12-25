@@ -332,3 +332,65 @@ async def test_haeo_ha_m1_a_forecast_that_is_no_number(
     seen = [buy(house, start + timedelta(minutes=m)) for m in (10, 40, 70, 100)]
     assert seen == [0.12, BASE, 0.45, 0.16]
     assert not house.hub.tariff.is_known(start + timedelta(minutes=40))
+
+
+# ------------------------------------------------------- a whole made-up day
+
+
+async def test_amber_i4_both_channels_in_ambers_own_shape(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Both lists, both lengths, long prices, a spike and an estimate are read right."""
+    start = at("2026-06-10T01:00")
+    five = start + timedelta(minutes=5)
+    half = start + timedelta(minutes=30)
+    later = start + timedelta(minutes=60)
+    buying = [
+        *rows(five, (5, 5, 0.2871)),
+        row(half, 30, 0.31, spike_status="potential", estimate=True),
+        row(
+            later,
+            30,
+            9.5,
+            spike_status="spike",
+            descriptor="spike",
+            estimate=True,
+            advanced_price_predicted=14.2068,
+        ),
+    ]
+    selling = [
+        *rows(five, (5, 5, 0.0416)),
+        row(half, 30, -0.0127, estimate=True),
+        row(later, 30, 8.8, spike_status="spike", advanced_price_predicted=12.75),
+    ]
+    amber_home(hass, buying, selling)
+    price_now(hass, BUY_NOW, row(start, 5, 0.26))
+    price_now(hass, SELL_NOW, row(start, 5, 0.05))
+    house.freezer.move_to(start + timedelta(minutes=1))
+    await house.start({"plan": PLAN})
+    assert house.hub.data.price == 0.26
+    assert house.hub.data.sell == 0.05
+    times = [start + timedelta(minutes=m) for m in (5, 29, 30, 60, 89)]
+    assert [buy(house, t) for t in times] == [
+        0.2871,
+        0.2871,
+        0.31,
+        14.2068,
+        14.2068,
+    ]
+    assert [sell(house, t) for t in times] == [
+        0.0416,
+        0.0416,
+        -0.0127,
+        12.75,
+        12.75,
+    ]
+    # After the last row nobody knows, so the typed prices are used.
+    end = start + timedelta(minutes=90)
+    assert not house.hub.tariff.is_known(end)
+    assert buy(house, end) == BASE
+    assert sell(house, end) == SOLD
+    # From 01:01 to 01:30: 4 minutes at 0.26 and 25 at 0.2871, in 29 minutes.
+    # 4 x 0.26 = 1.04 and 25 x 0.2871 = 7.1775, together 8.2175.
+    mean = house.hub.tariff.import_over(start + timedelta(minutes=1), half)
+    assert mean * 29 == pytest.approx(8.2175, abs=1e-9)
