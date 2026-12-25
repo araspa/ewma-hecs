@@ -180,9 +180,12 @@ def use_unknown(hub: HecsCoordinator, means: Means, row: HourRow) -> bool:
     A house that used too little to hold it rules it out. A car's meter that never
     kept averages leaves every hour open, and so does one that says more than the
     house used: a part of it may have been here. For a load only a hole in its
-    history counts: one that nobody metered yet was always part of the house.
+    history counts: one that nobody metered yet was always part of the house. So was
+    a car that HECS can only watch.
     """
     for car in hub.cars.values():
+        if not (car.controllable or car.has_timer):
+            continue
         meter, spec = car.data.get(CONF_POWER), car.control.spec
         kw = means.get(meter, {}).get(row.ts) if meter else 0.0
         unknown = kw is None or (kw > 0 and not row.ev)
@@ -224,7 +227,11 @@ async def async_backfill(hub: HecsCoordinator) -> int:
     for key in (CONF_BATTERY_SOC, CONF_OUTDOOR):
         if options.get(key):
             ids.add(options[key])
-    ev_ids = [c.data[CONF_POWER] for c in hub.cars.values() if c.data.get(CONF_POWER)]
+    ev_ids = [
+        c.data[CONF_POWER]
+        for c in hub.cars.values()
+        if c.data.get(CONF_POWER) and (c.controllable or c.has_timer)
+    ]
     flex_ids = [
         x.data[CONF_POWER]
         for x in hub.loads.values()

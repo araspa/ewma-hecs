@@ -1498,7 +1498,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             x.is_on is None and x.control.ours and load_kw >= x.control.spec.kw / 2
             for x in self.loads.values()
             if x.kind != KIND_AC and x.controllable
-        ) or any(self._car_unclear(car, load_kw) for car in self.cars.values())
+        ) or any(
+            self._car_unclear(car, load_kw)
+            for car in self.cars.values()
+            if car.controllable or car.has_timer  # any other car is house use
+        )
 
     def _car_unclear(self, car: Car, load_kw: float) -> bool:
         """Whether a car may be charging here at a power HECS cannot vouch for."""
@@ -1898,8 +1902,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 spec,
                 limits,
                 # The ledger records only controllable non-climate loads as
-                # flex, but all cars share a single historical EV channel.
-                exclude_cars=any(c.controllable for c in self.cars.values()),
+                # flex, and only cars with a switch or a timer as a car.
+                exclude_cars=any(
+                    c.controllable or c.has_timer for c in self.cars.values()
+                ),
             )
             if target:
                 slots = list(slots)

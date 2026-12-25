@@ -3,17 +3,23 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.hecs.core.ledger import HourRow
 
-from .common import FLAT, House, at
+from .common import FLAT, TOU, House, at, part
 from .test_audit_ctl_b import delete
 from .test_audit_ev2_a import COOL, COOL_TO, STOP, refuse, warm_room
 from .test_audit_ev_b import Wallbox
+from .test_car_timer import TIMER
+from .test_cars import CAR, PLUG
 from .test_loads import add_pump, device, pump
+
+WATCHED = {"switch": "", "current": ""}
 
 
 @pytest.fixture
@@ -84,3 +90,67 @@ async def test_lead_48_control_a_refused_start_is_not_stopped(
     await delete(house, "air")
     caplog.clear()
     assert unit.calls == [COOL]
+
+
+# --------------------------------------------------------------------- energy-07
+
+
+@pytest.mark.parametrize(
+    ("data", "base_kw"),
+    [
+        # By hand: 1 kW of house and 7.36 kW of car. HECS never books this car.
+        (WATCHED, 8.36),
+        # Control: a car HECS switches may be drawing part of it, so it is unknown.
+        ({}, None),
+    ],
+    ids=["watched", "switch_control"],
+)
+async def test_energy_07_a_watched_car_does_not_stop_the_learning(
+    house: House, box: Wallbox, data: dict[str, str], base_kw: float | None
+) -> None:
+    """A car that always counts as house use leaves nothing unclear."""
+    house.load = 1.0
+    box.stuck_on = True  # started at the car, not by HECS
+    box.missing = (PLUG,)
+    house.freezer.move_to(at("2026-06-10T10:59:40"))
+    parts = [part("car", "car", "Test car", {**CAR, **data})]
+    await house.start({"plan": FLAT}, parts)
+    await house.minutes(5)
+    now = house.hub.data.base_kw
+    assert now == (base_kw and pytest.approx(base_kw, abs=0.01))
+    assert bool(house.hub.unclear_s) is (base_kw is None)
+
+
+@pytest.mark.parametrize(
+    ("data", "target"),
+    [
+        # Six hours of 1 kWh without the car, 0.949 of it left after the inverter:
+        # 6.32 kWh of a 10 kWh battery on top of the lowest level of 10 %.
+        ({**TIMER, "current": ""}, 73.2),
+        ({}, 73.2),  # control: a car with a switch was always taken out
+        (WATCHED, 100.0),  # control: 24 kWh, more than the battery holds
+    ],
+    ids=["timer", "switch_control", "watched_control"],
+)
+async def test_energy_07_the_peak_target_leaves_out_a_car_with_a_timer(
+    house: House, box: Wallbox, sky: Any, data: dict[str, str], target: float
+) -> None:
+    """A car HECS books by its timer is not bought for a second time."""
+    box.plugged = False
+    when = at("2026-06-10T12:00:10")
+    house.freezer.move_to(when)
+    house.soc = 50.0
+    own = {**TOU, "export_rate": 0, "base_rate": 0.10}
+    parts = [part("car", "car", "Test car", {**CAR, **data})]
+    await house.start({"watch_only": True, "plan": own}, parts)
+    for ago in range(1, 15):
+        for hour in range(15, 21):
+            start = (when - timedelta(days=ago)).replace(hour=hour, second=0)
+            ts = int(start.timestamp())
+            row = HourRow(ts, load=4.0, ev=3.0, seconds=3600)
+            house.hub.ledger.rows[ts] = row
+    await house.call("switch.turn_on", house.entity("switch", "protect_peak"))
+    await house.tick(2)
+    found = house.attributes("sensor", "why")["peak_protection"]
+    assert found["target_soc"] == pytest.approx(target, abs=0.5)
+    assert house.written() == []
