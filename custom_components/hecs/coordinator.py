@@ -2946,6 +2946,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         running, nothing else steering the battery and nobody asking for something
         else. Not inside a demand window either: there the battery runs the house
         so that the grid peak stays low, and the car gets the room left on the grid.
+        The same while nobody knows whether the window is on.
         """
         demand = self.foresight.demand
         return (
@@ -2957,9 +2958,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             and not self.guard.selftest.active
             and self.guard.aside(now) is None
             and not (demand is not None and demand.headroom is not None)
-            and not amber_demand_window(
+            and amber_demand_window(
                 self.hass, (self.options.get(CONF_PLAN) or {}).get(CONF_LIVE_IMPORT)
             )
+            is False
         )
 
     def _bought_car(self, now: float) -> str | None:
