@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Settings pages, bill prices that are asked about and twice-saved inverters."""
+"""Settings pages, bill prices, twice-saved inverters and old time zone names."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.hecs import links
+from custom_components.hecs import links, plan_lookup
 from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.link import LinkConfig, Reading
 from custom_components.hecs.links import Links
@@ -28,6 +28,7 @@ from .test_config_flow import (  # noqa: F401 - two of them are fixtures
     meters,
     network,
     settings,
+    start,
     to_plan,
 )
 from .test_links import SAVED
@@ -222,3 +223,48 @@ async def test_lead_140_a_second_saving_does_not_hide_the_battery_size(
     entry.add_to_hass(hass)
     walk = await (await settings(hass, entry)).choose("init", "battery")
     assert walk.offered().get("capacity") == 10.0
+
+
+# ------------------------------------------------------------------ old zones
+
+
+@pytest.mark.parametrize(
+    ("zone", "step", "errors", "comparison"),
+    [
+        pytest.param("Australia/West", "plan_synergy", None, True, id="west"),
+        # Too far from Synergy's network for HECS to compare its plans there.
+        pytest.param("Australia/Eucla", "plan_synergy", None, False, id="eucla"),
+        pytest.param(
+            "Australia/North", "plan", {"base": "not_published"}, False, id="north"
+        ),
+        pytest.param("Australia/Perth", "plan_synergy", None, True, id="control_perth"),
+    ],
+)
+async def test_request_zones_homes_left_out_of_published_plans_are_not_searched(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    zone: str,
+    step: str,
+    errors: dict[str, str] | None,
+    comparison: bool,
+) -> None:
+    """Homes the published plans leave out are told so under any name of their zone."""
+    await hass.config.async_update(time_zone=zone, currency="AUD", country="AU")
+    asked: list[str] = []
+
+    async def retailers(session: object) -> dict[str, str]:
+        asked.append("retailers")
+        return {"Example Energy": "https://example.com"}
+
+    monkeypatch.setattr(plan_lookup, "retailers", retailers)
+    meters(hass)
+    walk = await start(hass, solar=False, battery=False)
+    await walk.answer("extras")
+    await walk.answer("grid", grid_power=[GRID])
+    await walk.answer("check")
+    await walk.answer("plan", template="find", price_unit="small")
+    assert asked == []
+    assert walk.step == step
+    assert (walk.result.get("errors") or None) == errors
+    said = (walk.result.get("description_placeholders") or {}).get("costs", "")
+    assert ("HECS compares these plans by itself" in said) is comparison

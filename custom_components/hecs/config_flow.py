@@ -1097,9 +1097,10 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     async def async_step_plan_find(self, user_input: Input = None) -> Any:
         """Pick the retailer and type the postcode. The postcode stays here."""
         # The published plans leave out these two places, so nothing is fetched.
-        if self.hass.config.time_zone == PERTH:
+        # Home Assistant keeps a zone's old name, and Eucla is Western Australia too.
+        if self.hass.config.time_zone in (PERTH, "Australia/West", "Australia/Eucla"):
             return await self.async_step_plan_synergy()
-        if self.hass.config.time_zone == DARWIN:
+        if self.hass.config.time_zone in (DARWIN, "Australia/North"):
             self._lookup_problem = "not_published"
             return await self.async_step_plan()
         session = async_get_clientsession(self.hass)
@@ -1190,6 +1191,9 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
 
     def _synergy_costs(self) -> str:
         """What each Synergy plan would have cost on the use HECS has recorded."""
+        # No comparison runs for a home in Eucla, so nothing is said about one.
+        if self.hass.config.time_zone == "Australia/Eucla":
+            return ""
         entry: ConfigEntry | None = None
         if isinstance(self, OptionsFlow):
             entry = self.config_entry

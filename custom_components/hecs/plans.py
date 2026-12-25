@@ -217,6 +217,9 @@ TEMPLATES: dict[str, Template] = {
 
 def company_plans(time_zone: str, taken: set[str]) -> list[dict[str, Any]]:
     """Checked plans sold where the house is, that it is not already compared on."""
+    # A home may still use the old name of the Perth zone.
+    if time_zone == "Australia/West":
+        time_zone = PERTH
     return [
         t.options()
         for t in TEMPLATES.values()
