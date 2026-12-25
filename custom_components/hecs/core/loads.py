@@ -18,6 +18,12 @@ MODES = (OFF, SOLAR, CHEAP, SMART)
 START_HOLD_S = 120.0
 STOP_HOLD_S = 300.0
 
+# A stop that did not work is asked again a minute later, and after five orders in a
+# row every ten minutes. A step may come a little early, so this is a bit less.
+STOP_TRIES = 5
+STOP_RETRY_S = 55.0
+STOP_SLOW_S = 590.0
+
 DONE = "Already done"
 WAITING = "Waiting for spare sun"
 
@@ -65,6 +71,10 @@ class LoadController:
     _asked_off: bool = field(default=False, repr=False)
     _restored: bool = field(default=False, repr=False)
     _just_asked: bool = field(default=False, repr=False)  # no reading since run_for
+    _stops: int = field(default=0, repr=False)  # orders to stop in a row
+    _stop_reason: str = field(default="", repr=False)
+    _seen_at: float | None = field(default=None, repr=False)
+    _may_wait: bool = field(default=False, repr=False)
 
     def new_day(self) -> None:
         """Forget yesterday's run time and any hand-off."""
@@ -87,6 +97,7 @@ class LoadController:
                 self.awaiting_on = None
         if is_on is None:
             self.last_ts = None
+            self._stops = 0  # it could not answer: ask at once when it is back
             return
         if self._restored:
             self._restored = False
@@ -114,7 +125,8 @@ class LoadController:
                 self.hands_off, self.run_until = True, None
             self.ours = self._asked_off = False
         self._just_asked = False
-        self.last_ts, self.last_on = ts, is_on
+        self.last_ts = self._seen_at = ts
+        self.last_on = is_on
         self.last_delivered = delivered
 
     def run_for(self, ts: float, minutes: float) -> None:
@@ -123,7 +135,8 @@ class LoadController:
         self._just_asked = True
 
     def stop(self, ts: float, is_on: bool | None, reason: str) -> LoadCommand:
-        """Switch off what HECS started, whatever else was asked for."""
+        """Switch off what HECS started, whatever else was asked for, and at once."""
+        self._may_wait = False
         self.run_until = None
         if is_on is None:
             return LoadCommand(None, "Not available")
@@ -143,6 +156,9 @@ class LoadController:
         room_kw: float = float("inf"),
     ) -> LoadCommand:
         """One decision. spare_kw already includes what this load is using."""
+        # Only a regular step, which begins with a reading, comes round again. The last
+        # order before HECS closes is given between two steps and has to go out.
+        self._may_wait, self._seen_at = self._seen_at == ts, None
         if is_on is None:
             return LoadCommand(None, "Not available")
         fits = room_kw + 1e-6 >= self.spec.kw
@@ -202,12 +218,25 @@ class LoadController:
     def _switch(self, on: bool, is_on: bool, ts: float, reason: str) -> LoadCommand:
         if on == is_on or (not on and not self.ours):
             return LoadCommand(None, reason)
-        self.switched_at = ts
-        self._asked_off = not on
         if on:
+            self._stops = 0
             self.ours = True
             self.awaiting_on = ts
+        elif self._too_soon(ts, reason):
+            return LoadCommand(None, reason)
+        self.switched_at = ts
+        self._asked_off = not on
         return LoadCommand(on, reason)
+
+    def _too_soon(self, ts: float, reason: str) -> bool:
+        """Whether an order to stop that did not work has to wait to be given again."""
+        if reason != self._stop_reason:
+            self._stop_reason, self._stops = reason, 0
+        wait = STOP_RETRY_S if self._stops < STOP_TRIES else STOP_SLOW_S
+        if self._may_wait and self._stops and 0 <= ts - self.switched_at < wait:
+            return True
+        self._stops += 1
+        return False
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping across a restart on the same day."""

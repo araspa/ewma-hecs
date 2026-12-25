@@ -63,3 +63,22 @@ async def test_lead_111_the_pump_rests_after_the_owners_stop(house: House) -> No
     assert house.sent() == []
     await house.minutes(1)
     assert house.sent() == [STARTED]
+
+
+async def test_lead_90_a_plug_that_never_answers_is_asked_less_often(
+    house: House,
+) -> None:
+    """Control goes off. Five orders in five minutes, and then one every ten."""
+    await running(house)
+    after = refusing(house, 1000)
+    await house.control(on=False)
+    await house.minutes(30)
+    assert after == [0, 60, 120, 180, 240, 840, 1440]
+    assert house.sent() == [STOPPED] * 7
+    # HECS is disabled while it waits: the last order is given all the same, and the
+    # owner is told that the pump is still on.
+    house.calls.clear()
+    await enable(house, False)
+    assert house.sent() == [STOPPED]
+    assert house.hass.states.is_state(PUMP, "on")
+    assert "Test pump" in notes(house.hass)["hecs_still_on"]

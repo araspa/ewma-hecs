@@ -120,3 +120,90 @@ def test_lead_25_control_a_switch_that_was_away_was_stopped_by_hecs() -> None:
         assert controller.decide(loads.SOLAR, ts, None, SUN).on is None
     # It is back at 3000 s and off, long rested, and the sun never went.
     assert _orders(controller, False, 3000, 4000, SUN) == [(3000, True)]
+
+
+# --------------------------------------------------------------------- lead-90
+
+# Five orders a minute apart, and then one every ten minutes.
+SLOWER = [0, 60, 120, 180, 240, 840, 1440, 2040, 2640, 3240]
+
+
+@pytest.mark.parametrize("why", ["mode_off", "hours_over", "run_complete"])
+def test_lead_90_a_load_that_never_goes_off_is_asked_less_often(why: str) -> None:
+    """After five orders in a row that did not work, HECS asks every ten minutes."""
+    # Seen on since 150 s, so at 1200 s it has run for 17.5 minutes.
+    minutes = 17.5 if why == "run_complete" else 0
+    controller = _by_hecs(LoadSpec("pump", "Pump", 1.0, daily_minutes=minutes))
+    sent = _orders(
+        controller,
+        True,
+        1200,
+        1200 + HOUR,
+        SUN,
+        mode=loads.OFF if why == "mode_off" else loads.SOLAR,
+        refuses=1000,
+        allowed=why != "hours_over",
+    )
+    assert sent == [(1200 + after, False) for after in SLOWER]
+
+
+def test_lead_90_a_step_that_comes_a_little_early_still_counts() -> None:
+    """The steps are never exactly 30 seconds apart."""
+    controller = _by_hecs()
+    sent = []
+    for step in range(12):
+        ts = 1200 + step * 29.9
+        controller.observe(ts, True)
+        if controller.decide(loads.OFF, ts, True, 0.0).on is False:
+            sent.append(step)
+    assert sent == [0, 2, 4, 6, 8]
+
+
+def test_lead_90_the_last_order_before_hecs_closes_is_always_given() -> None:
+    """HECS has no later step to try again, so this order waits for nothing."""
+    controller = _by_hecs()
+    assert len(_orders(controller, True, 1200, 1800, SUN, mode="off", refuses=99)) == 5
+    # Deleted or disabled between two steps, or in the middle of one.
+    assert controller.decide(loads.OFF, 1775, True, 0.0).on is False
+    controller.observe(1800, True)
+    assert controller.decide(loads.OFF, 1801, True, 0.0).on is False
+
+
+def test_lead_90_an_alarm_is_never_slowed_down() -> None:
+    """While a smoke alarm sounds, the order to stop is given at every step."""
+    controller = _by_hecs()
+    assert len(_orders(controller, True, 1200, 1800, SUN, mode="off", refuses=99)) == 5
+    for ts in range(1800, 2400, 30):
+        controller.observe(ts, True)
+        assert controller.stop(ts, True, "Alarm").on is False
+
+
+def test_lead_90_a_new_reason_is_a_new_order() -> None:
+    """The owner turns control off while HECS waits to ask again: it asks at once."""
+    controller = _by_hecs()
+    first = _orders(controller, True, 1200, 1800, SUN, refuses=99, allowed=False)
+    assert len(first) == 5
+    assert _orders(controller, True, 1800, 1860, SUN, mode=loads.OFF) == [(1800, False)]
+
+
+def test_lead_90_a_plug_that_was_away_is_asked_when_it_is_back() -> None:
+    """It could not answer before, and now it can."""
+    controller = _by_hecs()
+    assert len(_orders(controller, True, 1200, 1800, SUN, mode="off", refuses=99)) == 5
+    controller.observe(1800, None)
+    assert controller.decide(loads.OFF, 1800, None, SUN).on is None
+    assert _orders(controller, True, 1830, 1890, SUN, mode=loads.OFF) == [(1830, False)]
+
+
+def test_lead_90_a_stop_by_hand_between_two_orders_lasts_the_day() -> None:
+    """HECS could not stop it, and minutes after its last order a person did."""
+    controller = _by_hecs()
+    assert len(_orders(controller, True, 1200, 1800, SUN, mode="off", refuses=99)) == 5
+    assert _orders(controller, False, 1800, 1800 + 5 * HOUR, SUN) == []
+
+
+def test_lead_90_control_a_load_that_answers_gets_one_order() -> None:
+    """Nothing changes for a switch that does what it is told."""
+    controller = _by_hecs()
+    sent = _orders(controller, True, 1200, 1200 + HOUR, SUN, mode=loads.OFF)
+    assert sent == [(1200, False)]
