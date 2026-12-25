@@ -256,6 +256,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     attr(key) {
       return this.state(key)?.attributes || {};
     }
+    updated(key) {
+      if (key !== "plan") return this.state(key)?.last_updated;
+      // Home Assistant gives a picture a new token every five minutes, which
+      // moves last_updated. Its state is the time it was drawn.
+      return this.known(key) ? this.raw(key) : null;
+    }
     value(key) {
       const s = this.state(key);
       if (missing(s?.state)) return "Unavailable";
@@ -322,7 +328,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       const b = button(cls, text, () => this.open(key));
       this.onData(() => {
         b.disabled = !this.state(key);
-        const stamp = this.state(key)?.last_updated;
+        const stamp = this.updated(key);
         b.title = stamp
           ? this.ids[key] + " · Updated " + this.time(stamp, true)
           : "Entity unavailable. Check the integration or regenerate this card.";
@@ -489,8 +495,10 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         // another one still reports, and the picture then dates the plan.
         const beat = ["stage", "health", "why"].find((k) => this.state(k));
         const silent = !beat || !this.known(beat);
-        const plan = this.state("why") || this.state("plan");
-        const stamp = plan?.last_reported || plan?.last_updated;
+        const reason = this.state("why");
+        const stamp = reason
+          ? reason.last_reported || reason.last_updated
+          : this.updated("plan");
         const remaining = Date.parse(stamp) + 15 * 60000 - Date.now();
         clearTimeout(this.expiry);
         if (this.isConnected && remaining > 0)

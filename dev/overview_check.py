@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 import sys
 from typing import Any
 
@@ -53,11 +54,18 @@ async def script(page: Page) -> None:
             return card;
         }});
         window.mount = (config, states, minutes, locale) => {
-            const stamp = new Date(Date.now() - minutes * 60000).toISOString();
+            const ago = n => new Date(Date.now() - n * 60000).toISOString();
             const all = {};
-            for (const [id, [state, attributes]] of Object.entries(states))
-                all[id] = {entity_id:id, state, attributes,
-                           last_updated:stamp, last_reported:stamp};
+            for (const [id, [state, attributes]] of Object.entries(states)) {
+                all[id] = {entity_id:id, state, attributes, last_updated:ago(minutes)};
+                // The state of a picture is the time it was drawn. Home Assistant gives
+                // it a new token every 5 minutes, which moves last_updated alone.
+                if (id.startsWith("image.") && Date.parse(state))
+                    Object.assign(all[id], {
+                        state: ago(minutes).replace("Z", "123+00:00"),
+                        last_updated: ago(Math.min(minutes, 3)),
+                    });
+            }
             const card = document.createElement("hecs-overview");
             card.setConfig(config);
             document.body.replaceChildren(card);
@@ -333,6 +341,49 @@ async def cardshome_03(page: Page) -> None:
     await mount(page, energy(states), states)
     lead = await shown(page, ".lead button")
     check("cardshome-03 no plan yet", lead, ["Waiting for a plan"])
+
+
+async def lead_162(page: Page) -> None:
+    """Without the reason, the plan has the time of its picture, or no time.
+
+    It is 10:30 in Perth. A picture drawn 20 minutes ago is of 10:10. Its new
+    token, 3 minutes ago, is no new plan.
+    """
+    browser = page.context.browser
+    assert browser is not None
+    still = await browser.new_page(offline=True, service_workers="block")
+    still.set_default_timeout(5000)
+    await still.clock.set_fixed_time("2031-06-04T02:30:00Z")
+    await script(still)
+    old = [
+        "Plan data looks over 15 minutes old."
+        " Check HECS and the clock on this device before acting."
+    ]
+    lost = {"image.example_plan": ("unavailable", {})}
+    none_yet = {"image.example_plan": ("unknown", {})}
+    for name, off, change, minutes, times, warn in (
+        ("all on", (), {}, 4, ["10:26 AM"], []),
+        ("all on, old", (), {}, 20, ["10:10 AM"], old),
+        ("no reason", ("why",), {}, 4, ["10:26 AM"], []),
+        ("no reason, old", ("why",), {}, 20, ["10:10 AM"], old),
+        ("no reason, picture lost", ("why",), lost, 4, [], []),
+        ("no reason, no picture yet", ("why",), none_yet, 4, [], []),
+        ("no reason, no picture", ("why", "plan"), {}, 20, [], []),
+    ):
+        states: States = {**running(), **change}
+        config = energy(states, off=off)
+        await mount(still, config, states, minutes)
+        lead = " ".join(await shown(still, ".lead"))
+        got = re.findall(r"Plan updated .*?(\d\d:\d\d [AP]M)", lead)
+        check(f"lead-162 {name}, time", got, times)
+        check(f"lead-162 {name}, warning", await shown(still, ".warn p"), warn)
+    # The hint on the picture speaks of the same time.
+    states = running()
+    await mount(still, energy(states), states, 20)
+    title = await still.locator("hecs-overview .picture").get_attribute("title")
+    got = re.findall(r"Updated .*?(\d\d:\d\d [AP]M)", title or "")
+    check("lead-162 picture, time", got, ["10:10 AM"])
+    await still.close()
 
 
 async def cost_row(page: Page, config: Any, states: States) -> list[str]:
@@ -1007,6 +1058,7 @@ CHECKS = (
     cardsplan_01,
     cardsplan_02,
     cardshome_03,
+    lead_162,
     cardsplan_03,
     cardsplan_05,
     cardsplan_06,
