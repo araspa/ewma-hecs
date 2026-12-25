@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,32 @@ def test_lead_224_picture_metadata_is_found_in_the_history(
     assert list(privacy_check.in_files([])) == []
     past = [item.split(" ", 2)[2] for item in privacy_check.in_history([])]
     assert past == [hidden]
+
+
+# --- lead-225
+def test_lead_225_branch_and_tag_names_are_read(repo, tmp_path: Path) -> None:
+    """A push publishes the names of branches and tags, so they are searched."""
+    save(repo)
+    own = [re.compile("zorblax", re.I)]
+    # Control: ordinary names are fine.
+    repo("branch", "fix/solar")
+    repo("tag", "v1")
+    assert list(privacy_check.in_history(own)) == []
+
+    repo("branch", "zorblax-house")
+    repo("tag", "Zorblax-v2")
+    repo("tag", "-a", "zorblax-v3", "-m", f"built on {HOST}")
+    repo("branch", f"box-{HOST}")
+    found = list(privacy_check.in_history(own))
+
+    word = "private word number 1"
+    branches = [item for item in found if item.startswith("branch name ")]
+    assert sorted(item.split(": ", 1)[1] for item in branches) == [
+        f"{ADDRESS} (192...)",
+        word,
+    ]
+    tags = [item for item in found if item.startswith("tag name ")]
+    assert [item.split(": ", 1)[1] for item in tags] == [word, word]
+    # The log of a public project is public: a finding never repeats the name.
+    assert not [item for item in found if "zorblax" in item.lower() or HOST in item]
+    assert [item for item in found if item.endswith(f"{ADDRESS} (192...)")]

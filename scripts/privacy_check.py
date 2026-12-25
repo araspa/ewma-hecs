@@ -283,16 +283,29 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
 
 
 def in_tags(own: list[re.Pattern[str]]) -> Iterator[str]:
-    """Annotated tags carry a tagger and a message of their own."""
-    listed = git("for-each-ref", "refs/tags", "--format=%(objecttype) %(refname)")
+    """Branch and tag names, and an annotated tag's own tagger and message."""
+    listed = git(
+        "for-each-ref",
+        "refs/heads",
+        "refs/tags",
+        "--format=%(objecttype) %(objectname) %(refname)",
+    )
     for entry in listed.split("\n"):
-        kind, _, ref = entry.partition(" ")
+        kind, _, rest = entry.partition(" ")
+        commit, _, ref = rest.partition(" ")
+        if not ref.startswith(("refs/heads/", "refs/tags/")):
+            continue
+        group, name = ref.split("/", 2)[1:]
+        in_name = list(look(name, "", own))
+        # A name that is private itself is not repeated in a public log.
+        shown = f"at {commit[:12]}" if in_name else name
+        for what in in_name:
+            yield f"{'branch' if group == 'heads' else 'tag'} name {shown}: {what}"
         if kind != "tag":
             continue
-        tag = ref.removeprefix("refs/tags/")
         for line in git("cat-file", "tag", ref).split("\n"):
             for what in look(line, "", own):
-                yield f"tag {tag}: {what}"
+                yield f"tag {shown}: {what}"
 
 
 def main() -> int:
