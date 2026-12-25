@@ -1703,7 +1703,7 @@
         "appliance": "An appliance has finished",
         "morning": "Morning summary",
         "night": "Night summary",
-        "sun_lost": "Sun will be thrown away because of the selling limit"
+        "sun_lost": "Sun will be thrown away because selling is limited or stopped"
       }
     },
     "phases": {

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from custom_components.hecs.core.curtail import FAILED, Curtail
@@ -49,3 +50,11 @@ def test_lead_266_the_guide_gives_both_exceptions_to_a_hand_change() -> None:
     assert "one exception" not in part
     assert "old value" in part
     assert "up to three times" in part
+
+
+def test_lead_279_the_lost_sun_choice_names_both_causes() -> None:
+    """The choice for the lost sun message names a limit and a stop of selling."""
+    strings = json.loads(_read("custom_components/hecs/translations/en.json"))
+    choice = strings["selector"]["alerts"]["options"]["sun_lost"]
+    assert "limited" in choice
+    assert "stopped" in choice

@@ -975,7 +975,7 @@ def _last_charge(car: Car) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ v2 X2
 # Smarter planning: how charging slows, battery goals, the value of a stored
-# kWh, sun lost to the selling limit, a demand charge and the solar caution.
+# kWh, lost sun, a demand charge and the solar caution.
 
 
 def _now() -> float:

@@ -128,7 +128,7 @@ class Plan:
 
     @property
     def lost(self) -> float:
-        """KWh of sun the plan expects the export limit to throw away."""
+        """KWh of sun the plan expects to lose to the export limit or a stop."""
         return sum(s.lost for s in self.slots)
 
     @property

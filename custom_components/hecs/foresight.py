@@ -615,7 +615,7 @@ class Foresight:
 
     @staticmethod
     def sun_lost(plan: Plan, now: float) -> dict[str, Any]:
-        """Sun the selling limit throws away, today and tomorrow."""
+        """Sun that a selling limit or a stop of the selling throws away."""
         today = dt_util.as_local(dt_util.utc_from_timestamp(now)).date()
         losing = [
             s for s in plan.slots if s.start.date() == today and s.lost > LOST_KWH
