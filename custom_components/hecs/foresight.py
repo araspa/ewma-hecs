@@ -172,11 +172,15 @@ class Foresight:
             self.demand.load(data.get("demand"))
         last = data.get("last_month")
         if isinstance(last, dict) and isinstance(last.get("month"), str):
-            self.last_month = {
-                "month": last["month"],
-                "kw": max(saved_number(last.get("kw"), 0.0), 0.0),
-                "cost": max(saved_number(last.get("cost"), 0.0), 0.0),
-            }
+            kw = max(saved_number(last.get("kw"), 0.0), 0.0)
+            # Older versions saved 0 for a month without one measured half hour.
+            if last.get("measured") is True or kw > 0:
+                self.last_month = {
+                    "month": last["month"],
+                    "kw": kw,
+                    "cost": max(saved_number(last.get("cost"), 0.0), 0.0),
+                    "measured": True,
+                }
         once = data.get("once")
         if not isinstance(once, list):
             return
@@ -257,7 +261,12 @@ class Foresight:
             self.last_month = (
                 None
                 if kw is None
-                else {"month": month, "kw": kw, "cost": tracker.spec.rate * kw * days}
+                else {
+                    "month": month,
+                    "kw": kw,
+                    "cost": tracker.spec.rate * kw * days,
+                    "measured": True,
+                }
             )
 
     # ------------------------------------------------------------- planning

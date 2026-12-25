@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import timedelta
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from custom_components.hecs.core.planner import Limits, Plan, Slot, plan_battery
 from custom_components.hecs.foresight import Foresight
 
 from .common import FLAT, House, at
+from .test_x2_demand import with_demand
 
 # ------------------------------------------------------- gapplan-01: an aim of zero
 
@@ -165,3 +167,47 @@ def test_gapplan_01_an_aim_of_zero_in_these_tiny_cases(
         assert after == pytest.approx(least, abs=0.6)
     assert all(s.soc >= 9.99 for s in made.slots)
     assert all(s.grid_in <= (most or 9) / 2 + 1e-6 for s in made.slots)
+
+
+# ------------------------------------------------- lead-47: last month, saved as zero
+
+
+# Version 2.1.10 saved 0 kW for a month without one measured half hour.
+@pytest.mark.parametrize(
+    ("kw", "cost", "shown"),
+    [(0.0, 0.0, None), pytest.param(3.0, 46.5, 3.0, id="control-above-zero")],
+)
+async def test_lead_47_a_zero_for_last_month_from_an_older_version(
+    house: House, kw: float, cost: float, shown: float | None
+) -> None:
+    """A last month saved as 0 by an older version may mean nothing was measured."""
+    house.freezer.move_to(at("2026-06-10T09:00"))
+    await house.start(with_demand())
+    foresight = house.hub.foresight
+    foresight.load(
+        {
+            "demand": {"peak": 0.0, "month": "2026-06"},
+            "last_month": {"month": "2026-05", "kw": kw, "cost": cost},
+        }
+    )
+    await house.tick()
+    assert house.attributes("sensor", "demand_peak")["last_month_kw"] == shown
+
+
+async def test_lead_47_a_measured_zero_is_kept_over_two_restarts(house: House) -> None:
+    """Control: a month that was measured and bought nothing stays 0."""
+    house.freezer.move_to(at("2026-06-30T09:59"))
+    house.battery, house.load = 0.0, 0.0
+    await house.start(with_demand())
+    await house.minutes(33)
+    await house.jump(at("2026-07-01T09:00"))
+    foresight = house.hub.foresight
+    for _ in range(2):
+        kept = json.loads(json.dumps(foresight.dump()))
+        foresight.last_month = None
+        foresight.load(kept)
+    last = foresight.last_month
+    assert last is not None
+    assert last["month"] == "2026-06"
+    assert last["kw"] == 0
+    assert last["cost"] == 0
