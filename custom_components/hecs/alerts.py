@@ -297,6 +297,7 @@ class Alerts:
         """Take the warning away once the night it was about is safe, or past."""
         said = self.push.sent.get("battery_low")
         if said is None:
+            self.since.pop("battery_low_over", None)  # the next one starts afresh
             return
         day = dt_util.as_local(said).date()
         sunset = get_astral_event_date(self.hass, "sunset", day)

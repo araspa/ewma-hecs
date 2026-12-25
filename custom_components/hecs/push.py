@@ -320,9 +320,11 @@ class Push:
         A cleared message may be told again at once, because a new car charge
         or a new storm is news. `keep_wait` is for a reading that can swing
         back and forth, like a price near zero: the repeat wait still applies.
+        It never applies to a message that still waited for the quiet hours to
+        end: nobody received it, so it may not hold back the next one.
         """
         key = tag(key, part)  # v2 W: the same tag `tell` gave it
-        if not keep_wait:
+        if not keep_wait or any(note.key == key for note in self.waiting):
             self.sent.pop(key, None)
         self.waiting = [note for note in self.waiting if note.key != key]
         self._take_down(key)
