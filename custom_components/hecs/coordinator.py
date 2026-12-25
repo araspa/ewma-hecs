@@ -27,7 +27,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import readings
+from . import const, readings
 from .ai_comparison import Comparison
 from .care import Care, car_mapping_conflicts
 from .const import (
@@ -611,6 +611,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         ):
             self._morning_active = active
         self.care.adopt_orphans(saved, self.cars)  # v2
+        await self._stop_old_cars(part("cars"))
         self.links.restore(saved.get("links"))  # before the first connection
         self._started_kept = self._started()
         for key, load in self.loads.items():
@@ -637,6 +638,53 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # Before the first update and the history, which both need the right prices.
         await self._refresh_holidays(dt_util.now().date())
         return bool(self.ledger.rows)
+
+    async def _stop_old_cars(self, rows: dict[str, Any]) -> None:
+        """Stop our charge at a charger that no car has any more, or tell the owner.
+
+        That is a car deleted or changed while HECS did not run. Its saved charge names
+        the switch and sensors, and is ours by the same checks as after any restart: the
+        car is at home, and nobody touched the charge since.
+        """
+        now = dt_util.utcnow().timestamp()
+        left: list[str] = []
+        for key, row in rows.items():
+            session = row.get("session") if isinstance(row, dict) else None
+            if not isinstance(session, dict):
+                continue
+            names = {f: e for f, _, e in (str(item).partition(":") for item in session)}
+            place = names.get(CONF_SWITCH) or names.get(CONF_PLUGGED)
+            if row.get("ours") is not True or not place or self.care._in_use(place):
+                continue
+            old = Car(
+                self.hass,
+                key,
+                {
+                    **names,
+                    const.CONF_NAME: f"the car at {place}",
+                    # Its own limits are gone, so these are the widest that can be set.
+                    const.CONF_MIN_AMPS: 1,
+                    const.CONF_MAX_AMPS: 80,
+                },
+            )
+            old.restore(row)
+            old.read(now)
+            if not old.control.ours and old.returning is None:
+                continue  # it has ended, or is somebody else's by now
+            care, stopped = self.care, False
+            if old.control.ours and CONF_SWITCH in names and not self.watch_only:
+                stopped = await care._let_go(old.name, care._stop_car(now, old))
+            if not stopped:
+                left.append(old.name)
+        if left:
+            persistent_notification.async_create(
+                self.hass,
+                f"You deleted or changed {', '.join(left)} in HECS while HECS was "
+                "charging it. HECS did not stop that charge. Please check that it is "
+                "off.",
+                "Check what was left charging",
+                "hecs_left_charging",
+            )
 
     def _dump(self) -> dict[str, Any]:
         # What the long file may lack. Home Assistant only logs a write that failed,
