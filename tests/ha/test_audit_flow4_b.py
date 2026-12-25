@@ -108,15 +108,15 @@ async def test_lead_216_a_home_with_solar_is_asked_on_its_own_page_only(
     assert entry.options["open_meteo"] is False
 
 
-@pytest.mark.parametrize(("turned_on", "saved"), [(True, True), (False, None)])
+@pytest.mark.parametrize(("turned_on", "saved"), [(True, True), (False, False)])
 async def test_lead_216_skipping_the_house_page_keeps_a_yes(
     hass: HomeAssistant,
     place: str,
     monkeypatch: pytest.MonkeyPatch,
     turned_on: bool,
-    saved: bool | None,
+    saved: bool,
 ) -> None:
-    """Skip keeps the forecast that was turned on, and never makes up an answer."""
+    """Skip keeps the forecast switch as it stood, and never makes up a yes."""
 
     async def started(*_: object) -> bool:
         return True

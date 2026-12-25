@@ -2079,10 +2079,11 @@ class HouseSteps(PlanSteps):
             user_input = _answers("house", user_input)
             if user_input.pop(CONF_SKIP, False):
                 # Skipping optional details must never discard Watch only,
-                # nor the forecast that was just turned on.
-                for key in (CONF_WATCH_ONLY, CONF_OPEN_METEO):
-                    if user_input.get(key):
-                        self.options[key] = True
+                # nor the answer about the forecast, on or off.
+                if user_input.get(CONF_WATCH_ONLY):
+                    self.options[CONF_WATCH_ONLY] = True
+                if CONF_OPEN_METEO in user_input:  # only on the page without solar
+                    self.options[CONF_OPEN_METEO] = user_input[CONF_OPEN_METEO]
                 return await self._next()
             if not first:
                 start, end = (user_input[key] for key in _ALWAYS_ON_HOURS)
