@@ -1396,6 +1396,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             here,
             own=own,
             kept_s=self.ledger.live_s,
+            covered={ts for ts in list(self.ledger.kept_s) if ts >= self.live_until},
             demand=bool(self.foresight.demand or self.foresight.demand_problem),
         )
 
