@@ -900,7 +900,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
         self._closing = True
         async with self._act_lock:
-            if self.battery.owned:
+            if self.battery.owned and not self._given_back():
                 await self._hand_back()
             await self._last_step(self.guard.async_close())
         await self._last_step(self.links.async_close())
@@ -912,6 +912,20 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             await step
         except Exception:
             _LOGGER.exception("One step of stopping HECS failed")
+
+    def _given_back(self) -> bool:
+        """Whether the battery was given back before, and no order may follow that.
+
+        The last order has to be a release that arrived. After it, a mode that somebody
+        else chose is theirs, also at the next start. Watch only gives back just once.
+        """
+        battery = self.battery
+        if battery.mode != SELF_USE or battery.unsent:
+            return False
+        if self.guard.taken_over():
+            battery.owned = False
+            return True
+        return self.watch_only
 
     async def _hand_back(self) -> None:
         """Give the battery back for good. Nobody is there to try again later."""
