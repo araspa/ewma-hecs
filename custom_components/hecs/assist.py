@@ -176,17 +176,19 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
     # when either end of the requested run coincides with a price boundary.
     spans: list[tuple[float, float, float, bool]] = []
     starts = {now, stop - duration}
-    # What a kWh to the grid counts for: nothing while HECS stops the selling.
-    # By timestamp, as the hour that comes twice has one wall clock time.
-    earns = {slot.start.timestamp(): slot.earns for slot in hub.slots}
     for slot in hub.data.plan.slots:
         start = max(now, slot.start.timestamp())
         end = min(stop, slot.start.timestamp() + slot.hours * 3600)
         if end <= start:
             continue
-        sun = slot.grid_out > 0.05 and slot.pv > slot.load + slot.flex
-        spare = earns.get(slot.start.timestamp(), slot.sell)
-        spans.append((start, end, spare if sun else slot.buy, sun))
+        # Spare sun is sold, or lost to the selling limit or a stop of the selling.
+        # More use takes the lost sun first, and that costs nothing.
+        spare = slot.grid_out + slot.lost
+        sun = spare > 0.05 and slot.pv > slot.load + slot.flex
+        rate = slot.buy
+        if sun:
+            rate = 0.0 if slot.lost > 0.05 else slot.sell
+        spans.append((start, end, rate, sun))
         starts.update((start, end - duration))
     best: tuple[float, float, bool] | None = None
     for start in sorted(starts):
@@ -216,7 +218,7 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
         "price_now": _round(hub.data.price, 4),
         "price_unit": _per_kwh(hub),
         "on_spare_sun": sunny,
-        "basis": "Estimated price per extra kWh. Spare sun is valued at what selling it would earn. Appliance power is unknown.",
+        "basis": "Estimated price per extra kWh. Spare sun is valued at what selling it would earn, and sun that would be lost is free. Appliance power is unknown.",
     }
     if "price" in hub.data.problems:
         result["price_warning"] = hub.data.problems["price"]
