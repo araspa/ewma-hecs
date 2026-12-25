@@ -13,7 +13,7 @@ from typing import Any
 
 import probatio as vol
 from aiohttp import ClientError
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
@@ -105,6 +105,7 @@ CHARGE_KEYS = (
     "applied_amps",
     "ordered_amps",
     "original_amps",
+    "left_on",
 )
 # Any other error is not a refusal: the device may have done what it was asked.
 REFUSED = (HomeAssistantError, vol.Invalid, ValueError, TypeError)
@@ -268,6 +269,7 @@ class Car:
     stopping: int = 0
     switched_at: float = float("-inf")  # when HECS last turned the switch on
     on_since: datetime | None = None  # and when the switch then went on
+    switch_lost: bool = False  # it was on from our start when its report went missing
     left_tries: int = 0  # tries to turn it off again for a car that is unplugged
     applied_amps: float | None = None  # our current, as the charger shows it
     ordered_amps: list[float] = field(default_factory=list)  # and not shown yet
@@ -682,6 +684,8 @@ class Car:
             original = data.get("original_amps")
             if isinstance(original, int | float) and isfinite(original):
                 self.original_amps = original
+            # Every switch has a new time of change after a full restart.
+            self.switch_lost = data.get("left_on") is True
 
     def _resume(self, ts: float, home: bool | None, charging: bool | None) -> None:
         """Take back our charge once the car can be read after a full restart.
@@ -745,6 +749,7 @@ class Car:
                 "applied_amps": self.applied_amps,
                 "ordered_amps": list(self.ordered_amps),
                 "original_amps": self.original_amps,
+                "left_on": self._left_on() or self.switch_lost,
             }
         return {
             **charge,
@@ -971,13 +976,18 @@ class Car:
     def _left_on(self) -> bool:
         """Whether the switch is on from our start and nobody touched it since."""
         entity_id = self.data.get(CONF_SWITCH) or ""
-        state = self.hass.states.get(entity_id)
-        if (
-            state is None
-            or state.state != "on"
-            or not entity_id.startswith(("switch.", "input_boolean."))
-        ):
+        if not entity_id.startswith(("switch.", "input_boolean.")):
             return False
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            if self.control.ours and self.state.left_on:
+                self.switch_lost = True
+            return False
+        lost, self.switch_lost = self.switch_lost, False
+        if state.state != "on":
+            return False
+        if lost and self.control.ours:
+            self.on_since = state.last_changed  # only its report came back
         waited = state.last_changed.timestamp() - self.switched_at
         if self.on_since is None and 0 <= waited <= RESEND_S:
             self.on_since = state.last_changed
@@ -1144,6 +1154,7 @@ class Car:
                 elif start and data.get(CONF_SWITCH):
                     if readings.on(hass, data[CONF_SWITCH]) is not True:
                         self.switched_at, self.on_since = ts, None
+                        self.switch_lost = False
                     await switch(hass, data[CONF_SWITCH], True, context)
             else:
                 self.reset_pending = True

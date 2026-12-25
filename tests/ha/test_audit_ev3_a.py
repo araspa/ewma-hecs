@@ -3,17 +3,22 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from homeassistant.core import Context, HomeAssistant
 from pytest_homeassistant_custom_component.common import MockUser
 
-from .common import House
+from custom_components.hecs.devices import Car
+
+from . import test_audit_ev_a as whole_restart
+from .common import TOU, House
 from .test_audit_clife_a import edit, enable
 from .test_audit_coord_life import start_again, stop
 from .test_audit_ctl3_b import STOPPED, delete, running
 from .test_audit_ctl_b import OTHER
 from .test_audit_ev_b import PLACE, Wallbox, cheap_night
-from .test_cars import AMPS, LEVEL, PLUG, POWER, choose
+from .test_cars import AMPS, LEVEL, PLUG, POWER, SWITCH, begin, choose
 from .test_loads import PUMP
 
 
@@ -22,6 +27,15 @@ async def box(house: House) -> Wallbox:
     """A charger in the house. The battery is full and stays out of it."""
     charger = Wallbox(house)
     house.soc = 100
+    await charger.add()
+    return charger
+
+
+@pytest.fixture
+async def lasting(house: House) -> whole_restart.Wallbox:
+    """A charger that carries on by itself while Home Assistant is not there."""
+    charger = whole_restart.Wallbox(house)
+    house.soc, charger.soc = 100, 30
     await charger.add()
     return charger
 
@@ -170,5 +184,114 @@ async def test_lead_134_a_late_current_never_claims_another_charge(
     assert not house.hub.cars["car"].control.ours
     await choose(house, "solar")  # with no sun, HECS would stop a charge of its own
     await house.minutes(10)
+    assert box.said() == []
+    assert box.on
+
+
+# --------------------------------------------------------------------- lead-135
+
+
+async def always_on(house: House, box: Any) -> None:
+    """The owner's switch is always on, and HECS only sets the current and starts."""
+    box.obeys = False
+    await house.call("input_boolean.turn_on", SWITCH)
+    await begin(house, "2026-06-10T00:30", "cheap", plan=TOU)
+    await house.tick()
+    box.obeys = True
+    await house.minutes(2)
+    assert house.hub.cars["car"].control.ours
+
+
+@pytest.mark.parametrize("late", [0, 4])
+async def test_lead_135_our_switch_goes_off_after_a_restart_too(
+    house: House, lasting: whole_restart.Wallbox, late: int
+) -> None:
+    """HECS turns off the switch it turned on, also when it restarted in between."""
+    await begin(house, "2026-06-10T00:30", "cheap", plan=TOU)
+    await house.minutes(3)
+    assert lasting.on
+    await whole_restart.restart(house, lasting, late=late)
+    await house.minutes(2)
+    assert house.hub.cars["car"].control.ours
+    house.calls.clear()
+    lasting.plugged = False
+    await house.minutes(3)
+    assert lasting.said() == [("off", None)]
+    assert not lasting.on
+
+
+@pytest.mark.parametrize("why", ["always_on", "older_state"])
+async def test_lead_135_a_switch_not_known_as_ours_stays_on_after_a_restart(
+    house: House,
+    lasting: whole_restart.Wallbox,
+    monkeypatch: pytest.MonkeyPatch,
+    why: str,
+) -> None:
+    """A switch of the owner, or one saved by an older version, is left on."""
+    if why == "always_on":
+        await always_on(house, lasting)
+    else:
+        await begin(house, "2026-06-10T00:30", "cheap", plan=TOU)
+        await house.minutes(3)
+        dump = Car.dump
+
+        def older(car: Car) -> dict[str, Any]:
+            return {key: x for key, x in dump(car).items() if key != "left_on"}
+
+        monkeypatch.setattr(Car, "dump", older)
+    await whole_restart.restart(house, lasting)
+    await house.minutes(2)
+    assert house.hub.cars["car"].control.ours
+    house.calls.clear()
+    lasting.plugged = False
+    await house.minutes(3)
+    assert lasting.said() == []
+    assert lasting.on
+
+
+async def no_switch_report(house: House, box: Wallbox) -> None:
+    """The switch cannot be read for one update. The car charges on all the while."""
+    box.guest_kw = 7.36  # the pretend meter needs this while the switch is unknown
+    house.hass.states.async_set(SWITCH, "unavailable")
+    await house.tick()
+    house.hass.states.async_set(SWITCH, "on")
+    box.guest_kw = 0.0
+    await house.minutes(1)
+    assert house.hub.cars["car"].control.ours
+    assert box.said() == []
+
+
+@pytest.mark.parametrize("ours", [True, False])
+async def test_lead_135_a_missing_switch_report_changes_no_owner(
+    house: House, box: Wallbox, ours: bool
+) -> None:
+    """After a short dropout our switch still goes off, and the owner's stays on."""
+    if ours:
+        await cheap_night(house, box, soc=30)
+    else:
+        box.soc = 30
+        await always_on(house, box)
+        house.calls.clear()
+    await no_switch_report(house, box)
+    box.plugged = False
+    await house.minutes(3)
+    assert box.said() == ([("off", None)] if ours else [])
+    assert box.on is not ours
+
+
+async def test_lead_135_a_switch_that_a_person_used_is_not_ours_again(
+    house: House, box: Wallbox
+) -> None:
+    """Off after the dropout and then on by hand: that start is not one of HECS."""
+    await cheap_night(house, box, soc=30)
+    house.hass.states.async_set(SWITCH, "unavailable")
+    await house.tick()
+    house.hass.states.async_set(SWITCH, "off")
+    await house.tick()
+    house.hass.states.async_set(SWITCH, "on")
+    await house.tick()
+    house.calls.clear()
+    box.plugged = False
+    await house.minutes(3)
     assert box.said() == []
     assert box.on
