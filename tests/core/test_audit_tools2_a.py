@@ -60,3 +60,13 @@ def test_gapdev_12_a_full_stop_or_a_label_does_not_hide_a_detail() -> None:
     assert kinds("For example 10.0.0.20.") == []
     assert kinds("The box is at 10.0.0.20.") == [ADDRESS]
     assert kinds(f"For example {HOST}.") == [ADDRESS]
+
+
+# --- gapdev-01
+def test_gapdev_01_capitals_do_not_decide_what_is_private() -> None:
+    """A car number and an email address are reported however they are written."""
+    vin = "abcdefgh" + "123456789"
+    assert kinds(f"sensor.{vin}_battery") == ["VIN"]
+    assert kinds(EMAIL.upper()) == ["email address"]
+    assert kinds(f"car {vin.upper()}") == ["VIN"]
+    assert kinds(EMAIL) == ["email address"]

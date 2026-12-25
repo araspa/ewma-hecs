@@ -31,11 +31,12 @@ PATTERNS = {
         r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?!\d|\.\d)"
     ),
     "email address": re.compile(
-        r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}"
+        r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}", re.I
     ),
     "login token": re.compile(r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"),
     "VIN": re.compile(
-        r"(?<![A-Za-z0-9])(?=(?:[0-9]*[A-Z]){3})[A-HJ-NPR-Z0-9]{13}\d{4}(?![A-Za-z0-9])"
+        r"(?<![A-Za-z0-9])(?=(?:[0-9]*[A-Z]){3})[A-HJ-NPR-Z0-9]{13}\d{4}(?![A-Za-z0-9])",
+        re.I,
     ),
     # A label such as "MAC:" may stand before one; a seventh pair makes it a longer key.
     "hardware address": re.compile(
