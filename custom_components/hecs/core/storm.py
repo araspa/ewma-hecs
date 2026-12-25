@@ -209,16 +209,39 @@ _NO_OBJECT = re.compile(
     re.IGNORECASE,
 )
 # "Stay inside until the warning is cancelled" and "will be cancelled by 5 pm" are not
-# ends yet. "Current until 5 pm has been cancelled" is one.
+# ends yet. "Current until 5 pm has been cancelled" is one, and so is "after the storm
+# passed the warning was cancelled".
+_THE = r"(?:the|this|these|an?|any|all)\b"
+_TIME = (  # and nothing else to wait for: "until 5 pm or the warning is cancelled"
+    r"(?:\d|late|early|mid|noon|today|tonight|tomorrow|further|sunset|sunrise"
+    r"|(?:the|this)\s+(?:end|early|late|morning|afternoon|evening)|\w+day\b|\w+\s+\d)"
+    r"(?!.*\bor\b)"
+)
+_ONE_WORD = rf"(?:(?!{_THE}|and\b)[\w'-]+\s+)"
 _UNTIL = re.compile(
-    r"\b(?:until|unless|if)\s+(?!(?:\d|late|early|mid|noon|today|tonight|tomorrow"
-    r"|further|(?:the|this)\s+(?:end|early|late|morning|afternoon|evening)|\w+day\b))"
-    rf"(?:(?!(?:and|{_BUT})\b)[\w'-]+\s+)*$",
+    rf"\b(?:(?:until|till|unless|if)\s+(?!{_TIME})"
+    rf"|(?:after|before|once|when|sure)\s+(?!{_TIME})(?:{_THE}\s+)?(?:{_ONE_WORD}{{0,4}}"
+    # "Once the storm has passed and the warning is" waits for the warning too.
+    rf"(?:{_NOUN}|(?:has|have|is|are)\s+{_ONE_WORD}{{1,4}}and\b)"
+    rf"|{_ONE_WORD}{{0,8}}(?:{_THE}\s+)?$))",
     re.IGNORECASE,
 )
+_PAUSE = re.compile(rf"[^\w\s'-]|\b{_BUT}", re.IGNORECASE)
+_WILL = r"\b(?:will|(?<!\d )may(?!\s+\d)|might|can|could|would|should)\b"
 _WILL_BE = re.compile(
-    r"\b(?:will|may|might|can|could|would|should|to)\s+be\s+"
-    r"(?:[\w-]+\s+(?:and|or)\s+)?(?:[\w-]+\s+)?$",
+    rf"(?:{_WILL}\s+|\bto\s+(?=be\b|$))(?:(?!{_IS}|{_NOUN})[\w-]+\s+)*$",
+    re.IGNORECASE,
+)
+# "Wait for the all clear" and "a cancellation will follow" tell of an end to come too.
+# These nouns only count as news: "all clear", "the bureau has given the all clear".
+_NEWS = re.compile(
+    rf"(?:(?:^|[^\w\s]|\b(?:is|are|and|{_BUT}))\s*"
+    r"(?:(?:it|this|is|are|now|an?|the|notice|of)\s+)*"
+    rf"|\b(?:has|have)\s+(?:\w+\s+){{1,2}}(?:an?|the)\s+|{_NOUN}\s+)$",
+    re.IGNORECASE,
+)
+_COMING = re.compile(
+    rf"(?:(?!{_CAUSE}|\b(?:and|{_BUT}))[^,;:.(])*(?:{_WILL}|\b(?:expected|likely|not)\b)",
     re.IGNORECASE,
 )
 _PLACE = re.compile(
@@ -398,12 +421,14 @@ def _clause_before(words: str) -> str:
 def _is_elsewhere(part: str, end: re.Match[str]) -> bool:
     """True when the end found here is that of trains or a concert, or is yet to come."""
     word, before, after = end[0].lower(), part[: end.start()], part[end.end() :]
-    if _UNTIL.search(before) or (
-        word in ("cancel", "expired") and _WILL_BE.search(before)
-    ):
+    said = _PAUSE.split(before)[-1]
+    if _UNTIL.search(said) or _WILL_BE.search(said):
+        return True
+    is_news = _NEWS.search(before) and not _COMING.match(after)
+    if (word == "all clear" or after.startswith("lation")) and not is_news:
         return True
     if word in ("all clear", "final warning"):
-        return False
+        return bool(_COMING.match(after))
     if word != "expired" and not _PASSIVE.search(before):
         found = _OBJECT.match(after)
         thing = found[1].strip() if found else ""
@@ -522,7 +547,7 @@ def storm_in(texts: Iterable[str]) -> str | None:
     for text in texts:
         if not isinstance(text, str):
             continue
-        clean = text.strip()
+        clean = text.strip()[:MAX_TEXT]
         if clean.lower() in _WEATHER_WORDS:
             return clean[:MAX_FOUND]
         said = _NOT.sub(" ", clean)  # what is left once the good news is taken out
