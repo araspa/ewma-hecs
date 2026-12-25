@@ -237,7 +237,7 @@ async def test_life_06_an_unforeseen_error_is_logged_in_full_once(
     problem: str,
     traces: int,
 ) -> None:
-    """Every failed command is in the log, and a possible mistake in full, once."""
+    """The same failure is in the log once, and a possible mistake in full."""
     await add_pump(house)
     await house.start(parts=[pump()])
     broken(house, ON, PUMP, error)
@@ -249,7 +249,7 @@ async def test_life_06_an_unforeseen_error_is_logged_in_full_once(
     ours = [r for r in caplog.records if r.name == LOGGER]
     caplog.clear()
     assert load.problem == f"Could not switch it: {problem}"
-    assert len(ours) == 3
+    assert len(ours) == 1
     assert all(r.levelno >= logging.WARNING for r in ours)
     assert sum(r.exc_info is not None for r in ours) == traces
 

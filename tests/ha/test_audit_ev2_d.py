@@ -237,3 +237,33 @@ async def test_lead_39_a_current_that_is_never_confirmed_ends_the_charge(
     assert await seconds_taken(house, car.apply(now, None)) == 60
     assert box.said() == [("amps", 10.0), ("off", None)]
     assert not box.on
+
+
+# ------------------------------------------------- lead-90, request of fix-loads7
+
+
+async def test_lead_90_the_same_failure_is_logged_once(
+    house: House, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A plug that stays away is one line in the log, and one more after it worked."""
+    await add_pump(house)
+    await house.start(parts=[pump()])
+    load = house.hub.loads["pump"]
+    load.command = LoadCommand(True, "Testing")
+
+    async def lines(error: Exception, tries: int) -> list[str]:
+        broken(house, ON, PUMP, error)
+        caplog.clear()
+        for _ in range(tries):
+            await load.apply(None)
+        return [r.getMessage() for r in caplog.records if r.name == LOGGER]
+
+    away = "Test pump: Could not switch it: The plug is away"
+    refused = "Test pump: Could not switch it: No"
+    assert await lines(HomeAssistantError("The plug is away"), 3) == [away]
+    assert await lines(HomeAssistantError("No"), 2) == [refused]  # that is news
+    assert load.problem == "Could not switch it: No"
+    broken(house, ON, "input_boolean.none", HomeAssistantError("No"))
+    await load.apply(None)
+    assert load.problem is None
+    assert await lines(HomeAssistantError("No"), 2) == [refused]  # so is this

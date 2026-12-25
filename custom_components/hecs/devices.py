@@ -231,16 +231,18 @@ def _failed(device: Car | Load, what: str, err: Exception) -> None:
     """Show a failed command as the problem of its device, and log it.
 
     An integration can raise anything. An error nobody foresaw may be a mistake in
-    the code, so it goes to the log in full, the first time.
+    the code, so it goes to the log in full. The same problem is logged once.
     """
     known = isinstance(err, (*REFUSED, *NO_ANSWER))
     why = str(err) or ("no answer" if known else type(err).__name__)
     problem = f"{what}: {why}"
-    if known or problem == device.problem:
+    if problem == device.problem:
+        return
+    device.problem = problem
+    if known:
         _LOGGER.warning("%s: %s", device.name, problem)
     else:
         _LOGGER.error("%s: %s", device.name, problem, exc_info=err)
-    device.problem = problem
 
 
 @dataclass
