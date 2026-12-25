@@ -14,6 +14,9 @@ that matters, so:
   tried again every hour until the setting shows it;
 * a device that rounds what it is given (92 becomes 90) is not taken for a change
   by hand, however late it answers;
+* a raise that never showed can still show after HECS stopped wanting it, so the
+  owner's value is remembered for another hour. In that hour only the exact value
+  HECS wrote is put back: any other value is the owner's;
 * the owner's value survives a restart.
 """
 
@@ -58,6 +61,7 @@ class Raised:
     sent_at: float = float("-inf")
     tries: int = 0
     odd_since: float | None = None
+    over_at: float | None = None  # the wish ended while the raise had never shown
     last_wanted: float | None = NOTHING
 
     @property
@@ -114,10 +118,20 @@ class Raised:
         """
         if self.written is None or self.confirmed or self.shown is not None:
             return False
+        if self.over_at is not None:
+            return False  # the wish is over, so a value close by can be the owner's
         known = (saved, self.written, self.before, *self.late)
         if current < saved or any(_near(current, one, tolerance) for one in known):
             return False
         return abs(current - self.written) <= ROUND
+
+    def _may_still_show(self, ts: float) -> bool:
+        """The raise was never seen, so a sleeping car can still show it later."""
+        seen = self.confirmed or self.restoring or self.shown is not None
+        if self.written is None or seen:
+            return False
+        self.over_at = ts if self.over_at is None else min(self.over_at, ts)
+        return ts - self.over_at < SLOW_RETRY_S
 
     def _while_held(
         self,
@@ -128,6 +142,8 @@ class Raised:
         tolerance: float,
     ) -> float | None:
         restore = wanted is None or wanted <= saved
+        if not restore:
+            self.over_at = None
         target = saved if restore or wanted is None else wanted
         sent = not restore and _near(target, self.written, tolerance)
         if self._rounded(current, saved, tolerance):
@@ -137,7 +153,8 @@ class Raised:
         ):
             self.odd_since, self.tries = None, 0
             if restore:
-                self._release()
+                if not self._may_still_show(ts):
+                    self._release()
                 return None
             if not sent:
                 self.before, self.written, self.shown = self.written, target, None
@@ -198,6 +215,7 @@ class Raised:
         self.restoring = self.confirmed = False
         self.late.clear()
         self.sent_at, self.tries, self.odd_since = float("-inf"), 0, None
+        self.over_at = None
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping, so the owner's value is put back after a restart."""

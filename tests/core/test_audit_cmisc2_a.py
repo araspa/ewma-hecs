@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Times that were saved while the clock was ahead."""
+"""Times saved by a wrong clock, and a raise that shows late."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from custom_components.hecs.core.pool import PoolNeed
-from custom_components.hecs.core.raised import SETTLE_S, Raised
+from custom_components.hecs.core.raised import SETTLE_S, SLOW_RETRY_S, Raised
 from custom_components.hecs.core.storm import StormWatch
 
 HOUR = 3600
@@ -115,3 +115,83 @@ def test_lead_165_a_change_by_hand_while_the_clock_was_ahead(ahead: int) -> None
     raised.decide(T + SETTLE_S, current=75, wanted=90)
     assert not raised.held
     assert raised.hands_off
+
+
+# --------------------------------------- lead-166: a raise that shows late
+
+
+def asleep(wanted: float = 90) -> Raised:
+    """A car at 80 that was told to raise, and that still shows 80."""
+    raised = Raised()
+    assert raised.decide(0, current=80, wanted=wanted) == wanted
+    assert raised.decide(30, current=80, wanted=wanted) is None
+    return raised
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_lead_166_a_raise_that_shows_after_the_wish_is_put_back(restart: bool) -> None:
+    """The car is unplugged first and shows the raise later: 80 comes back."""
+    raised = asleep()
+    writes = [raised.decide(60, current=80, wanted=None)]
+    if restart:
+        data = saved(raised)
+        raised = Raised()
+        raised.load(data)
+    writes += [raised.decide(ts, current=80, wanted=None) for ts in (90, 300)]
+    assert writes == [None, None, None]  # the owner's value shows: no need to write
+    assert raised.decide(330, current=90, wanted=None) == 80
+    assert raised.decide(360, current=80, wanted=None) is None
+    assert not raised.held
+
+
+@pytest.mark.parametrize("own", [60, 75, 85, 90, 100])
+def test_lead_166_a_limit_the_owner_sets_after_the_wish_stays(own: float) -> None:
+    """HECS waits for its own 95 only: any other limit is the owner's and stays."""
+    raised = asleep(95)
+    assert raised.decide(60, current=80, wanted=None) is None
+    writes = [
+        raised.decide(ts, current=own, wanted=None)
+        for ts in range(300, 300 + 2 * HOUR, 30)
+    ]
+    assert set(writes) == {None}
+    assert not raised.held
+
+
+def test_lead_166_the_wait_for_a_late_raise_ends_after_an_hour() -> None:
+    """After an hour the raise was lost, and a new limit is the owner's own."""
+    raised = asleep()
+    assert raised.decide(60, current=80, wanted=None) is None
+    assert raised.decide(60 + SLOW_RETRY_S - 1, current=80, wanted=None) is None
+    assert raised.held
+    assert raised.decide(60 + SLOW_RETRY_S, current=80, wanted=None) is None
+    assert not raised.held
+    assert raised.decide(60 + SLOW_RETRY_S + 30, current=90, wanted=None) is None
+
+
+def test_lead_166_the_hour_starts_again_after_a_new_wish() -> None:
+    """A wish that came back and went again gets its own hour."""
+    raised = asleep()
+    assert raised.decide(60, current=80, wanted=None) is None
+    assert raised.decide(3000, current=80, wanted=90) == 90
+    assert raised.decide(3060, current=80, wanted=None) is None
+    assert raised.decide(60 + SLOW_RETRY_S, current=80, wanted=None) is None
+    assert raised.decide(60 + SLOW_RETRY_S + 30, current=90, wanted=None) == 80
+
+
+def test_lead_166_the_hour_holds_when_the_clock_is_set_back() -> None:
+    """The wait is an hour of real time, also when it began on a wrong clock."""
+    raised = Raised()
+    raised.decide(T + 365 * DAY, current=80, wanted=90)
+    raised.decide(T + 365 * DAY + 30, current=80, wanted=None)
+    raised.decide(T, current=80, wanted=None)
+    assert raised.held
+    raised.decide(T + SLOW_RETRY_S, current=80, wanted=None)
+    assert not raised.held
+
+
+def test_lead_166_a_raise_that_was_seen_ends_at_once() -> None:
+    """Control: 90 was seen, so 80 on the car is the end of it."""
+    raised = asleep()
+    assert raised.decide(45, current=90, wanted=90) is None
+    assert raised.decide(60, current=80, wanted=None) is None
+    assert not raised.held
