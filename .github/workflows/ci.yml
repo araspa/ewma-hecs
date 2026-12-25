@@ -70,7 +70,7 @@ jobs:
       - run: pip install -r requirements-test.txt
       - name: Run the tests
         run: >-
-          pytest
+          pytest -n 4 --dist loadfile
           --cov=custom_components/hecs
           --cov-report=term-missing:skip-covered
           --cov-report=xml
