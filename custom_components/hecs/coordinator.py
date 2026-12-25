@@ -2072,6 +2072,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             extra = flex[index] if flex else 0.0
             net = slot.pv - slot.load - extra
             grid_out = min(max(net, 0.0), limits.export_kw * slot.hours)
+            if slot.stopped:  # HECS holds this sun back, so it does not go out
+                grid_out = 0.0
             grid_in = max(-net, 0.0)
             plan.cost += grid_in * slot.buy - grid_out * slot.earns
             plan.slots.append(

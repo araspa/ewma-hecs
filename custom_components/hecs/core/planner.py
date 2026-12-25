@@ -87,7 +87,7 @@ class PlanSlot:
     grid_out: float
     buy: float
     sell: float
-    lost: float = 0.0  # sun the export limit throws away, kWh
+    lost: float = 0.0  # sun the export limit, or a stop of the selling, holds back, kWh
 
 
 @dataclass(frozen=True)
@@ -176,7 +176,8 @@ def step(
     max_in = min(room, max(top - energy, 0.0) / eff)
     max_out = min(spec.max_discharge * slot.hours, max(energy - floor, 0.0) * eff)
     import_cap = limits.import_kw * slot.hours
-    export_cap = limits.export_kw * slot.hours
+    # While HECS stops the selling, spare sun is not made and nothing goes out.
+    export_cap = 0.0 if slot.stopped else limits.export_kw * slot.hours
     net = slot.pv - slot.load - flex
     charge = discharge = 0.0
     if action == CHARGE:
