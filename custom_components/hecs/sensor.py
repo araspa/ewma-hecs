@@ -1287,9 +1287,15 @@ class _Base(HecsEntity, SensorEntity):
             self._attr_native_unit_of_measurement = f"{currency}/kWh"
 
     def _no_minus_nil(self, value: Any) -> Any:
-        """A rounding rest of money is nothing: it must not read as a loss."""
+        """A rounding rest of money is nothing: it must not read as a loss.
+
+        Money is shown with two decimals, so a loss under half a cent would
+        read as minus zero.
+        """
         money = self.entity_description.native_unit_of_measurement == MONEY
-        if money and value is not None and round(value, 6) == 0:
+        if not money or value is None:
+            return value
+        if round(value, 6) == 0 or (value < 0 and round(value, 2) == 0):
             return 0.0
         return value
 

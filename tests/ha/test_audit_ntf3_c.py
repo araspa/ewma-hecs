@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from custom_components.hecs.core.savings import Bill
 
 from .common import FLAT, SOC, House, at
 from .test_push import Mobile, chosen
@@ -91,6 +92,23 @@ async def test_lead_159_a_stuck_charge_seen_to_end_takes_the_message_away(
     house.battery = 0.0
     await house.minutes(2)
     assert phone.cleared == [TAG]
+
+
+async def test_lead_160_a_part_of_a_cent_is_not_minus_zero(house: House) -> None:
+    """Money that shows as zero with two decimals carries no minus sign."""
+    await house.start({})
+    await house.tick(2)
+    hub = house.hub
+    # Saved is the cost without solar and battery less the real cost: -0.003.
+    hub.data.today = hub.data.month = Bill(1.003, 1.0, 1.0, 0.0, 1)
+    hub.async_update_listeners()
+    for key in ("saved_today", "saved_month"):
+        shown = f"{float(house.state('sensor', key)):.2f}"
+        assert shown == "0.00", key
+    # A loss of 0.6 of a cent shows as 0.01 and keeps its sign.
+    hub.data.today = Bill(1.006, 1.0, 1.0, 0.0, 1)
+    hub.async_update_listeners()
+    assert f"{float(house.state('sensor', 'saved_today')):.2f}" == "-0.01"
 
 
 async def test_lead_103_the_battery_low_message_goes_once_it_will_last(
