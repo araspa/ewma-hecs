@@ -701,11 +701,23 @@ class Care:
                 CONF_KIND: KIND_AC if climate else KIND_OTHER,
             }
             old = Load(self.hass, entity_id, data)
-            old.control.ours = row.get("ours") is True
+            old.control.ours = row.get("ours") is True and not self._by_hand(
+                entity_id, row.get("switched_at")
+            )
             old.restore_care(care.get(key))
             if old.control.ours or old.boosted.held:
                 self.left.append(_Left(old))
         self.left_until = dt_util.utcnow().timestamp() + LEFT_WAIT_S
+
+    def _by_hand(self, entity_id: str, switched_at: Any) -> bool:
+        """Whether a person switched it on after HECS last did, so it is theirs."""
+        state = self.hass.states.get(entity_id)
+        if state is None or state.context.user_id is None:
+            return False
+        if readings.on(self.hass, entity_id) is not True:
+            return False
+        ours = _number(switched_at)
+        return ours is None or state.last_changed.timestamp() > ours
 
     def _in_use(self, entity_id: str) -> bool:
         """Whether a load or car in the settings has this switch now."""
