@@ -520,7 +520,8 @@ fridge or someone working from home moves it within a week or two.
 tries the ways the next 36 hours could go, half an hour at a time, picks the cheapest one that
 keeps the house running, does only the first step, then looks again.
 
-Read [how it learns](docs/how-it-learns.md) for the forecasting methods and
+[The maths and physics](#the-maths-and-physics) further down shows the sums behind both. Read
+[how it learns](docs/how-it-learns.md) for the forecasting methods and
 [credits](docs/credits.md) for related projects.
 
 ## Staying safe
@@ -557,6 +558,7 @@ Please read [safety](docs/safety.md) before you turn control on.
 | [Battery calibration](docs/battery-calibration.md) | Measurements, confidence and wear costs |
 | [Room forecasts](docs/room-forecasts.md) | Temperature predictions and accuracy |
 | [Energy model](docs/energy-model.md) | Equations, assumptions and validation |
+| [Maths and physics](docs/maths-and-physics.md) | Each sum in plain words, with a worked example and what it leaves out |
 | [Safety](docs/safety.md) | What HECS writes, when it puts it back, what happens when things go wrong |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |
 | [Questions](docs/faq.md) | Short answers |
@@ -606,3 +608,103 @@ voluntary and leave the licence terms unchanged.
 HECS comes without warranty. You are responsible for what it controls.
 The project is independent of the companies named here. Product names belong
 to their owners.
+
+## The maths and physics
+
+EWMA (an average that favours newer readings) is how HECS learns, and the plan is how it decides.
+Underneath both are plain sums. kW is power, how fast energy moves. kWh is energy, how much.
+
+**An average that leans to today.** Each new reading moves the learned figure by a share of the
+gap, called alpha, so older days count for less and less. For your use in each hour of the day
+alpha is 1/7. The first few readings count as a plain average, within a limit on each step.
+
+```
+new figure = old figure + alpha x (reading - old figure)
+```
+
+**Unknown is not zero.** HECS assumes power changes evenly between two readings, and a gap over
+180 seconds adds nothing. A missing meter is not counted as 0. The exception is a solar sensor
+that sleeps at night: that one reads as 0.
+
+**What your house used.** With no usable house meter, HECS works it out from what goes in and out.
+Losses the meters do not see are counted as house use.
+
+```
+house kW = solar + bought + battery out - sold - battery in
+```
+
+Before it learns your habits, HECS takes off the cars it can start or time and the appliances it
+controls, but not air conditioning. Always-on use (fridge, router, standby) is judged from 1 am to
+5 am, unless you choose other hours. HECS takes each night's second lowest hour, then the middle
+value of the last 7 nights.
+
+**The battery.** The round trip is how much you get back of what you put in. It is 90% unless you
+set another, or a measured one is confirmed. HECS assumes half the loss happens each way, so each
+way keeps about 95%. The battery stops at your reserve and stays within its own kW. If HECS has
+measured that charging slows near full, it counts that too. You can set a wear price for each kWh
+taken out.
+
+```
+one-way = square root of round trip
+energy after (kWh) = energy before + kWh fed in x one-way - kWh given out / one-way
+```
+
+**A car on spare sun.** Spare sun is turned into whole amps, the size of the current. A car cannot
+charge below its lowest current, 6 A unless you change it. When the sun then gives less, the rest
+comes from the grid or the battery until charging stops. Tell HECS your main breaker limit: with
+none it assumes 100 kW. The limit in HECS is a convenience, not protection.
+
+```
+charger kW = amps x volts x phases / 1000
+```
+
+**Sun.** HECS compares each forecast with what your panels really made, then corrects it. What the
+panels did in the last half hour also adjusts the next 8 hours. Sun that the house, the battery
+and your export limit cannot take is counted as lost. So is sun held back while the price for
+selling is below zero, if you let HECS stop selling then.
+
+**Heat.** Expected house use adds cooling above 24 °C outside and heating below 16 °C outside,
+learned from your own days. A simple model also says how fast the whole house warms or cools with
+the air conditioning off. In it, k is how leaky the house is, g is how much the sun warms it, and
+sun runs from 0 (none) to 1 (full).
+
+```
+degrees per hour = k x (outside C - inside C) + g x sun (0 to 1)
+```
+
+**Money.** Energy is priced at the price in force when you bought or sold it. The daily charge
+counts every day from the first reading to the last. A demand charge is a fee on your highest
+half-hour average of bought power in set hours. HECS shows it apart from the energy bill, and
+measures it only in half hours. All of this is an estimate: your retailer's bill is the one that
+counts.
+
+```
+estimated energy bill = bought kWh x buy price - sold kWh x sell price + daily charge x days
+demand charge = rate per kW per day x highest kW x days in the month
+```
+
+**The plan.** HECS plans in half hours, usually 36 hours ahead. It makes the plan again every 5
+minutes and acts only on the first step. In each step it can use, hold or charge the battery. It
+sells from the battery only if you switch that on, and it does only what your inverter can do. It
+works backwards from the end to find the lowest likely cost. It tries a day with less sun and more
+use than forecast, one as forecast, and one that is better.
+
+```
+cost = kWh bought x buy price - kWh sold x sell price + kWh from battery x wear price
+```
+
+It also counts penalties, such as for passing the breaker limit or missing a charge level you asked
+for, and the value of the energy left at the end. To save money, it buys for the battery when the
+later price covers the losses, the wear and a margin of about 1 cent (0.01 of your currency) per
+kWh. A charge level, a storm reserve or a demand charge can make it buy as well.
+
+```
+round trip x (later price - wear) > price now + margin
+```
+
+HECS can also replay past weeks as a simulation. The replay knows the real sun and use in advance,
+which a real plan never does. So its figure is an upper limit. It is not a saving on your bill
+and not a promise.
+
+The fuller guide has worked examples and says what each part leaves out:
+[Maths and physics](docs/maths-and-physics.md).

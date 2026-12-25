@@ -160,3 +160,33 @@ def test_lead_259_the_guide_gives_the_limits_that_the_code_uses() -> None:
     assert "unless you choose other hours" in parts["Always-on use"]
     # Each way of a 90% round trip keeps the square root of it.
     assert BatterySpec(10, 3, 3).one_way == pytest.approx(sqrt(0.9))
+
+
+def test_lead_259_the_homepage_explains_the_maths_and_the_physics() -> None:
+    """The homepage gives the main sums in a part of its own and links to the guide."""
+    parts = _parts((ROOT / "README.md").read_text(encoding="utf-8"))
+    link = "](docs/maths-and-physics.md)"
+    # Control: the homepage has a table of guides.
+    assert "](docs/energy-model.md)" in parts["Documentation"]
+    assert "The maths and physics" in parts, "the homepage does not explain the maths"
+    part = parts["The maths and physics"]
+    assert link in part
+    assert link in parts["Documentation"]
+    assert "](#the-maths-and-physics)" in parts["How HECS works"]
+    # The same sums as in the guide, letter for letter.
+    guide = " ".join(_guide().values())
+    raw = (ROOT / "README.md").read_text(encoding="utf-8")
+    own = raw.split("\n## The maths and physics\n")[1]
+    sums = [
+        line.split("  ")[0]
+        for block in re.findall(r"^```\n(.*?)^```$", own, re.M | re.S)
+        for line in block.splitlines()
+    ]
+    assert len(sums) >= 8
+    assert [line for line in sums if line not in guide] == []
+    # The limits are the ones in the code.
+    assert f"above {COOL_FROM_C:.0f} °C outside" in part
+    assert f"below {HEAT_FROM_C:.0f} °C outside" in part
+    assert f"usually {HORIZON_HOURS} hours ahead" in part
+    assert f"every {PLAN_EVERY_S // 60} minutes" in part
+    assert "unless you choose other hours" in part
