@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
+from ipaddress import ip_network
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -27,7 +28,7 @@ NUMBER = r"-?\d{1,3}\.\d{3,}"
 PATTERNS = {
     "private network address": re.compile(
         r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])"
-        r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?![\d.]|/\d)"
+        r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?!\d|\.\d)"
     ),
     "email address": re.compile(
         r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}"
@@ -36,12 +37,14 @@ PATTERNS = {
     "VIN": re.compile(
         r"(?<![A-Za-z0-9])(?=(?:[0-9]*[A-Z]){3})[A-HJ-NPR-Z0-9]{13}\d{4}(?![A-Za-z0-9])"
     ),
+    # A label such as "MAC:" may stand before one; a seventh pair makes it a longer key.
     "hardware address": re.compile(
-        r"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})(?:\1[0-9A-Fa-f]{2}){4}"
-        r"(?![0-9A-Fa-f:-])"
+        r"(?<![0-9A-Fa-f])(?<!(?<![0-9A-Za-z])[0-9A-Fa-f]{2}[:-])"
+        r"[0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})(?:\1[0-9A-Fa-f]{2}){4}"
+        r"(?![0-9A-Fa-f])(?![:-][0-9A-Fa-f]{2}(?![0-9A-Za-z]))"
     ),
     "map coordinates": re.compile(
-        rf"(?<![\d.]){NUMBER}\s*[,;]\s*{NUMBER}(?![\d.])"
+        rf"(?<![\d.]){NUMBER}\s*[,;]\s*{NUMBER}(?!\d|\.\d)"
         rf"|(?:latitude|longitude|lat|lon)[\"']?\s*[:=]\s*[\"']?{NUMBER}",
         re.I,
     ),
@@ -78,6 +81,18 @@ def words() -> list[re.Pattern[str]]:
     ]
 
 
+def whole_network(address: str, after: str) -> bool:
+    """A range such as a /16 in a guide is nobody's device; one address in it is."""
+    length = re.match(r"/(\d{1,3})(?!\d)", after)
+    if not length:
+        return False
+    try:
+        network = ip_network(f"{address}/{length[1]}")
+    except ValueError:
+        return False
+    return network.prefixlen < network.max_prefixlen
+
+
 def look(line: str, name: str, own: list[re.Pattern[str]]) -> Iterator[str]:
     """Describe everything suspicious on one line."""
     if OK in line:
@@ -90,6 +105,10 @@ def look(line: str, name: str, own: list[re.Pattern[str]]) -> Iterator[str]:
             if kind == "email address" and SAFE_EMAIL.search(found):
                 continue
             if name.startswith("tests/") and TEST_ADDRESS.match(found):
+                continue
+            if kind == "private network address" and whole_network(
+                found, line[match.end() :]
+            ):
                 continue
             yield f"{kind} ({found[:3]}...)"
     for number, pattern in enumerate(own, 1):
