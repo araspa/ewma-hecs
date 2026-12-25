@@ -175,6 +175,8 @@ async def test_ev_01_another_charge_is_left_alone_after_a_restart(
 ) -> None:
     """HECS never stops a charge that somebody may have started meanwhile."""
     await on_sun(house, box)
+    # An idle charger gets the owner's 32 A back, before somebody uses it.
+    back = [("amps", 32.0)] if case == "switched_off" else []
     if case == "too_long":
         await restart(house, box, down_s=3600)
     else:
@@ -191,12 +193,13 @@ async def test_ev_01_another_charge_is_left_alone_after_a_restart(
         box.back()
         assert await config.async_setup(house.entry.entry_id)
         await house.tick(2)
+        assert box.said() == back
         box.plugged = True
         house.hass.states.async_set(SWITCH, "on")  # by hand, or in the car's app
     house.pv = 0.3
     await house.minutes(10)
     assert box.on
-    assert box.said() == []
+    assert box.said() == back
 
 
 # ------------------------------------------------------------------------- ev-05

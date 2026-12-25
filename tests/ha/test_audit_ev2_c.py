@@ -287,11 +287,14 @@ async def test_judge_04_a_changed_charge_is_not_taken_after_such_a_stop(
     box.back()
     assert await config.async_setup(house.entry.entry_id)
     await house.tick(2)
+    # An idle charger gets the owner's 32 A back, before somebody uses it.
+    back = [("amps", 32.0)] if change == "off" else []
+    assert box.said() == back
     house.hass.states.async_set(SWITCH, "on")  # by hand
     house.pv = 0.3
     await house.minutes(10)
     assert box.on
-    assert box.said() == []
+    assert box.said() == back
     assert not house.hub.cars["car"].control.ours
     assert house.hub.cars["car"].mode == ev.SOLAR
 

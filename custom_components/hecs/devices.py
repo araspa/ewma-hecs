@@ -107,6 +107,7 @@ CHARGE_KEYS = (
     "applied_amps",
     "ordered_amps",
     "original_amps",
+    "current",
     "left_on",
 )
 # Any other error is not a refusal: the device may have done what it was asked.
@@ -272,6 +273,7 @@ class Car:
     switched_at: float = float("-inf")  # when HECS last turned the switch on
     on_since: datetime | None = None  # and when the switch then went on
     switch_lost: bool = False  # it was on from our start when its report went missing
+    was_on: bool = False  # it was on from our start before HECS itself restarted
     left_tries: int = 0  # tries to turn it off again for a car that is unplugged
     applied_amps: float | None = None  # our current, as the charger shows it
     ordered_amps: list[float] = field(default_factory=list)  # and not shown yet
@@ -656,6 +658,7 @@ class Car:
         self.timer.load(data.get("timer"))
         self.sessions.load(data.get("sessions"))
         self.control.power_fault = data.get("power_fault") is True
+        self._owe(data)
         if data.get("ours") is not True:
             return
         self.control.unsure = True  # until it is taken back or has ended
@@ -665,6 +668,24 @@ class Car:
             self._take_back(data)
         else:  # its entities may only be on their way, see _resume
             self.returning = {key: data.get(key) for key in CHARGE_KEYS}
+
+    def _owe(self, data: Mapping[str, Any]) -> None:
+        """Remember the owner's own current, if this charger still lacks it."""
+        entity, original = data.get("current"), data.get("original_amps")
+        if not entity or entity != self.data.get(CONF_CURRENT):
+            return  # another charger, or saved before this was kept
+        if not isinstance(original, int | float) or not isfinite(original):
+            return
+        applied, ordered = data.get("applied_amps"), data.get("ordered_amps")
+        self.original_amps = original
+        self.applied_amps = applied if isinstance(applied, int | float) else None
+        self.ordered_amps = [
+            amps
+            for amps in (ordered if isinstance(ordered, list) else [])
+            if isinstance(amps, int | float)
+        ]
+        on = data.get("left_on") is True
+        self.was_on = on and bool(self.data.get(CONF_SWITCH))
 
     def _take_back(self, data: Mapping[str, Any]) -> None:
         """Own a saved charge again, unless somebody changed its current."""
@@ -685,6 +706,8 @@ class Car:
             # Not the last one yet, so ask for it again.
             self.sent_amps = amps if not current or shown == known[-1] else -1
             self.applied_amps = shown if current else applied
+            self.ordered_amps.clear()
+            self.was_on = False
             original = data.get("original_amps")
             if isinstance(original, int | float) and isfinite(original):
                 self.original_amps = original
@@ -753,7 +776,8 @@ class Car:
                 "applied_amps": self.applied_amps,
                 "ordered_amps": list(self.ordered_amps),
                 "original_amps": self.original_amps,
-                "left_on": self._left_on() or self.switch_lost,
+                "current": self.data.get(CONF_CURRENT),
+                "left_on": self._left_on() or self.switch_lost or self.was_on,
             }
         return {
             **charge,
@@ -777,6 +801,8 @@ class Car:
                 return
             self.tries = self.stopping = self.reset_tries = 0
             self.reset_pending = False
+            if self.state.plugged is False:
+                self.was_on = False  # the next charge is another one
             if not self.control.ours:
                 self._forget_original()
                 self.kept = None
@@ -786,6 +812,8 @@ class Car:
             await self._switch_off(context)
             return
         self.left_tries = 0
+        if self.was_on and readings.on(self.hass, self.data[CONF_SWITCH]) is False:
+            self.was_on = False
         command = self.command
         charging = self.state.charging
         if command.on is None:
@@ -798,7 +826,9 @@ class Car:
                 if (
                     not control.ours
                     and self.original_amps is not None
+                    and self.returning is None
                     and not self._left_on()
+                    and not self.was_on
                 ):
                     # Stopped, but not by HECS, or unplugged before it was back.
                     self.reset_pending = True

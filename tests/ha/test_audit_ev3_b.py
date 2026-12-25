@@ -9,14 +9,17 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.hecs import readings
+from custom_components.hecs.devices import Car
 
+from . import test_audit_ev_a as whole_restart
 from .common import House
 from .insight_helpers import notes
-from .test_audit_clife_a import enable
+from .test_audit_clife_a import edit, enable
+from .test_audit_coord_life import start_again, stop
 from .test_audit_ctl4_a import not_put_back, owed
 from .test_audit_ev2_a import Setting, slow_night
 from .test_audit_ev_b import Wallbox
-from .test_cars import AMPS, POWER, SWITCH, begin, choose
+from .test_cars import AMPS, CAR, POWER, SWITCH, begin, choose
 
 RANGE = {"min": 5, "max": 32, "step": 1}
 BUSY = "Could not reach the charger: Busy"
@@ -27,6 +30,15 @@ async def box(house: House) -> Wallbox:
     """A charger in the house. The battery is full and stays out of it."""
     charger = Wallbox(house)
     house.soc = 100
+    await charger.add()
+    return charger
+
+
+@pytest.fixture
+async def lasting(house: House) -> whole_restart.Wallbox:
+    """A charger that carries on by itself while Home Assistant is not there."""
+    charger = whole_restart.Wallbox(house)
+    house.soc, charger.soc = 100, 30
     await charger.add()
     return charger
 
@@ -150,6 +162,121 @@ async def test_lead_95_the_owner_reads_it_when_the_charger_is_replaced(
     await house.minutes(5)
     assert box.said() == []
     assert "charging current is set as you want it" in notes(house.hass)["hecs_left_on"]
+
+
+# ---------------------------------------------------------------------- lead-96
+
+
+async def refused(house: House, box: Any) -> None:
+    """The slowed charge was stopped, and the first write of the 32 A failed."""
+    await slow_night(house, box)
+    Setting(house).refusals = 1
+    await choose(house, "off")
+    await house.tick(3)
+    assert box.said() == [("off", None), ("amps", 32.0)]
+    assert box.amps == 10
+    house.calls.clear()
+
+
+@pytest.mark.parametrize("watch", [False, True])
+async def test_lead_96_the_owners_current_is_put_back_after_a_restart(
+    house: House, box: Wallbox, watch: bool
+) -> None:
+    """What HECS owes the charger survives a restart, also one into Watch only."""
+    await refused(house, box)
+    await stop(house)
+    assert house.entry
+    house.hass.config_entries.async_update_entry(
+        house.entry, options={**house.entry.options, "watch_only": watch}
+    )
+    await start_again(house)
+    await house.minutes(5)
+    assert house.hub.watch_only is watch
+    assert box.said() == [("amps", 32.0)]
+    assert box.amps == 32
+
+
+async def test_lead_96_the_owners_current_is_put_back_after_a_plugless_restart(
+    house: House, box: Wallbox
+) -> None:
+    """A restart while the cable is out changes nothing about what is owed."""
+    await pull_out(house, box)
+    await stop(house)
+    await start_again(house)
+    await house.minutes(2)
+    assert box.said() == []
+    box.plugged = True
+    await house.minutes(5)
+    assert box.said() == [("amps", 32.0)]
+
+
+async def test_lead_96_the_owners_current_is_put_back_once_hecs_is_enabled_again(
+    house: House, box: Wallbox
+) -> None:
+    """Disabled while the cable was out, HECS still knows the 32 A afterwards."""
+    await pull_out(house, box)
+    await enable(house, False)
+    assert box.said() == []
+    house.report()
+    await enable(house, True)
+    box.plugged = True
+    await house.minutes(5)
+    assert box.said() == [("amps", 32.0)]
+
+
+async def test_lead_96_a_charge_that_ended_during_the_restart(
+    house: House, lasting: whole_restart.Wallbox
+) -> None:
+    """The slowed charge ends while Home Assistant is away: 32 A goes back all the same.
+
+    The car is full before HECS is there again, so nobody stops anything. While the
+    switch is still on from our start, the car may go on by itself, so 32 A waits.
+    """
+    await slow_night(house, lasting)
+    lasting.full_at = lasting.soc
+    await whole_restart.restart(house, lasting)
+    await house.minutes(3)
+    assert lasting.on
+    assert lasting.kw() == 0
+    assert lasting.said() == []
+    await house.call("input_boolean.turn_off", SWITCH)
+    house.calls.clear()
+    await house.minutes(5)
+    assert lasting.said() == [("amps", 32.0)]
+    assert lasting.amps == 32
+
+
+@pytest.mark.parametrize("case", ["owner_changed_it", "other_charger", "never_ours"])
+async def test_lead_96_a_restart_writes_no_current_that_is_not_owed(
+    house: House, box: Wallbox, case: str
+) -> None:
+    """Control: nothing is sent for another value, another charger or another charge."""
+    if case == "never_ours":
+        house.hass.states.async_set(AMPS, "10", RANGE)
+        await begin(house, "2026-06-10T20:00")
+        await house.call("input_boolean.turn_on", SWITCH)
+        await house.minutes(3)
+        assert box.kw() > 2
+        house.calls.clear()
+    else:
+        await refused(house, box)
+    await stop(house)
+    if case == "owner_changed_it":
+        house.hass.states.async_set(AMPS, "20", RANGE)
+    if case == "other_charger":
+        house.hass.states.async_set("input_number.other_amps", "10", RANGE)
+        edit(house, "car", current="input_number.other_amps")
+    await start_again(house)
+    await house.minutes(5)
+    assert box.said() == []
+
+
+def test_lead_96_an_older_saved_state_still_loads(hass: HomeAssistant) -> None:
+    """A state saved before this field existed loads, and nothing is owed."""
+    hass.states.async_set(AMPS, "10", RANGE)
+    car = Car(hass, "car", CAR)
+    car.restore({"ours": False, "applied_amps": 10.0, "original_amps": 32.0})
+    assert car.original_amps is None
 
 
 # ---------------------------------------------------------------------- lead-98
