@@ -238,7 +238,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Forecast for strong wind** | A weather service with an hourly forecast. Gusts of 90 km/h or more, thunderstorms or hail in the next 36 hours also count as a storm. |
 | **Setting that limits selling** | The inverter's own export limit, as a number HECS can change. Only needed for the next question. See [export limits](inverters.md#export-limits). |
 | **Stop selling when the price to sell is below zero** | HECS sets the limit to 0, checks for two minutes that selling stops, and puts your value back after. Needs **Control** on. See [negative prices](safety.md#negative-prices). |
-| **Skip for now** | Goes on with none of the answers on this page, except **Watch only** and the built-in forecast if you turned them on. |
+| **Skip for now** | Goes on with none of the answers on this page, except **Watch only** and **Use the built-in forecast**. Those two stay as you set them, on or off. |
 
 Anything you skip here, or on the alerts page, can be set later under **Configure**.
 

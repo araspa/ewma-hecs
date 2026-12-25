@@ -58,3 +58,12 @@ def test_lead_279_the_lost_sun_choice_names_both_causes() -> None:
     choice = strings["selector"]["alerts"]["options"]["sun_lost"]
     assert "limited" in choice
     assert "stopped" in choice
+
+
+def test_lead_280_a_skipped_page_keeps_both_switches_on_or_off() -> None:
+    """Skip keeps the two switches as they stand, not only when they are on."""
+    page = _read("docs/wizard.md").split("| **Stop selling when the price")[1]
+    row = next(r for r in page.splitlines() if r.startswith("| **Skip for now**"))
+    assert "**Watch only**" in row  # control: the right row
+    assert "if you turned them on" not in row
+    assert "on or off" in row
