@@ -226,6 +226,15 @@ def _pick(attributes: Mapping[str, Any], keys: Iterable[str]) -> Any:
     return next((lowered[k] for k in keys if lowered.get(k) is not None), None)
 
 
+def _saved_sign(raw: Any, other: tuple[float, str]) -> tuple[float, str]:
+    """When a source told of a storm, and its words. `other` when unreadable."""
+    if isinstance(raw, list | tuple) and len(raw) == 2:
+        at, text = saved_number(raw[0], float("nan")), raw[1]
+        if isfinite(at) and isinstance(text, str) and text:
+            return min(at, other[0]), text
+    return other
+
+
 def _sentence(text: str) -> str:
     """A sentence ends with a full stop. Nothing stays nothing."""
     text = text.strip()
@@ -291,7 +300,10 @@ class Guard:
             "selftest": self.selftest.dump(),
             "outside": self.outside.dump(),
             "curtail": {**self.curtail.dump(), "entity": self.limit_id},
-            "storm": self.storm_watch.dump(),
+            "storm": {
+                **self.storm_watch.dump(),
+                "signs": {key: list(sign) for key, sign in self._signs.items()},
+            },
             "storm_source": self.storm_source,
             "trial": {
                 "until": self.trial_until,
@@ -340,9 +352,17 @@ class Guard:
             # A source that is away after the restart did not take its storm back.
             sign = (self.storm_watch.found_at or 0.0, self.storm_watch.text or "")
             keys = _ids(self.hub.options.get(CONF_WARNING_ENTITIES))
-            self._signs = dict.fromkeys(
-                keys if self.storm_source == WARNING else [FORECAST], sign
-            )
+            told = data["storm"].get("signs")
+            if isinstance(told, dict):
+                self._signs = {
+                    key: _saved_sign(told[key], sign)
+                    for key in (*keys, FORECAST)
+                    if key in told
+                }
+            else:  # saved by a version that did not keep them
+                self._signs = dict.fromkeys(
+                    keys if self.storm_source == WARNING else [FORECAST], sign
+                )
         raw = data.get("trial")
         trial: dict[str, Any] = raw if isinstance(raw, dict) else {}
         until = saved_number(trial.get("until"), float("nan"))
