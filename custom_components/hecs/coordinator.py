@@ -2631,8 +2631,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             and (car := self._bought_car(now))
             and not self._sun_to_store(now, m)
         ):
-            mode, kw, for_car = HOLD, 0.0, True
-            reason = f"Keeping the battery for the house while {car} charges"
+            if self._limit_needs_battery(m) and self._car_draws_too_much():
+                # The car should make the room and does not. The limit comes first.
+                kw, self.battery.helped_at = 0.0, now
+                reason = "The house is above its import limit, so the battery helps"
+            else:
+                mode, kw, for_car = HOLD, 0.0, True
+                reason = f"Keeping the battery for the house while {car} charges"
         if (
             mode in (CHARGE, HOLD)
             and not self.override
@@ -2673,7 +2678,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 data.why = f"{reason} (advice only: {where})"
         elif not self.inverter.can(mode):
             mode = SELF_USE
-        # The car already draws bought power, so the hold does not wait its turn.
+        # The car already draws bought power, so the hold does not wait its turn. After
+        # helping with the limit it does, or each short peak would send two orders.
+        if now - self.battery.helped_at < MIN_DWELL_S:
+            for_car = False
         urgent = mode == HOLD and (for_car or self.battery.mode in (CHARGE, EXPORT))
         await self._battery(now, data, mode, kw, target, reason, urgent=urgent)
 
@@ -2720,6 +2728,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ):
                 return car.name
         return None
+
+    def _car_draws_too_much(self) -> bool:
+        """Whether a car that HECS charges draws clearly more than it was told."""
+        return any(
+            car.control.ours
+            and car.state.charging
+            # The voltage may be a little higher than the one in the settings.
+            and car.state.home_kw > car.control.spec.kw(car.control.amps) * 1.1
+            for car in self.cars.values()
+        )
 
     def _sun_to_store(self, now: float, m: Meters) -> bool:
         """Whether the sun covers the house and the car, with some left to store.

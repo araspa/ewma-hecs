@@ -67,6 +67,7 @@ class BatteryControl:
     let_go: bool = False  # the meters showed it end after the release
     once: bool = False  # a release that arrived is not repeated
     seen: bool = True  # the battery's power could be read at the last look
+    helped_at: float = float("-inf")  # last not held for a car, for the import limit
 
     @property
     def forced(self) -> bool:

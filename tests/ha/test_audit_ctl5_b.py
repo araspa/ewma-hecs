@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The battery does not sell while the price to sell is below zero."""
+"""A sale below zero, and a car that keeps the house above its import limit."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.coordinator import Override
@@ -13,11 +14,13 @@ from custom_components.hecs.core.planner import EXPORT
 from .common import CHARGING, FRONIUS, HOLDING, NORMAL, SELLING, House, at
 from .test_audit_cbatt_a import allow_selling, modes
 from .test_audit_cctl_a import grid_kw
+from .test_cars import Charger, begin
 from .test_curtail import FEED, LIVE, PRICE
 from .test_prices import SHAPES
 from .test_trial import press
 
 BELOW_ZERO = "The price to sell is below zero now, so the battery runs the house"
+OVER_LIMIT = "The house is above its import limit, so the battery helps"
 
 # ------------------------------------------------------------------ haeo-core-i2
 
@@ -128,3 +131,77 @@ async def test_haeo_core_i2_control_watch_only_sends_nothing(
     await house.tick(4)
     assert house.state("sensor", "why") == BELOW_ZERO
     assert house.written() == []
+
+
+# ---------------------------------------------------------------------- lead-163
+
+
+class Deaf(Charger):
+    """A charger that shows the current it was told, and goes on at 32 A."""
+
+    def kw(self) -> float:
+        """What the car draws."""
+        return 7.36 if self.on and self.plugged else 0.0
+
+
+async def bought(house: House, sky: Any, charger: Charger) -> None:
+    """A car that charges on bought power, so the full battery is kept."""
+    sky.peak = 0
+    house.soc, house.load = 100.0, 1.0
+    await charger.add()
+    await house.add_inverter()
+    options = {**FRONIUS, "import_limit": 10}
+    await begin(house, "2026-06-10T20:00:10", "now", options=options)
+    await house.minutes(6)
+    assert charger.amps == 32
+    assert modes(house) == [HOLDING]
+    assert grid_kw(house) == pytest.approx(8.36)
+
+
+async def test_lead_163_the_battery_helps_when_the_car_does_not_slow_down(
+    house: House, sky: Any
+) -> None:
+    """A car that keeps its power must not keep the house above its import limit."""
+    car = Deaf(house)
+    await bought(house, sky, car)
+    # 6 kW of house and 7.36 kW of car is 13.36 kW from the grid, above 10 kW. The
+    # car is told (10 - 6) / 0.23 = 17 A and draws 7.36 kW all the same. The battery
+    # can give 5 kW, which leaves 8.36 kW for the grid.
+    house.load = 6.0
+    await house.minutes(4)
+    assert car.amps == 17
+    assert modes(house) == [HOLDING, NORMAL]
+    assert grid_kw(house) == pytest.approx(8.36)
+    assert house.state("sensor", "why") == OVER_LIMIT
+    await house.minutes(6)
+    assert modes(house) == [HOLDING, NORMAL]
+    # Below the limit again, the battery is kept for the house again.
+    house.load = 1.0
+    await house.minutes(6)
+    assert modes(house) == [HOLDING, NORMAL, HOLDING]
+
+
+async def test_lead_163_short_peaks_do_not_send_order_after_order(
+    house: House, sky: Any
+) -> None:
+    """A house that goes over and under its limit gets one order, not one a time."""
+    await bought(house, sky, Deaf(house))
+    # With the car: 3.5 + 7.36 = 10.86 kW is over the 10 kW, 2.0 + 7.36 = 9.36 is not.
+    for load in (3.5, 3.5, 2.0, 3.5, 2.0, 3.5, 2.0, 3.5):
+        house.load = load
+        await house.tick()
+    assert modes(house) == [HOLDING, NORMAL]
+
+
+async def test_lead_163_control_a_car_that_slows_down_leaves_the_battery_alone(
+    house: House, sky: Any
+) -> None:
+    """The car makes the room, so the battery gets no order at all."""
+    car = Charger(house)
+    await bought(house, sky, car)
+    house.load = 6.0
+    await house.minutes(10)
+    assert car.amps == 17
+    assert modes(house) == [HOLDING]
+    # 6 kW and 17 A x 0.23 = 3.91 kW, inside the 10 kW.
+    assert grid_kw(house) == pytest.approx(9.91)
