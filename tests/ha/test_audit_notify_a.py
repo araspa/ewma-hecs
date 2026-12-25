@@ -83,7 +83,8 @@ async def test_entities_03_inverter_message_goes_when_the_battery_obeys(
     battery.problem, battery.confirmed = None, False
     await house.minutes(2)
     assert phone.cleared == []
-    battery.confirmed = True
+    # The meters show that the last charge ended: the battery follows again.
+    battery.confirmed, battery.let_go = True, True
     await house.minutes(2)
     assert phone.cleared == ["hecs_problem_inverter"]
 

@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""Audit: messages and sensors that said more than HECS had seen."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+
+from .common import House
+from .test_push import Mobile, chosen
+
+TAG = "hecs_problem_inverter"
+
+
+@pytest.fixture
+def phone(hass: HomeAssistant) -> Mobile:
+    """A phone."""
+    return Mobile(hass)
+
+
+def give_up_on(house: House, mode: str, problem: str) -> None:
+    """An order the battery has ignored for an hour."""
+    battery = house.hub.battery
+    now = dt_util.utcnow().timestamp()
+    battery.mode, battery.owned, battery.confirmed = mode, True, False
+    battery.tries, battery.since, battery.sent_at = 5, now - 3600, now - 3600
+    battery.problem = problem
+
+
+def order_arrives(house: House) -> None:
+    """From now on orders get through. This house has no inverter set up."""
+
+    async def arrives(*_: Any) -> None:
+        """Take the order."""
+
+    house.hub.inverter.send = arrives
+
+
+async def test_lead_159_a_release_nobody_saw_keeps_the_message(
+    hass: HomeAssistant, house: House, phone: Mobile
+) -> None:
+    """The message about an ignored order stays until the battery is seen to follow."""
+    await house.start(chosen("safety", alerts=["health"]))
+    battery = house.hub.battery
+    give_up_on(house, CHARGE, "The battery did not charge when asked")
+    await house.minutes(31)
+    assert [c["data"]["tag"] for c in phone.got] == [TAG]
+    # The order is let go and the release arrives. The meters show nothing by it.
+    order_arrives(house)
+    await house.minutes(30)
+    assert (battery.mode, battery.owned, battery.missed) == (SELF_USE, False, CHARGE)
+    assert phone.cleared == []
+    # A hold on a battery at rest shows nothing either.
+    battery.mode, battery.owned, battery.confirmed = HOLD, True, True
+    house.hub.async_update_listeners()
+    await hass.async_block_till_done()
+    assert phone.cleared == []
+    # A sale the battery is seen to make does show it.
+    now = dt_util.utcnow().timestamp()
+    battery.mode, battery.kw, battery.target_soc = EXPORT, 2.0, 10.0
+    battery.owned, battery.confirmed = True, False
+    battery.since = battery.sent_at = now - 3600
+    battery.check(now, 0.0, 2.0, 40)
+    house.hub.async_update_listeners()
+    await hass.async_block_till_done()
+    assert phone.cleared == [TAG]
+
+
+async def test_lead_159_a_stuck_charge_seen_to_end_takes_the_message_away(
+    hass: HomeAssistant, house: House, phone: Mobile
+) -> None:
+    """A release the meters show arriving is the battery following."""
+    await house.start(chosen("safety", alerts=["health"]))
+    battery = house.hub.battery
+    # The grid still fills the battery after the release.
+    house.battery = 3.0
+    await house.tick()
+    give_up_on(house, SELF_USE, "The battery did not return to normal")
+    battery.ending = (CHARGE, None)
+    await house.minutes(31)
+    assert [c["data"]["tag"] for c in phone.got] == [TAG]
+    order_arrives(house)
+    await house.minutes(30)
+    assert phone.cleared == []  # the release arrived, but the battery still fills
+    # The grid stops filling the battery.
+    house.battery = 0.0
+    await house.minutes(2)
+    assert phone.cleared == [TAG]

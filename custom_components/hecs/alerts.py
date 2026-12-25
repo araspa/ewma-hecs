@@ -48,7 +48,7 @@ from .const import (
     TOPIC_SAFETY,
 )
 from .core import ev
-from .core.planner import CHARGE
+from .core.planner import CHARGE, EXPORT
 from .core.savings import rows_since
 from .core.tariff import parse_time
 from .devices import NOT_STARTING
@@ -192,8 +192,11 @@ class Alerts:
             if key not in data.problems:
                 self.push.clear(f"{PUSH_STALE}_{key}")
         # A new order empties the problem before anything is seen, so wait
-        # until the battery is seen to follow.
-        if "inverter" not in data.problems and self.hub.battery.confirmed:
+        # until the battery is seen to follow. A release, and a hold on a
+        # battery at rest, count as done without any reading.
+        battery = self.hub.battery
+        seen = battery.mode in (CHARGE, EXPORT) or battery.let_go
+        if "inverter" not in data.problems and battery.confirmed and seen:
             self.push.clear("problem_inverter")
         rest = []
         for key, text in lasting.items():
