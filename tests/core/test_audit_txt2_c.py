@@ -42,3 +42,15 @@ def test_lead_68_a_load_status_is_quoted_as_the_program_writes_it() -> None:
     assert "Spare sun can run it for free now" not in _flat("docs/troubleshooting.md")
 
 
+# ==== 2
+def test_planner_11_the_careful_figure_moves_all_three_days() -> None:
+    """The plan scales a poor, an expected and a good day, and the guides say so."""
+    caution = SimpleNamespace(hit_rate=0.8, plan_on=Caution(blend=0.9).plan_on)
+    days = [(0.3, 10.0, 1.0), (0.4, 20.0, 1.0), (0.3, 30.0, 1.0)]
+    planned = Foresight.scenarios(SimpleNamespace(caution=caution), days)
+    # Halfway is 15, the careful figure 0.9 * 10 + 0.1 * 20 = 11.
+    assert [round(sun * 3) for _, sun, _ in planned] == [22, 44, 66]
+    _quotes("docs/forecasts.md", "all three days", "four days in five")
+    assert "plans on a figure the real sun beats" not in _flat("README.md")
+
+

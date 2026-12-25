@@ -297,8 +297,8 @@ device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling 
   the cheap window as is safe, so a sunny surprise can still do it for free.
 - **It knows your week.** It learns your use for each of the seven days, not just workdays and
   weekends. Public holidays run like a Sunday.
-- **It learns how far to trust the sun forecast.** It plans on a figure the real sun beats on
-  about four days in five, and keeps adjusting that from what your roof really made.
+- **It learns how far to trust the sun forecast.** It keeps a careful figure that the real sun beats on
+  about four days in five, and plans on more or less sun as that figure moves.
 - **A battery goal by a time.** "At least 80% by 17:00, every day", or once for a single day.
   If the goal is out of reach, it says how close it will get.
 - **Negative prices.** When selling costs money, HECS sets your inverter's export limit to zero,

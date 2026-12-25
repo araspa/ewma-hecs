@@ -63,8 +63,10 @@ mix has been.
 
 ### How much to trust the sun
 
-A forecast gives a middle figure and a poor-day figure. HECS does not plan on either one alone.
-It plans on a blend, tuned each night so that the real sun beats it on about four days in five.
+A forecast gives a middle figure and a poor-day figure. HECS plans for a poor, an expected and a good day at once. It also keeps one
+careful figure between the middle and the poor one, tuned each night so that the real sun beats it
+on about four days in five. When that figure moves, the sun in all three days moves by the same
+share.
 **Solar forecast hit rate** shows how often that happened over the last 30 days. See
 [How it learns](how-it-learns.md#how-careful-to-be-with-the-sun).
 
