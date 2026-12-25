@@ -297,10 +297,11 @@ _TOLD = re.compile(
     rf"\b{_TELL}\s+(?:(?<=\bgave )(?:us|you|everyone|residents|people)\s+)?(?:an?|the)\s+$",
     re.IGNORECASE,
 )
+_NAMED_TIME = "noon|midday|midnight|dawn|dusk|sunrise|sunset|dark|lunch"
 _AT_TIME = (
     r"(?:\s+(?:at|by|on|around|about|just|shortly|soon|early|earlier|late|later|this|last"
-    r"|today|tonight|yesterday|now|noon|midday|midnight|dawn|dusk|morning|afternoon"
-    r"|evening|night|am|pm|\d[\w:.]*|\w+day|(?:after|before)(?=\s+\d)"
+    rf"|today|tonight|yesterday|now|{_NAMED_TIME}|morning|afternoon|evening|night|am|pm"
+    rf"|\d[\w:.]*|\w+day|(?:after|before)(?=\s+(?:\d|(?:{_NAMED_TIME})\b))"
     r"|(?<=\d )(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*))*"
 )
 _OF_THIS = re.compile(
@@ -363,6 +364,12 @@ _WHOLE = re.compile(
 _ALL_TOWNS = re.compile(
     r"(?:all|every)\s+(?:of\s+)?(?:the\s+)?(?:suburbs?|towns?|city|cities)\b"
     r"(?:\s+and\s+(?:suburbs|towns))?(?:\s+(?:today|tonight|now))?\W*$",
+    re.IGNORECASE,
+)
+# "The city" is "Example City", but not "Testville and Example City".
+_SAME_TOWN = re.compile(
+    r"(?:(?-i:[A-Z])[\w'-]*\s+)+(city|town|village|shire|island|county|valley)\W*"
+    r"\n(?:the|your|our)\s+(?:whole\s+)?\1\W*",
     re.IGNORECASE,
 )
 _WIDE = re.compile(
@@ -640,7 +647,10 @@ def _is_all_of_it(text: str, was_for: str, ended: str) -> bool:
         place = _NEXT_PLACE.split(place)[-1].strip()
         if _WIDE.search(place) or not re.match(_PLACE_WORDS, place):
             return False
-    elif not words[0] <= set(re.findall(r"[\w']+", ended.lower())):
+    elif not (
+        words[0] <= set(re.findall(r"[\w']+", ended.lower()))
+        or _SAME_TOWN.fullmatch(f"{place}\n{ended}")
+    ):
         return False
     # Any other place in the text may be one that still has its warning.
     known = "|".join(re.findall(r"[\w']+", was_for))
