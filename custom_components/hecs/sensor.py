@@ -5,8 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, timedelta
-from math import ceil, isfinite
+from math import isfinite
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -27,7 +26,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_POWER, KIND_AC, KIND_POOL
-from .coordinator import Data, HecsConfigEntry, HecsCoordinator, local
+from .coordinator import Data, HecsConfigEntry, HecsCoordinator, days_of_use, local
 from .core.flows import Flows
 from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
 from .core.hindsight import HECS_RAN, OTHERS_RAN, Hindsight, by_runner, totals
@@ -105,29 +104,14 @@ def _spare(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     }
 
 
-def _hours_of(day: date) -> range:
-    """The start of each hour on one local day: 23 to 25 as the clocks change."""
-    start = dt_util.start_of_local_day(day).timestamp()
-    end = dt_util.start_of_local_day(day + timedelta(days=1)).timestamp()
-    # Hours are counted from UTC, so in some zones they start at half past.
-    return range(ceil(start / 3600) * 3600, ceil(end), 3600)
-
-
 def _compared_days(hub: HecsCoordinator) -> int:
-    """Days of use behind the plan costs, and none without one whole local day.
-
-    Hours from parts of several days are not a full day: what the home used in the
-    other hours of the day is not known.
-    """
+    """Days of use behind the plan costs, counted as the compare action counts them."""
     at = hub._plans_at  # when the costs were worked out, and 0 before that
     first, last = at - 30 * 86400, at - 3600
     rows = [r for r in hub.priced_rows(31) if first <= r.ts <= last]
     if len(rows) < 24:  # too few live prices: the other plans use every hour
         rows = [r for r in hub.ledger.between(first, last + 1) if r.complete]
-    seen = {r.ts for r in rows}
-    if not any(seen.issuperset(_hours_of(d)) for d in {local(t).date() for t in seen}):
-        return 0
-    return max(len(rows) // 24, 1)  # a whole day can have 23 hours
+    return days_of_use(rows)
 
 
 def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:

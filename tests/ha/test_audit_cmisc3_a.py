@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.core import forecast_trial
@@ -16,6 +17,7 @@ from custom_components.hecs.core.planner import Limits, Slot
 
 from .common import BASE, House, at
 from .conftest import Sky
+from .test_prices import OTHER
 
 NO_SOLAR: dict[str, Any] = {"has_solar": False, "solar_power": [], "arrays": []}
 ASK = (
@@ -111,3 +113,30 @@ async def test_lead_239_the_ai_comparison_counts_no_loss_for_stopped_sales(
     await house.hass.async_block_till_done(wait_background_tasks=True)
     point = hub.comparison.results[DAY.isoformat()]
     assert (point["local_cost"], point["ai_cost"]) == pytest.approx((cost, cost))
+
+
+@pytest.mark.parametrize(
+    ("first", "days"),
+    [(0, 1), (12, 0)],
+    ids=["one_whole_day", "noon_to_noon"],
+)
+async def test_lead_240_the_compare_action_needs_one_whole_local_day(
+    house: House, first: int, days: int
+) -> None:
+    """The action and the sensor both wait for one whole local day of use."""
+    await house.start({}, [OTHER])  # a second plan, to have something to compare
+    start = dt_util.start_of_local_day(date(2026, 6, 8)) + timedelta(hours=first)
+    for hour in range(24):
+        ts = int(start.timestamp()) + hour * 3600
+        house.hub.ledger.rows[ts] = HourRow(
+            ts=ts, load=1.0, grid_in=1.0, seconds=3600.0
+        )
+    house.hub.forget_bills()
+    await house.tick()
+    assert house.attributes("sensor", "cheapest_plan")["days_compared"] == days
+    if days:
+        answer = await house.call("hecs.compare_plans", days=30)
+        assert answer["days"] == days
+    else:
+        with pytest.raises(ServiceValidationError, match="no full day of history"):
+            await house.call("hecs.compare_plans", days=30)

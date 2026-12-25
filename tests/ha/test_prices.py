@@ -739,6 +739,8 @@ async def test_automatic_offers_keep_configured_buyback(
         "plan", "p1", manual, {**FLAT, "plan_name": manual, "export_rate": 0.13}
     )
     await house.start({"plan": own, "has_battery": False}, [offer])
+    # The action needs a whole local day, so the 24 hours end at midnight.
+    house.freezer.move_to(at("2026-06-11T00:00"))
     remember(house, 1, None)
     for row in house.hub.ledger.rows.values():
         row.grid_in = 0.0

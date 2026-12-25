@@ -180,9 +180,9 @@ async def test_lead_18_a_live_plan_is_priced_from_live_hours_only(
     hass.states.async_set(PRICE, "0.12")
     await house.start({**BARE, "plan": LIVE}, [offer("Offer", 0.25)])
     if special:
-        measured(house, at("2026-06-07T12:00"), special, 0.0, kept=True)
+        measured(house, at("2026-06-06T18:00"), special, 0.0, kept=True)
     if live:
-        measured(house, at("2026-06-08T18:00"), live, 0.10, kept=True, live=True)
+        measured(house, at("2026-06-08T00:00"), live, 0.10, kept=True, live=True)
     shown = await compared(house, 7)
     assert shown["Offer"]["comparable"] is True
     assert shown["Live plan"]["comparable"] is (cost is not None)

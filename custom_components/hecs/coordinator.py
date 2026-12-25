@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cached_property
+from math import ceil
 from typing import Any
 
 from homeassistant.components import persistent_notification
@@ -267,6 +268,26 @@ class Data:
 def local(ts: float) -> datetime:
     """Local time for a timestamp."""
     return dt_util.as_local(datetime.fromtimestamp(ts, UTC))
+
+
+def _hours_of(day: date) -> range:
+    """The start of each hour on one local day: 23 to 25 as the clocks change."""
+    start = dt_util.start_of_local_day(day).timestamp()
+    end = dt_util.start_of_local_day(day + timedelta(days=1)).timestamp()
+    # Hours are counted from UTC, so in some zones they start at half past.
+    return range(ceil(start / 3600) * 3600, ceil(end), 3600)
+
+
+def days_of_use(rows: list[HourRow]) -> int:
+    """Days of use behind the plan costs, and none without one whole local day.
+
+    Hours from parts of several days are not a full day: what the home used in the
+    other hours of the day is not known.
+    """
+    seen = {r.ts for r in rows}
+    if not any(seen.issuperset(_hours_of(d)) for d in {local(t).date() for t in seen}):
+        return 0
+    return max(len(rows) // 24, 1)  # a whole day can have 23 hours
 
 
 def by_clock_hour(rows: list[HourRow], values: list[float]) -> dict[int, float]:
@@ -4166,7 +4187,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if self.has_battery
             else {}
         )
-        return len(rows) // 24, costs, best
+        return days_of_use(rows), costs, best
 
     def measured_round_trip(self) -> float | None:
         """Round-trip efficiency over the last month."""

@@ -85,7 +85,8 @@ async def bought(house: House, shape: str, hours: int) -> None:
     for back in range(1, hours + 1):
         when = midnight - timedelta(hours=back)
         kwh = SHAPES[shape].get(dt_util.as_local(when).hour, 0.0)
-        ts = int(when.timestamp())
+        # The ledger's hours are UTC hours, so in Darwin they start at half past.
+        ts = int(when.timestamp()) // 3600 * 3600
         house.hub.ledger.rows[ts] = HourRow(
             ts=ts, load=kwh, grid_in=kwh, cost=0.0, seconds=3600
         )
