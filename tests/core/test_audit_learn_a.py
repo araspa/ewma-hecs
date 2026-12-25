@@ -10,8 +10,10 @@ import pytest
 
 from custom_components.hecs.core.insights import Insight, insights
 from custom_components.hecs.core.ledger import HourRow
+from custom_components.hecs.core.rooms import RoomModels
 from custom_components.hecs.core.solar import SolarModel
 from custom_components.hecs.core.tariff import Tariff, Window
+from custom_components.hecs.core.thermal import Thermal
 
 START = datetime(2026, 7, 1, tzinfo=UTC)
 # 0.15 from 00:00 to 06:00, 0.50 from 15:00 to 21:00, else 0.30. Selling pays 0.05.
@@ -153,6 +155,75 @@ def test_gaplearn_01_a_house_without_a_battery_reads_the_same() -> None:
     assert sun_finding(*[nothing_after] * 7, battery=0) is None
     noise = {12: {"pv": 1, "grid_out": 0.04}, 22: {"grid_in": 3}}
     assert sun_finding(*[noise] * 7, battery=0) is None
+
+
+# --------------------------------------------------------------- room scores
+
+
+def tick(rooms: RoomModels, now: float, temp: float) -> dict:
+    """One reading at 30 degrees outside without sun, with the air-con off."""
+    rooms.update(now, {"one": temp}, mode="off", weather=(30, 0), t_out=30)
+    return rooms.report()["one"]
+
+
+def losing_room() -> RoomModels:
+    """A room that stays at 20 while its forecast says that it warms up."""
+    rooms = RoomModels("one")
+    rooms.load({"one": {"model": Thermal(k=0.1, g=0.0, n=48).dump()}})
+    for now in range(0, 30 * 1800 + 1, 300):
+        tick(rooms, now, 20)
+    return rooms
+
+
+def restart(rooms: RoomModels) -> RoomModels:
+    again = RoomModels("one")
+    again.load(json.loads(json.dumps(rooms.dump())))
+    return again
+
+
+def test_gaplearn_02_a_losing_score_survives_a_restart() -> None:
+    """The errors of a room forecast that lost are kept, like those of one that won."""
+    rooms = losing_room()
+    before = rooms.report()["one"]
+    # After 24 lost windows the forecast is set aside, and no more are scored.
+    assert before["scored"] == 24
+    assert not before["ready"]
+    after = restart(rooms).report()["one"]
+    assert after["scored"] == 24
+    assert after["mae"] == before["mae"] > 0
+    assert after["persistence_mae"] == 0  # the room never moved
+
+
+def test_gaplearn_02_a_restart_gives_no_free_start() -> None:
+    """A forecast that lost must earn its place again after a restart too."""
+    rooms = restart(losing_room())
+    now, temp = 10**6, 20.0
+    row = tick(rooms, now, temp)
+    for _ in range(100 * 6):
+        if row["ready"]:
+            break
+        now, temp = now + 300, temp + (30 - temp) * 0.01  # now it does warm up
+        row = tick(rooms, now, temp)
+    assert row["ready"]
+    # 24 windows lost, none won since: the last reading is still the better guess.
+    assert row["source"] == "persistence"
+
+
+def test_gaplearn_02_other_scores_load_as_before() -> None:
+    """A winning score is kept, and a score without its forecast is not."""
+    fit = Thermal(k=0.1, g=0.0, n=90)
+    saved = {"model": fit.dump(), "scored": 40, "error": 10.0, "baseline": 20.0}
+    rooms = RoomModels("one")
+    rooms.load({"one": saved})
+    assert rooms.report()["one"]["scored"] == 40
+    assert rooms.report()["one"]["mae"] == 0.25  # 10 / 40
+    for bad in (
+        {**saved, "model": {**fit.dump(), "k": 9}},  # the fit is damaged
+        {**saved, "model": {**fit.dump(), "n": 5}},  # too young to have a score
+        {**saved, "error": -1},
+    ):
+        rooms.load({"one": bad})
+        assert rooms.report()["one"]["scored"] == 0
 
 
 # ------------------------------------------------------------- solar storage

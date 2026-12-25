@@ -14,6 +14,8 @@ from .thermal import Thermal
 HORIZON_S = 1800
 MAX_GAP_S = 300
 MIN_PAIRS = 8
+# A room is only scored once its model has learned from this many windows.
+SCORED_AFTER = 48
 
 
 def _temperature(value: Any) -> float | None:
@@ -190,8 +192,9 @@ class _Room:
         n, error, baseline = (
             saved_number(data.get(key), nan) for key in ("scored", "error", "baseline")
         )
+        # Not `ready`: a model that lost is not ready, and its errors still count.
         if (
-            self.model.ready
+            self.model.n >= SCORED_AFTER
             and n.is_integer()
             and 0 < n <= 10**7
             and 0 <= error <= 130 * n
