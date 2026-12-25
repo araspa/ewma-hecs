@@ -148,8 +148,9 @@ class Insight:
         if before is None or kw is None:
             self.watched.last = None  # nobody knows what this time held
         if kw is not None:
-            kw = min(kw, snap.base_load)
-            self.watched.add(Snapshot(snap.ts, pv=0, load=kw, grid_in=0, grid_out=0))
+            use = min(kw, snap.base_load)
+            # `grid_in` holds what the meters said, also when the house used less.
+            self.watched.add(Snapshot(snap.ts, pv=0, load=use, grid_in=kw, grid_out=0))
 
     def _watched_cars(self) -> list[Car]:
         """The cars that HECS can neither start nor time."""
@@ -251,6 +252,8 @@ class Insight:
                 watched = self.watched.rows.get(row.ts)
                 if watched is None or watched.seconds < row.seconds - 1:
                     continue
+                if watched.grid_in > row.base_load:
+                    continue  # not all of it ran in this house, and nobody knows what did
                 kwh = watched.load
             here = _local(row.ts)
             kw = max(row.base_load - kwh, 0.0) * 3600 / row.seconds

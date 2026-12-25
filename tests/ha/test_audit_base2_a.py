@@ -285,3 +285,21 @@ async def test_lead_116_control_a_car_known_to_be_away_takes_nothing(
     await off_the_house_meters(house)
     await until(house, "03:02")
     assert night(house) == pytest.approx({2: 0.85}, abs=0.002)
+
+
+# ------------------------------------------------- the council: energy that cannot be
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [[HEATER], [part("car", "car", "Test car", BARE)]],
+    ids=["load", "car_that_nothing_places"],
+)
+async def test_lead_116_more_than_the_house_used_is_unknown_not_zero(
+    house: House, parts: list[Any]
+) -> None:
+    """A device cannot take 3 kW of a house that uses 0.85 kW: leave the hour out."""
+    await begin(house, [water(), car()], parts)
+    await off_the_house_meters(house)
+    await until(house, "03:02")
+    assert night(house) == {}
