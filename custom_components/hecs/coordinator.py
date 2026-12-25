@@ -2019,6 +2019,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             state, spec = car.state, car.control.spec
             if not car.can_start or not state.ready:
                 continue
+            if not car.controllable and not car.has_timer:
+                continue  # an old mode may be saved, but nothing can carry it out
             if state.charging and not car.control.ours and car.mode != ev.NOW:
                 continue
             # Bought power fills the car only to its grid limit. Charge now goes on.
