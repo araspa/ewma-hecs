@@ -199,7 +199,8 @@ def _watched(
 
     The dear power is the kWh and the money that the charges paid above the day's
     cheapest rate. A charge is kept as one total, so the kWh are the least that the
-    money stands for, and it comes off the house's dearest hours first.
+    money stands for. It comes off the house's dearest hours first, but no more than
+    its money allows. Without a price that can be trusted, all of it does.
     """
     own = {hour.row.ts: hour.own for day in days for hour in day.hours}
     kwh = worth = 0.0
@@ -207,18 +208,23 @@ def _watched(
         spots = [spot for spot in found if spot is not None]
         if not spots or charge.grid_kwh <= 0:
             continue
+        paid = charge.cost / charge.grid_kwh
+        rates = [hour.buy for _, hour in spots]
+        # Outside the rates of its hours, the plan was edited since.
+        in_range = min(rates) - SAME_RATE <= paid <= max(rates) + SAME_RATE
+        priced = in_range and len(spots) == len(found)
         left, money = charge.grid_kwh, charge.cost
         for _, hour in sorted(spots, key=lambda spot: -spot[1].buy):
-            taken = min(left, own[hour.row.ts])
+            most, over = left, hour.buy - min(rates)
+            if priced and over > SAME_RATE:
+                # What is left cost at least its cheapest hour, so no more fits here.
+                most = min(left, max(money - left * min(rates), 0.0) / over)
+            taken = min(most, own[hour.row.ts])
             own[hour.row.ts] -= taken
             left -= taken
             money -= taken * hour.buy
-        paid = charge.cost / charge.grid_kwh
-        rates = [hour.buy for _, hour in spots]
-        if len(spots) < len(found):
+        if not priced:
             continue
-        if not min(rates) - SAME_RATE <= paid <= max(rates) + SAME_RATE:
-            continue  # the plan was edited since
         cheapest = max(day.cheapest for day, _ in spots)
         gap = paid - cheapest
         if gap <= SAME_RATE:

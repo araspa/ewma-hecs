@@ -95,3 +95,57 @@ def test_lead_263_control_the_same_evening_with_only_the_watched_car() -> None:
     found = find(history(7, hours), charges=week(18, 24, 18, 7.20))
     assert found["car_on_dear_power"].yearly == yearly(4.50)
     assert "peak_share" not in found
+
+
+# ------------------------------------------- lead-264: what a charge can have bought
+
+EVENING = {hour: {"grid_in": 2, "load": 2} for hour in (18, 19, 20)}
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        pytest.param(18.1, id="plugged-in-at-the-peak"),
+        pytest.param(24, id="control-plugged-in-at-midnight"),
+    ],
+)
+def test_lead_264_a_cheap_night_charge_leaves_the_evening_to_the_house(
+    start: float,
+) -> None:
+    """A charge that paid only the cheap rate bought nothing at the dearest one."""
+    night = {hour: {"grid_in": 7, "load": 7} for hour in (0, 1, 2)}
+    # 21 kWh for 3.15 is 0.15 for each.
+    charges = [charge(day, start, 27, 21, 3.15) for day in range(6, -1, -1)]
+    found = find(history(8, {**EVENING, **night}), charges=charges)
+    assert "car_on_dear_power" not in found
+    # The house bought 3 x 2 kWh at 0.50: 6 x 0.35 = 2.10 a day.
+    assert found["peak_share"].yearly == yearly(2.10)
+
+
+def test_lead_264_only_the_dear_part_of_a_charge_comes_off_the_peak() -> None:
+    """The money of a charge says how much of it was bought at the dearest rate."""
+    # In the evening the house buys 2 kWh an hour and the car 1 kWh at 18:00.
+    evening = {**EVENING, 18: {"grid_in": 3, "load": 3}}
+    night = {hour: {"grid_in": 7, "load": 7} for hour in (0, 1, 2)}
+    # 1 kWh at 0.50 and 21 kWh at 0.15: 0.50 + 3.15 = 3.65 for 22 kWh.
+    charges = [charge(day, 18, 27, 22, 3.65) for day in range(7)]
+    found = find(history(8, {**evening, **night}), charges=charges)
+    # Seven of the eight days have a charge: 7 x 0.35 = 2.45 for the car, and for
+    # the house 7 x 6 kWh and once 7 kWh: 49 x 0.35 = 17.15.
+    assert found["car_on_dear_power"].yearly == yearly(2.45 / 8)
+    assert found["peak_share"].yearly == yearly(17.15 / 8)
+
+
+@pytest.mark.parametrize(
+    "cost",
+    [
+        pytest.param(6.0, id="all-at-the-peak"),
+        # 1.00 for a kWh is not on this plan, so the money tells nothing.
+        pytest.param(12.0, id="on-an-earlier-plan"),
+    ],
+)
+def test_lead_264_control_a_charge_at_the_peak_still_comes_off_it(cost: float) -> None:
+    """Dear or unclear money leaves the charge in the dearest hours it touched."""
+    hours = {hour: {"grid_in": 6, "load": 6} for hour in (18, 19)}
+    found = find(history(7, hours), charges=week(18, 24, 12, cost))
+    assert "peak_share" not in found
