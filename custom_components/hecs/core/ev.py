@@ -772,6 +772,7 @@ class PackLearner:
     end_soc: float = 0.0  # the level shown as it ended
     used_soc: float = 0.0  # the level it was last counted with
     last_soc: float | None = None  # the level of the update before
+    left_soc: float | None = None  # a start level given up for a lower one
 
     def update(
         self, ts: float, soc: float | None, kw: float, charging: bool, loss: float = 0.1
@@ -786,15 +787,27 @@ class PackLearner:
             ts - self.ended_at > LATE_LEVEL_S or (charging and soc < self.end_soc)
         ):
             self.settle()  # a car that starts again from a lower level has driven
+        jumped = (
+            self.start_soc is not None
+            and shown is not None
+            and self.left_soc is not None
+            and shown < self.left_soc <= soc
+            and soc - shown > shown - self.start_soc
+        )
+        if jumped:
+            # The lower level was wrong: it jumps back in one step, where a charge
+            # climbs. So it counts from here, with the energy from now on.
+            self.start_soc, self.energy, self.left_soc = soc, 0.0, None
         if charging:
             if self.start_soc is None:
-                self.start_soc, self.energy = soc, 0.0
+                self.start_soc, self.energy, self.left_soc = soc, 0.0, None
                 self.before = replace(self.size)
-            elif self.ended_at is None:
+            elif self.ended_at is None and not jumped:
                 self.energy += kw * (1 - loss) * (ts - previous) / 3600
                 if shown is not None and max(shown, soc) < self.start_soc:
                     # The first level was from before the drive. Two in a row are
                     # lower, so it is no odd reading, and it counts from here.
+                    self.left_soc = self.start_soc
                     self.start_soc, self.energy = soc, 0.0
             self.ended_at = None  # after a short pause the same charge goes on
             return False
