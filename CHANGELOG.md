@@ -2,6 +2,391 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.11
+
+### Read this before you update
+
+- HECS now asks Open-Meteo for its built-in sun forecast only if you agree. A
+  home without solar that wants it must turn on **Use the built-in forecast**
+  under **Your house**. A home with solar keeps the answer it gave.
+- If you have solar or a battery, separate grid sensors and no **Power you
+  sell** sensor, HECS stops running your battery, cars and loads about five
+  minutes after the update. Choose **Power you sell** to start it again.
+- Until you do, **House usage now** reads unknown and **Health** says that
+  there is no reading from "grid export". If you never sell power, choose a
+  sensor that always reads 0.
+- With several direct inverter links, HECS may now need the size of all your
+  batteries together. If **Health** asks for it, type it in the battery
+  settings. Until then the battery level is unknown and HECS stops control.
+- A car or load meter that reports something other than power, such as amps,
+  now reads unknown and **Health** names it. Before, it could look idle.
+  Choose a meter in watts or kilowatts.
+- This month's cost can go up after the update, because days without readings
+  now carry the supply charge too.
+- In a home with a watched car or load, or a load that runs while its switch
+  is off, the always-on figure starts again once. It reads unknown until HECS
+  has seen three new nights.
+- Known limit: if a load ran in the night before you update, the learned
+  house use may need about a week to settle.
+- Two devices saved with the same switch are not controlled until each has its
+  own switch. **Health** names them. HECS stops its own charge there, or asks
+  you to check.
+- A Synergy plan that you already saved keeps its old feed-in price until you
+  edit it. The ready-made Synergy plans now pay 2c, not 2.25c, outside 3 pm to
+  9 pm.
+- People in Home Assistant's read-only group can no longer use the HECS
+  actions that change things, such as starting a battery charge.
+- Reload an open HECS page once after the update. If a phone still shows
+  "Configuration error", refresh Home Assistant, and close and reopen the
+  Companion app if it was open during the update.
+- If you pasted a power flow card by hand, copy it again from the HECS
+  dashboard to get the new car readings.
+
+### Safety and control
+
+- Giving the battery back to normal now carries on when one step fails. HECS
+  tries again, and tells you after three to five failed tries.
+- If the inverter cannot be reached, HECS now remembers over a restart that
+  the battery still has to be released. It tries five times, a minute apart,
+  and then every ten minutes.
+- After a restart or a lost reading, HECS no longer assumes that a charge or
+  sale has stopped. It checks the meters and sends the stop again if needed.
+- Once HECS has seen the battery back to normal, a charge or sale that you
+  start yourself is now left alone, also by a reload or a restart. A restart
+  before that can still end it.
+- Disabling or deleting HECS now finishes when one device fails or hangs, so
+  the others are not left switched on. Nothing new starts meanwhile.
+- When HECS is disabled or deleted, it now tells you what it could not switch
+  off or put back, such as a tank temperature or a car's charge limit.
+- An export limit that you change by hand while HECS holds it is now left
+  alone. Two exceptions: 5% or less of your own value, which HECS takes for
+  its own 0, and your own old value, which it sets back to 0 up to 3 times.
+- If your export limit sensor gives no reading and you typed no fixed limit,
+  HECS now stops selling and **Repairs** says why. A limit that it cannot put
+  back is named.
+- Your inverter's own limits are now restored after a crash or power cut, also
+  one during a battery hold.
+- Inverter and battery messages now clear only when things are right again.
+  One problem is told one way, and the message about stepping aside says that
+  it lasts a day.
+- A battery test that ends because the meters drop out now ends at once and
+  puts the battery back to normal. Before, it could go on selling.
+- Your own inverter actions that stop before the end now count as failed and
+  are tried again.
+- HECS no longer sells from the battery on a level that is more than six hours
+  old. The battery test now waits for a battery that answers late.
+- HECS now makes no planned sale from the battery while the live price to sell
+  is below zero. A battery test can still sell for a moment.
+- A silent battery now reads as unknown, not as empty, and is asked again. A
+  level that is not a number is refused.
+- With several batteries, the total level reads unknown when it cannot be
+  worked out fairly, and **Health** says why. A total size that you type is
+  now used, and a battery added later is counted.
+- An inverter saved under two addresses is now counted once. An address that
+  can only read no longer takes control away.
+- Direct inverter links now check that they reached the same inverter after a
+  lost connection. A solar string that does not answer is no longer counted as
+  zero.
+- Direct SolaX and Huawei links now read the battery's limit before every
+  charge or sale.
+- When a step fails with the SolaX integration, HECS no longer presses its
+  send button, which could send the old order again.
+- If HECS had to allow a Fronius to charge from the grid, it now takes that
+  permission back afterwards.
+- A Victron system that refuses to end a hold is now reported and tried again.
+- When an inverter refuses a hold that must end a charge or sale, HECS now
+  asks again within minutes. Before, the charge or sale could run on for up to
+  ten minutes.
+- Sungrow battery power above 50 W with no known direction now reads unknown.
+- With more than one inverter, all now get their orders at the same time.
+- A battery level that already holds is no longer written again and again,
+  which spares the inverter's memory.
+- A battery on hold now helps when the house would draw more than your grid
+  limit, also while a car charges.
+- Spare sun can now charge the battery during a hold or while a car charges on
+  bought power. Before, it was often sold.
+- A storm warning now stays until its own end has come. Cancelled trains,
+  ferries or concerts, an older warning, or an end "for all areas except the
+  hills" no longer drop it. Nor does a warning source that goes silent.
+- The plan's reason now always says when the storm reserve cannot be reached.
+- An error from a price service or a wind forecast no longer makes HECS
+  unavailable.
+- A computer clock that was wrong for a while can no longer keep a storm
+  watch, a pool run or a trial of control going for months.
+- You now get a notification when a restart ended **Charge battery now**.
+
+### Cars and loads
+
+- What HECS starts is now saved at once, so after a power cut it still knows
+  to stop it. **Run now** requests and timed runs are kept over a restart too.
+- A load that you switch on by hand is no longer stopped because HECS had
+  started it earlier.
+- Stopping something by hand now ends **Run now**, whoever started it. A car
+  that stops by itself twice is left alone until it is plugged in again.
+- When you delete a car or load, or give it another switch, HECS now stops
+  what it had started or tells you, also when a stop was still waiting.
+- A switch that HECS left on is now switched off later. One that you switched
+  on yourself is left on, also when you delete HECS after a stop that failed.
+  Before, HECS could switch off a pump or car charger that you had started.
+- An air conditioner that takes only half a start, for example without its
+  temperature, is now stopped later.
+- A charger or plug that fails or does not answer no longer stops the whole
+  update. The error shows on that device only.
+- A load that will not switch off is now asked again, later less often, and
+  you are told.
+- A car's own charge limit that HECS raised is now put back, also when the car
+  answers late or was deleted.
+- When the car is unplugged at home, HECS now turns off the charger switch
+  that it turned on itself. A switch that you turned on is left alone.
+- Your own charger current is now given back when HECS is done with a charger,
+  also after a pulled cable, a restart or a failed try.
+- A charger set below the lowest current that HECS charges at now gets its own
+  value back. Before, it was left high.
+- A slow charger now gets time to show a new current, so the car is not
+  stopped and started again and again. HECS also accepts a lower limit that
+  the charger keeps.
+- A charger that refuses a higher current is now asked five times, a minute
+  apart, and then every ten minutes.
+- A charger that still draws a little standby power, under 0.3 kW, now gets
+  its own current back after a stop. Before, HECS waited for exactly 0.
+- A short gap in a car's readings no longer makes HECS forget that the charge
+  is its own.
+- **Charge now** no longer ends because a car reading is missing for a moment.
+  It now applies only to a car that HECS can start.
+- More charger status words are understood, and an unknown word no longer
+  reads as idle.
+- Car battery size is now worked out only from a well measured charge, and not
+  from an old level left over from before a drive.
+- **Ready by** is now right on days you do not usually leave and for early
+  leavers. Reminders give the same time as the plan.
+- **Health** now names a car that waits because its power is unknown. The
+  status says when the grid limit is the reason for waiting.
+- A load that waits because nobody is home now says so. Advice for watched
+  loads now keeps to allowed hours and **Away**.
+
+### Money and plans
+
+- With live Amber prices, HECS now plans no charge, sale or hold while there
+  is no price. A hold for a storm, your reserve, a goal or a car stays.
+- While Amber gives no price to sell, HECS no longer fills the battery from
+  the grid for a sale at your typed price that it then refuses.
+- A silent Amber demand window sensor no longer reads as off, also when it
+  never answered after a restart. Meanwhile HECS makes no planned charge from
+  the grid and no hold of the battery, and **Health** names the sensor.
+- **Health** now says when only the price to sell is missing or out of date.
+- Amber gaps of a second are closed, and a silent Amber price now reads
+  unknown. With Nord Pool, today's prices are kept when tomorrow's fail.
+- Past hours now keep their cost when you edit your plan. Savings and **Missed
+  this month** keep the old price for those hours.
+- A plan's cost for 30 days now has 30 daily supply charges. In the plan
+  comparison, days without any readings carry none.
+- The month's cost now includes the supply charge for days without readings.
+  The **Costs** tab shows how many hours are missing.
+- A battery is no longer credited or blamed for hours when it did nothing. A
+  price change within an hour no longer shows as a gain or a loss.
+- Sun that HECS holds back is now shown as lost, not sold, and messages say
+  that selling is limited or stopped.
+- While HECS stops selling below zero, past days and the AI comparison no
+  longer count a loss for that sun.
+- Sun that cannot be sold now counts as free when HECS picks the cheapest
+  hours.
+- Solar earns nothing in hours with no published selling price, with a note. A
+  selling price above the buying price is now kept.
+- Prices are now right on the nights the clocks change. In time zones with
+  half or quarter hours, the day's money starts at local midnight and peak
+  protection works.
+- **Cost today** now restarts at midnight, and a kept price is the average of
+  the whole hour. Costs read unknown until an hour has been measured.
+- The yearly cost of **Always-on use** now uses your prices over 12 months,
+  not one day's. On live prices it uses the last 28 days.
+- Demand charges now take in public holidays, the month's last half hour and
+  half hours cut by a restart. A peak reads unknown, not 0, until it has been
+  measured.
+- Planning for a demand charge now works with an aim of 0 kW and counts a
+  small new peak once. Next month is planned on its own terms.
+- The plan comparison now counts your own plan's demand charge and the special
+  prices you really paid. A live price plan is priced only from hours that had
+  live prices.
+- HECS, and its **Compare power plans** action, no longer name a cheaper plan
+  before a whole day of use or when your own plan's cost is unknown.
+- Two plans with the same name now keep their own costs. The second one gets a
+  number.
+- The **Costs** tab now says what plan costs rest on and to ask your power
+  company before you switch. It also says why a slightly cheaper plan is not
+  named.
+- **Find my plan** covers Western Australia with three Synergy home plans. In
+  parts of regional Western Australia another company sells the power: type
+  the prices from your bill.
+- Homes on Perth time now see the Synergy plans, also under old time zone
+  names. Darwin homes are asked to type their prices.
+- Reading a bill now understands more ways of writing cents. A looked-up plan
+  keeps its price names, and the demand charge note says where to type it.
+- Workday holidays are now asked for before the first plan and for the past
+  two months. A Workday error no longer stops HECS from starting.
+- No charge is planned for a car that HECS cannot start or time. An appliance
+  run on spare sun is now costed at the feed-in price.
+- Battery goals now buy only what the sun will not bring, and allow for a
+  battery that slows near full. A goal that cannot be met is not promised.
+- The extra battery safety margin now grows only when the battery ran short at
+  dear times. The bigger battery tip appears only when the sun filled it.
+- The plan comparison, replay and what-if answers now stop when Home Assistant
+  stops. A finished test run day is no longer lost.
+- Shown savings now match the two costs beside them. Amounts that round to
+  zero have no minus sign, and tiny or huge prices are plain numbers.
+
+### Forecasts and learning
+
+- Without an outdoor temperature, the forecast counted heating and cooling
+  twice. In a simulation, a 36 kWh day was forecast as 45.4 kWh.
+- Room warmth is now learned only while the same thermometers answer. An air
+  conditioner on automatic teaches nothing unless it says whether it heats or
+  cools.
+- The outdoor temperature is now averaged only over time when it was known. A
+  room forecast that did badly is still treated so after a restart.
+- The sun forecast is now scored only on well measured days and hours, so a
+  missing reading or a silent roof is not a dull day.
+- If your sun forecast was saved twice, it now counts once. **Solar tomorrow**
+  can then read about half at first. HECS corrects this itself in about a week.
+- Sun that was held back is no longer learned as weak sun. The sensor for held
+  back solar now turns on when HECS holds it back.
+- Shade is no longer taken off twice. One failing sun forecast service no
+  longer drops the others.
+- **Health** and the plan's reason now say when the sun forecast is missing or
+  ends too soon. **Solar left today** reads unknown, not 0, without a
+  forecast.
+- Car power that HECS cannot see is no longer taken for house use. House use
+  reads unknown meanwhile.
+- When a load's meter or switch stops answering, those hours are now left out
+  of learned house use, for one day at most.
+- A car or load that HECS only watches now stays part of house use, also when
+  its switch is lost or in what the AI is told.
+- Plugs, solar strings and house power sensors that are silent for 15 minutes
+  are no longer believed. HECS works house use out from other meters and says
+  so.
+- Appliance runs are now learned only when seen from start to end. A partly
+  seen run is marked.
+- Past readings now teach HECS even when the solar inverter sleeps at night.
+- Today's forecast correction now counts **Away** and **Guests** once and
+  keeps the AI's adjustment.
+- The always-on figure now leaves out watched cars and loads, loads that run
+  while switched off, and hours it cannot trust. The weekly tip about night
+  use leaves out what HECS runs.
+- You can now choose the hours for the always-on figure, 1 am to 5 am by
+  default. It reads unknown when its newest night is over 14 days old.
+- The AI comparison no longer scores days with panels held back. It asks again
+  when the model changes and counts only its own requests.
+- HECS now says when the chosen AI task cannot be used, and what to do when
+  the AI request count is damaged.
+
+### Set-up and pages
+
+- The inverter search now looks only at home networks, and a faulty device no
+  longer crashes it.
+- Set-up no longer takes one battery's, solar array's or grid meter's value as
+  the value for all of them. It asks you instead.
+- A wireless dongle is no longer filled in as the Huawei battery. A filled-in
+  battery power now says that it is the power of this moment.
+- Changing settings no longer skips the question for a lost grid sensor or for
+  who controls a new battery. A chosen sensor for sold power is used beside a
+  direct inverter link.
+- A sensor or forecast that was saved twice is now counted once.
+- Set-up keeps a forecast that has not loaded yet and removes only the panel
+  group you clear.
+- A price that HECS filled in is now accepted unchanged. Prices in the wrong
+  unit are caught, and a doubtful bill price is asked about once.
+- Set-up now refuses a switch that is already used and overlapping air
+  conditioner limits. An appliance whose plug is offline can be saved.
+- A bill reader or plan service that fails no longer leaves you stuck. You can
+  go on by hand.
+- Car settings now say what they need. The grid limit appears only for a car
+  that HECS can steer.
+- A damaged saved file no longer stops HECS from starting.
+- The HECS tab and cards now load by themselves, also after a slow restart. An
+  open page follows changed settings and asks you to refresh when a file is
+  missing.
+- **Home charging blocked** now shows only for a car that HECS could start. A
+  car without a deadline no longer shows **Ready by**.
+- The **Energy** page no longer calls HECS silent because you turned off one
+  of its sensors. It names a turned-off power flow that is missing from a
+  total.
+- Notes about savings now mention only the solar or battery that your home
+  has. A battery home without solar now gets an **Energy sold** total.
+- The plan cost is now named with battery wear, and the **Energy** heading
+  gives the real length of the plan.
+- The power flow card now shows when **House usage now** is turned off. It
+  reads more power units and writes numbers in your style.
+- The card now handles a wrong device clock, an unknown car location, a public
+  charger and "not connected". A meter below zero reads 0 or "Check meter".
+- Every air conditioner mode and activity is now named on the power flow card.
+- A car plug sensor made as a helper now shows on the card. The card that HECS
+  makes includes home charging power.
+- Tapping Solar or Grid on the card now opens the right history. Arrows are
+  explained only where shown, and large text fits.
+- Cards now use your profile's clock and number style. The plan picture shows
+  the right day in every time zone and says when it was drawn.
+- The **Now** tab says when the battery level is a guess. No level or plan
+  money is shown while the level is unknown.
+- **Battery will run low** now shows unknown, not off, when HECS has no data.
+  An appliance's **Running** sensor reads unknown while its plug is silent.
+- Held phone messages now survive a restart and finished ones are cleared.
+  Voice answers about money now give the price unit and the currency.
+- A lost live price no longer lets your backup price add or remove the message
+  about a price below zero.
+- Alerts now stay in Home Assistant when the chosen phone is gone. A test
+  alert names the phones it did not reach.
+- Warnings about high use or a low battery are now taken away once they are
+  over. A battery with no level is named.
+- A message about a car that will be short, a charger fault or spare sun only
+  charging is now taken away about 30 minutes after its cause is over. This
+  needs message topics to be chosen.
+- Repair messages now use the names on screen, and an odd Huawei login or a
+  waiting order is explained. The **Cars** page still knows a charger whose
+  mode control is off.
+- HECS now writes much less to the SD card. In a simulation with made-up data,
+  about 265 MB a day fell to about 10 MB a day.
+
+### Privacy
+
+- Diagnostics, which people often post in public, now show only numbers and
+  plain states. Names and the place in a warning are left out.
+- Forecast error messages no longer include your home's location. HECS refuses
+  redirects and very large answers from Open-Meteo.
+- More bill lines with account numbers, streets or health details are kept
+  from the AI. A name can still get through, and the description now says so.
+- The AI's daily review now names the energy of switched loads. The consent
+  text and the help for the sun forecast switch say what is sent.
+
+### Guides
+
+- The homepage and a new guide on the maths and the physics now explain the
+  sums behind HECS, with worked examples.
+- The guides and SECURITY.md now say what the AI and voice assistants receive,
+  including bill lines, review notes and whether a car is home.
+- The safety guide now matches what HECS does with waits, tries, restarts and
+  old readings. It says when a restart can end a charge you started by hand.
+- The guides now say what HECS does without a live price, including the new
+  Amber rules and the messages under **Health**.
+- Troubleshooting now quotes the real field names, messages and load status
+  words.
+- The learning guide now explains the first days, what counts as learned use
+  and what the always-on figure counts, air conditioning included.
+- The guides now say what the plan and AI comparisons count, how a car's
+  battery size is measured and what is held back from a bill or diagnostics.
+- The guides no longer promise five phone messages that HECS never sent, such
+  as a warning near a demand peak.
+- The guides now use the on-screen names for sensors and set-up fields.
+- Set-up advice is corrected, for example on price errors, OpenEVSE, cars with
+  only a power meter and how old a reading may be.
+- The guides now explain **Missed this month**, the power flow card, watched
+  devices and the Synergy plans more correctly.
+
+### For developers
+
+- The demo and the simulated house are safer and closer to a real home.
+- A new check looks for private data, the release zip holds only tracked
+  files, and a release is refused when template prices are overdue.
+- The developer guide and code style were tidied.
+
 ## 2.1.10
 
 ### Compare AI forecasts before relying on them
