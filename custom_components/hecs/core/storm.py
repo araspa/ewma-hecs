@@ -72,14 +72,17 @@ _NOT = re.compile(
     rf"|\b{_STORM_WORDS}\s+(?:is|are|was|were)\s+(?:not|no longer|unlikely)\b",
     re.IGNORECASE,
 )
+# "Flight cancellations" and "no longer safe outside" never end a warning.
 _OVER = re.compile(
-    r"\b(?:cancel|no longer|expired|all clear|final warning)", re.IGNORECASE
+    r"\b(?:cancel(?!lations)|no longer(?! (?:safe|limited|confined)\b)|expired"
+    r"|all clear|final warning)",
+    re.IGNORECASE,
 )
 # "The flood watch has been cancelled" says nothing about a storm in the same text. The
 # other warnings a sentence names are taken out first: they end the storm only when
 # this warning, or a second one joined with "and", is left. "This" and "all" count when
 # they stand for a warning, not in "this morning" or "for all rivers".
-_SENTENCES = re.compile(r"(?<=[.;!?])\s+|\n+")
+_SENTENCES = re.compile(r"(?<=[.;!?])(?<!\bSt\.)(?<!\bMt\.)\s+|\n+")
 _ELSE = r"(?:floods?|flooding|fires?|bushfires?|marine|coastal|surf)\b"
 _KIND = (
     rf"(?:{_ELSE}|(?:heat|heat ?waves?|frosts?|fog|tsunamis?|smoke|dust(?: storms?)?"
@@ -134,7 +137,7 @@ _NO_END = (  # no word of an end begins here
 _SAID = rf"(?:{_NO_END}.)*"
 _BUT = r"(?:but|however|while|whilst|although|though)\b"
 _GOES_ON = re.compile(
-    rf"(?:^|[,:(]|\s[^\w\s]\s|\b(?:and|with|{_BUT})\b)"
+    rf"(?:^|[,:(]|\s[^\w\s]\s|\b(?:and|with|as|because|since|{_BUT})\b)"
     rf"(?>{_SAID}?\b(?:{_STORM_WORDS}|(?:this|these|the|other|a new)\s+warnings?"
     r"|the storms?)\b)"
     rf"{_SAID}?(?:\b(?:remain(?:s|ing)?|continu(?:es?|ing)|stays?|appl(?:y|ies)|stands?"
@@ -169,6 +172,40 @@ _NOT_NOW = re.compile(r"\b(?:if|eases?|other\s+warnings?)\b", re.IGNORECASE)
 _REPLACED = re.compile(
     rf"\b(?:replaced|superseded)\s+(?:by|with)\s+(?:(?!{_KIND})[\w'-]+\s+){{0,4}}"
     rf"{_STORM_WORDS}\b",
+    re.IGNORECASE,
+)
+# "Thunderstorms are expected and trains have been cancelled" is the end of trains. What
+# an end is said of stands before it, back to where its clause begins, or right after it
+# in "has cancelled the market". A comma or an "and" only begins a clause after one that
+# is complete: "for the hills and the coast has been cancelled" is one clause.
+_JOIN = re.compile(r"[,:;]|\s[^\w\s]\s|\b(?:and|so|as|because|since)\b", re.I)
+_NEW_CLAUSE = re.compile(rf"[:;]|\s[^\w\s]\s|\b{_BUT}", re.IGNORECASE)
+_COMPLETE = re.compile(
+    r"\b(?:remains?|continues?|may|might|could|will|expected|likely|forecast|possible"
+    r"|developing|approaching|imminent|current|in (?:force|effect)|still|issued\s*$)\b",
+    re.IGNORECASE,
+)
+_CAUSE = (
+    r"\b(?:as|because|due to|owing to|ahead of|before|after|during|by|when|until)\b"
+)
+_WARNING = re.compile(  # a storm, a warning or a word that stands for one
+    rf"\b(?:{_STORM_WORDS}\b|{_KIND}|{_NOUN})|{_THIS.pattern}", re.IGNORECASE
+)
+_LAST_NOUN = re.compile(rf".*\b{_NOUN}", re.IGNORECASE)
+_EMPTY = re.compile(
+    rf"\b(?:{_IS}|(?:had|be|been|being|now|also|already|both|just|today|the|an?|update"
+    r"|status|phase|and|so|as|with|since|because)\b|\d+\w*)|\W+",
+    re.IGNORECASE,
+)
+_PASSIVE = re.compile(
+    r"\b(?:is|are|was|were|be|been|being|now|all|both)\s+(?:\w+ly\s+)?$", re.IGNORECASE
+)
+_OBJECT = re.compile(
+    rf"(?:s|l?ed|l?ing|lation\s+of)?\s+((?:(?!{_CAUSE}|\b(?:and|{_BUT}))[^,;:.(])+)",
+    re.IGNORECASE,
+)
+_NO_OBJECT = re.compile(
+    r"(?:for|in|at|on|from|over|across|effective|today|tonight|this|now|immediately|\d+)\b",
     re.IGNORECASE,
 )
 _PLACE = re.compile(
@@ -279,6 +316,46 @@ def _kinds(text: str) -> set[str]:
     return {word.lower().rstrip("s") for word in _STORM.findall(text)}
 
 
+def _clause_before(words: str) -> str:
+    """The part of these words that belongs to the clause they stop in."""
+    start = max((m.end() for m in _NEW_CLAUSE.finditer(words)), default=0)
+    for join in _JOIN.finditer(words, start):
+        said = words[start : join.start()]
+        since = _LAST_NOUN.sub("", said)
+        if _COMPLETE.search(since) or re.match(rf"\W*{_CAUSE}", said, re.I):
+            start = join.end()
+    return words[start:]
+
+
+def _is_elsewhere(part: str, end: re.Match[str]) -> bool:
+    """True when the end found here is said of trains or a concert, not of a warning."""
+    word, before, after = end[0].lower(), part[: end.start()], part[end.end() :]
+    if word in ("all clear", "final warning"):
+        return False
+    if word != "expired" and not _PASSIVE.search(before):
+        found = _OBJECT.match(after)
+        thing = found[1].strip() if found else ""
+        if _WARNING.search(thing):
+            return False  # "the bureau has cancelled the warning"
+        said = re.match(r"s\b|l?ed\b", after) is None  # "cancel" or "cancellation of"
+        said = said or bool(re.search(r"\b(?:has|have|had)\s+$", before, re.I))
+        if thing and word == "cancel" and said and not _NO_OBJECT.match(thing):
+            return True
+    if re.search(r"[^\w\s]\s*$", before):
+        return False  # "Example Bay - cancelled" stands under the title of a warning
+    subject = _clause_before(before)
+    return bool(_EMPTY.sub("", subject)) and not _WARNING.search(subject)
+
+
+def _own_ends(part: str) -> str:
+    """The sentence with blanks for every end that is not that of a warning."""
+    for end in _OVER.finditer(part):
+        if _is_elsewhere(part, end):
+            blank = " " * len(end[0])
+            part = part[: end.start()] + blank + part[end.end() :]
+    return part
+
+
 def _ends_storm(rest: str, in_force: str) -> bool:
     """True when a sentence with an end in it is about the storm warning itself.
 
@@ -303,7 +380,7 @@ def _is_ended(text: str) -> bool:
     said to go on after it counts again.
     """
     ended, in_force = False, ""
-    for part in _SENTENCES.split(text):
+    for part in map(_own_ends, _SENTENCES.split(text)):
         going = [m for m in _GOES_ON.finditer(part) if _goes_on(m[0])]
         in_force += " ".join(m[0] for m in going if _IN_FORCE.search(m[0]))
         # Blanks keep every word where it was.
