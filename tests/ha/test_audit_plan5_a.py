@@ -145,7 +145,7 @@ def test_gapplan_01_an_aim_of_zero_in_these_tiny_cases(
         inverter=SimpleNamespace(preset=None),
         is_holiday=lambda _: False,
     )
-    foresight = Foresight(cast(HecsCoordinator, hub))
+    foresight = Foresight(cast("HecsCoordinator", hub))
     begin = at("2026-06-01T15:00")
     slots = [
         Slot(begin + timedelta(minutes=30 * i), 0.5, pv, load, price, 0.05)
