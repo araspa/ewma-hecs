@@ -290,6 +290,22 @@ class Insight:
             and house_kw >= load.control.spec.kw / 2
         )
 
+    def meter_lost(self, load: Load) -> bool:
+        """Whether a load is on and its own meter stopped giving a number today.
+
+        Its form says what it takes at full power, but it may rest, as hot water
+        does when it is hot. After a day it counts as a load without a meter.
+        """
+        meter = load.data.get(CONF_POWER)
+        shown = self.hub.hass.states.get(meter) if meter else None
+        return (
+            meter is not None
+            and shown is not None
+            and load.is_on is True
+            and readings.power(self.hub.hass, [meter]) is None
+            and (dt_util.utcnow() - shown.last_changed).total_seconds() < LOST_S
+        )
+
     def _runs_elsewhere(self, load: Load, meter: str, kw: float | None) -> bool:
         """Whether something else runs this load while its own switch says off.
 

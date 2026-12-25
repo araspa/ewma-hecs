@@ -226,3 +226,42 @@ async def test_lead_255_a_load_that_went_away_is_unknown_for_a_week(
     assert night(house) == {}
     assert await next_night(house, "2026-06-16") == {}  # the sixth night
     assert await next_night(house, "2026-06-18") == {1: 0.85}
+
+
+# --------------------------------------- lead-256: a load whose meter alone is lost
+
+
+async def test_lead_256_a_lost_meter_does_not_empty_the_house(house: House) -> None:
+    """A heater that is on may rest, so without its meter nobody knows what it takes."""
+    rests = Use(WATER_METER, 3.5, 400, 500, lost=(125, 170))  # 02:05 to 02:50
+    await begin(house, [rests], [SWITCHED], {WATER_SWITCH: lambda: "on"})
+    assert house.hub.data.base_kw == pytest.approx(0.85)  # control: the meter reads 0
+    await until(house, "02:20")
+    assert house.hub.data.base_kw is None  # not 0 kW, which 3.5 taken off would leave
+    await until(house, "04:02")
+    # By hand: 45 minutes at nothing would make the first hour about 0.21 kW.
+    assert night(house) == pytest.approx({3: 0.85}, abs=0.002)
+    assert house.written() == []
+
+
+async def test_lead_256_a_meter_that_is_gone_for_good_does_not_end_learning(
+    house: House,
+) -> None:
+    """After a day the load counts as one without a meter: by the power on its form."""
+    runs = Use(WATER_METER, 3.5, 0, 1440, lost=(0, 1440))
+    await begin(house, [runs], [SWITCHED], {WATER_SWITCH: lambda: "on"})
+    await until(house, "03:02")
+    assert night(house) == {}
+    assert await next_night(house, "2026-06-12") == {1: 0.85}
+
+
+async def test_lead_256_control_a_load_without_a_meter_is_as_before(
+    house: House,
+) -> None:
+    """The power on the form is all there is for a load that never had a meter."""
+    load = part(
+        "load", "water", "Hot water", {**WATER, "entity": WATER_SWITCH, "power": None}
+    )
+    await begin(house, [water()], [load], {WATER_SWITCH: lambda: "on"})
+    await until(house, "03:02")
+    assert night(house) == pytest.approx({2: 0.85}, abs=0.002)
