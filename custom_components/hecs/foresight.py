@@ -63,6 +63,7 @@ NO_GOAL = "No goal"
 ON_TRACK = 1.0  # percent: a plan this close to the goal is on track
 LOST_KWH = 0.01  # less lost sun than this in a slot is rounding, not a loss
 GOOD_DAY_ROWS = 20  # hours measured before a day says anything about the sun
+LEAST_PEAK_KW = 0.001  # the planner's stand-in for a peak of nothing
 
 
 def demand_spec(
@@ -352,8 +353,10 @@ class Foresight:
                     out[i] = replace(out[i], may_charge=True)
         if tracker is not None:
             marks = window_slots(tracker.spec, [s.start for s in out])
+            # On a slot 0 means no demand charge, so an aim of 0 is just above it.
+            limit = max(tracker.limit, LEAST_PEAK_KW)
             out = [
-                replace(s, peak_kw=tracker.limit) if on else s
+                replace(s, peak_kw=limit) if on else s
                 for s, on in zip(out, marks, strict=True)
             ]
         return out
