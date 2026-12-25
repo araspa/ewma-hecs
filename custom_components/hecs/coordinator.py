@@ -3129,6 +3129,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 load.command,
                 reason=load.advice.reason if load.advice else NO_ADVICE,
             )
+        elif (
+            self._house_blocks(load)
+            and load.command.reason == "Outside its allowed hours"
+        ):
+            load.command = replace(
+                load.command, reason="Not needed while the house is empty"
+            )
         if self.watch_only and not load.command.on:
             word = self._load_watch(
                 load,
