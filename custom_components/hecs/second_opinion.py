@@ -81,14 +81,17 @@ def build_review(hub: HecsCoordinator) -> str | None:
 
     # HECS counts a car it can neither start nor time as house use.
     watched = any(not c.controllable and not c.has_timer for c in hub.cars.values())
+    # The energy of loads HECS can switch is no part of its house figure.
+    switched = any(r.flex > 0 for r in rows)
 
     def used(r: HourRow) -> str:
         if not hub.use_known(r):
             return f"house and any car or load together {r.load:.1f}"
+        loads = f", loads HECS can switch {r.flex:.1f}" if switched else ""
         if watched:
             together = f"house and any watched car together {r.base_load:.1f}"
-            return f"{together}, other cars {r.ev:.1f}"
-        return f"house {r.base_load:.1f}, car {r.ev:.1f}"
+            return f"{together}, other cars {r.ev:.1f}{loads}"
+        return f"house {r.base_load:.1f}, car {r.ev:.1f}{loads}"
 
     hours = [
         f"{dt_util.as_local(dt_util.utc_from_timestamp(r.ts)):%H}: sun {r.pv:.1f}, "
@@ -112,7 +115,14 @@ def build_review(hub: HecsCoordinator) -> str | None:
         f"Of the gap, {look.short:.2f} came from running short at a dear price "
         f"and {look.spare:.2f} from buying or keeping more than needed.\n"
         f"{miss(review.get('sun_miss'), 'sun')} {miss(review.get('use_miss'), 'use')}\n"
-        "Each hour, in kWh and price per kWh:\n" + "\n".join(hours) + "\n"
+        + (
+            "House use holds air conditioning and any load HECS only watches.\n"
+            if switched
+            else ""
+        )
+        + "Each hour, in kWh and price per kWh:\n"
+        + "\n".join(hours)
+        + "\n"
         "Say in one or two plain sentences why the day went the way it did. "
         "Then give one tip the people in the house could act on, such as moving a "
         "load to another hour. Do not suggest buying anything. Leave the tip empty "
