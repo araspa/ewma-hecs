@@ -180,13 +180,14 @@ class SolarModel:
         }
 
     def load(self, data: Any) -> None:
-        """Restore saved state."""
+        """Restore saved state. A part with the wrong shape is empty."""
         if not isinstance(data, dict):
             return
-        for key, value in (data.get("skills") or {}).items():
-            self.skill(key).ratio.load(value)
-        for learner, value in zip(
-            self.shade.hours, data.get("shade") or [], strict=False
-        ):
-            learner.load(value)
+        skills, shade = data.get("skills"), data.get("shade")
+        if isinstance(skills, dict):
+            for key, value in skills.items():
+                self.skill(key).ratio.load(value)
+        if isinstance(shade, list):
+            for learner, value in zip(self.shade.hours, shade, strict=False):
+                learner.load(value)
         self.day_error.load(data.get("day_error"))
