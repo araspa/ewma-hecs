@@ -249,6 +249,7 @@ class Care:
         closed = False
         for car in hub.cars.values():
             state = car.state
+            car.seen_off = hub._seen_off  # kept up to date there
             car.depart.update(here, state.home)
             plugged = state.plugged if state.location_ok else state.home
             kw = state.home_kw if state.charging else 0.0

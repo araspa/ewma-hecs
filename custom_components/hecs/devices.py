@@ -272,6 +272,9 @@ class Car:
     sent_at: float = float("-inf")
     sent_amps: int = 0
     stopping: int = 0
+    stop_at: float | None = None  # when HECS last sent an order to stop
+    # When switches told to stop were last seen off, as the coordinator follows them.
+    seen_off: Mapping[str, float] = field(default_factory=dict)
     switched_at: float = float("-inf")  # when HECS last turned the switch on
     on_since: datetime | None = None  # and when the switch then went on
     switch_lost: bool = False  # it was on from our start when its report went missing
@@ -784,16 +787,31 @@ class Car:
 
     def _stop_owed(self) -> dict[str, Any]:
         """A stop that did not work yet, and the charge that it was for."""
-        switch_id = self.data.get(CONF_SWITCH) or ""
-        state = self.hass.states.get(switch_id)
-        again = (  # switched on after that order, so it is somebody else's charge
-            state is not None
-            and readings.on(self.hass, switch_id) is True
-            and state.last_changed.timestamp() > self.sent_at
-        )
-        if not self.stopping or again:
+        if not self.stopping or self._restarted() is not False:
             return {}
         return {"stopping": self.stopping, "stop_session": self._session()}
+
+    def _restarted(self) -> bool | None:
+        """Whether somebody else switched it on after the order to stop.
+
+        One that was only away for a moment has a new time of change too. So it was
+        seen off since that order, or a person stands behind the change. None when it
+        did change, and nobody watched it since such an order.
+        """
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        state = self.hass.states.get(switch_id)
+        if (
+            state is None
+            or readings.on(self.hass, switch_id) is not True
+            or state.last_changed.timestamp() <= self.sent_at
+        ):
+            return False
+        if self.stop_at != self.sent_at:  # the last order was not to stop
+            return None
+        if state.context.user_id is not None:
+            return True
+        off = self.seen_off.get(switch_id)
+        return None if off is None else off >= self.sent_at
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
@@ -1262,7 +1280,7 @@ class Car:
                         self.switch_lost = False
                     await switch(hass, data[CONF_SWITCH], True, context)
             else:
-                self.reset_pending = True
+                self.reset_pending, self.stop_at = True, ts
                 if data.get(CONF_STOP):
                     await run_actions(
                         hass,
