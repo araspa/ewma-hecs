@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import fields, replace
 from ipaddress import IPv4Network, ip_interface
 from math import isfinite
@@ -127,15 +127,22 @@ def limits(options: Mapping[str, Any]) -> dict[str, float]:
     return sums
 
 
-def battery_sizes(options: Mapping[str, Any]) -> list[float | None]:
+def battery_sizes(
+    options: Mapping[str, Any], added: Collection[int] = ()
+) -> list[float | None]:
     """The battery size of each inverter in kWh, or None when it is not known.
 
     The owner types one size for all batteries together. When only one battery does not
-    say how big it is, it has what the others leave over.
+    say how big it is, it has what the others leave over. `added` names the inverters
+    that got their battery after they were connected.
     """
     saved = inverters(options)
     sizes = [float(s["capacity"]) if s.get("capacity") else None for s in saved]
-    silent = [i for i, s in enumerate(saved) if sizes[i] is None and has_battery(s)]
+    silent = [
+        i
+        for i, s in enumerate(saved)
+        if sizes[i] is None and (i in added or has_battery(s))
+    ]
     known = sum(size for size in sizes if size is not None)
     rest = float(options.get(CONF_CAPACITY) or 0) - known
     if len(silent) == 1 and rest >= SMALLEST_KWH:
@@ -187,21 +194,39 @@ class Links:
             {*s["reads"], "soc"} if has_battery(s) else set(s["reads"])
             for s in self.saved
         ]
-        self.sizes = battery_sizes(options)
-        # The typed size that no battery accounts for, shared out evenly over those
-        # that do not say how big they are. Only good enough for levels close together.
-        self.silent = sum(
-            size is None and has_battery(s)
-            for s, size in zip(self.saved, self.sizes, strict=True)
-        )
-        known = sum(size for size in self.sizes if size is not None)
-        rest = float(options.get(CONF_CAPACITY) or 0) - known
-        share = self.silent and rest >= SMALLEST_KWH
-        self.even = rest / self.silent if share else None
+        self.options = options
+        self.added: set[int] = set()  # got a battery after they were connected
+        self._share()
         self.links: list[Link | None] = [None] * len(self.saved)
         self.reading: Reading | None = None
         self.problem = ""
         self._kept: dict[str, dict[str, Any]] = {}
+
+    def _share(self) -> None:
+        """Work out how big each battery is."""
+        self.sizes = battery_sizes(self.options, self.added)
+        # The typed size that no battery accounts for, shared out evenly over those
+        # that do not say how big they are. Only good enough for levels close together.
+        self.silent = sum(
+            size is None and (i in self.added or has_battery(s))
+            for i, (s, size) in enumerate(zip(self.saved, self.sizes, strict=True))
+        )
+        known = sum(size for size in self.sizes if size is not None)
+        rest = float(self.options.get(CONF_CAPACITY) or 0) - known
+        share = self.silent and rest >= SMALLEST_KWH
+        self.even = rest / self.silent if share else None
+
+    def _notice_added(self, answers: Iterable[Reading | BaseException]) -> None:
+        """Count a battery that was not there yet when its inverter was connected."""
+        for i, answer in enumerate(answers):
+            if has_battery(self.saved[i]) or not isinstance(answer, Reading):
+                continue
+            if answer.soc is None or i in self.added:
+                continue
+            # From now on its silence is that of a battery, as with the others.
+            self.reads[i] |= {"battery", "soc"}
+            self.added.add(i)
+            self._share()
 
     def __bool__(self) -> bool:
         """Whether there is a direct connection."""
@@ -258,6 +283,7 @@ class Links:
             *(self._read_one(i) for i in range(len(self.saved))),
             return_exceptions=True,
         )
+        self._notice_added(answers)
         good: list[tuple[Reading, float]] = []
         levels: list[float | None] = []  # the sizes of the batteries with a level
         charge: list[float] = []  # and how full each of them is

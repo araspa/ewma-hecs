@@ -13,6 +13,7 @@ from custom_components.hecs.links import Links
 from .test_links import SAVED, Pretend
 
 HALL = {**SAVED, "model": "Test hall"}  # 10 kWh
+ASKS_SIZE = "type the size of all your batteries together"
 
 
 def _house(others: list[dict[str, Any]], typed: float | None = None) -> Links:
@@ -103,3 +104,60 @@ async def test_lead_231_one_battery_without_a_level_asks_for_nothing() -> None:
     reading = await _read(house, Reading(pv=1.0, battery=0.5))
     assert reading.soc is None
     assert house.problem == ""
+
+
+# ----------------------------------------------- a battery that was added afterwards
+
+# Connected when it had solar panels only.
+ADDED = {"model": "Test shed", "capacity": None, "reads": ["pv"], "modes": []}
+
+
+async def test_lead_231_the_typed_size_counts_for_a_battery_added_later() -> None:
+    """The owner types the size of all, as asked, and the level is known."""
+    house = _house([ADDED], typed=30.0)
+    # 30 - 10 leaves 20 kWh for the new one: (10 x 100 + 20 x 40) / 30 = 60 %.
+    reading = await _read(house, 100.0, 40.0)
+    assert reading.soc == pytest.approx(60.0)
+    assert house.problem == ""
+
+
+async def test_lead_231_a_battery_added_later_shares_what_is_left() -> None:
+    """Two without a size have the 20 kWh together, and not each of them."""
+    silent = {"model": "Test garage", "capacity": None}
+    house = _house([ADDED, silent], typed=30.0)
+    # Whatever each one is: (10 x 100 + 20 x 40) / 30 = 60 %.
+    reading = await _read(house, 100.0, 40.0, 40.0)
+    assert reading.soc == pytest.approx(60.0)
+    assert house.problem == ""
+    # 80 and 20 % in unknown parts of 20 kWh: nobody can say.
+    reading = await _read(house, 100.0, 80.0, 20.0)
+    assert reading.soc is None
+    assert "until they are closer" in house.problem
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [Reading(pv=1.0), LinkError("nobody there")],
+    ids=["no-level", "no-answer"],
+)
+async def test_lead_231_a_battery_added_later_is_not_forgotten(
+    answer: Reading | Exception,
+) -> None:
+    """Once it was seen, its silence makes level and power unknown, as with others."""
+    house = _house([ADDED], typed=30.0)
+    await _read(house, 100.0, 40.0)
+    reading = await _read(house, Reading(battery=2.0, soc=100.0), answer)
+    assert (reading.battery, reading.soc) == (None, None)
+    reading = await _read(house, 100.0, 40.0)  # and back again
+    assert (reading.battery, reading.soc) == (0.0, pytest.approx(60.0))
+
+
+@pytest.mark.parametrize("typed", [None, 10.0], ids=["not typed", "too small"])
+async def test_lead_231_without_the_size_of_all_it_is_still_asked(
+    typed: float | None,
+) -> None:
+    """Control: with no size for the new battery the size is what is missing."""
+    house = _house([ADDED], typed=typed)
+    reading = await _read(house, 100.0, 40.0)
+    assert reading.soc is None
+    assert ASKS_SIZE in house.problem
