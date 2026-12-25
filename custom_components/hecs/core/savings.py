@@ -22,12 +22,17 @@ MIN_PRICED_KWH = 0.05  # less than this is too little to read a price from
 PEAK_SLACK = 1.05  # an hour this far above the month's peak was not in that peak
 
 
+def _later(when: datetime, minutes: int) -> datetime:
+    """The local time after this much real time, also when the clocks change."""
+    if when.tzinfo is None:
+        return when + timedelta(minutes=minutes)
+    later = when.astimezone(UTC) + timedelta(minutes=minutes)
+    return later.astimezone(when.tzinfo)
+
+
 def hour_rates(tariff: Tariff, when: datetime) -> tuple[float, float]:
     """Average buy and sell prices, weighted by the duration of each rate."""
-    end = when + timedelta(hours=1)
-    if when.tzinfo is not None:
-        # One hour of real time, also in the night that the clocks change.
-        end = (when.astimezone(UTC) + timedelta(hours=1)).astimezone(when.tzinfo)
+    end = _later(when, 60)
     return tariff.import_over(when, end), tariff.export_over(when, end)
 
 
@@ -76,7 +81,7 @@ def _edited(
 
 def _inside(rate_at: Callable[[datetime], float], when: datetime) -> list[float]:
     """The prices of the plan inside the hour from `when`."""
-    return [rate_at(when + timedelta(minutes=m)) for m in (0, 15, 30, 45, 59)]
+    return [rate_at(_later(when, m)) for m in (0, 15, 30, 45, 59)]
 
 
 def _as_paid(
@@ -334,10 +339,9 @@ def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
         if day in edited:
             known = old[day]
         elif not (tariff.live and known):  # live prices are only in the history
-            known += [
-                tariff.import_rate(midnight + timedelta(minutes=30 * i))
-                for i in range(48)
-            ]
+            # A day has 23 to 25 hours, and the clock can skip some of its times.
+            times = (_later(midnight, 30 * i) for i in range(50))
+            known += [tariff.import_rate(t) for t in times if t.date() == day]
         cheapest = min(known)
         paid = sum(r.cost for r in day_rows)
         gap += paid - cheapest * sum(r.grid_in for r in day_rows)
