@@ -104,7 +104,8 @@ class Insight:
         """Read what was kept. A store from 1.x has no value and starts empty."""
         data = saved.get(STORE_INSIGHT)
         if isinstance(data, Mapping):
-            self.baseload.load(data.get("baseload"))
+            if self._nights_clean(data.get("night_hours")):
+                self.baseload.load(data.get("baseload"))
             self.rising_told = data.get("rising_told") is True
             self.replay_told = data.get("replay_told") is True
             return
@@ -121,9 +122,18 @@ class Insight:
             baseload["hours"] = []  # the owner has just chosen other hours
         return {
             "baseload": baseload,
+            "night_hours": list(self.baseload.night_hours),
             "rising_told": self.rising_told,
             "replay_told": self.replay_told,
         }
+
+    def _nights_clean(self, hours: Any) -> bool:
+        """Whether saved nights hold only what the figure counts now.
+
+        A save without `hours` is from 2.1.10 or older, which took watched cars and
+        loads for always-on use. A home with one starts again. The next save has them.
+        """
+        return hours is not None or not self.watches()
 
     # ------------------------------------------------------- always-on use
 
@@ -202,7 +212,7 @@ class Insight:
             return None
         return max(kw, 0.0)
 
-    def _watches(self) -> bool:
+    def watches(self) -> bool:
         """Whether house use may hold a car or a load that HECS only watches."""
         return bool(
             self._elsewhere
@@ -221,7 +231,7 @@ class Insight:
         An hour also has to be known for all its time from the meters of watched cars
         and loads, in a home that has them.
         """
-        watches = self._watches()
+        watches = self.watches()
         for row in rows:
             if not row.complete or row.seconds <= 0:
                 continue

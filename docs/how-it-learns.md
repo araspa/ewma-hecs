@@ -196,6 +196,9 @@ These stay in the figure:
 - air conditioners
 - appliances on a smart plug
 
+HECS 2.1.10 and older counted the cars and loads that HECS only watches. If you have one, the
+figure starts again after the update, once, and needs three new nights.
+
 The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
 HECS leaves that hour out. It leaves the hour out too when a watched car charges and HECS cannot
 tell how much it takes, or whether it is at home. A night needs at least three good hours to count.
