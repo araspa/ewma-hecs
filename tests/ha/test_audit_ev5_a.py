@@ -16,14 +16,15 @@ from .common import FLAT, House, at, part
 from .insight_helpers import notes
 from .test_audit_clife2_b import breakable, charging_car
 from .test_audit_clife3_b import drop_car
-from .test_audit_clife_a import edit
+from .test_audit_clife_a import OTHER_TANK, edit
 from .test_audit_coord_life import OFF, ON, start_again, stop
 from .test_audit_ctl_b import change, delete
 from .test_audit_ev2_b import Slow
 from .test_audit_ev3_b import pull_out
-from .test_audit_ev4_a import car_is_full, reload
+from .test_audit_ev4_a import car_is_full, reload, show, sleepy
 from .test_audit_ev_b import Wallbox
 from .test_cars import AMPS, CAR, LEVEL, PLUG, POWER, SWITCH, Charger, choose
+from .test_load_boost import TANK, setting, sunny, writes
 from .test_morning_transfer import setup_hub
 
 EVERYTHING = (PLUG, POWER, AMPS)
@@ -449,3 +450,57 @@ async def test_lead_274_control_another_switch_is_not_told(
     assert house.sent(OFF) == []
     assert box.on
     assert LEFT_ON not in notes(house.hass)
+
+
+# ------------------------------------------------------------------ lead-275
+
+
+@pytest.mark.parametrize("how", ["deleted", "another_tank"])
+async def test_lead_275_a_raise_that_shows_after_the_tank_is_gone_is_put_back(
+    house: House, how: str
+) -> None:
+    """HECS asked for 70 degrees, and the tank shows them four minutes too late.
+
+    Its owner had it at 60 and took it out of HECS in between. HECS goes on looking
+    for ten minutes, as it does when the tank goes while HECS is off.
+    """
+    hass = house.hass
+    await sunny(hass, house)
+    sleepy(hass)
+    await house.control()
+    await house.minutes(5)
+    assert set(writes(house)) == {70}  # asked for again after two minutes
+    assert setting(hass) == 60
+    house.pv = 0.0
+    if how == "deleted":
+        await delete(house, "tank")
+    else:
+        attrs = {"temperature": 60, "min_temp": 40, "max_temp": 80}
+        hass.states.async_set(OTHER_TANK, "off", attrs)
+        await change(house, "tank", entity=OTHER_TANK)
+    await house.minutes(4)
+    assert set(writes(house)) == {70}
+    house.calls.clear()
+    show(hass, 70)
+    await house.tick()
+    assert house.sent("water_heater.set_temperature") == [
+        ("water_heater.set_temperature", {"entity_id": TANK, "temperature": 60})
+    ]
+    show(hass, 60)
+    await house.minutes(10)
+    assert LEFT_ON not in notes(hass)
+
+
+async def test_lead_275_control_a_raise_that_shows_is_put_back_at_once(
+    house: House,
+) -> None:
+    """A tank that shows its 70 degrees gets its 60 back as it is deleted."""
+    hass = house.hass
+    await sunny(hass, house)
+    await house.control()
+    await house.minutes(5)
+    await delete(house, "tank")
+    assert writes(house) == [70, 60]
+    await house.minutes(12)
+    assert writes(house) == [70, 60]
+    assert LEFT_ON not in notes(hass)

@@ -810,7 +810,9 @@ class Care:
                 left.append(load.name)
             # Another switch must not inherit the run or the old temperature.
             load.control.ours, load.control.run_until = False, None
-            load.boosted = Raised()
+            # A raise that never showed is saved, so the next start still watches for it.
+            if load.boosted.over_at is None:
+                load.boosted = Raised()
         left.extend(await self._stop_left(now, last=True))
         self._tell_left(left)
 
