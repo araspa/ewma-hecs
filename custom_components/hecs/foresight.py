@@ -21,13 +21,16 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
+from . import readings
 from .const import (
     BUSY_AFTER_START_S,
+    CONF_CURTAIL,
     CONF_DEMAND_DAYS,
     CONF_DEMAND_END,
     CONF_DEMAND_KEEP_UNDER,
     CONF_DEMAND_RATE,
     CONF_DEMAND_START,
+    CONF_EXPORT_CONTROL,
     CONF_PLAN,
     DEMAND_END,
     DEMAND_KEEP_UNDER,
@@ -40,6 +43,7 @@ from .const import (
 from .core import ev, loads
 from .core.battery import BatterySpec
 from .core.caution import Caution
+from .core.curtail import FAILED
 from .core.demand import DemandSpec, DemandTracker, window_slots
 from .core.ewma import clamp, saved_number
 from .core.planner import CHARGE, MOST_SPREAD, SELF_USE, SPREAD, Limits, Plan, Slot
@@ -339,8 +343,34 @@ class Foresight:
             index = i
         return index
 
+    def selling_stops(self, now: float) -> bool:
+        """Whether HECS itself stops the selling when it costs money, and that works.
+
+        Not in Watch only, and not while the export limit is the owner's own or
+        did not do what was asked. Then a price below zero is really paid.
+        """
+        hub = self.hub
+        setting = hub.options.get(CONF_EXPORT_CONTROL)
+        if not (
+            hub.options.get(CONF_CURTAIL)
+            and isinstance(setting, str)
+            and hub.control
+            and hub.inverter.preset is not None
+            and hub.guard.aside(now) is None
+        ):
+            return False
+        curtail = hub.guard.curtail
+        return (
+            curtail.state != FAILED
+            and not curtail.blocked
+            and curtail.message is None
+            and readings.number(hub.hass, setting) is not None
+        )
+
     def shape(self, slots: list[Slot], now: float, limits: Limits) -> list[Slot]:
-        """Mark goals and the demand window on the slots. Unchanged when neither."""
+        """Mark goals, the demand window and stopped sales. Unchanged when none."""
+        if any(s.sell < 0 for s in slots) and self.selling_stops(now):
+            slots = [replace(s, stopped=s.sell < 0) for s in slots]
         goals = self.goals(now)
         tracker = self.demand
         if not goals and tracker is None:

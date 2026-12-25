@@ -63,6 +63,12 @@ class Slot:
     economic_goal_soc: float = 0.0  # peak protection only; never an owner's goal
     charge_to: float = 100.0  # bought power fills the battery no higher than this
     peak_cost: float | None = None  # one more kW in this month; None follows Limits
+    stopped: bool = False  # HECS stops selling here, as it costs money
+
+    @property
+    def earns(self) -> float:
+        """What a kWh to the grid counts for. Nothing is sold while selling is stopped."""
+        return 0.0 if self.stopped else self.sell
 
 
 @dataclass(frozen=True)
@@ -202,7 +208,7 @@ def _options(limits: Limits, slot: Slot | None = None) -> list[tuple[str, float]
     charge = slot.may_charge if slot is not None else None
     if limits.allow_grid_charge if charge is None else charge:
         options += [(CHARGE, f) for f in CHARGE_STEPS]
-    if limits.allow_export:
+    if limits.allow_export and not (slot is not None and slot.stopped):
         options.append((EXPORT, 0.0))
     return options
 
@@ -227,7 +233,7 @@ def _price_step(
     action, fraction = option
     result = step(slot, flex, energy, action, fraction, spec, limits)
     after, grid_in, grid_out, charged, discharged = result
-    money = grid_in * slot.buy - grid_out * slot.sell + discharged * limits.wear
+    money = grid_in * slot.buy - grid_out * slot.earns + discharged * limits.wear
     penalty = 0.0
     if action == CHARGE:
         surplus = max(slot.pv - slot.load - flex, 0.0)
@@ -318,7 +324,7 @@ def _only_for_goals(
             need = min(need + moved / spec.one_way, spec.capacity * spec.max_soc / 100)
         worth = slot.buy if net < 0 else 0.0
         if limits.allow_export:
-            worth = max(worth, slot.sell)
+            worth = max(worth, slot.earns)
         earn = max(earn, worth * spec.one_way**2 - refill)
         refill = min(refill, slot.buy)
     return kept, nudges
@@ -721,7 +727,7 @@ def _plan_once(
     # Staying put breaks near ties, but holding needs something worth saving for.
     best_later = max(s.buy for s in slots)
     if limits.allow_export:
-        best_later = max(best_later, *(s.sell for s in slots))
+        best_later = max(best_later, *(s.earns for s in slots))
     sticky = (
         previous != HOLD
         or limits.storm_soc > 0
@@ -972,7 +978,7 @@ def slot_cost(slot: Slot, spare: float, kwh: float, lost: float = 0.0) -> float:
     """
     sun = min(spare, kwh)
     free = min(lost, sun)
-    return (sun - free) * slot.sell + (kwh - sun) * slot.buy
+    return (sun - free) * slot.earns + (kwh - sun) * slot.buy
 
 
 def _fixed_runs(

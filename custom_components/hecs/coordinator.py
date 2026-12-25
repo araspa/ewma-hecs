@@ -2012,7 +2012,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             net = slot.pv - slot.load - extra
             grid_out = min(max(net, 0.0), limits.export_kw * slot.hours)
             grid_in = max(-net, 0.0)
-            plan.cost += grid_in * slot.buy - grid_out * slot.sell
+            plan.cost += grid_in * slot.buy - grid_out * slot.earns
             plan.slots.append(
                 PlanSlot(
                     slot.start,

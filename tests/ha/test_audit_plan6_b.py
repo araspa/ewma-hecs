@@ -4,17 +4,22 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from custom_components.hecs.core.battery import BatterySpec
 from custom_components.hecs.core.planner import (
+    EXPORT,
     Limits,
     Slot,
     plan_battery,
 )
 
-from .common import FLAT, House, at
+from .common import FLAT, FRONIUS, TOU, House, at
+from .test_curtail import LIMIT, WATTS
 
 # ------------------------------------- E1: a peak in the next month has its own days
 
@@ -58,3 +63,133 @@ async def test_e1_a_peak_next_month_costs_the_days_of_that_month(
     spec = BatterySpec(capacity=10, max_charge=5, max_discharge=5, round_trip=1.0)
     plan = plan_battery(foresight.shape(slots, now, limits), 50, spec, limits)
     assert plan.slots[1].grid_in == pytest.approx(bought)
+
+
+# -------------------------------- haeo-core-i1: selling stops while it costs money
+
+
+def loss(start: str, end: str) -> dict[str, Any]:
+    """Hours in which selling costs 0.10 per kWh."""
+    return {
+        "name": f"Loss from {start}",
+        "rate": -0.10,
+        "start": start,
+        "end": end,
+        "days": "all",
+        "months": [],
+        "direction": "export",
+    }
+
+
+# Selling costs 0.10 from 10:00 to 12:00 and from 13:00 to 15:00, and pays 0.02 in
+# the hour between. The battery wears by 0.05 per kWh.
+#   Paid for as metered: a kWh sold at 12:00 earns 0.02 - 0.05 = -0.03 and makes room
+#   for sun that would have cost 0.10 after 13:00. That is 0.07 better, so it sells.
+#   With selling stopped the sun after 13:00 costs nothing, so the sale loses 0.03.
+GAP = {
+    **TOU,
+    "export_rate": 0.02,
+    "windows": [*TOU["windows"], loss("10:00", "12:00"), loss("13:00", "15:00")],
+}
+
+
+async def between_losses(
+    hass: HomeAssistant, house: House, *, stops: bool = True, **options: Any
+) -> None:
+    """Ten in the morning, a full battery that may sell, and sun to spare."""
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.soc, house.pv, house.load = 100.0, 3.0, 0.5
+    assert await async_setup_component(
+        hass,
+        "input_number",
+        {
+            "input_number": {
+                "test_export_limit": {"min": 0, "max": 10000, "initial": 5000},
+                "test_charge_power": WATTS,
+                "test_discharge_power": WATTS,
+            }
+        },
+    )
+
+    def obeys() -> float:
+        state = hass.states.get(LIMIT)
+        stopped = stops and state is not None and float(state.state) == 0
+        return max(house.pv - house.load, 0.0) if stopped else 0.0
+
+    house.extra = obeys
+    await house.add_inverter()
+    chosen = {"export_control": LIMIT, "curtail": True, "wear": 0.05, **options}
+    await house.start({**FRONIUS, "plan": GAP, **chosen})
+    await house.call("switch.turn_on", house.entity("switch", "battery_export"))
+
+
+def sales(house: House) -> list[str]:
+    """When the plan sells from the battery before three in the afternoon."""
+    slots = house.hub.data.plan.slots
+    assert slots
+    end = at("2026-06-10T15:00")
+    return [f"{s.start:%H:%M}" for s in slots if s.action == EXPORT and s.start < end]
+
+
+def shown(house: House) -> list[float]:
+    """The selling price on the plan's rows from 11:30 to 13:30."""
+    first, last = at("2026-06-10T11:30"), at("2026-06-10T13:00")
+    return [s.sell for s in house.hub.data.plan.slots if first <= s.start <= last]
+
+
+async def test_haeo_core_i1_no_battery_sale_to_make_room_for_sun_that_is_not_sold(
+    hass: HomeAssistant, house: House
+) -> None:
+    """While HECS stops selling below zero, the plan does not count that price."""
+    await between_losses(hass, house)
+    await house.control()
+    await house.minutes(12)
+    assert house.state("binary_sensor", "selling_stopped") == "on"
+    assert sales(house) == []
+    # The price that is shown stays what the owner's plan says.
+    assert shown(house) == [-0.10, 0.02, 0.02, -0.10]
+
+
+@pytest.mark.parametrize(
+    ("options", "control"),
+    [
+        pytest.param({"watch_only": True}, False, id="control-watch-only"),
+        pytest.param({}, False, id="control-hecs-off"),
+        pytest.param({"curtail": False}, True, id="control-option-off"),
+        pytest.param({"export_control": None}, True, id="control-no-setting"),
+    ],
+)
+async def test_haeo_core_i1_the_plan_stays_when_nothing_stops_the_sales(
+    hass: HomeAssistant, house: House, options: dict[str, Any], control: bool
+) -> None:
+    """Without a working stop, a price below zero is paid, and the plan counts it."""
+    await between_losses(hass, house, **options)
+    if control:
+        await house.control()
+    await house.minutes(12)
+    assert sales(house) == ["12:30"]
+    assert shown(house) == [-0.10, 0.02, 0.02, -0.10]
+
+
+async def test_haeo_core_i1_the_plan_stays_after_a_stop_that_failed(
+    hass: HomeAssistant, house: House
+) -> None:
+    """An inverter that keeps selling at a limit of zero is paid the price below zero."""
+    await between_losses(hass, house, stops=False)
+    await house.control()
+    await house.minutes(12)
+    assert house.hub.guard.curtail.state == "failed"
+    assert sales(house) == ["12:30"]
+
+
+async def test_haeo_core_i1_the_plan_stays_after_a_change_by_hand(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The owner's own export limit stands, so the price below zero is paid."""
+    await between_losses(hass, house)
+    await house.control()
+    await house.minutes(4)
+    await house.call("input_number.set_value", LIMIT, value=3000)
+    await house.minutes(12)
+    assert house.hub.guard.curtail.blocked
+    assert sales(house) == ["12:30"]
