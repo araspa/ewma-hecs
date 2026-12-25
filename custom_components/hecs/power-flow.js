@@ -121,15 +121,6 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     );
   const num = (v) =>
     valid(v) && Number.isFinite(Number(v)) ? Number(v) : null;
-  const fmt = (v) => Number(v.toFixed(2)).toString();
-  const formatPower = (w) =>
-    w === null
-      ? "Unavailable"
-      : w >= 1000
-        ? fmt(w / 1000) + " kW"
-        : w > 0 && w < 1
-          ? "<1 W"
-          : Math.round(w) + " W";
   function reading(s) {
     // HECS reads a power sensor without a unit as W, and setup accepts it.
     const { unit_of_measurement: unit, device_class: kind } =
@@ -150,16 +141,6 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
   function watts(s) {
     const w = reading(s);
     return w === null || w < 0 ? null : w;
-  }
-  function percent(s) {
-    const v = num(s?.state);
-    return v !== null && v >= 0 && v <= 100 ? fmt(v) + "%" : "";
-  }
-  function temp(s) {
-    if (!s) return "";
-    const t = num(s.state),
-      u = s.attributes?.unit_of_measurement;
-    return t !== null && ["°C", "°F", "K"].includes(u) ? fmt(t) + u : "";
   }
   const paths = [
     ["solar", "home"],
@@ -239,7 +220,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         !old ||
         old.connected !== ha.connected ||
         old.themes?.darkMode !== ha.themes?.darkMode ||
-        ["language", "time_format"].some(
+        ["language", "time_format", "number_format"].some(
           (k) => old.locale?.[k] !== ha.locale?.[k],
         ) ||
         this.refs.some((id) => old.states[id] !== ha.states[id])
@@ -248,6 +229,41 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     }
     state(id) {
       return this.ha.states[id];
+    }
+    fmt(v) {
+      // The number style of the profile, with the same examples Home Assistant uses.
+      const { language, number_format: style } = this.ha.locale || {};
+      const like = {
+        comma_decimal: "en-US",
+        decimal_comma: "de",
+        space_comma: "fr",
+        quote_decimal: "de-CH",
+        none: "en-US",
+      };
+      // Adding 0 keeps a value that rounds to zero from showing as -0.
+      return new Intl.NumberFormat(
+        style === "system" ? undefined : like[style] || language,
+        { useGrouping: style === "none" ? false : undefined },
+      ).format(Number(v.toFixed(2)) + 0);
+    }
+    formatPower(w) {
+      return w === null
+        ? "Unavailable"
+        : w >= 1000
+          ? this.fmt(w / 1000) + " kW"
+          : w > 0 && w < 1
+            ? "<1 W"
+            : this.fmt(Math.round(w)) + " W";
+    }
+    percent(s) {
+      const v = num(s?.state);
+      return v !== null && v >= 0 && v <= 100 ? this.fmt(v) + "%" : "";
+    }
+    temp(s) {
+      if (!s) return "";
+      const t = num(s.state),
+        u = s.attributes?.unit_of_measurement;
+      return t !== null && ["°C", "°F", "K"].includes(u) ? this.fmt(t) + u : "";
     }
     open(id) {
       if (!this.state(id)) return;
@@ -550,7 +566,8 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const metered = reading(state("power"));
       const backwards = metered !== null && metered < -5;
       let power = metered === null || backwards ? null : Math.max(0, metered);
-      let note = percent(state("soc")) || temp(state("temperature"));
+      let note =
+        this.percent(state("soc")) || this.temp(state("temperature"));
       let reason = "";
       if (d.kind === "car") {
         const position = state("tracker");
@@ -602,9 +619,10 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       if (climate && valid(climate.state)) {
         const t = num(climate.attributes?.current_temperature);
         const unit = this.ha.config?.unit_system?.temperature;
-        if (!note && t !== null && unit) note = fmt(t) + unit;
+        if (!note && t !== null && unit) note = this.fmt(t) + unit;
       }
-      let text = reason || (backwards ? "Check meter" : formatPower(power));
+      let text =
+        reason || (backwards ? "Check meter" : this.formatPower(power));
       if (!d.power && !reason) {
         if (d.climate && !valid(climate?.state)) text = "Unavailable";
         else if (climate && valid(climate.state)) {
@@ -698,20 +716,20 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const charge = amount("battery_in", into("battery")),
         drain = amount("battery_out", out("battery"));
       const sun = amount("solar", out("solar"));
-      const level = offline ? "" : percent(this.state(this.ids.level));
+      const level = offline ? "" : this.percent(this.state(this.ids.level));
       this.display(
         "home",
-        formatPower(block ? null : watts(house)),
+        this.formatPower(block ? null : watts(house)),
         "",
         this.ids.house_power,
       );
       this.totals.textContent = [
-        "Grid import " + formatPower(gridIn),
-        "export " + formatPower(gridOut),
+        "Grid import " + this.formatPower(gridIn),
+        "export " + this.formatPower(gridOut),
         ...(this.cfg.battery
           ? [
-              "Battery charging " + formatPower(charge),
-              "discharging " + formatPower(drain),
+              "Battery charging " + this.formatPower(charge),
+              "discharging " + this.formatPower(drain),
             ]
           : []),
       ].join(" · ");
@@ -730,7 +748,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           }).id;
       this.display(
         "solar",
-        formatPower(sun),
+        this.formatPower(sun),
         "",
         largest(out("solar")),
         sun === 0,
@@ -740,11 +758,11 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           text = "Unavailable";
         if (one !== null && two !== null) {
           if (one > 0 && two > 0) {
-            top = first + " " + formatPower(one);
-            text = second + " " + formatPower(two);
+            top = first + " " + this.formatPower(one);
+            text = second + " " + this.formatPower(two);
           } else {
             const dir = one > 0 ? first : two > 0 ? second : "Idle";
-            text = formatPower(Math.max(one, two));
+            text = this.formatPower(Math.max(one, two));
             if (extra) text = (one > 0 ? "↓ " : two > 0 ? "↑ " : "") + text;
             else top = dir;
           }
@@ -761,11 +779,11 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
                 ? "Unavailable"
                 : first +
                   " " +
-                  formatPower(one) +
+                  this.formatPower(one) +
                   ", " +
                   second +
                   " " +
-                  formatPower(two),
+                  this.formatPower(two),
             ]
               .filter(Boolean)
               .join(", "),

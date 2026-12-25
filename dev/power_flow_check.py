@@ -666,6 +666,94 @@ async def power_units(page: Page) -> None:
     print("Every unit of power passed")
 
 
+async def number_style(page: Page) -> None:
+    """Every number on the card follows the number format of the user's profile."""
+    # Typed from the examples in the Home Assistant profile: 1,234,567.89 is
+    # comma_decimal, 1.234.567,89 decimal_comma, 1 234 567,89 space_comma and
+    # 1'234'567.89 quote_decimal. The browser of this check is American.
+    sample = fixture("car", "pool", "hvac", "water")
+    states, ids = sample["hass"]["states"], sample["config"]["entities"]
+    car, pump, cooling, water = sample["config"]["devices"]
+    states[ids["level"]]["state"] = "67.5"
+    states[car["soc"]]["state"] = "53.25"
+    states[pump["power"]]["state"] = "1234500"
+    states[cooling["temperature"]]["state"] = "23.5"
+    del water["power"]
+    water["climate"] = "climate.example"
+    sample["hass"]["config"]["unit_system"] = {"temperature": "°C"}
+    states["climate.example"] = {
+        "state": "heat",
+        "attributes": {"current_temperature": 48.5},
+    }
+
+    async def check(card: Locator, large: str, point: str, case: str) -> None:
+        for key, want in (
+            ("home", "Home 2.85 kW"),
+            ("solar", "Solar 4.9 kW"),
+            ("grid", "Grid Export 820 W"),
+            ("battery", "Battery 67.5% ↓ 1.23 kW"),
+            ("car", "Electric car 53.25% 1.42 kW"),
+            ("hvac", "Cooling 23.5°C 610 W"),
+            ("water", "Hot water 48.5°C Heat mode"),
+        ):
+            text = " ".join((await node(card, key).inner_text()).split())
+            require(
+                sorted(text.split()) == sorted(want.replace(".", point).split()),
+                f"{key} with {case}: {text!r}",
+            )
+        # A browser may put a narrow space or a curly mark between the thousands.
+        text = " ".join((await node(card, "pool").inner_text()).split())
+        text = text.replace("\u2019", "'")
+        require(text == f"Pool pump {large} kW", f"pool with {case}: {text!r}")
+        spoken = await node(card, "battery").get_attribute("aria-label")
+        want = "Battery, 67.5%, Charging 1.23 kW, Discharging 0 W"
+        require(
+            spoken == want.replace("7.5", f"7{point}5").replace("1.23", f"1{point}23"),
+            f"battery name with {case}: {spoken!r}",
+        )
+        note = await card.locator("details .note").last.text_content()
+        want = "Grid import 0 W · export 820 W · "
+        want += f"Battery charging 1{point}23 kW · discharging 0 W"
+        require(note == want, f"totals with {case}: {note!r}")
+
+    for language, style, large, point in (
+        ("de", "none", "1234.5", "."),
+        ("en", "decimal_comma", "1.234,5", ","),
+        ("en", None, "1,234.5", "."),
+        ("en", "language", "1,234.5", "."),
+        ("en", "comma_decimal", "1,234.5", "."),
+        ("de", "comma_decimal", "1,234.5", "."),
+        ("de", "quote_decimal", "1'234.5", "."),
+        ("de", "system", "1,234.5", "."),
+        ("en", "space_comma", "1 234,5", ","),
+        ("de", "language", "1.234,5", ","),
+        ("de", None, "1.234,5", ","),
+    ):
+        sample["hass"]["locale"] = {"language": language}
+        if style:
+            sample["hass"]["locale"]["number_format"] = style
+        card = await mount(page, sample)
+        await check(card, large, point, f"{language}, {style}")
+    # A change in the profile shows at once, with the same readings.
+    for style, large, point in (
+        ("comma_decimal", "1,234.5", "."),
+        ("decimal_comma", "1.234,5", ","),
+    ):
+        await card.evaluate(
+            "(e, s) => {e.hass = {...e.ha, locale: {...e.ha.locale, number_format: s}};}",
+            style,
+        )
+        await check(card, large, point, f"a change to {style}")
+    # Nothing is not less than nothing.
+    states[pump["power"]]["state"] = "-0.0"
+    states[cooling["temperature"]]["state"] = "-0.001"
+    card = await mount(page, sample)
+    for key, want in (("pool", "Pool pump 0 W"), ("hvac", "Cooling 0°C 610 W")):
+        text = " ".join((await node(card, key).inner_text()).split())
+        require(text == want, f"{key} at zero: {text!r}")
+    print("Number format passed")
+
+
 async def opened_reading(page: Page) -> None:
     """Solar, Grid and Battery open a reading of their own, never Home's use."""
     # Made-up paths in kW, the rest are 0. Each circle opens the path that
@@ -1081,6 +1169,7 @@ async def main() -> None:
             await below_zero(page)
             await no_unit(page)
             await power_units(page)
+            await number_style(page)
             await opened_reading(page)
             await climate_words(page)
             await arrow_note(page)
