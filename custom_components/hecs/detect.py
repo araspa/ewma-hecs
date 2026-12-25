@@ -144,7 +144,11 @@ def guess_role(hass: HomeAssistant, preset: Preset, role: Role) -> Any:
             for entry in hass.config_entries.async_entries(preset.integration)
             for device in dr.async_entries_for_config_entry(devices, entry.entry_id)
             if role.key != "battery"
-            or re.search(r"batter|luna|ess", f"{device.name} {device.model}".lower())
+            # "ess" on its own: "wireless" and "access" are not a battery.
+            or re.search(
+                r"batter|luna|(?<![a-z])ess(?![a-z])",
+                f"{device.name} {device.model}".lower(),
+            )
         ]
         return ids[0] if ids else None
     entities = [
