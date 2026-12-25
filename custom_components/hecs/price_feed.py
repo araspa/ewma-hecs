@@ -133,12 +133,15 @@ class PriceFeed:
             except (*REFUSED, *NO_ANSWER):
                 if not table:
                     raise
-                # Today is still right. Keep what is already known of tomorrow.
-                end = max(row[1] for row in table)
-                table += [row for row in self.table or () if row[0] >= end]
-                break
+                return self.table
             # The action answers for each MWh, the sensor for each kWh.
             table += parse_table(answer, 0.001)
+            if day == today and table:
+                # Today is right, whatever goes wrong with tomorrow. Keep what is
+                # already known of tomorrow.
+                end = max(row[1] for row in table)
+                known = [row for row in self.table or () if row[0] >= end]
+                self.table = sorted(table + known)
         return sorted(table)
 
     async def _tibber(self, entry: er.RegistryEntry) -> Table | None:

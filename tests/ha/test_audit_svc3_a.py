@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The what-if answer."""
+"""The what-if answer, and a price service that breaks on tomorrow."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 
+from custom_components.hecs import price_feed
 from custom_components.hecs.core import savings
 
 from .common import FLAT, TOU, House, at
 from .test_audit_cmoney_a import BARE, measured
-from .test_prices import remember
+from .test_prices import LIVE, PRICE, curve, owned, rate, remember
 
 # ------------------------------------------------- the what-if answer and a stop
 
@@ -75,3 +78,67 @@ async def test_lead_55_what_if_takes_no_old_live_price_for_a_special_one(
     answer = await house.call("hecs.what_if", days=8)
     assert answer
     assert answer["self_use_cost"] == pytest.approx(cost)
+
+
+# ------------------------------------------------------------- lead-154, part (b)
+
+
+@pytest.mark.parametrize("fault", ["odd", "slow", "refused"])
+async def test_lead_154_todays_prices_survive_any_fault_for_tomorrow(
+    hass: HomeAssistant,
+    house: House,
+    caplog: pytest.LogCaptureFixture,
+    fault: str,
+) -> None:
+    """A price service that breaks on tomorrow does not cost the prices of today.
+
+    The control is a service that refuses in a normal way.
+    """
+    broken = False
+    never = asyncio.Event()
+
+    async def answer(call: ServiceCall) -> dict[str, Any]:
+        if broken and call.data["date"] == "2026-06-10":
+            if fault == "odd":
+                raise KeyError("odd")
+            if fault == "refused":
+                raise ServiceValidationError("Not yet")
+            house.freezer.tick(price_feed.TIMEOUT_S + 1)  # so HECS stops waiting
+            await never.wait()
+        start = at(f"{call.data['date']}T00:00:00+02:00")
+        rows = curve(start, 24)  # 1 cent, 2 cents, and so on
+        return {
+            "SE3": [
+                {
+                    "start": s.isoformat(),
+                    "end": e.isoformat(),
+                    "price": (p + (0.5 if broken else 0.0)) * 1000,
+                }
+                for s, e, p in rows
+            ]
+        }
+
+    owned(hass, "nordpool", "SE3-current_price")
+    hass.services.async_register(
+        "nordpool",
+        "get_prices_for_date",
+        answer,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.states.async_set(PRICE, "0.18")
+    await house.start({**BARE, "plan": LIVE})
+    broken = True
+    await house.jump(at("2026-06-10T02:05"))
+    await house.jump(at("2026-06-10T02:16"))  # and a second try
+    told = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == price_feed.__name__ and r.levelname in ("WARNING", "ERROR")
+    ]
+    caplog.clear()
+    # 05:30 here is 21:30 in Norway, the 22nd hour of the 9th: 0.22, now 0.72.
+    assert rate(house, at("2026-06-10T05:30")) == pytest.approx(0.72)
+    # 09:30 here is the 2nd hour of the 10th: 0.02 as before.
+    assert rate(house, at("2026-06-10T09:30")) == pytest.approx(0.02)
+    odd = ["Asking nordpool for prices went wrong"]
+    assert told == (odd if fault == "odd" else [])  # told once, not at each try
