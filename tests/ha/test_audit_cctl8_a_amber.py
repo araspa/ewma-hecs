@@ -10,10 +10,13 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.hecs.price_feed import amber_demand_window
 
-from .common import CHARGING, NORMAL, House
+from .common import CHARGING, HOLDING, NORMAL, House
+from .test_audit_amber_a import DEMAND as WINDOW
 from .test_audit_amber_c import modes, night_charge
-from .test_audit_cctl6_a import health
+from .test_audit_cctl4_a_amber import away, written
+from .test_audit_cctl6_a import EVENING, amber_day, health
 from .test_prices import DEMAND, PRICE, amber
+from .test_storm_watch import WARNINGS
 
 # ------------------------- lead-296: a demand sensor that never gave an answer
 
@@ -77,3 +80,75 @@ async def test_lead_296_a_plan_without_a_window_keeps_charging(
     shows(hass, DEMAND, "unknown")
     await house.tick(4, 300)
     assert amber_demand_window(hass, PRICE) is None
+
+
+# ------------------------------ lead-297: a planned hold while nobody knows
+
+
+async def live_hold(hass: HomeAssistant, house: House, sky: Any, window: str) -> None:
+    """Amber's price is 0.10 now and 0.50 from 15:00, so HECS keeps the battery."""
+    sky.peak, house.soc = 0, 50
+    typed = {"base_rate": 0.10, "windows": [{**EVENING, "rate": 0.50}]}
+    await amber_day(
+        hass, house, "2026-06-10T09:00", 0.10, 0.0, typed, 0.50, storm=WARNINGS
+    )
+    hass.states.async_set(WINDOW, window)
+    await house.call("switch.turn_off", house.entity("switch", "grid_charging"))
+
+
+@pytest.mark.parametrize("silent", [True, False], ids=["silent", "control"])
+async def test_lead_297_a_hold_ends_while_nobody_knows_the_window(
+    hass: HomeAssistant, house: House, sky: Any, silent: bool
+) -> None:
+    """After 15 minutes without an answer the battery runs the house, once."""
+    await live_hold(hass, house, sky, "off")
+    await house.minutes(6)
+    assert modes(house) == [HOLDING]
+    if silent:
+        away(hass, WINDOW)
+    await house.tick(10, 120)
+    assert house.hub.data.price == 0.10
+    if not silent:
+        assert modes(house) == [HOLDING]
+        return
+    assert modes(house) == [HOLDING, NORMAL]
+    why = house.state("sensor", "why")
+    assert "does not say whether the demand window is on" in why
+    assert "battery runs the house" in why
+    # Charging from the grid is off here, and the owner still hears of it.
+    said = [text for text in health(house) if "demand window" in text]
+    assert len(said) == 1
+    assert "does not hold the battery" in said[0]
+
+
+async def test_lead_297_no_hold_starts_while_nobody_knows(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """The window was on when the sensor fell silent, so there is no order at all."""
+    await live_hold(hass, house, sky, "on")
+    await house.minutes(2)
+    away(hass, WINDOW)
+    await house.tick(15, 120)
+    assert written(house) == []
+
+
+@pytest.mark.parametrize("wish", ["storm", "goal", "event"])
+async def test_lead_297_what_the_owner_asked_for_is_still_held(
+    hass: HomeAssistant, house: House, sky: Any, wish: str
+) -> None:
+    """A storm reserve, a level by a time and a special price keep their hold."""
+    hass.states.async_set(WARNINGS, "off")
+    await live_hold(hass, house, sky, "on")
+    await house.minutes(2)
+    away(hass, WINDOW)
+    await house.tick(10, 120)
+    assert written(house) == []
+    if wish == "storm":
+        hass.states.async_set(WARNINGS, "on")
+    elif wish == "goal":
+        goal = house.entity("number", "battery_goal")
+        await house.call("number.set_value", goal, value=50)
+    else:
+        await house.call("hecs.set_event", price=0.0, hours=1)
+    await house.tick(8, 120)
+    assert modes(house) == [HOLDING]

@@ -218,10 +218,14 @@ DEMAND_UNKNOWN = (
     "Amber does not say whether the demand window is on, "
     "so HECS does not charge from the grid"
 )
+DEMAND_NO_HOLD = (
+    "Amber does not say whether the demand window is on, so the battery runs the house"
+)
 DEMAND_SILENT = (
     "{name} does not say whether the demand window is on, so HECS starts no planned "
-    "charge from the grid. Look at the Amber integration. If your plan has no demand "
-    "window, disable that sensor in Home Assistant"
+    "charge from the grid and does not hold the battery. Look at the Amber "
+    "integration. If your plan has no demand window, disable that sensor in Home "
+    "Assistant"
 )
 POWER_UNITS = {"W": 0.001, "kW": 1.0, "MW": 1000.0}  # to kW
 HOLIDAY_KEEP_DAYS = 62  # how long a public holiday answer is kept
@@ -1468,7 +1472,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         data.problems.pop("demand_window", None)
         if (
             self.has_battery
-            and self.allow_grid_charge
+            and (self.allow_grid_charge or self.inverter.can(HOLD))
             and "price" not in data.problems
             and (name := self._silent_demand_sensor())
         ):
@@ -2861,16 +2865,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 and amber_demand_window(self.hass, home.get(CONF_LIVE_IMPORT)) is None
             ):
                 mode, kw, reason = SELF_USE, 0.0, DEMAND_UNKNOWN
-        elif (
-            mode == HOLD
-            and not (self.override or reserve or self.foresight.goals(now))
-            and amber_price_missing(
-                self.hass, self.options.get(CONF_PLAN) or {}, self.tariff, local(now)
-            )
+        elif mode == HOLD and not (
+            self.override or reserve or self.foresight.goals(now)
         ):
-            # A typed price is no reason to keep the battery idle and buy for the
-            # house at a price nobody knows.
-            mode, kw, reason = SELF_USE, 0.0, NO_AMBER_PRICE
+            here, home = local(now), self.options.get(CONF_PLAN) or {}
+            event = any(start <= here < end for start, end, _ in self.tariff.events)
+            if amber_price_missing(self.hass, home, self.tariff, here):
+                # A typed price is no reason to keep the battery idle and buy for the
+                # house at a price nobody knows.
+                mode, kw, reason = SELF_USE, 0.0, NO_AMBER_PRICE
+            elif (
+                not event
+                and amber_demand_window(self.hass, home.get(CONF_LIVE_IMPORT)) is None
+            ):
+                # The window may be on, and there the grid must not run the house.
+                mode, kw, reason = SELF_USE, 0.0, DEMAND_NO_HOLD
         for_car = False
         if (
             mode == SELF_USE
