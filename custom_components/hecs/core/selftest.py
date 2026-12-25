@@ -296,7 +296,11 @@ class SelfTest:
         if stop is not None:
             self._next(ts, UNCLEAR, stop)
         elif ts >= self._due:
-            if self._best is None:
+            if self._run_since is not None:
+                # It answered late. The step now ends once it is proven, or as soon as
+                # the battery stops. The next step then gets its whole rest.
+                self._due = float("-inf")
+            elif self._best is None:
                 self._next(ts, UNCLEAR, NO_READING)
             else:
                 self._next(ts, FAILED, self._fail_note(mode, self._best))
@@ -328,11 +332,14 @@ class SelfTest:
 
     def _fail_note(self, mode: str, best: float) -> str:
         asked = _kw(self._test_kw)
+        end = "."
+        if self._proves(mode, best):  # the figure alone would read like a pass
+            end = ", but not for long enough to be sure."
         if mode == HOLD:
-            return f"Asked the battery to hold; the least it gave was {_kw(best)}."
+            return f"Asked the battery to hold; the least it gave was {_kw(best)}{end}"
         if mode == CHARGE:
-            return f"Asked the battery to charge at {asked}; the most it took was {_kw(best)}."
-        return f"Asked the battery to sell at {asked}; the most it gave was {_kw(best)}, against {_kw(self._base_out)} before."
+            return f"Asked the battery to charge at {asked}; the most it took was {_kw(best)}{end}"
+        return f"Asked the battery to sell at {asked}; the most it gave was {_kw(best)}, against {_kw(self._base_out)} before{end}"
 
     def _next(self, ts: float, result: str, note: str) -> None:
         """Close this step and begin the next one."""

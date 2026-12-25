@@ -12,7 +12,14 @@ import pytest
 from custom_components.hecs.core.carcare import DepartLearner, SocCarry, TimerWriter
 from custom_components.hecs.core.load import InDay, Skill
 from custom_components.hecs.core.outside import OutsideWatch
-from custom_components.hecs.core.planner import SELF_USE
+from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from custom_components.hecs.core.selftest import (
+    FAILED,
+    PASSED,
+    Order,
+    Reading,
+    SelfTest,
+)
 
 HOUR = 3600
 DAY = 24 * HOUR
@@ -214,3 +221,104 @@ def test_gapcar_04_the_correction_is_not_switched_on_by_a_day_it_lost(
     odd = {hour: 0.15 if hour < 13 else afternoon for hour in range(24)}
     assert in_day.score(odd, predicted)
     assert not in_day.on
+
+
+def late_battery(mode: str, *, after: float, stops: float = 1e9) -> Any:
+    """The house takes 1.0 kW; the battery obeys from `after` until `stops`."""
+
+    def reading(ts: float) -> Reading:
+        obeys = after <= ts - 30 < stops  # the request goes out at 30 seconds
+        if not obeys:
+            return Reading(0.0, 1.0, 50.0)
+        if mode == HOLD:
+            return Reading(0.0, 0.0, 50.0)
+        if mode == CHARGE:
+            return Reading(1.0, 0.0, 50.0)
+        return Reading(0.0, 2.0, 50.0)
+
+    return reading
+
+
+def run_test(mode: str, reading: Any, every: int) -> tuple[SelfTest, list[Any]]:
+    """Run a test of one step. Gives each change of mode with its time."""
+    test = SelfTest()
+    refused = test.start(0, [mode], reading(0), reserve_soc=10.0, max_soc=100.0)
+    assert refused is None
+    sent: list[Any] = []
+    for ts in range(0, 600, every):
+        order: Order | None = test.tick(ts, reading(ts))
+        if order is not None and (not sent or sent[-1][1] != order.mode):
+            sent.append((ts, order.mode))
+    assert not test.active
+    return test, sent
+
+
+@pytest.mark.parametrize("mode", [HOLD, CHARGE, EXPORT])
+@pytest.mark.parametrize(
+    ("after", "every", "ends"),
+    [
+        # Two minutes are over at 150. A proof is 20 seconds of doing it.
+        pytest.param(90, 10, 140, id="in_time_control"),
+        pytest.param(110, 10, 160, id="ten_seconds_left"),
+        pytest.param(120, 10, 170, id="last_reading"),
+        pytest.param(100, 30, 180, id="slow_readings"),
+    ],
+)
+def test_gapcoord_03_a_battery_that_answers_late_is_not_failed(
+    mode: str, after: int, every: int, ends: int
+) -> None:
+    """A battery that is doing what was asked at the time limit may finish its proof."""
+    test, sent = run_test(mode, late_battery(mode, after=after), every)
+    assert [step.result for step in test.results] == [PASSED]
+    assert sent == [(0, SELF_USE), (30, mode), (ends, SELF_USE)]
+
+
+def test_gapcoord_03_the_next_step_still_gets_its_rest() -> None:
+    """After a late proof the battery rests about 30 seconds before the next step."""
+    test = SelfTest()
+    answers = late_battery(HOLD, after=120)
+    refused = test.start(0, [HOLD, CHARGE], answers(0), reserve_soc=10.0, max_soc=100.0)
+    assert refused is None
+    # Proven at 170, 20 seconds late. The readings go on every 10 seconds.
+    for ts in range(0, 170, 10):
+        test.tick(ts, answers(ts))
+    modes = [test.tick(170, answers(170))]
+    modes += [test.tick(ts, Reading(0.0, 1.0, 50.0)) for ts in range(180, 200, 10)]
+    assert [order and order.mode for order in modes] == [SELF_USE] * 3
+    asked = test.tick(200, Reading(0.0, 1.0, 50.0))
+    assert asked is not None
+    assert asked.mode == CHARGE
+
+
+@pytest.mark.parametrize(
+    ("mode", "note"),
+    [
+        (HOLD, "Asked the battery to hold; the least it gave was 0.0 kW"),
+        (
+            CHARGE,
+            "Asked the battery to charge at 1.0 kW; the most it took was 1.0 kW",
+        ),
+        (
+            EXPORT,
+            "Asked the battery to sell at 1.0 kW; the most it gave was 2.0 kW, "
+            "against 1.0 kW before",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("after", "stops", "ends"),
+    [
+        pytest.param(40, 50, 150, id="a_moment_early"),
+        # Obeys at 140 and 150, and no longer at 160: the wait ends there.
+        pytest.param(110, 125, 160, id="stops_during_the_proof"),
+    ],
+)
+def test_gapcoord_03_a_moment_of_obeying_is_failed_and_said(
+    mode: str, note: str, after: int, stops: int, ends: int
+) -> None:
+    """A battery that did it for a moment only fails, and the note says so."""
+    test, sent = run_test(mode, late_battery(mode, after=after, stops=stops), 10)
+    assert [(step.result, step.note) for step in test.results] == [
+        (FAILED, f"{note}, but not for long enough to be sure.")
+    ]
+    assert sent == [(0, SELF_USE), (30, mode), (ends, SELF_USE)]
