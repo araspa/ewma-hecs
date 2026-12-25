@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import shutil
 from pathlib import Path
 from types import ModuleType
@@ -113,3 +114,20 @@ def test_gapdev_06_a_message_the_finder_cannot_name_is_a_gap(tmp_path: Path) -> 
     assert _tree(tmp_path, alerts) == [
         "cannot discover surfaces: alerts.py line 6: cannot name the message"
     ]
+
+
+def test_cards_06_the_review_index_lists_every_part_of_the_product() -> None:
+    """The index names every part, and each open one says why it is open."""
+    index = ROOT / "docs/ux-review/coverage.json"
+    rows = json.loads(index.read_text(encoding="utf-8"))["items"]
+    gaps, counts = ux.check(ROOT, index)
+    # Control: the check reads this index and counts its parts.
+    assert counts["verified"] > 250
+    explained = {f"{r['id']}: unverified" for r in rows if r["notes"].strip()}
+    # The browser run is recorded apart, and goes stale when overview.js changes.
+    left = [
+        g
+        for g in gaps
+        if g not in explained and "render evidence" not in g and "browser" not in g
+    ]
+    assert left == []
