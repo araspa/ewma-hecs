@@ -101,7 +101,8 @@ kWh a year = watts x 8.76
 What a car or load that HECS only watches used is taken off first, as its own power meter reads
 it. An hour is skipped if that use is not known for all of it, for example when a car with a
 plug sensor but no power meter charges. It is also skipped if those meters show more than the
-whole house used. A rise is flagged when it is a fifth or more, and at least 30 W, above the
+whole house used. Air conditioners stay in the figure. A rise is flagged when it is a fifth or
+more, and at least 30 W, above the
 three weeks before.
 
 **What this leaves out.** It cannot say which appliance it is. Something that runs through all of
