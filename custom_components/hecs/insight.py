@@ -38,7 +38,7 @@ from .const import (
     STALE_AFTER_S,
     STORE_INSIGHT,
 )
-from .core.baseload import MIN_NIGHTS, NIGHT_HOURS, Baseload
+from .core.baseload import MIN_NIGHTS, NIGHT_HOURS, RISE_FRACTION, Baseload
 from .core.insights import MIN_DAYS, MIN_HOURS, insights
 from .core.insights import Insight as Finding
 from .core.ledger import HourRow, Ledger, Snapshot
@@ -233,10 +233,16 @@ class Insight:
     def _watched_kw(self, house_kw: float) -> float | None:
         """What watched cars and loads take by their own meters. None: not known.
 
-        A house that uses too little to hold one rules out that it runs.
+        A house that uses too little to hold one rules out that it runs. A load that
+        is too small to matter counts by the last word of its meter.
         """
         found = [self._car_kw(car, house_kw) for car in self._watched_cars()]
-        found += [self._load_kw(load, house_kw) for load in self.hub.loads.values()]
+        for load in self.hub.loads.values():
+            kw = self._load_kw(load, house_kw)
+            if kw is None and self._too_small():
+                last = readings.power(self.hub.hass, [load.data.get(CONF_POWER) or ""])
+                kw = min(max(last or 0.0, 0.0), load.control.spec.kw)
+            found.append(kw)
         known = [kw for kw in found if kw is not None]
         return sum(known) if len(known) == len(found) else None
 
@@ -300,7 +306,12 @@ class Insight:
         It may when it ran as it was last read, and for a day at most. After that
         it was put away. A house that uses too little to hold it rules it out. A
         meter that went quiet before the load was switched on says nothing either.
+        Loads that are too small to matter do not count.
         """
+        return self._load_gone(load, house_kw) and not self._too_small()
+
+    def _load_gone(self, load: Load, house_kw: float) -> bool:
+        """Whether this is so for one load, whatever its size."""
         now = dt_util.utcnow().timestamp()
         meter, runs = load.data.get(CONF_POWER), load.is_on
         if runs is None and meter and (kw := self._meter_kw(meter)) is not None:
@@ -329,8 +340,13 @@ class Insight:
         Its form says what it takes at full power, but it may rest, as hot water
         does when it is hot. After a day it counts as a load without a meter. The day
         starts at the last power read: a restart gives the meter a new time of change,
-        and so does each new value of a sensor in amps, which is no power.
+        and so does each new value of a sensor in amps, which is no power. Loads that
+        are too small to matter do not count.
         """
+        return self._meter_gone(load) and not self._too_small()
+
+    def _meter_gone(self, load: Load) -> bool:
+        """Whether this is so for one load, whatever its size."""
         meter = load.data.get(CONF_POWER)
         shown = self.hub.hass.states.get(meter) if meter else None
         if meter is None or shown is None:
@@ -341,6 +357,26 @@ class Insight:
             return False
         last = self._metered.setdefault(meter, shown.last_changed.timestamp())
         return load.is_on is True and now - last < LOST_S
+
+    def _too_small(self) -> bool:
+        """Whether all loads out of sight together are too small to change the figure.
+
+        A small plug that drops out every night would hide the figure for good. Under a
+        fifth of what the house uses is less than the rise that HECS tells about.
+        """
+        house_kw, gone = self.hub.data.meters.load or 0.0, 0.0
+        for load in self.hub.loads.values():
+            meter = load.data.get(CONF_POWER)
+            if load.kind == KIND_AC:
+                continue
+            silent = self._meter_kw(meter) is None if meter else False
+            if load.controllable and load.key not in self._elsewhere:
+                lost = self._load_gone(load, house_kw)
+            else:
+                lost = silent and load.is_on is not True
+            if lost or self._meter_gone(load):
+                gone += load.control.spec.kw
+        return gone < RISE_FRACTION * self._left_kw()
 
     def switched_kw(self, load: Load) -> float:
         """What a load that HECS can switch takes off the house use.
@@ -386,7 +422,7 @@ class Insight:
             self.hub.save_soon()
         return None if now - first < LOST_S else spoke > first
 
-    def _left_kw(self, but: Load) -> float:
+    def _left_kw(self, but: Load | None = None) -> float:
         """What the house uses now, less what every car and every other load takes."""
         kw = self.hub.data.meters.load or 0.0
         for car in self.hub.cars.values():

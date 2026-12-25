@@ -138,3 +138,71 @@ async def test_lead_300_a_learned_figure_rules_out_that_a_small_load_runs(
     nights.update({at(f"2026-06-0{d}T00:00").date(): 0.85 for d in (7, 8, 9)})
     await until(house, "03:02")
     assert night(house) == pytest.approx({2: REST}, abs=0.002)
+
+
+# ------------------------------ lead-309: a small plug that drops out every night
+
+
+def always(kw: float, meter: str = DRY_METER, **more: Any) -> Use:
+    """A load that runs all the time. Its plug drops out from 01:58 to 05:30."""
+    return Use(meter, kw, 0, 1440, **{"lost": (118, 330), **more})
+
+
+def plug() -> str:
+    """The switch of that plug, which drops out with the meter."""
+    return "unavailable" if 118 <= minute() < 330 else "on"
+
+
+@pytest.mark.parametrize(
+    ("use", "load", "switch", "expected"),
+    [
+        # Its switch says on, so the 0.05 kW of the form comes off.
+        pytest.param(
+            always(0.05), small(0.05, entity=DRY_SWITCH), lambda: "on", 0.85, id="meter"
+        ),
+        # Nobody reads it, so its 0.05 kW stays in: 0.85 + 0.05.
+        pytest.param(
+            always(0.05), small(0.05, entity=DRY_SWITCH), plug, 0.90, id="plug"
+        ),
+        pytest.param(always(0.05), small(0.05), lambda: "on", 0.90, id="watched"),
+        # A meter that reports only changes last said 50 W, and that comes off.
+        pytest.param(
+            always(0.05, lost=(0, 0), silent=True),
+            small(0.05),
+            lambda: "on",
+            0.85,
+            id="watched_and_quiet",
+        ),
+    ],
+)
+async def test_lead_309_a_small_plug_that_drops_out_does_not_hide_the_house(
+    house: House, use: Use, load: Any, switch: Any, expected: float
+) -> None:
+    """A load of 0.05 kW cannot change the figure much, so its hours count."""
+    await begin(house, [use], [load], {DRY_SWITCH: switch})
+    await until(house, "03:02")
+    assert night(house) == pytest.approx({2: expected}, abs=0.002)
+    await house.jump(at(f"{NIGHT}T01:55:30"))
+    await until(house, "03:02")
+    assert hours_of(house, NIGHT) == pytest.approx({2: expected}, abs=0.002)
+    assert house.hub.data.base_kw is not None
+    assert house.written() == []
+
+
+@pytest.mark.parametrize("sizes", [(0.6,), (0.15, 0.15)], ids=["one", "two_together"])
+async def test_lead_309_control_a_load_that_matters_still_hides_the_hour(
+    house: House, sizes: tuple[float, ...]
+) -> None:
+    """Loads that make up a fifth of the house or more are not guessed.
+
+    By hand: a fifth of 0.85 kW is 0.17 kW. One load of 0.15 kW is less, two are not.
+    """
+    meters = (DRY_METER, WATER_METER)
+    uses = [always(kw, meter) for kw, meter in zip(sizes, meters, strict=False)]
+    parts = [
+        part("load", f"l{i}", "Load", {**small(u.kw)["data"], "power": u.meter})
+        for i, u in enumerate(uses)
+    ]
+    await begin(house, uses, parts)
+    await until(house, "03:02")
+    assert night(house) == {}
