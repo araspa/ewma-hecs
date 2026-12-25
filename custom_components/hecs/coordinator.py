@@ -970,6 +970,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         full = full or (m.batt_in or 0) >= 0.95 * float(1e9 if most is None else most)
         if stopped:
             return full
+        if self._export_limit_unknown:
+            # It may be any limit, also none sold at all. Only a house that buys power
+            # shows that the panels already give what they can.
+            return full and (m.grid_in or 0.0) < 0.2
         # The limit now: a flexible-export sensor can lower it through the day.
         return full and (m.grid_out or 0.0) >= self.export_limit - 0.2
 

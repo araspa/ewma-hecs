@@ -14,6 +14,9 @@ from .test_audit_coord_learn import DAY, morning, sun_day
 from .test_curtail import LIMIT as CURTAIL
 from .test_curtail import limits, prices, sunny
 
+LIMIT = "sensor.test_flexible_export"
+KW = {"unit_of_measurement": "kW"}
+
 
 async def around_noon(house: House, minutes: int, options: dict[str, Any]) -> None:
     """Start just before noon, under a clear sky, and let some minutes pass."""
@@ -95,3 +98,64 @@ async def test_lead_52_control_little_power_from_free_panels_is_little_sun(
     await around_noon(house, 5, {"export_limit": limit})
     assert house.state("binary_sensor", "solar_limited") == "off"
     assert {made for _, made, _ in house.hub.solar.recent} == {pv}
+
+
+# ------------------------------------------- lead-67: a selling limit nobody can read
+
+
+async def test_lead_67_sun_under_a_limit_nobody_can_read_is_not_weak_sun(
+    hass: HomeAssistant, house: House
+) -> None:
+    """The real limit is 1.5 kW, its sensor is gone, and the battery is full."""
+    hass.states.async_set(LIMIT, "unavailable")
+    house.soc, house.battery = 100.0, 0.0
+    house.pv, house.load = 2.0, 0.5  # 1.5 kW goes out. The sun would give 3 kW.
+    await around_noon(house, 62, {"export_limit_entity": LIMIT})
+    # 10 x 2 = 20 kWh of the 30 in the forecast is only a minimum.
+    assert sun_ratio_after(house) == pytest.approx(1.0)
+    assert list(house.hub.solar.recent) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "options", "soc", "load", "held"),
+    [
+        pytest.param("unavailable", KW, {}, 100.0, 0.5, "on", id="unavailable"),
+        pytest.param(
+            "50", {"unit_of_measurement": "%"}, {}, 100.0, 0.5, "on", id="percent"
+        ),
+        pytest.param("1.5", KW, {}, 100.0, 0.5, "on", id="control-at-the-limit"),
+        pytest.param("5", KW, {}, 100.0, 0.5, "off", id="control-under-the-limit"),
+        pytest.param(
+            "unavailable",
+            KW,
+            {"export_limit": 5.0},
+            100.0,
+            0.5,
+            "off",
+            id="control-the-number-counts",
+        ),
+        pytest.param(
+            "unavailable", KW, {}, 50.0, 0.5, "off", id="control-battery-has-room"
+        ),
+        pytest.param(
+            "unavailable", KW, {}, 100.0, 3.0, "off", id="control-house-buys-power"
+        ),
+    ],
+)
+async def test_lead_67_an_unreadable_limit_is_not_no_limit(
+    hass: HomeAssistant,
+    house: House,
+    state: str,
+    unit: dict[str, str],
+    options: dict[str, float],
+    soc: float,
+    load: float,
+    held: str,
+) -> None:
+    """Sun that has nowhere certain to go may be held back. Sun that is used is not."""
+    hass.states.async_set(LIMIT, state, unit)
+    house.soc, house.battery, house.pv, house.load = soc, 0.0, 2.0, load
+    await around_noon(house, 5, {"export_limit_entity": LIMIT, **options})
+    assert house.state("binary_sensor", "solar_limited") == held
+    seen = {made for _, made, _ in house.hub.solar.recent}
+    assert seen == (set() if held == "on" else {2.0})
