@@ -201,6 +201,11 @@ class LoadController:
             return self._hold(True, is_on, ts, "Running on cheap power")
         return self._solar(is_on, ts, spare_kw)
 
+    @property
+    def on_since(self) -> float:
+        """When its run began. An order to stop that did not work does not end it."""
+        return self.switched_at if self._run_from is None else self._run_from
+
     def _solar(self, is_on: bool, ts: float, spare_kw: float) -> LoadCommand:
         if spare_kw >= self.spec.kw * (0.5 if is_on else 1.0):
             self.short_since = None
@@ -219,9 +224,7 @@ class LoadController:
     def _hold(self, on: bool, is_on: bool, ts: float, reason: str) -> LoadCommand:
         """Switch, but never faster than the equipment likes."""
         wait = self.spec.min_on_s if is_on else self.spec.min_off_s
-        since = self.switched_at
-        if is_on and self._run_from is not None:
-            since = self._run_from  # an order that did not work is not a new run
+        since = self.on_since if is_on else self.switched_at
         if on != is_on and ts - since < wait:
             return LoadCommand(None, "Waiting so it is not switched too often")
         return self._switch(on, is_on, ts, reason)

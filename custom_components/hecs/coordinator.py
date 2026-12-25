@@ -2173,7 +2173,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             start, end = self._window(here, load)
             minimum = load.control.spec.min_on_s
             if load.is_on and load.control.ours:
-                minimum = max(0.0, minimum - (now - load.control.switched_at))
+                minimum = max(0.0, minimum - (now - load.control.on_since))
             jobs.append(
                 Job(
                     load.key,
