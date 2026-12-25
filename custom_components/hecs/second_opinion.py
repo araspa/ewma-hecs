@@ -260,7 +260,7 @@ def _held_back(rows: list[HourRow]) -> bool:
 
 
 def build_question(hub: HecsCoordinator) -> str:
-    """Only send numbers. Without weather or history, skip the request."""
+    """Ask with energy figures. Without weather or history, skip the request."""
     now = dt_util.now()
     lines = []
     for back in range(7, 0, -1):
