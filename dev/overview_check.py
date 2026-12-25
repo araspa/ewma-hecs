@@ -812,6 +812,25 @@ async def lead_170(page: Page) -> None:
         check(f"lead-170 {name}", await plan_notes(page), want)
 
 
+async def lead_182(page: Page) -> None:
+    """Where the home's own plan has no cost, the tab gives the sensor's reason."""
+    own = "The demand charge of your own plan is not known for all of these days"
+    waiting = "HECS needs one full day of recorded use before it can compare plans"
+    rest = (
+        "Plan costs are an estimate from your use over the last 12 full days, not a"
+        " promise of your next bill."
+    )
+    for name, days, wait, note, want in (
+        ("a reason", 12, None, own, [f"{rest} {own}."]),
+        ("no reason given", 12, None, None, [rest]),
+        # Without a full day no plan has a cost, so that is the reason to give.
+        ("no full day", 0, waiting, own, [f"{waiting}."]),
+    ):
+        figures = {"days_compared": days, "waiting_note": wait, "own_plan_note": note}
+        await costs(page, compared("unknown", **figures, switch_would_save=None))
+        check(f"lead-182 {name}", await plan_notes(page), want)
+
+
 async def cardsplan_09(page: Page) -> None:
     """One interval and one hour are not in the plural.
 
@@ -1250,6 +1269,7 @@ CHECKS = (
     cardshome_02,
     lead_125,
     lead_170,
+    lead_182,
     cardsplan_09,
     cardsplan_08,
 )

@@ -1497,6 +1497,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           : [
               days > 0 &&
                 `Plan costs are an estimate from your use over the last ${this.fmt(days)} full ${days === 1 ? "day" : "days"}, not a promise of your next bill.`,
+              a.own_plan_note && a.own_plan_note + ".",
               days > 0 &&
                 less > 0 &&
                 `The cheapest other plan would have cost ${this.fmt(less)} ${this.ha.config.currency} less.`,
