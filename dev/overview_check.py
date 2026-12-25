@@ -658,6 +658,40 @@ async def cardsplan_10(page: Page) -> None:
         check(f"cardsplan-10 {name}", await shown(page, "small.hint"), want)
 
 
+async def cardshome_02(page: Page) -> None:
+    """The costs say for how many hours HECS had no readings.
+
+    The hours of today are also hours of this month.
+    """
+    rest = "Energy used or sold in that time is not counted here."
+    for name, today, month, want in (
+        (
+            "both",
+            2.5,
+            36.0,
+            [f"No readings for 2.5 hours today and 36 hours this month. {rest}"],
+        ),
+        ("an earlier day", 0.0, 1.0, [f"No readings for 1 hour this month. {rest}"]),
+        ("none", 0.0, 0.0, []),
+        ("not told", None, None, []),
+    ):
+        config, states = money()
+        for key, hours in (("cost_today", today), ("cost_month", month)):
+            if hours is not None:
+                states[f"sensor.example_{key}"][1]["hours_missing"] = hours
+        await costs(page, (config, states))
+        # The note about savings is always there, and comes after this one.
+        got = (await shown(page, "small.hint"))[:-1]
+        check(f"cardshome-02 {name}", got, want)
+    # With the cost of today turned off, only the month is spoken of.
+    config, states = money(off=("cost_today",))
+    states["sensor.example_cost_month"][1]["hours_missing"] = 3.2
+    await costs(page, (config, states))
+    got = (await shown(page, "small.hint"))[:-1]
+    want = [f"No readings for 3.2 hours this month. {rest}"]
+    check("cardshome-02 today turned off", got, want)
+
+
 def compared(state: str, **figures: Any) -> tuple[Any, States]:
     """The Costs tab of a home whose use was priced on other plans too."""
     config, states = money()
@@ -1139,6 +1173,7 @@ CHECKS = (
     cardsplan_06,
     cardshome_05,
     cardsplan_10,
+    cardshome_02,
     lead_125,
     lead_170,
     cardsplan_09,

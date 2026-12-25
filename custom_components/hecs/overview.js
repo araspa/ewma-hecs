@@ -1373,6 +1373,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               this.total("cost_today", "Today"),
               this.total("cost_month", "This month"),
             ),
+            this.missingNote(),
             hint && el("small", "hint", hint),
             ...this.rows(g, [
               "cost_today",
@@ -1459,6 +1460,26 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           el("p", "", "Add a car, load or appliance in HECS settings."),
         );
       return div("columns twins", ...contents);
+    }
+    // The costs leave out the hours without readings.
+    missingNote() {
+      const note = el("small", "hint");
+      this.onData(() => {
+        const gaps = [
+          ["cost_today", "today"],
+          ["cost_month", "this month"],
+        ].flatMap(([key, when]) => {
+          const hours = number(this.attr(key).hours_missing);
+          return hours > 0
+            ? `${this.fmt(hours, 1)} ${hours === 1 ? "hour" : "hours"} ${when}`
+            : [];
+        });
+        note.hidden = !gaps.length;
+        note.textContent = gaps.length
+          ? `No readings for ${gaps.join(" and ")}. Energy used or sold in that time is not counted here.`
+          : "";
+      });
+      return note;
     }
     // What the costs of the plans rest on, or why there are none yet.
     planNote() {
