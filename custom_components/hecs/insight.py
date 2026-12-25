@@ -87,6 +87,7 @@ class Insight:
         # one hour of the figure.
         self.watched = Ledger(keep_hours=48)
         self._elsewhere: set[str] = set()  # loads seen to run while switched off
+        self._lost = False  # a load with a switch dropped out while it may run
         # When the house was last set to normal, away or guests. Not saved: after a
         # restart all hours of today count as lived in the setting of now.
         self._lived: dict[str, float] = {}
@@ -149,7 +150,7 @@ class Insight:
         `before` is the reading that the main ledger measures from.
         """
         self._lived[self.hub.house] = snap.ts
-        kw = self._watched_kw()
+        kw = self._watched_kw(snap.base_load)
         if before is None or kw is None:
             self.watched.last = None  # nobody knows what this time held
         if kw is not None:
@@ -167,10 +168,13 @@ class Insight:
         cars = self.hub.cars.values()
         return [c for c in cars if not c.controllable and not c.has_timer]
 
-    def _watched_kw(self) -> float | None:
-        """What watched cars and loads take by their own meters. None: not known."""
+    def _watched_kw(self, house_kw: float) -> float | None:
+        """What watched cars and loads take by their own meters. None: not known.
+
+        A house that uses too little to hold one rules out that it runs.
+        """
         found = [self._car_kw(car) for car in self._watched_cars()]
-        found += [self._load_kw(load) for load in self.hub.loads.values()]
+        found += [self._load_kw(load, house_kw) for load in self.hub.loads.values()]
         known = [kw for kw in found if kw is not None]
         return sum(known) if len(known) == len(found) else None
 
@@ -200,19 +204,25 @@ class Insight:
         place = self.hub.hass.states.get(car.tracker) if car.tracker else None
         return bool(shown and place and shown.last_reported < place.last_changed)
 
-    def _load_kw(self, load: Load) -> float | None:
+    def _load_kw(self, load: Load, house_kw: float) -> float | None:
         """What the meter of a load reads while the load is not counted as flexible."""
         meter = load.data.get(CONF_POWER)
-        if meter is None or load.kind == KIND_AC:
+        if load.kind == KIND_AC:
             return 0.0
-        kw = self._meter_kw(meter)
+        kw = self._meter_kw(meter) if meter else None
         if not load.controllable:
-            return kw
-        if load.is_on is False and self._runs_elsewhere(load, meter, kw):
-            return kw
+            return kw if meter else 0.0
+        if load.is_on is False:
+            return kw if meter and self._runs_elsewhere(load, meter, kw) else 0.0
         # Its switch says on or nothing, so what its meter reads is taken off already.
-        lost = load.is_on is None and kw is None and load.key in self._elsewhere
-        return None if lost else 0.0
+        # Without both, nobody knows whether it runs, also when HECS did not start it.
+        if load.is_on is None and kw is None:
+            if load.key in self._elsewhere:
+                return None
+            if house_kw >= load.control.spec.kw / 2:
+                self._lost = True
+                return None
+        return 0.0
 
     def _runs_elsewhere(self, load: Load, meter: str, kw: float | None) -> bool:
         """Whether something else runs this load while its own switch says off.
@@ -258,9 +268,9 @@ class Insight:
         """Hours the ledger has just closed. Only complete ones count.
 
         An hour also has to be known for all its time from the meters of watched cars
-        and loads, in a home that has them.
+        and loads, in a home that has them or that lost a load from sight.
         """
-        watches = self.watches()
+        watches = self._lost or self.watches()
         for row in rows:
             if not row.complete or row.seconds <= 0:
                 continue
