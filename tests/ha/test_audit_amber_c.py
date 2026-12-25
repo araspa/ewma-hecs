@@ -100,21 +100,23 @@ async def test_lead_123_a_window_that_was_off_does_not_stop_a_charge(
     assert amber_demand_window(hass, PRICE) is None
 
 
-@pytest.mark.parametrize(
-    "home", ["unknown", "unavailable", "no state", "no sensor", "other company"]
-)
+@pytest.mark.parametrize("home", ["unknown", "disabled", "no sensor", "other company"])
 async def test_lead_123_other_homes_charge_as_before(
     hass: HomeAssistant, house: House, sky: Any, home: str
 ) -> None:
-    """A sensor that never said yes or no, or no Amber price, stops nothing."""
+    """A plan without a demand window, or no Amber price, stops nothing."""
     amber(hass)
     price = PRICE
     if home == "no sensor":
         er.async_get(hass).async_remove(DEMAND)
+    elif home == "disabled":
+        er.async_get(hass).async_update_entity(
+            DEMAND, disabled_by=er.RegistryEntryDisabler.USER
+        )
     elif home == "other company":
         price = MINE
         hass.states.async_set(DEMAND, "on")
-    elif home != "no state":
+    else:
         hass.states.async_set(DEMAND, home)
     await night_charge(hass, house, sky, price)
     await house.minutes(2)

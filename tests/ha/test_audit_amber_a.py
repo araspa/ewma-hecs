@@ -100,6 +100,8 @@ def amber_home(
             config_entry=entry,
         )
         assert made.entity_id == entity_id
+    # What Amber's integration shows for a plan without a demand window.
+    hass.states.async_set(DEMAND, "unknown")
     lists = {"general": buying, "feed_in": selling or []}
     for entity_id, listed in ((BUY, buying), (SELL, selling or [])):
         if listed:

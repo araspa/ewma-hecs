@@ -7,7 +7,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
-from math import isfinite
+from math import inf, isfinite
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -34,9 +34,10 @@ WAIT_S = 60  # the other integration may still be starting
 TIMEOUT_S = 30  # the battery must not wait for a slow price service
 NORDPOOL_ZONE = "Europe/Oslo"  # its price day, wherever the house is
 SELLING_WORDS = ("export", "feed", "earn", "sell")
-# What each demand window sensor of Amber last said, and when. In memory only: it
-# outlives a reload of HECS, not a restart of Home Assistant.
-DEMAND_ANSWERS: HassKey[dict[str, tuple[bool, float]]] = HassKey(
+# What each demand window sensor of Amber last said, and when. None is a sensor that
+# never said yes or no, with the time HECS first looked. In memory only: it outlives a
+# reload of HECS, not a restart of Home Assistant.
+DEMAND_ANSWERS: HassKey[dict[str, tuple[bool | None, float]]] = HassKey(
     f"{DOMAIN}_amber_demand"
 )
 
@@ -314,8 +315,9 @@ def _first(items: Any) -> str | None:
 def amber_demand_window(hass: HomeAssistant, price_entity: str | None) -> bool | None:
     """Whether Amber says the network's demand window is on now. None is unknown.
 
-    When the sensor stops answering, its last answer holds for 15 minutes. A sensor
-    that never said yes or no belongs to a plan without a demand window, so the
+    When the sensor stops answering, its last answer holds for 15 minutes. One that is
+    away since the start gets the same 15 minutes, and then nobody knows. The sensor
+    shows "unknown" from the start when the plan has no demand window, so there the
     answer is no, as it is for a home without Amber or without that sensor.
     """
     registry = er.async_get(hass)
@@ -335,7 +337,11 @@ def amber_demand_window(hass: HomeAssistant, price_entity: str | None) -> bool |
     state = hass.states.get(sensor.entity_id)
     if state is not None and state.state in ("on", "off"):
         answers[sensor.entity_id] = (state.state == "on", now)
-    if sensor.entity_id not in answers:
-        return False
+    elif (
+        answers.setdefault(sensor.entity_id, (None, now))[0] is None
+        and state is not None
+        and state.state == "unknown"
+    ):
+        answers[sensor.entity_id] = (None, inf)  # no window, for good
     answer, said_at = answers[sensor.entity_id]
-    return answer if now - said_at < AMBER_GONE_S else None
+    return answer is True if now - said_at < AMBER_GONE_S else None
