@@ -35,7 +35,7 @@ async def refresh(
 ) -> providers.Forecasts:
     """One round of forecasts, asked of this address in place of Open-Meteo."""
     monkeypatch.setattr(providers, "OPEN_METEO_URL", str(url))
-    forecasts = providers.Forecasts(hass, {})
+    forecasts = providers.Forecasts(hass, {"open_meteo": True})
     await forecasts.async_refresh(1000.0)
     return forecasts
 

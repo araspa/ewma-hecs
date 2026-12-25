@@ -128,7 +128,7 @@ async def test_lead_165_a_block_set_while_the_clock_was_ahead(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Asked too often means a wait of 3 hours, not of a year."""
-    forecasts = providers.Forecasts(hass, {})
+    forecasts = providers.Forecasts(hass, {"open_meteo": True})
     asked: list[float] = []
 
     async def too_often() -> None:

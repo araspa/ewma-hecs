@@ -2061,6 +2061,9 @@ class HouseSteps(PlanSteps):
             }
         )
         first = not isinstance(self, OptionsFlow)
+        if not self.options.get(CONF_HAS_SOLAR):
+            # Without solar there is no sun forecast page, so the switch is here.
+            schema = schema.extend({vol.Required(CONF_OPEN_METEO, default=False): YES})
         if first:  # v2 N: nothing here is needed to start
             schema = schema.extend({vol.Optional(CONF_SKIP, default=False): YES})
         else:
@@ -2075,9 +2078,11 @@ class HouseSteps(PlanSteps):
         if user_input is not None:
             user_input = _answers("house", user_input)
             if user_input.pop(CONF_SKIP, False):
-                # Skipping optional details must never discard Watch only.
-                if user_input.get(CONF_WATCH_ONLY):
-                    self.options[CONF_WATCH_ONLY] = True
+                # Skipping optional details must never discard Watch only,
+                # nor the forecast that was just turned on.
+                for key in (CONF_WATCH_ONLY, CONF_OPEN_METEO):
+                    if user_input.get(key):
+                        self.options[key] = True
                 return await self._next()
             if not first:
                 start, end = (user_input[key] for key in _ALWAYS_ON_HOURS)

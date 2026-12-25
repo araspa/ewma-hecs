@@ -55,6 +55,11 @@ CLOUD_BY_CONDITION = {
 
 OPEN_METEO = "open_meteo"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+NOT_ASKED = (
+    "nothing is sent until you say so, so there is no temperature forecast. "
+    "Turn on Use the built-in forecast in Configure, under Your house, "
+    "or fill in Weather there"
+)
 SLOT_S = 1800
 RETRY_S = 900
 BLOCKED_S = 3 * 3600
@@ -155,10 +160,15 @@ class Forecasts:
         self.fetched_at = 0.0
         self.good_at = 0.0
         self._next: dict[str, float] = {}
-        self._open_meteo = bool(options.get(CONF_OPEN_METEO, True))
+        # The request holds the home's location, so no answer means no.
+        self._open_meteo = bool(options.get(CONF_OPEN_METEO, False))
         self._arrays = [SolarArray(**a) for a in options.get(CONF_ARRAYS) or ()]
         self._entries = list(options.get(CONF_FORECAST_ENTRIES) or ())
         self._weather_entity = options.get(CONF_WEATHER)
+        # Never asked, and no weather entity to stand in.
+        self._unasked = (
+            options.get(CONF_OPEN_METEO) is None and not self._weather_entity
+        )
         self._limit = float(options.get(CONF_SOLAR_LIMIT) or 0)
         # With panels, only a new forecast of the sun counts as a new forecast.
         self._wants_sun = bool(options.get(CONF_HAS_SOLAR)) and bool(
@@ -184,6 +194,8 @@ class Forecasts:
         self.problems.clear()
         if self._open_meteo:
             await self._guard(OPEN_METEO, now, self._refresh_open_meteo)
+        elif self._unasked:
+            self.problems[OPEN_METEO] = NOT_ASKED
         elif not self._entries:
             self.good_at = now  # nothing to wait for
         if self._entries:

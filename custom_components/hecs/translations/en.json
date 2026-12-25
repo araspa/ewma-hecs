@@ -242,11 +242,13 @@
         "description": "Choose **Watch only** if another system manages your equipment. The other settings are optional.",
         "data": {
           "watch_only": "Watch only (monitoring mode)",
+          "open_meteo": "Use the built-in forecast",
           "skip": "Skip for now"
         },
         "data_description": {
           "watch_only": "HECS measures and plans with control locked off. Clear this option in Configure to allow control again.",
-          "skip": "Skip optional house settings. Your Watch only choice still applies."
+          "open_meteo": "Asks Open-Meteo for the weather near you. It sends your location, rounded to about a kilometre. No account needed.",
+          "skip": "Skip optional house settings. Your Watch only and forecast choices still apply."
         },
         "sections": {
           "grid_limits": {
@@ -846,11 +848,13 @@
         "description": "Choose **Watch only** if another system manages your equipment. The other settings are optional.",
         "data": {
           "watch_only": "Watch only (monitoring mode)",
+          "open_meteo": "Use the built-in forecast",
           "skip": "Skip for now"
         },
         "data_description": {
           "watch_only": "HECS measures and plans with control locked off. Clear this option in Configure to allow control again.",
-          "skip": "Skip optional house settings. Your Watch only choice still applies."
+          "open_meteo": "Asks Open-Meteo for the weather near you. It sends your location, rounded to about a kilometre. No account needed.",
+          "skip": "Skip optional house settings. Your Watch only and forecast choices still apply."
         },
         "sections": {
           "grid_limits": {
