@@ -103,3 +103,21 @@ def test_gapdev_03_a_file_is_searched_or_named(repo, tmp_path: Path) -> None:
     assert f"ha.log: {ADDRESS} (192...)" in past
     assert "home.db: not searched, it is not text" in past
     assert not [item for item in past if "icon.png" in item]
+
+
+# --- gapdev-04
+def test_gapdev_04_history_keeps_every_line_and_name(repo, tmp_path: Path) -> None:
+    """What was ever committed is searched, also after it is deleted."""
+    (tmp_path / "n.md").write_text(f"++ write to {EMAIL}\n", encoding="utf-8")
+    (tmp_path / "o.txt").write_text(f"page\x0cbreak {HOST}\n", encoding="utf-8")
+    (tmp_path / f"z-{HOST}.txt").write_text("x\n", encoding="utf-8")
+    save(repo)
+    for name in ("n.md", "o.txt", f"z-{HOST}.txt"):
+        (tmp_path / name).unlink()
+    save(repo, "Tidy\n\n+++ notes\nring " + "555@" + "phone.net")
+    found = [item.split(" ", 2)[2] for item in privacy_check.in_history([])]
+    assert "n.md: email address (jan...)" in found
+    assert f"o.txt: {ADDRESS} (192...)" in found
+    assert f"file name: {ADDRESS} (192...)" in found
+    assert "message or author: email address (555...)" in found
+    assert privacy_check.main() == 1

@@ -213,18 +213,29 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
     asymmetric = (
         f'+        {{"p": [{coefficient}, {coefficient}, 0, 0.1]}},  # asymmetric'
     )
+    hunk = False
+    # The indent keeps a line of a message from reading as part of the log itself.
     log = git(
+        "-c",
+        "core.quotepath=off",
         "log",
         "--all",
         "-p",
         "--no-color",
-        "--format=commit %H%n%an <%ae>%n%cn <%ce>%n%B",
+        "--format=commit %H%n%w(0,1,1)%an <%ae>%n%cn <%ce>%n%B",
     )
-    for line in log.splitlines():
+    # Only a newline ends a line: a form feed inside one must not cut off its start.
+    for line in log.split("\n"):
         if line.startswith("commit "):
-            commit, name = line[7:], ""
-        elif line.startswith("+++ "):
-            name = line[6:]
+            commit, name, hunk = line[7:], "", False
+        elif line.startswith("diff --"):
+            name, hunk = line, False
+            for what in look(line, line, own):
+                yield f"commit {commit} file name: {what}"
+        elif line.startswith("@@"):
+            hunk = True
+        elif not hunk and line.startswith("+++ "):
+            name = line[6:].rstrip("\t")
         elif binary := BINARY.match(line):
             yield from in_binary(commit, binary[1], own)
         elif not name or line.startswith("+"):
