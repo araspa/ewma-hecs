@@ -24,10 +24,11 @@ from .test_audit_amber_a import (
     rows,
 )
 from .test_audit_cctl4_a_amber import away, silent_sensor, written
-from .test_prices import DEMAND
+from .test_prices import DEMAND, LIVE, PRICE
 from .test_selftest import modes, press
 
 STORM = "binary_sensor.test_storm_warning"
+FEED_IN = "sensor.test_feed_in"
 
 
 def health(house: House) -> list[str]:
@@ -188,3 +189,42 @@ async def test_lead_250_a_sensor_that_answers_is_no_problem(
     hass.states.async_set(DEMAND, "unavailable")
     await house.minutes(10)
     assert health(house) == []
+
+
+# --------------------------------------------- lead-251: only the sale unknown
+
+
+async def test_lead_251_health_says_that_the_selling_price_is_missing(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """Amber gives a price to buy and none to sell: the owner is told after 15 min."""
+    sky.peak, house.soc = 100, 50
+    await amber_day(hass, house, "2026-06-10T01:00", 0.30, 0.05, {})
+    await house.minutes(2)
+    away(hass, SELL, SELL_NOW)
+    await house.tick(5, 120)
+    assert health(house) == []
+    await house.tick(5, 120)
+    assert health(house) == [
+        "There is no live price to sell, so the fallback is used and HECS does not "
+        "sell from the battery"
+    ]
+    refresh(hass, at("2026-06-10T01:22"), 0.30, 0.05)
+    await house.tick()
+    assert health(house) == []
+
+
+async def test_lead_251_a_plain_selling_price_waits_as_the_buying_price_does(
+    hass: HomeAssistant, house: House
+) -> None:
+    """Any other price sensor counts to the end of its half hour, then it is told."""
+    house.freezer.move_to(at("2026-06-10T10:00"))
+    hass.states.async_set(PRICE, "0.30")
+    hass.states.async_set(FEED_IN, "0.05")
+    await house.start({"plan": {**LIVE, "live_export": FEED_IN}})
+    await house.minutes(2)
+    hass.states.async_set(FEED_IN, "unavailable")
+    await house.minutes(10)
+    assert health(house) == []
+    await house.minutes(20)
+    assert health(house) == ["There is no live price to sell, so the fallback is used"]

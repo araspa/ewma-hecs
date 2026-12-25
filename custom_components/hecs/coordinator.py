@@ -209,6 +209,7 @@ DEMAND_WINDOW = "Amber says the demand window is on, so the battery runs the hou
 NO_AMBER_PRICE = (
     "There is no live price from Amber, so HECS does not buy or sell for the battery"
 )
+NO_SELL_PRICE = "There is no live price to sell"
 NO_LIVE_SALE = "There is no live price to sell, so HECS does not sell from the battery"
 DEMAND_UNKNOWN = (
     "Amber does not say whether the demand window is on, "
@@ -471,6 +472,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._was_unclear = False
         self._dead: list[str] = []
         self._price_seen: tuple[float, float] | None = None
+        self._sell_until: datetime | None = None  # the end of the last live one
         self._no_sale = False  # Amber gives no price to sell, so nothing is sold
         self._unsub: list[CALLBACK_TYPE] = []
         self._act_lock = asyncio.Lock()
@@ -1455,6 +1457,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         if no_sale != self._no_sale:
             self._no_sale, self._replan = no_sale, True
+        self._sell_problem(here, data)
         if data.next_change is None or data.next_change <= here:
             data.next_change = self.tariff.next_change(here)
         prices = [
@@ -1463,6 +1466,26 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         low, high = min(prices), max(prices)
         spread = high - low
         data.cheap = spread > 0.01 and data.price <= low + 0.2 * spread
+
+    def _sell_problem(self, here: datetime, data: Data) -> None:
+        """Say that only the price to sell is missing.
+
+        Like the price to buy, the last one counts until its own time is over.
+        """
+        data.problems.pop("sell_price", None)
+        for start, end, _ in self.tariff.dynamic_export:
+            if start <= here < end:
+                self._sell_until = end
+        if "price" in data.problems or self._known_prices(here):
+            return
+        old = self.guard.sell_old
+        if not old and self._sell_until is not None and here < self._sell_until:
+            return
+        text = "The price to sell is out of date" if old else NO_SELL_PRICE
+        text += ", so the fallback is used"
+        if self._no_sale:
+            text += " and HECS does not sell from the battery"
+        data.problems["sell_price"] = text
 
     def _silent_demand_sensor(self) -> str | None:
         """The name of Amber's demand window sensor while its answer is unknown."""
