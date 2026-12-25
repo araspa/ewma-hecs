@@ -83,10 +83,10 @@ MARKS = (
 )
 
 
-def git_bytes(*args: str) -> bytes:
+def git_bytes(*args: str, asked: bytes | None = None) -> bytes:
     """Fail closed if Git cannot supply the files or history."""
     result = subprocess.run(
-        ["git", "-C", str(ROOT), *args], capture_output=True, check=True
+        ["git", "-C", str(ROOT), *args], input=asked, capture_output=True, check=True
     )
     return result.stdout
 
@@ -205,17 +205,30 @@ def in_files(own: list[re.Pattern[str]]) -> Iterator[str]:
                 yield f"{name}:{number}: {what}"
 
 
-def in_binary(commit: str, path: str, own: list[re.Pattern[str]]) -> Iterator[str]:
-    """A file Git shows no lines of, read from the commit itself."""
-    if path.lower().endswith(PICTURES):
+def in_binary(
+    files: list[tuple[str, str]], own: list[re.Pattern[str]]
+) -> Iterator[str]:
+    """Files Git shows no lines of, read from their commits with one Git call."""
+    if not files:
         return
-    text = text_of(git_bytes("cat-file", "blob", f"{commit}:{path}"))
-    if text is None:
-        yield f"commit {commit} {path}: not searched, it is not text"
-        return
-    for line in text.splitlines():
-        for what in look(line, path, own):
-            yield f"commit {commit} {path}: {what}"
+    asked = "".join(f"{commit}:{path}\n" for commit, path in files)
+    out = git_bytes("cat-file", "--batch", asked=asked.encode())
+    at = 0
+    for commit, path in files:
+        # One line that ends in the size, then that many bytes and a newline.
+        start = out.index(b"\n", at) + 1
+        size = int(out[at:start].split()[-1])  # "missing" stops the check here
+        raw, at = out[start : start + size], start + size + 1
+        text = text_of(raw)
+        if text is None:
+            if any(mark in raw for mark in IMAGE_METADATA):
+                yield f"commit {commit} {path}: the image carries hidden metadata"
+            if not path.lower().endswith(PICTURES):
+                yield f"commit {commit} {path}: not searched, it is not text"
+            continue
+        for line in text.splitlines():
+            for what in look(line, path, own):
+                yield f"commit {commit} {path}: {what}"
 
 
 def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
@@ -226,6 +239,7 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
         f'+        {{"p": [{coefficient}, {coefficient}, 0, 0.1]}},  # asymmetric'
     )
     hunk = False
+    binaries: list[tuple[str, str]] = []
     # The indent keeps a line of a message from reading as part of the log itself.
     log = git(
         "-c",
@@ -250,7 +264,7 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
         elif not hunk and line.startswith("+++ "):
             name = line[6:].rstrip("\t")
         elif binary := BINARY.match(line):
-            yield from in_binary(commit, binary[1], own)
+            binaries.append((commit, binary[1]))
         elif not name or line.startswith("+"):
             # This exact historical fixture is a synthetic asymmetric covariance
             # matrix. Keep all other lines, revisions and user word checks active.
@@ -264,6 +278,7 @@ def in_history(own: list[re.Pattern[str]]) -> Iterator[str]:
                 if matrix and what.startswith("map coordinates "):
                     continue
                 yield f"commit {commit} {name or 'message or author'}: {what}"
+    yield from in_binary(binaries, own)
     yield from in_tags(own)
 
 

@@ -55,3 +55,23 @@ def test_lead_219_the_example_address_is_allowed_only_in_its_own_text() -> None:
         assert said(offered, name) == [ADDRESS], name
     # In the file of the settings box, another text is not the example either.
     assert said(told, EN_JSON) == [ADDRESS]
+
+
+# --- lead-224
+def test_lead_224_picture_metadata_is_found_in_the_history(
+    repo, tmp_path: Path
+) -> None:
+    """A picture that once carried hidden metadata is still pushed with it."""
+    plain = b"\x89PNG\r\n\x1a\n\0\0\0"
+    (tmp_path / "shot.png").write_bytes(plain + b"tEXtAuthor\0someone")
+    (tmp_path / "icon.png").write_bytes(plain)
+    save(repo)
+    hidden = "shot.png: the image carries hidden metadata"
+    # Control: while the picture is there, the file search names it.
+    assert hidden in list(privacy_check.in_files([]))
+
+    (tmp_path / "shot.png").write_bytes(plain + b"clean")
+    save(repo)
+    assert list(privacy_check.in_files([])) == []
+    past = [item.split(" ", 2)[2] for item in privacy_check.in_history([])]
+    assert past == [hidden]
