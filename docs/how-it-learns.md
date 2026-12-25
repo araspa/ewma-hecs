@@ -17,7 +17,9 @@ Almost everything HECS knows is an *exponentially weighted moving average*, EWMA
 With a small part of one seventh, last week counts most, last month a little, and last winter not
 at all. HECS adds a few rules that a real house needs:
 
-- **The first days count for more than later ones**, so a new house learns fast. The limit on how far one day can move the guess holds then too, so an odd first day can take about a week to wear off.
+- **The first days count for more than later ones**, so a new house learns fast. The limit on
+  how far one day can move the guess holds then too, so an odd first day wears off slowly: after a
+  week about a fifth of the difference can still be there.
 - **Silly readings are capped** before they are used. A sensor that jumps to 999 teaches nothing.
 - **One day can only move the guess so far.** A holiday does not erase your habits.
 - **Score first, learn second.** HECS writes down how wrong it was *before* it learns from the
@@ -149,12 +151,16 @@ less than 90 % of its rating. It stays unknown until there is enough to say.
 
 A solar forecast gives a middle figure and a poor-day figure. Planning on the middle runs the
 battery flat on the days the sun falls short. Planning on the poor figure buys power that was
-not needed. So HECS plans on a blend of the two and tunes it each night.
+not needed. So HECS keeps a careful figure between the two and tunes it each night.
 
-The aim is a figure that the real sun beats on about four days in five. A day that fell short
-moves the blend towards the poor figure. A day that beat it moves the blend back, a little at a
+The aim is a figure that the real sun beats on about four days in five. It starts halfway. A day
+that fell short moves it towards the poor figure. A day that beat it moves it back, a little at a
 time. Days when the panels were held back, for example by a selling limit, say nothing about the
 forecast and are skipped.
+
+The plan itself looks at a poor, an expected and a good day. After 7 days have been counted, all
+three get less sun when the careful figure is below where it started, and more when it is above.
+While it is where it started, the expected day is the forecast itself.
 
 **Solar forecast hit rate** shows how often the sun beat the figure over the last 30 days. It
 stays unknown for the first 7 days. Around 80 % is the aim. This needs solar.
@@ -221,9 +227,9 @@ loads that HECS only watches, because they use power that it cannot move.
 
 ## How it plans
 
-Every five minutes HECS cuts the next 36 hours into half hours. For each one it knows the price,
-the expected sun and the expected use. It then works backwards from the end and asks, for each
-half hour and each battery level: what is the cheapest thing to do from here?
+Every five minutes HECS cuts the next 36 hours, sometimes 48, into half hours. For each one it
+knows the price, the expected sun and the expected use. It then works backwards from the end and
+asks, for each half hour and each battery level: what is the cheapest thing to do from here?
 
 This is called *dynamic programming*. It finds the best answer for the numbers it was given,
 without trying every combination one by one.
@@ -239,8 +245,8 @@ allow it.
 - **Later is better, but not last.** When several cheap hours would do, HECS leaves the early ones
   free in case the sun does the job, and keeps away from the last half hour in case something goes
   wrong.
-- **What is left over has a value.** Otherwise the plan would empty the battery at the end of the
-  36 hours.
+- **What is left over has a value.** Otherwise the plan would empty the battery at its last half
+  hour.
 
 ### How careful to be
 
@@ -260,8 +266,10 @@ Before version 1.2, HECS planned for one day that was worse than normal. Tried o
 pretend house, the three-day way was never worse and was a little better in most. The numbers and
 their limits are in the [developer notes](../dev/README.md#which-way-of-being-careful-is-best).
 
-On top comes the safety margin from last night. If the battery came close to its reserve, the
-margin grows at once. After five easy nights it shrinks a little.
+On top comes the safety margin from last night. If the battery came close to its reserve while
+power was dear, the margin grows at once. On a plan with one price any low level counts. It
+shrinks slowly: only after two weeks without growing, at most once a week, and only when the last
+five nights were all easy.
 
 ### Hindsight
 
@@ -287,8 +295,9 @@ On a flat price there is nothing to win by planning, so no score is given.
 
 Cars and loads in **Smart** mode become jobs: so many kWh, done by this time. HECS books the most
 urgent first into its cheapest half hours, counting spare sun at what you would have been paid for
-it. Then it plans the battery again around them, so that your battery does not empty itself into
-the car.
+it. A car is booked at full power, so a half hour with a little sun and a lot of grid power counts
+as dear. Then it plans the battery again around them, so that your battery does not empty itself
+into the car.
 
 ### Then it acts, and looks again
 

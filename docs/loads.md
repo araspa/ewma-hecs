@@ -46,7 +46,12 @@ none. **Control** must be on.
 - It starts when spare sun has covered all of its power for two minutes, and rides through a cloud
   for about five.
 - **If you switch it off by hand while HECS runs it, it stays off for the rest of the day.**
+- HECS cannot see who switched it off while Home Assistant was down. A load that HECS was running
+  and that is off after a restart or a power cut also stays off for the rest of the day. Press
+  **Run now** or **Back to automatic** to let it run again.
 - **If you switch it on by hand, HECS does not switch it off.**
+- The switch has to show that it is on within two minutes. If it is slower, HECS takes it as
+  switched on by hand and leaves it on.
 - It waits its turn. The usual order is the home battery, then cars, then loads. You can change
   it: see [Who gets the spare sun](wizard.md#who-gets-the-spare-sun).
 - **On a demand charge**, a load HECS started is paused while a half hour in the demand window is
@@ -77,8 +82,10 @@ Add the load, leave **What to switch** empty and pick the **power sensor**. HECS
 
 - knows when it runs, from the meter, and counts its minutes today
 - keeps it in what it learns about the house, because it cannot move it
-- says in its **Status** when it is a good time: *Spare sun can run it for free now*, *Power is
-  cheap now* or *Off. No spare sun or cheap power right now*
+- says in its **Status** when it is a good time: *There is enough spare solar
+  power to run it now*, *Power is cheap now* or *Off. No spare sun or cheap power right now*.
+  Outside the hours you set, once its finished sensor is on, or for hot water and air conditioning
+  while the house is **Away**, it says that instead
 - for air conditioning, gives the same [advice](physics.md#the-advice) as for a unit it can
   drive: *Worth switching on now*, with the reason
 
