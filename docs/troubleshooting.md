@@ -32,6 +32,10 @@ A meter gives no number, or has not reported for 15 minutes.
 *Fresh readings* means that every meter stopped at once. Look at the inverter's connection.
 Solar that is unavailable at night is fine. HECS counts it as zero.
 
+*grid export* means that you chose separate grid sensors but none for the power you sell. With
+solar or a battery HECS needs it. Open **Configure**, go to the grid meter and fill in **Power you
+sell**. If your home never sells, choose a sensor that always reads 0.
+
 ### ... did not answer
 
 HECS is connected to your inverter itself, and the inverter is silent. Often it comes back within
@@ -88,6 +92,7 @@ Home Assistant reported an error when HECS tried. The rest of the line says what
 | *... is not available* | The inverter's integration is off line. Reload it. |
 | *... has no option called ...* | A setting has other names on your model. Please [report it](#report-a-problem). |
 | *No actions are set for ...* | Fill in that action in the settings. See [Custom actions](inverters.md#custom-actions). |
+| *Your own actions for ... stopped before the end* | A condition, a wait or a stop in those actions ended them early. See [Custom actions](inverters.md#custom-actions). |
 | *The action ... is not available* | That integration is not loaded, or the action has another name |
 
 ### Check these panels
@@ -165,7 +170,7 @@ Open the inverter's setting and check that it is not still at zero.
 
 ### The battery level has not reported for ... hours
 
-The battery level has not reported for six hours. HECS warns you but still uses the last value.
+The battery level has not reported for six hours. HECS warns you and does not sell from the battery until it reports again. For everything else it still uses the last value.
 An indoor temperature gives the same kind of line after six hours, but HECS stops using
 an indoor temperature that has not been reported for one hour. Learning about the house and advice
 for heating and cooling wait until it reports again. A power meter that stops for some minutes
@@ -207,9 +212,9 @@ The order went out and the battery did not do it.
 | *No plans found for this retailer and postcode* | Try another retailer, or type your prices yourself |
 | *The published plans could not be read just now* | The plan register did not answer. Try again later, or type your prices |
 | *HECS could not read this plan* | Pick another plan, or type your prices yourself |
-| *HECS is set to watch only, so it does not test the battery* | Turn **Watch only** off under **Your house** first |
+| *HECS is set to watch only, so it does not test the battery* | Choose **Configure**, then **Your house and Watch only**, and turn **Watch only** off first |
 | HECS needs a way back | Every inverter that can be told to charge must also be told how to go back to normal |
-| The comfort limits are in the wrong order | Cooling: *cool to* must be below *too hot*. Heating: *heat to* must be above *too cold*. |
+| The comfort limits are in the wrong order | *Warm up to* must be above *too cold* and no higher than *too hot*. *Cool down to* must be below *too hot* and no lower than *too cold*. |
 
 ## The numbers look wrong
 
@@ -221,7 +226,7 @@ days, or a heat pump runs, it needs longer. Set **Household** to *Away* or *Gues
 applies, so that odd days do not teach it the wrong thing.
 
 **Cost today does not match my bill.** The bill has things that HECS does not know: levies, card
-fees, tiers, demand charges. Check that your prices include tax. Compare a whole month, not one
+fees, tiers. A demand charge has its own sensor and is not part of Cost today. Check that your prices include tax. Compare a whole month, not one
 day.
 
 **Estimated solar and battery saving today is negative.** On a day when HECS buys power for tomorrow, the cost is today and the

@@ -54,3 +54,25 @@ def test_planner_11_the_careful_figure_moves_all_three_days() -> None:
     assert "plans on a figure the real sun beats" not in _flat("README.md")
 
 
+# ==== 3
+def test_requests_troubleshooting_quotes_the_program() -> None:
+    """Names the troubleshooting guide sends an owner to are the program's own."""
+    _program("translations/en.json", "Power you sell", "Your house and Watch only")
+    _program("const.py", '"grid_export"')
+    _program("inverters.py", "stopped before the end")
+    _program("ai_comparison.py", "The chosen AI task cannot be used now.")
+    _program("core/ai_usage.py", "The saved AI request count could not be read")
+    _quotes(
+        "docs/troubleshooting.md",
+        "*grid export*",
+        "**Power you sell**",
+        "**Your house and Watch only**",
+        "*Warm up to* must be above *too cold* and no higher than *too hot*",
+        "stopped before the end",
+        "The chosen AI task cannot be used now.",
+        "The saved AI request count could not be read",
+        "does not sell from the battery until it reports again",
+    )
+    assert "tiers, demand charges" not in _flat("docs/troubleshooting.md")
+
+
