@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
@@ -389,6 +389,7 @@ class _Reader:
                 )
         if not rates:
             return None, []
+        rates = _useful_kinds(rates)
         off_peak = [r for r in rates if r.kind == "OFF_PEAK"]
         base = min(off_peak or rates, key=lambda r: r.price)
         timed = [r for r in rates if r is not base]
@@ -440,6 +441,7 @@ class _Reader:
                 "This plan gives no selling price for some hours; HECS uses 0 then."
             )
             return 0.0, timed
+        timed = _useful_kinds(timed)
         widest = max(timed, key=lambda r: r.weekly)
         return widest.price, [r for r in timed if r is not widest]
 
@@ -644,16 +646,21 @@ def _windows(rates: list[_Rate], direction: str) -> list[dict[str, Any]]:
     return found
 
 
+def _useful_kinds(rates: list[_Rate]) -> list[_Rate]:
+    """The prices, without their kind when three or more all have the same one."""
+    if len(rates) > 2 and len({r.kind for r in rates}) == 1:
+        return [replace(r, kind="") for r in rates]
+    return rates
+
+
 def _names(rates: list[_Rate]) -> list[str]:
-    """Plain names. The published kinds are used when they tell the prices apart."""
-    kinds = [r.kind for r in rates]
-    usable = all(k in TYPE_NAMES for k in kinds) and len(set(kinds)) == len(kinds)
+    """Plain names: the published kind, or how dear the price is without one."""
     prices = sorted({r.price for r in rates})
     names = []
     for rate in rates:
         if rate.price == 0:
             names.append("Free power")
-        elif usable:
+        elif rate.kind in TYPE_NAMES:
             names.append(TYPE_NAMES[rate.kind])
         elif rate.price == prices[-1]:
             names.append("Peak")
