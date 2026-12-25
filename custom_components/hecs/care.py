@@ -866,6 +866,7 @@ class Care:
         """Switch off what HECS switched on."""
         load.read()
         load.problem, load.control.run_until = None, None
+        load.control._seen_at = None  # no update can make this wait for its turn
         load.command = load.control.decide(loads.OFF, now, load.is_on, 0.0, room_kw=0.0)
         await load.apply(Context())
         return load.is_on is not None and load.problem is None

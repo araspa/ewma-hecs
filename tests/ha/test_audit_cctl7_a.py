@@ -264,6 +264,25 @@ async def test_lead_270_a_switch_that_was_away_is_not_started_by_somebody(
     assert house.hass.states.is_state(switch, "off")
 
 
+async def test_lead_333_an_update_while_closing_does_not_hold_up_the_last_stop(
+    house: House,
+) -> None:
+    """The stop HECS still owes goes out, whenever the last update ran."""
+    await running(house, PUMP)
+    ignores = deaf(house, PUMP)
+    house.calls.clear()
+    await house.control(on=False)
+    assert house.sent(OFF) == [(OFF, {"entity_id": PUMP})]
+    hub = house.hub
+    assert house.entry
+    await house.hass.config_entries.async_unload(house.entry.entry_id)
+    await hub._async_update_data()  # one that was under way while HECS closed
+    ignores[0] = False
+    house.calls.clear()
+    await delete(house)
+    assert house.sent() == [(OFF, {"entity_id": PUMP})]
+
+
 @pytest.mark.parametrize("disabled", [True, False], ids=["disabled", "running"])
 @pytest.mark.parametrize("switch", [SWITCH, PUMP], ids=["charger", "pump"])
 async def test_lead_270_a_start_after_it_was_off_is_left_alone(
