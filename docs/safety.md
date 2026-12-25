@@ -51,6 +51,9 @@ Never use HECS for anything that people's lives depend on, such as medical equip
   With **Control** off it tries to end its own charge or sale for about an hour at most. It stops
   sooner when the battery is back to normal, or the inverter shows another mode. An order that did
   not reach the inverter is tried until it does.
+- The end of a hold often does not show on the meter. HECS then trusts an order that raised no
+  error. If the battery stays idle after a hold while the house buys power, set it to self-use in
+  the maker's own app.
 - If Home Assistant restarts before HECS has seen the battery go back to normal, and it still
   charges from the grid or sells, HECS sends that order again, also with **Control** off. This can
   end a charge you started by hand in the meantime. In **Watch only** it sends an order again only
@@ -106,8 +109,8 @@ stop. What happens next depends on your inverter:
 - Others **keep the last order** until something changes it.
 
 When Home Assistant comes back, HECS picks up where it was and puts things right. If it stays off
-for a day, look at the battery in the maker's own app. [Inverters](inverters.md) explains how to
-test this safely and where each brand has a time limit of its own.
+for a day, look at the battery in the maker's own app. [Inverters](inverters.md) says which
+brands have a time limit of their own.
 
 A small battery backup for the Home Assistant computer and the router is a good idea in any case.
 
