@@ -46,7 +46,9 @@ async def test_lead_216_nothing_is_sent_before_the_owner_agreed(
     assert sky.asked == requests
     told = house.hub.data.problems.get("forecast", "")
     # Only the home never asked is told what is missing and where to answer.
-    assert ("temperature forecast" in told) is (answer is None)
+    assert ("no built-in forecast of the sun or the temperature" in told) is (
+        answer is None
+    )
     assert ("Use the built-in forecast" in told) is (answer is None)
 
 
