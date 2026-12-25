@@ -27,7 +27,7 @@ Check each one.
 | **Actions to start** and **Actions to stop** | Instead of the switch | For chargers that need an action, not a switch |
 | **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. |
 | **Charging current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
-| **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. |
+| **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. The history HECS reads on first start cannot show what a car without this sensor took, so that charging is learned as house use at first. |
 | **Charge level of the car** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
 | **Where the car is** | Required for control | Use the vehicle tracker or a separate binary sensor that identifies this car at home. |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |

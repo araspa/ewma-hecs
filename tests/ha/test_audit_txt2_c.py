@@ -36,3 +36,25 @@ def test_lead_22_air_conditioning_stays_in_the_always_on_load() -> None:
     assert "Air conditioning" in text[start : text.index("**Sun lost", start)]
 
 
+# ==== 2
+@pytest.mark.parametrize("metered", [False, True])
+def test_lead_27_a_car_without_a_power_sensor_is_learned_as_house_use(
+    metered: bool,
+) -> None:
+    """History cannot show what such a car took, and the charger guide says so."""
+    car = SimpleNamespace(
+        controllable=True,
+        has_timer=False,
+        data={CONF_POWER: "sensor.car"} if metered else {},
+        control=SimpleNamespace(
+            spec=SimpleNamespace(max_amps=32, kw=lambda amps: amps * 0.23)
+        ),
+    )
+    hub = SimpleNamespace(cars={"car": car}, loads={})
+    row = HourRow(ts=3600, load=8.0, ev=0.0)
+    # 7 kW of car in an 8 kWh hour: only the meter can show it.
+    means = {"sensor.car": {3600: 7.0}}
+    assert bootstrap.use_unknown(hub, means, row) is metered  # type: ignore[arg-type]
+    assert "first start" in _flat("docs/chargers.md")
+
+
