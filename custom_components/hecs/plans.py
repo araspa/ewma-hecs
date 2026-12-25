@@ -24,6 +24,7 @@ from .const import (
 )
 
 PERTH = "Australia/Perth"  # Synergy sells to homes in the south-west of WA
+DARWIN = "Australia/Darwin"  # the Northern Territory
 
 
 @dataclass(frozen=True)

@@ -461,7 +461,7 @@
       },
       "plan_find": {
         "title": "Find your plan",
-        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans exclude Western Australia and the Northern Territory.",
+        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans leave out the Northern Territory and Western Australia. In Western Australia, choose a ready-made Synergy plan instead.",
         "data": {
           "retailer": "Your retailer",
           "postcode": "Postcode"
@@ -479,6 +479,16 @@
         },
         "data_description": {
           "plan": "The name on your bill. The network is the company that owns the poles and wires."
+        }
+      },
+      "plan_synergy": {
+        "title": "Synergy plans",
+        "description": "The published plans leave out Western Australia, so HECS looks nothing up. It has the prices of three Synergy home plans ready for you.\n\n{costs}\n\nBefore you switch, ask Synergy whether your home can have the plan. In regional Western Australia your power may come from another company with other prices. In that case, type your own.",
+        "data": {
+          "plan": "Your plan"
+        },
+        "data_description": {
+          "plan": "Pick the plan you are on today. Choose a cheaper one here only after you have switched. You check every price on the next pages."
         }
       },
       "ai": {
@@ -559,6 +569,7 @@
       "no_answer": "Check the address, port and local access settings. Some inverters accept only one connection at a time.",
       "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
       "no_plans": "No plans found for this retailer and postcode",
+      "not_published": "Plans in the Northern Territory are not published where HECS can read them. Pick a starting point below and type the prices from your bill.",
       "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
       "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
       "demand_bad": "These demand charge settings do not work. Check the times and the numbers.",
@@ -1079,7 +1090,7 @@
       },
       "plan_find": {
         "title": "Find your plan",
-        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans exclude Western Australia and the Northern Territory.",
+        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans leave out the Northern Territory and Western Australia. In Western Australia, choose a ready-made Synergy plan instead.",
         "data": {
           "retailer": "Your retailer",
           "postcode": "Postcode"
@@ -1097,6 +1108,16 @@
         },
         "data_description": {
           "plan": "The name on your bill. The network is the company that owns the poles and wires."
+        }
+      },
+      "plan_synergy": {
+        "title": "Synergy plans",
+        "description": "The published plans leave out Western Australia, so HECS looks nothing up. It has the prices of three Synergy home plans ready for you.\n\n{costs}\n\nBefore you switch, ask Synergy whether your home can have the plan. In regional Western Australia your power may come from another company with other prices. In that case, type your own.",
+        "data": {
+          "plan": "Your plan"
+        },
+        "data_description": {
+          "plan": "Pick the plan you are on today. Choose a cheaper one here only after you have switched. You check every price on the next pages."
         }
       },
       "ai": {
@@ -1180,6 +1201,7 @@
       "always_on_hours": "Choose whole hours on one day, with the end at least three hours after the start.",
       "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
       "no_plans": "No plans found for this retailer and postcode",
+      "not_published": "Plans in the Northern Territory are not published where HECS can read them. Pick a starting point below and type the prices from your bill.",
       "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
       "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
       "demand_bad": "These demand charge settings do not work. Check the times and the numbers.",
@@ -1542,7 +1564,7 @@
         },
         "plan_find": {
           "title": "Find your plan",
-          "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans exclude Western Australia and the Northern Territory.",
+          "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans leave out the Northern Territory and Western Australia. In Western Australia, choose a ready-made Synergy plan instead.",
           "data": {
             "retailer": "Your retailer",
             "postcode": "Postcode"
@@ -1561,6 +1583,16 @@
           "data_description": {
             "plan": "The name on your bill. The network is the company that owns the poles and wires."
           }
+        },
+        "plan_synergy": {
+          "title": "Synergy plans",
+          "description": "The published plans leave out Western Australia, so HECS looks nothing up. It has the prices of three Synergy home plans ready for you.\n\n{costs}\n\nBefore you switch, ask Synergy whether your home can have the plan. In regional Western Australia your power may come from another company with other prices. In that case, type your own.",
+          "data": {
+            "plan": "Which plan is closest?"
+          },
+          "data_description": {
+            "plan": "Pick the plan you want to compare with yours. You check every price on the next pages."
+          }
         }
       },
       "error": {
@@ -1571,6 +1603,7 @@
         "same_time": "Choose a different end time. Use 00:00 for both times if the rate applies all day.",
         "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
         "no_plans": "No plans found for this retailer and postcode",
+        "not_published": "Plans in the Northern Territory are not published where HECS can read them. Pick a starting point below and type the prices from your bill.",
         "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
         "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself."
       },
@@ -1601,6 +1634,15 @@
         "tibber": "Tibber: prices every hour or quarter hour",
         "nordpool": "Nord Pool spot price (Nordic and Baltic countries)",
         "find": "Find my plan in the published plans (Australia)"
+      }
+    },
+    "plan_synergy": {
+      "options": {
+        "synergy_ev": "Synergy EV Add-On",
+        "synergy_midday": "Synergy Midday Saver",
+        "synergy_a1": "Synergy Home Plan (A1)",
+        "own": "Another plan: I will type the prices myself",
+        "back": "Go back to the full list of plans"
       }
     },
     "price_unit": {

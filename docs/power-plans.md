@@ -25,8 +25,9 @@ How it works, and what it does not do:
 - It asks for three things: the list of retailers, your retailer's list of plans, and the one plan
   you picked. Nothing is fetched before you pick **Find my plan**.
 - Buying prices and the daily charge are published without GST. HECS adds the 10 %.
-- **Western Australia and the Northern Territory are not in the published plans.** In WA, use a
-  Synergy template.
+- **Western Australia and the Northern Territory are not in the published plans.** On Perth time,
+  **Find my plan** shows the [three Synergy plans](#western-australia-synergy) instead and fetches
+  nothing. In the Northern Territory, type the prices from your bill.
 - Some plans have parts HECS does not count, such as a controlled load or a demand charge. HECS
   says so in a note above the prices. A published demand charge is not filled in for you: type it
   yourself, see [Demand charges](#demand-charges).
@@ -91,6 +92,13 @@ you typed your own plan by hand. The answer is in the **Cheapest power plan** se
 action. HECS needs one full day of recorded use first. The costs are an estimate from your past
 use, not a promise of your next bill. Before you switch, ask Synergy whether your home can have
 the plan. See [Would another plan be cheaper?](#would-another-plan-be-cheaper)
+
+You can also see these costs in **Configure**: choose **Power plan and prices**, then **Find my
+plan in the published plans (Australia)**. Close the page if you only wanted to look.
+
+**Not with Synergy?** In regional Western Australia your power may come from another company with
+other prices. Then these templates and their costs may not fit your home. Type the prices from
+your bill instead.
 
 ### Other Australian states: free midday power
 

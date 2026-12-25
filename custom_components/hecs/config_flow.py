@@ -230,8 +230,9 @@ from .links import (
     try_out,
 )
 from .meters import Meters, makes_power, read_meters
-from .plans import TEMPLATES
+from .plans import DARWIN, PERTH, TEMPLATES
 from .price_feed import suggest_live
+from .sensor import _plan_costs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -242,6 +243,7 @@ PROBE_WITHIN_S = 60
 
 CURRENT_PLAN = "current"
 BILL_PLAN = "bill"
+BACK_TO_PLANS = "back"  # from the Synergy plans to the full list
 NO_EXPORT_CREDIT = "no_export_credit"
 _PRICE = sel.NumberSelector(sel.NumberSelectorConfig(min=-10, max=1000, step="any"))
 BILL_STRUCTURE = vol.Schema(
@@ -1050,17 +1052,17 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     _retailer = ""  # the chosen retailer's address
     _plans_found: dict[str, str]  # plan id to label
     _notes: tuple[str, ...] = ()  # what the published plan could not carry over
-    _lookup_failed = False
+    _lookup_problem = ""
 
     def _lookup_error(self) -> dict[str, str]:
         """The error for the plan step after a failed lookup, shown once."""
-        failed, self._lookup_failed = self._lookup_failed, False
-        return {"base": "lookup_failed"} if failed else {}
+        problem, self._lookup_problem = self._lookup_problem, ""
+        return {"base": problem} if problem else {}
 
     async def _by_hand(self, err: plan_lookup.PlanLookupError) -> Any:
         """Back to the plan step with one plain error. Nothing is changed."""
         plan_lookup.log_failure(err)
-        self._lookup_failed = True
+        self._lookup_problem = "lookup_failed"
         return await self.async_step_plan()
 
     def _notes_text(self) -> str:
@@ -1070,6 +1072,12 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
 
     async def async_step_plan_find(self, user_input: Input = None) -> Any:
         """Pick the retailer and type the postcode. The postcode stays here."""
+        # The published plans leave out these two places, so nothing is fetched.
+        if self.hass.config.time_zone == PERTH:
+            return await self.async_step_plan_synergy()
+        if self.hass.config.time_zone == DARWIN:
+            self._lookup_problem = "not_published"
+            return await self.async_step_plan()
         session = async_get_clientsession(self.hass)
         if not self._retailers:
             try:
@@ -1133,6 +1141,68 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             ),
             errors=errors,
             description_placeholders={"problem": problem},
+        )
+
+    async def async_step_plan_synergy(self, user_input: Input = None) -> Any:
+        """Western Australia: the ready-made Synergy plans, or prices by hand."""
+        if user_input is not None:
+            if user_input["plan"] == BACK_TO_PLANS:
+                return await self.async_step_plan()
+            return await self.async_step_plan(
+                {"template": user_input["plan"], CONF_PRICE_UNIT: self._unit}
+            )
+        here = [key for key, t in TEMPLATES.items() if t.checked and t.zone == PERTH]
+        return self.async_show_form(
+            step_id="plan_synergy",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("plan"): _choice(
+                        [*here, "own", BACK_TO_PLANS], "plan_synergy", as_list=True
+                    )
+                }
+            ),
+            description_placeholders={"costs": self._synergy_costs()},
+        )
+
+    def _synergy_costs(self) -> str:
+        """What each Synergy plan would have cost on the use HECS has recorded."""
+        entry: ConfigEntry | None = None
+        if isinstance(self, OptionsFlow):
+            entry = self.config_entry
+        elif isinstance(self, ConfigSubentryFlow):
+            entry = self._get_entry()
+        hub = getattr(entry, "runtime_data", None)
+        data = getattr(hub, "data", None)
+        # The figures of the Cheapest power plan sensor, which are cheapest first.
+        found = _plan_costs(hub, data) if hub and data else {}
+        days = found.get("days_compared")
+        if not hub or not days:
+            return (
+                "HECS compares these plans by itself. After one full day of recorded "
+                "use, the **Cheapest power plan** sensor and the **Costs** tab show "
+                "which one would have been cheapest for you."
+            )
+        own = hub.tariff.name
+        shown = {own, *(t.name for t in TEMPLATES.values() if t.zone == PERTH)}
+        rows = []
+        for name, cost in found["last_30_days"].items():
+            if name not in shown:
+                continue
+            known = isinstance(cost, (int, float))
+            price = f"{cost:.2f} {self.hass.config.currency}" if known else ""
+            now = " (your plan now)" if name == own else ""
+            rows.append(f"- {name}: {price or 'cost not known'}{now}")
+        span = "1 full day" if days == 1 else f"{days} full days"
+        return "\n".join(
+            [
+                "**What each plan would have cost you, cheapest first**",
+                "",
+                *rows,
+                "",
+                f"This is an estimate from at least {span} of your own use in the "
+                "last 30 days, with the feed-in price of your plan now. It is not a "
+                "promise of your next bill. A small gap can turn around next month.",
+            ]
         )
 
 
