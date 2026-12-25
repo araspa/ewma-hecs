@@ -72,7 +72,7 @@ CLOCK = re.compile(r"^\s*(\d{1,2})[:.](\d{2})\s*$")
 
 
 def rate_lines(text: str) -> str:
-    """The lines of a bill that say what power costs, and nothing personal."""
+    """The lines of a bill that say what power costs; a name can get through."""
     kept = []
     for raw in text.splitlines():
         line = " ".join(raw.split())
