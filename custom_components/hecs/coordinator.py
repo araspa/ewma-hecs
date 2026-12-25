@@ -619,7 +619,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             Only known while Home Assistant kept running: after a restart of that, every
             switch has a new time of change.
             """
-            old = stopped.loads.get(key) if stopped else None
+            if stopped is None:
+                return False
+            old = stopped.loads.get(key)
             return old is not None and stopped._restarted(old)
 
         moved = set()
