@@ -150,7 +150,7 @@ class AIUsage:
                 reason = "Estimated AI spending limit reached."
         return {
             "month": month,
-            "calls": calls,
+            "calls": None if self._damaged else calls,
             "call_limit": limit,
             "call_cost": price if known else None,
             "estimated_cost": float(spend)
@@ -159,7 +159,7 @@ class AIUsage:
             "cost_limit": cap,
             "remaining_calls": 0 if reason else remaining,
             "blocked_reason": reason,
-            "total_calls": self._prior_calls + len(costs),
+            "total_calls": None if self._damaged else self._prior_calls + len(costs),
             "total_estimated_cost": float(total)
             if total is not None and not self._damaged
             else None,
