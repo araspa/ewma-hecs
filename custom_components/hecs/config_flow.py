@@ -567,6 +567,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     plan: dict[str, Any]
     _unit = UNIT_SMALL
     _no_export_credit = False
+    # Set once an AI has filled the prices from a bill: the boxes already asked about.
+    _bill_asked: set[str] | None = None
     _drafts: list[dict[str, Any]]
     _kept: list[dict[str, Any]]
 
@@ -603,7 +605,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         if not self._demand or not user_input.get(CONF_DEMAND_RATE):
             return {}
         rate = user_input[CONF_DEMAND_RATE]
-        if problem := self._check_rate(rate, self.plan.get(CONF_DEMAND_RATE)):
+        filled = self.plan.get(CONF_DEMAND_RATE)
+        if problem := self._check_rate(rate, filled, box=CONF_DEMAND_RATE):
             errors[CONF_DEMAND_RATE] = problem
             return {}
         found = {
@@ -641,22 +644,37 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         return round(float(rate or 0) / (100 if self._unit == UNIT_SMALL else 1), 7)
 
     def _check_rate(
-        self, rate: Any, filled: Any = None, least: float = 1.0, most: float = 5.0
+        self,
+        rate: Any,
+        filled: Any = None,
+        least: float = 1.0,
+        most: float = 5.0,
+        *,
+        box: str,
     ) -> str | None:
         """Catch dollars typed as cents, and the other way round.
 
         `filled` is the stored price HECS put in the box. Left as it was, it was
         not typed in the wrong unit: some selling prices are far below a cent.
+        A figure an AI read from a bill can be wrong all the same, so it is asked
+        about once, under the name of its `box`.
         """
         value = float(rate or 0)
-        if self.hass.config.currency not in DOLLARS or value == self._shown(filled):
+        if self.hass.config.currency not in DOLLARS:
             return None
+        left = value == self._shown(filled)
+        if left and (self._bill_asked is None or box in self._bill_asked):
+            return None
+        problem = None
         # A small negative price in cents is real: a few hours of paid-to-use power.
         if self._unit == UNIT_SMALL and 0 < value < least:
-            return "price_too_small"
-        if self._unit == UNIT_WHOLE and abs(value) > most:
-            return "price_too_big"
-        return None
+            problem = "price_too_small"
+        elif self._unit == UNIT_WHOLE and abs(value) > most:
+            problem = "price_too_big"
+        if problem and left and self._bill_asked is not None:
+            self._bill_asked.add(box)
+            return "price_from_bill"
+        return problem
 
     def _check_prices(
         self, answers: Mapping[str, Any], keys: tuple[str, ...], errors: dict[str, str]
@@ -665,7 +683,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         for key in keys:
             limits = PRICE_LIMITS.get(key, ())
             if problem := self._check_rate(
-                answers.get(key), self.plan.get(key), *limits
+                answers.get(key), self.plan.get(key), *limits, box=key
             ):
                 errors[key] = problem
 
@@ -771,6 +789,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                     CONF_LIVE_IMPORT: None,
                     CONF_PRICE_UNIT: self._unit,
                 }
+                self._bill_asked = set()
                 return await self.async_step_plan_rates()
         schema = vol.Schema(
             {
@@ -939,7 +958,11 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             if not user_input.get("remove"):
                 if user_input.get("rate") is None:
                     errors["rate"] = "price_needed"
-                elif problem := self._check_rate(user_input["rate"], draft.get("rate")):
+                elif problem := self._check_rate(
+                    user_input["rate"],
+                    draft.get("rate"),
+                    box=f"period {len(self._drafts)}",  # each period on its own
+                ):
                     errors["rate"] = problem
                 elif (
                     _hhmm(user_input["start"])

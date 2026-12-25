@@ -554,6 +554,7 @@
     "error": {
       "price_too_small": "Check the unit. For a rate of 0.25 in whole currency units, enter 25 in cents or pence.",
       "price_too_big": "Check the unit. For a rate of 25 cents or pence, enter 0.25 in whole currency units.",
+      "price_from_bill": "This price was read from your bill and may be in the wrong unit. Check it against the bill. If it is right, press Submit again.",
       "price_needed": "Type a price. Use 0 if it is free.",
       "bill_unread": "No usable rates came back. Paste the rate lines again, or choose a plan manually.",
       "same_time": "Choose a different end time. Use 00:00 for both times if the rate applies all day.",
@@ -1183,6 +1184,7 @@
     "error": {
       "price_too_small": "Check the unit. For a rate of 0.25 in whole currency units, enter 25 in cents or pence.",
       "price_too_big": "Check the unit. For a rate of 25 cents or pence, enter 0.25 in whole currency units.",
+      "price_from_bill": "This price was read from your bill and may be in the wrong unit. Check it against the bill. If it is right, press Submit again.",
       "price_needed": "Type a price. Use 0 if it is free.",
       "bill_unread": "No usable rates came back. Paste the rate lines again, or choose a plan manually.",
       "same_time": "Choose a different end time. Use 00:00 for both times if the rate applies all day.",
@@ -1598,6 +1600,7 @@
       "error": {
         "price_too_small": "Check the unit. For a rate of 0.25 in whole currency units, enter 25 in cents or pence.",
         "price_too_big": "Check the unit. For a rate of 25 cents or pence, enter 0.25 in whole currency units.",
+        "price_from_bill": "This price was read from your bill and may be in the wrong unit. Check it against the bill. If it is right, press Submit again.",
         "price_needed": "Type a price. Use 0 if it is free.",
         "bill_unread": "No usable rates came back. Paste the rate lines again, or choose a plan manually.",
         "same_time": "Choose a different end time. Use 00:00 for both times if the rate applies all day.",
