@@ -745,7 +745,23 @@ def _plan_once(
                 )
             else:
                 total = money + penalty + _interpolate(future[index], result[0], size)
-            if index == 0 and sticky and option[0] == previous:
+            stays = index == 0 and sticky and option[0] == previous
+            if stays and previous == HOLD and sun > 0:
+                # On paper a hold stores spare sun, as self-use does. Some inverters
+                # do not charge during a hold. It goes on only if that is no loss.
+                paid, missed, idle = _price_step(
+                    slot,
+                    flexes[index],
+                    energy,
+                    option,
+                    replace(spec, max_charge=0.0),
+                    limits,
+                    late[index],
+                )
+                unfilled = paid + missed + _interpolate(future[index], idle[0], size)
+                filled = money + penalty + _interpolate(future[index], result[0], size)
+                stays = unfilled <= filled + 1e-9
+            if stays:
                 total -= 0.005
             if best is None or total < best_total - 1e-9:
                 best_total, best = total, (option[0], money, result)
