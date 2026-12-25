@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 from datetime import date
 from typing import Any
 
 import pytest
 
 from custom_components.hecs.core.cdr import to_plan
+from custom_components.hecs.plans import TEMPLATES, Template
 
 ON = date(2026, 12, 20)
 WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI"]
@@ -119,3 +121,38 @@ def test_gapmoney_04_selling_prices_keep_the_published_names(all_day: bool) -> N
         ("Peak selling price", 0.12),
         ("Peak selling price", 0.10),
     ]
+
+
+def test_tariffs_i2_a_template_with_prices_says_when_and_where_they_were_read() -> None:
+    """Prices in a template carry their dates and pages, so that old ones can be seen."""
+    # Control: the three Synergy plans are the templates that come with prices.
+    priced = {key for key, template in TEMPLATES.items() if template.checked}
+    assert priced == {"synergy_ev", "synergy_midday", "synergy_a1"}
+
+    assert {"checked_on", "valid_to", "price_pages"} <= {
+        f.name for f in fields(Template)
+    }
+    for key, template in TEMPLATES.items():
+        stamp = (template.checked_on, template.valid_to, template.price_pages)
+        if key not in priced:
+            assert stamp == (None, None, ()), key
+            continue
+        assert template.checked_on is not None, key
+        assert template.valid_to is not None, key
+        # Prices change at least once a year, so no stamp may last longer than that.
+        assert 0 < (template.valid_to - template.checked_on).days <= 366, key
+        assert template.price_pages, key
+        assert all(p.startswith("https://") for p in template.price_pages), key
+
+
+@pytest.mark.parametrize("key", sorted(TEMPLATES))
+def test_tariffs_i2_a_saved_plan_does_not_carry_the_dates(key: str) -> None:
+    """The dates describe the template. What is saved from it stays as it was."""
+    assert set(TEMPLATES[key].options()) == {
+        "plan_type",
+        "plan_name",
+        "base_rate",
+        "export_rate",
+        "supply",
+        "windows",
+    }
