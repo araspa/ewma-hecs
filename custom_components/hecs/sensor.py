@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from math import isfinite
+from datetime import date, timedelta
+from math import ceil, isfinite
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -104,14 +105,29 @@ def _spare(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     }
 
 
+def _hours_of(day: date) -> range:
+    """The start of each hour on one local day: 23 to 25 as the clocks change."""
+    start = dt_util.start_of_local_day(day).timestamp()
+    end = dt_util.start_of_local_day(day + timedelta(days=1)).timestamp()
+    # Hours are counted from UTC, so in some zones they start at half past.
+    return range(ceil(start / 3600) * 3600, ceil(end), 3600)
+
+
 def _compared_days(hub: HecsCoordinator) -> int:
-    """Full days of recorded use behind the plan costs, counted as they were."""
+    """Days of use behind the plan costs, and none without one whole local day.
+
+    Hours from parts of several days are not a full day: what the home used in the
+    other hours of the day is not known.
+    """
     at = hub._plans_at  # when the costs were worked out, and 0 before that
     first, last = at - 30 * 86400, at - 3600
     rows = [r for r in hub.priced_rows(31) if first <= r.ts <= last]
     if len(rows) < 24:  # too few live prices: the other plans use every hour
         rows = [r for r in hub.ledger.between(first, last + 1) if r.complete]
-    return len(rows) // 24
+    seen = {r.ts for r in rows}
+    if not any(seen.issuperset(_hours_of(d)) for d in {local(t).date() for t in seen}):
+        return 0
+    return max(len(rows) // 24, 1)  # a whole day can have 23 hours
 
 
 def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:
