@@ -2612,11 +2612,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             async with asyncio.timeout(limit):
                 await work
         except TimeoutError:
-            device.problem = "Could not switch it: no answer"
-            _LOGGER.warning("%s: %s", device.name, device.problem)
+            problem = "Could not switch it: no answer"
+            if problem != device.problem:  # said once, not at every try
+                device.problem = problem
+                _LOGGER.warning("%s: %s", device.name, problem)
         except Exception as err:
-            device.problem = f"Could not switch it: {str(err) or type(err).__name__}"
-            _LOGGER.exception("%s: %s", device.name, device.problem)
+            problem = f"Could not switch it: {str(err) or type(err).__name__}"
+            if problem != device.problem:
+                device.problem = problem
+                _LOGGER.exception("%s: %s", device.name, problem)
         self._follow_stop(device)
 
     async def _act_blind(self, now: float, let_go: bool) -> None:

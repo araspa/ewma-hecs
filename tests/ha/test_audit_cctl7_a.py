@@ -11,13 +11,15 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, ServiceCall
 
 from custom_components.hecs.const import DOMAIN
+from custom_components.hecs.core.loads import LoadCommand
 
 from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, House
 from .test_audit_coord_life import OFF, charging, crash, disable, start_again, stop
 from .test_audit_csafe_a import delete
 from .test_audit_ctl_a import charging_then_off, options
+from .test_audit_ev2_d import seconds_taken
 from .test_cars import SWITCH, Charger, begin
-from .test_loads import PUMP
+from .test_loads import PUMP, add_pump, pump
 from .test_safety_net import running_pump
 
 
@@ -281,3 +283,66 @@ async def test_lead_270_a_start_after_it_was_off_is_left_alone(
     await delete(house)
     assert house.sent() == []
     assert house.hass.states.is_state(switch, "on")
+
+
+# --------------------------------------------------------------- lead-197
+
+SILENT = "Could not switch it: no answer"
+
+
+def lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """What HECS wrote in the log about the pump, and nothing of it is left behind."""
+    found = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name.startswith("custom_components.hecs") and "Test pump: " in r.message
+    ]
+    caplog.clear()
+    return found
+
+
+async def test_lead_197_a_load_that_never_answers_is_logged_once(
+    house: House, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The same failure is one line in the log, and one more after it has worked."""
+    over = asyncio.Event()
+
+    async def never(_call: ServiceCall) -> None:
+        await over.wait()
+
+    await add_pump(house)
+    await house.start(parts=[pump()])
+    load = house.hub.loads["pump"]
+    load.command = LoadCommand(True, "Testing")
+    house.hass.services.async_register("input_boolean", "turn_on", never)
+    caplog.clear()
+    send = house.hub._send
+    for _ in range(2):
+        assert await seconds_taken(house, send(load, load.apply(None))) is not None
+        assert load.problem == SILENT
+    assert lines(caplog) == [f"Test pump: {SILENT}"]
+    load.problem = None  # it answered in between
+    assert await seconds_taken(house, send(load, load.apply(None))) is not None
+    assert lines(caplog) == [f"Test pump: {SILENT}"]
+    over.set()
+
+
+async def test_lead_197_an_unknown_error_is_logged_once(
+    house: House, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An error nobody foresaw is one line too, and another error is a new line."""
+    await add_pump(house)
+    await house.start(parts=[pump()])
+    load = house.hub.loads["pump"]
+    caplog.clear()
+
+    async def fails(text: str) -> None:
+        raise RuntimeError(text)
+
+    for text in ("one", "one", "two"):
+        await house.hub._send(load, fails(text))
+        assert load.problem == f"Could not switch it: {text}"
+    assert lines(caplog) == [
+        "Test pump: Could not switch it: one",
+        "Test pump: Could not switch it: two",
+    ]
