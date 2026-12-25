@@ -3357,7 +3357,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         rows = rows_since(rows, first, now, self.tariff, local)
         today = rows_since(rows, start.timestamp(), now, self.tariff, local)
         data.today = bill(today, self.tariff, local, (start.timestamp(), now))
-        data.month = bill(rows, self.tariff, local, (first, now))
+        known = min(self.ledger.rows, default=now)
+        data.month = bill(rows, self.tariff, local, (first, now), known)
         data.gap_month = cost_gap(rows, self.tariff, local)
         solar_error = self.solar.day_error.value if self.has_solar else None
         data.trust = trust(

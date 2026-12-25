@@ -192,11 +192,16 @@ def bill(
     tariff: Tariff,
     clock: Clock,
     period: tuple[float, float] | None = None,
+    known_from: float | None = None,
 ) -> Bill:
     """Compare the real cost with the same house without its battery or solar.
 
     `period` is the start and end of the time that the bill is about. Without it,
     the bill is about the first hour up to the last.
+
+    `known_from` is the first hour that HECS ever measured. The days of the period
+    from then on have their supply charge, also those without readings. The day that
+    is still running has it from its first reading on.
     """
     actual = no_battery = no_solar = 0.0
     days = set()
@@ -217,7 +222,13 @@ def bill(
         no_solar += row.load * buy
     # A day without readings still has its supply charge. Its energy is not known,
     # so the hours without readings are counted, not guessed.
-    elapsed = (max(days) - min(days)).days + 1 if days else 0
+    elapsed = 0
+    if days:
+        first, last = min(days), max(days)
+        if period is not None and known_from is not None:
+            first = min(first, clock(int(max(period[0], known_from))).date())
+            last = max(last, clock(int(period[1])).date() - timedelta(days=1))
+        elapsed = (last - first).days + 1
     supply = tariff.supply_per_day * elapsed
     return Bill(
         actual + supply,
