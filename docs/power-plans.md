@@ -85,6 +85,13 @@ at other times. Check your buyback agreement before saving. Selecting **I receiv
 for exported power** also removes the *Evening buyback* period. For a different agreement,
 enter the feed-in price and export periods that apply to you.
 
+**Which one is cheapest for you?** On Perth time, HECS compares all three by itself, also when
+you typed your own plan by hand. The answer is in the **Cheapest power plan** sensor and on the
+**Costs** tab. Open the sensor to see the cost on each plan, or run the `hecs.compare_plans`
+action. HECS needs one full day of recorded use first. The costs are an estimate from your past
+use, not a promise of your next bill. Before you switch, ask Synergy whether your home can have
+the plan. See [Would another plan be cheaper?](#would-another-plan-be-cheaper)
+
 ### Other Australian states: free midday power
 
 Since 1 July 2026, the **Solar Sharer** offer gives homes with a smart meter three free hours in
@@ -250,6 +257,10 @@ The sensor stays on your own plan unless another plan would have cost less by mo
 your cost and by more than 1.00 in your currency. A smaller gap can turn around next month, so it
 is no reason to switch. The `switch_would_save` attribute shows what the cheapest other plan would
 have saved, even when the gap is too small to name it.
+
+Until one full day of use is recorded, the sensor is unknown and `waiting_note` says why.
+After that, `days_compared` shows how many full days the costs rest on. A few days say little
+about a whole month.
 
 **Plans HECS adds by itself.** HECS knows the checked plans of some companies. If your house is in
 their area (it reads the time zone in Home Assistant's settings), they are compared without you

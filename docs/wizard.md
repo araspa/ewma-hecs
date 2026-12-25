@@ -165,6 +165,8 @@ shows it to you on the same page as any other plan. Check every number against t
 plan with its prices. Pick this, then **Your retailer** and your **Postcode**, then your plan
 from the list. HECS fills in the prices and you check them on the next pages. Your postcode stays
 on your computer. Western Australia and the Northern Territory are not in the published plans.
+In Western Australia, pick a Synergy template instead: HECS then
+[compares the three Synergy plans](power-plans.md#western-australia-synergy) by itself.
 The choice only appears when Home Assistant's country is Australia. See
 [Find your plan](power-plans.md#find-your-plan-australia).
 
