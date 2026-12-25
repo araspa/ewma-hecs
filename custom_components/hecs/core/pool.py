@@ -57,7 +57,9 @@ class PoolNeed:
         if not isfinite(ts):
             return
         previous, self.last_ts = self.last_ts, ts
-        if self.day is None or day > self.day:
+        # After a restart or a clock that was set back, a day to come is a wrong day.
+        back = previous is None or ts < previous
+        if self.day is None or day > self.day or back:
             self.day = day
             self._trim()
         if not running:

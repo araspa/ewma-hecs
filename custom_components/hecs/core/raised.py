@@ -81,6 +81,10 @@ class Raised:
         if not self._same_wanted(wanted, tolerance):
             self.tries = 0
         self.last_wanted = wanted
+        # A time noted while the clock was ahead counts as now, not as a time to come.
+        self.sent_at = min(self.sent_at, ts)
+        if self.odd_since is not None:
+            self.odd_since = min(self.odd_since, ts)
         now = _value(current)
         if now is None:
             return None

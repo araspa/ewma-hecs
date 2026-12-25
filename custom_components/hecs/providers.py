@@ -163,6 +163,10 @@ class Forecasts:
 
     def due(self, now: float) -> bool:
         """Whether it is time to refresh."""
+        self.good_at = min(self.good_at, now)
+        if self.fetched_at > now:
+            # Fetched while the clock was ahead, so nobody knows how old it is.
+            return True
         return now - self.fetched_at >= FORECAST_EVERY_S or (
             bool(self.problems) and now - self.fetched_at >= RETRY_S
         )
@@ -188,7 +192,8 @@ class Forecasts:
             self.solar[name] = {k: v for k, v in table.items() if k >= oldest}
 
     async def _guard(self, name: str, now: float, job: Any) -> None:
-        if now < self._next.get(name, 0):
+        # A longer wait than this was set while the clock was ahead.
+        if 0 < self._next.get(name, 0) - now <= BLOCKED_S:
             self.problems[name] = "waiting before asking again"
             return
         try:

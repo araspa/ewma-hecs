@@ -256,6 +256,9 @@ class StormWatch:
 
     def update(self, ts: float, found: str | None) -> None:
         """Note what was found now: a sentence, or None for nothing."""
+        if self.found_at is not None:
+            # Noted while the clock was ahead. The hour starts now at the latest.
+            self.found_at = min(self.found_at, ts)
         if isinstance(found, str) and found.strip():
             self.found_at, self.text = ts, found.strip()[:MAX_FOUND]
 
