@@ -365,21 +365,22 @@ class Guard:
         self.storm_watch.load(data.get("storm"))
         source = data.get("storm_source")
         self.storm_source = source if source in (WARNING, FORECAST) else None
-        if self.storm_on():
-            # A source that is away after the restart did not take its storm back.
-            sign = (self.storm_watch.found_at or 0.0, self.storm_watch.text or "")
-            keys = _ids(self.hub.options.get(CONF_WARNING_ENTITIES))
-            told = data["storm"].get("signs")
-            if isinstance(told, dict):
-                self._signs = {
-                    key: _saved_sign(told[key], sign)
-                    for key in (*keys, FORECAST)
-                    if key in told
-                }
-            else:  # saved by a version that did not keep them
-                self._signs = dict.fromkeys(
-                    keys if self.storm_source == WARNING else [FORECAST], sign
-                )
+        # A source that is away after the restart did not take its storm back.
+        sign = (self.storm_watch.found_at or 0.0, self.storm_watch.text or "")
+        keys = _ids(self.hub.options.get(CONF_WARNING_ENTITIES))
+        storm = data.get("storm")
+        told = storm.get("signs") if isinstance(storm, dict) else None
+        if isinstance(told, dict):
+            # Also after a long power cut: _storm_sign knows how old each one is.
+            self._signs = {
+                key: _saved_sign(told[key], sign)
+                for key in (*keys, FORECAST)
+                if key in told
+            }
+        elif self.storm_on():  # saved by a version that did not keep them
+            self._signs = dict.fromkeys(
+                keys if self.storm_source == WARNING else [FORECAST], sign
+            )
         raw = data.get("trial")
         trial: dict[str, Any] = raw if isinstance(raw, dict) else {}
         until = saved_number(trial.get("until"), float("nan"))
@@ -589,7 +590,8 @@ class Guard:
         weather = hub.options.get(CONF_GUST_WEATHER)
         if isinstance(weather, str) and weather:
             wait = self._forecast_due - now
-            if wait <= 0 or wait > GUST_EVERY_S:  # or the clock was ahead
+            due = wait <= 0 or wait > GUST_EVERY_S  # or the clock was ahead
+            if due and hub.hass.state is CoreState.running:
                 self._forecast_due = now + GUST_EVERY_S
                 self._forecast = await self._gusts(weather)
             sign = self._storm_sign(now, FORECAST, self._forecast)
@@ -616,6 +618,8 @@ class Guard:
                 del self._signs[key]
         else:
             self._signs.pop(key, None)
+        if said is None and self.hub.hass.state is not CoreState.running:
+            return None  # it may still be loading, and nothing is sent before that
         return self._signs[key][1] if key in self._signs else None
 
     # v2 W
