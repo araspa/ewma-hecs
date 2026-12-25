@@ -149,6 +149,43 @@ async def test_lead_116_control_a_home_without_watched_use_keeps_its_nights(
     assert house.state("sensor", "always_on") == "500.0"
 
 
+# --------------------------------------------------------- C2: a figure that is too old
+
+
+@pytest.mark.parametrize(
+    ("now", "state"),
+    [
+        pytest.param("2026-06-23T10:00", "500.0", id="control_14_days"),
+        pytest.param("2026-06-24T10:00", STATE_UNKNOWN, id="15_days"),
+    ],
+)
+async def test_lead_116_a_figure_without_a_new_night_ends(
+    house: House, hass_storage: dict[str, Any], now: str, state: str
+) -> None:
+    """The newest night is of 9 June. After 14 days it says nothing about today."""
+    house.freezer.move_to(at(now))
+    await restart_with(house, hass_storage, store=old_save(*(0.5,) * 7))
+    assert house.state("sensor", "always_on") == state
+    shown = house.attributes("sensor", "always_on")
+    assert (shown["yearly_kwh"] is None) is (state == STATE_UNKNOWN)
+    assert (shown["yearly_cost"] is None) is (state == STATE_UNKNOWN)
+
+
+async def test_lead_116_one_new_night_does_not_bring_old_ones_back(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """After a gap of over 14 days the figure needs three new nights again."""
+    house.freezer.move_to(at("2026-06-24T04:59"))
+    store = old_save(*(0.5,) * 7)
+    store["insight"]["baseload"]["hours"] = [
+        ["2026-06-24", hour, 0.5] for hour in (1, 2, 3)
+    ]
+    await restart_with(house, hass_storage, store=store)
+    await house.minutes(3)
+    assert sorted(kept(house)) == [date(2026, 6, 24)]
+    assert house.state("sensor", "always_on") == STATE_UNKNOWN
+
+
 # ------------------------------------------------------------------ C3: other hours
 
 

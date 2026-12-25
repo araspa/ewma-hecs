@@ -291,6 +291,8 @@ class Insight:
         if self._busy:
             return
         morning = here.date() if here.hour >= MORNING_HOUR else None
+        if self.baseload.forget_old(here.date()):
+            self.hub.save_soon()
         night_over = here.hour > self.baseload.night_hours[-1]  # usually at 05:00
         if night_over and self._closed != here.date():
             self._closed = here.date()

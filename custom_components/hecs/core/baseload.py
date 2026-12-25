@@ -39,6 +39,8 @@ RISE_W = 30.0
 EPSILON = 1e-9
 # Hours in a year, over 1000 to turn watts into kWh.
 YEAR_KWH_PER_W = 8.76
+# Nights that are all older than this say nothing about the house of today.
+MAX_AGE_DAYS = 14
 # Open nights that were never closed are dropped beyond this many.
 MAX_OPEN = 7
 
@@ -94,6 +96,16 @@ class Baseload:
                 self.nights[open_day] = seen[1]
         for old in sorted(self.nights)[:-KEEP_NIGHTS]:
             del self.nights[old]
+
+    def forget_old(self, today: date) -> bool:
+        """Drop the nights once even the newest is too old. True when it did so.
+
+        Kept, they would pass for today's house as soon as one new night came.
+        """
+        if not self.nights or (today - max(self.nights)).days <= MAX_AGE_DAYS:
+            return False
+        self.nights.clear()
+        return True
 
     def _recent(self) -> list[float]:
         return [self.nights[d] for d in sorted(self.nights)[-RECENT:]]
