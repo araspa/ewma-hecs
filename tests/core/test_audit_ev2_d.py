@@ -144,3 +144,45 @@ def test_gapcar_06_too_little_sun_still_reads_as_that(
 ) -> None:
     """Control: when the sun is short, the status names the sun."""
     assert waits_for(spare, used, share) == f"Waiting for {need} kW of spare sun"
+
+
+# --------------------------------------------------- lead-75, request of fix-testq3
+
+
+def look(controller: CarController, mode: str, car: CarState, ts: float) -> bool | None:
+    """One decision at night, with no sun and no cheap power."""
+    site = SiteState(ts=ts, export_kw=0.0, import_kw=0.5)
+    return controller.decide(mode, car, site, 0.0).on
+
+
+def stops(controller: CarController, mode: str, car: CarState) -> bool:
+    """Whether HECS ends this charge within ten minutes of coming home."""
+    return any(look(controller, mode, car, 30.0 * n) is False for n in range(1, 21))
+
+
+def test_lead_75_only_a_switch_that_stayed_on_since_we_left_is_ours() -> None:
+    """The charge after a trip is ours only if our switch caused it.
+
+    By hand: with no spare sun a charge of ours ends within five minutes.
+    """
+    away = CarState(False, False, home=False, left_on=True)
+    back = CarState(True, True, 7.36, soc=40.0, home=True, left_on=True)
+
+    controller = CarController(WALLBOX)
+    assert look(controller, CHEAP, away, 0) is None
+    assert stops(controller, CHEAP, back)
+
+    # Somebody switched it off and on again: it is not our switch any more.
+    controller = CarController(WALLBOX)
+    assert look(controller, CHEAP, away, 0) is None
+    by_hand = CarState(True, True, 7.36, soc=40.0, home=True, left_on=False)
+    assert not stops(controller, CHEAP, by_hand)
+
+    # In mode Off, which is also Watch only, HECS sends nothing for it.
+    controller = CarController(WALLBOX)
+    assert look(controller, OFF, away, 0) is None
+    assert not stops(controller, OFF, back)
+
+    # It was never away, so nothing says that our switch started this charge.
+    controller = CarController(WALLBOX)
+    assert not stops(controller, CHEAP, back)

@@ -267,3 +267,56 @@ async def test_lead_90_the_same_failure_is_logged_once(
     await load.apply(None)
     assert load.problem is None
     assert await lines(HomeAssistantError("No"), 2) == [refused]  # so is this
+
+
+# ------------------------------------------------- lead-75, request of fix-testq3
+
+
+@pytest.mark.parametrize("mode", ["smart", "off"])
+async def test_lead_75_a_switch_left_on_does_not_charge_at_the_dear_price(
+    house: House, box: Wallbox, mode: str
+) -> None:
+    """HECS switched it on, so HECS stops it when the car is back and plugged in.
+
+    Smart, 40 % at 17:00 the next day, 80 % wanted by 07:00: the cheap night has room
+    for it, so nothing is due at the peak price of 0.60. In mode Off, HECS sends
+    nothing at all.
+    """
+    await charge_now(house, box)
+    box.plugged, box.place = False, "not_home"  # both within one update
+    await house.minutes(5)
+    await house.call(
+        "select.select_option", house.entity("select", "car_car_mode"), option=mode
+    )
+    house.calls.clear()
+    await house.jump(at("2026-06-11T17:00"))
+    assert box.said() == []  # a car that is away is never commanded
+    # The tracker is slower than the cable, so home and plugged in show together.
+    box.plugged, box.place = True, "home"
+    before = box.soc
+    await house.minutes(10)
+    if mode == "off":
+        assert box.said() == []
+        return
+    assert box.said()[:1] == STOP
+    assert not box.on
+    assert box.soc - before < 0.5
+
+
+async def test_lead_75_a_switch_touched_while_we_were_out_is_not_ours(
+    house: House, box: Wallbox
+) -> None:
+    """Somebody who turned it off and on again wants this charge."""
+    await charge_now(house, box)
+    box.plugged, box.place = False, "not_home"
+    await house.minutes(5)
+    await house.call("input_boolean.turn_off", SWITCH)
+    await house.minutes(1)
+    await house.call(ON, SWITCH)
+    house.calls.clear()
+    await house.jump(at("2026-06-11T17:00"))
+    box.plugged, box.place = True, "home"
+    await house.minutes(10)
+    assert box.said() == []
+    assert box.on
+    assert house.hass.states.get(AMPS) is not None

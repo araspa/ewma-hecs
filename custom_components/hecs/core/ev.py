@@ -359,6 +359,7 @@ class CarController:
     interrupted: bool = False
     power_fault: bool = False
     unsure: bool = False  # ours before a restart, and not known since
+    left_behind: bool = False  # our switch stayed on while the car was away
 
     def _continuous(self, car: CarState, ts: float) -> bool:
         """Only a short dropout can be bridged, never a departure."""
@@ -445,6 +446,7 @@ class CarController:
         to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
         on half and the grid gives the rest.
         """
+        self.left_behind = car.left_on and (self.left_behind or car.home is False)
         # Even releasing control can issue a stop. Never stop a charge elsewhere.
         if not car.location_ok:
             if self.gap(car, site.ts):
@@ -500,6 +502,11 @@ class CarController:
             return self._release(charging, site, "Charging control is off")
         if not car.ready:
             return self._release(charging, site, "Waiting for fresh car readings")
+        if charging and self.left_behind and not self.ours:
+            # Our own switch started this charge as the car came home, so it is
+            # ours to end. Nobody chose it, so it gets no wait for more sun.
+            self.ours, self.left_behind = True, False
+            self.short_since = site.ts - IMPORT_STOP_S
         self._watch(mode, car, site.ts)
         if charging and not self.ours and mode != NOW:
             return CarCommand(None, 0, NOT_SURE if self.unsure else OTHERS)
