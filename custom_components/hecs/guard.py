@@ -87,7 +87,7 @@ from .core.ewma import saved_number
 from .core.hygiene import JumpGuard, SpikeFilter, Stale
 from .core.outside import OutsideWatch
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
-from .core.selftest import Reading, SelfTest
+from .core.selftest import STOPPED, Reading, SelfTest
 from .core.storm import StormWatch, gust_ahead, storm_in, warning_texts
 from .devices import NO_ANSWER, REFUSED
 from .inverters import Step, match_option
@@ -301,6 +301,7 @@ class Guard:
         self.silent: set[str] = set()  # levels and temperatures told as stopped
         self.negative = False  # a price below zero has been told
         self.stopped = False  # the owner stopped the test: no result to tell
+        self._put_back = False  # a test ended blind, and its last order may stand
         self.storm_told: str | None = None  # v2 W: the storm message on the phone
         self.tested_for: str | None = None  # the settings the passed test proved
 
@@ -800,6 +801,13 @@ class Guard:
         test = self.selftest
         if not test.active:
             self._was_testing = False
+            if self._put_back:
+                # The end of a test does not wait for the plan's next change.
+                self._put_back = False
+                battery = self.hub.battery
+                ours = battery.owned and battery.mode != SELF_USE
+                if ours and not self.hub.watch_only:
+                    return SELF_USE, 0.0, 100.0, STOPPED
             return None
         hub = self.hub
         if hub.inverter.preset is None or hub.watch_only:
@@ -870,9 +878,11 @@ class Guard:
         """The meters went away: a running test cannot judge anything."""
         if self.selftest.active:
             self.selftest.cancel(now)
-            # The coordinator puts the battery back itself while it is blind.
+            # The coordinator puts the battery back itself when this lasts. When
+            # the meters are back sooner, test_order does it.
             self.selftest.tick(now, Reading(None, None, None))
             self._finished()
+            self._put_back = True
 
     def sent(self) -> None:
         """A battery order went out. Counted for the trial's report."""
