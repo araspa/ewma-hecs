@@ -648,6 +648,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """
         now = dt_util.utcnow().timestamp()
         left: list[str] = []
+        lowered: list[str] = []  # stopped, but still at the current HECS had set
         for key, row in rows.items():
             session = row.get("session") if isinstance(row, dict) else None
             if not isinstance(session, dict):
@@ -674,8 +675,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             care, stopped = self.care, False
             if old.control.ours and CONF_SWITCH in names and not self.watch_only:
                 stopped = await care._let_go(old.name, care._stop_car(now, old))
+                await care._guarded(f"current {old.key}", care._own_current(now, old))
             if not stopped:
                 left.append(old.name)
+            elif care._current_left(old):
+                lowered.append(old.name)
+        self.care._tell_left(lowered)
         if left:
             persistent_notification.async_create(
                 self.hass,
