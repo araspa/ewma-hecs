@@ -308,7 +308,7 @@
             },
             "data_description": {
               "always_on_from": "The hour of the day, so 1 is 01:00. HECS looks for the lowest steady use between these hours. Choose hours when as little as possible runs.",
-              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure takes about a week to follow."
+              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure starts again and needs three days."
             }
           }
         }
@@ -914,7 +914,7 @@
             },
             "data_description": {
               "always_on_from": "The hour of the day, so 1 is 01:00. HECS looks for the lowest steady use between these hours. Choose hours when as little as possible runs.",
-              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure takes about a week to follow."
+              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure starts again and needs three days."
             }
           }
         }

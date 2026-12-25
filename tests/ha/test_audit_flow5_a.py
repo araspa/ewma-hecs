@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.hecs import detect, providers, readings, second_opinion
 from custom_components.hecs.core.solar import SolarArray
+from custom_components.hecs.insight import Insight
 
 EN = json.loads(
     (
@@ -167,3 +168,34 @@ def test_lead_217_the_review_consent_names_the_energy_of_switched_loads() -> Non
         for word in ("solar", "battery", "imports", "exports", "prices", "car"):
             assert word in told
         assert "the loads HECS can switch" in told
+
+
+def test_lead_117_the_hours_text_says_that_the_figure_starts_again() -> None:
+    """A change of the hours empties the figure for three days, and the text says so."""
+    old = Insight(SimpleNamespace(options={}))  # type: ignore[arg-type]
+    first = date(2026, 1, 1)
+    for days in range(7):  # a week of nights in the usual hours, 1 to 5
+        day = first + timedelta(days=days)
+        for hour, kw in ((1, 0.4), (2, 0.3), (3, 0.5)):
+            old.baseload.add(day, hour, kw)
+        old.baseload.close(day)
+    assert old.baseload.watts == 400  # the second lowest of each night
+
+    chosen = {"always_on_from": 9, "always_on_until": 13}
+    new = Insight(SimpleNamespace(options=chosen))  # type: ignore[arg-type]
+    new.load({"insight": old.dump()})
+    figures = []
+    for days in range(7, 10):
+        day = first + timedelta(days=days)
+        for hour, kw in ((9, 0.1), (10, 0.2), (11, 0.3)):
+            new.baseload.add(day, hour, kw)
+        new.baseload.close(day)
+        figures.append(new.baseload.watts)
+    # Nothing is left of the old week, and the third new day gives the first figure.
+    assert figures == [None, None, 200]
+
+    for flow in ("config", "options"):
+        house = EN[flow]["step"]["house"]["sections"]["always_on"]
+        text = house["data_description"]["always_on_until"]
+        assert "At least three hours after the start, on the same day." in text
+        assert "starts again and needs three days" in text
