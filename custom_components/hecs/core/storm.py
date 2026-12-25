@@ -303,7 +303,8 @@ _TOLD = re.compile(
 )
 _AT_TIME = (
     r"(?:\s+(?:at|by|on|around|about|just|shortly|soon|early|earlier|late|later|this|last"
-    rf"|tonight|now|am|pm|\d[\w:.]*|(?!mid)\w+day|{_PART_OF_DAY}"
+    rf"|tonight|now|am|pm|(?>\d\w*(?:[:.]\d\w*)*)|(?!mid)\w+day|{_PART_OF_DAY}"
+    r"|(?<=[\dm] )(?:(?-i:[A-Z]{2,5})\b|local\s+time\b)"  # "4 pm CDT"
     r"|(?:after|before)(?=\s+\d)"
     rf"|(?:after|before|in|during|the)(?=\s+(?:the\s+)?(?:(?:early|late)\s+)?{_PART_OF_DAY})"
     r"|(?<=\d )(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*))*"
@@ -341,6 +342,10 @@ _WHERE = (  # the place itself, up to a verb, a time or a new thought
     r"[\w'./&-]+,?(?:\s+|(?=\W|$)))+)"
 )
 _ANY_PLACE = re.compile(rf"\b(?={_WHERE})", re.IGNORECASE)
+# "4 p.m." is no end of a sentence, unless a new one starts behind it.
+_IN_FULL = re.compile(r"(?<=\d)(\s*[ap])\.m\.?(?=(\s+(?:[a-z]|[A-Z]{2,5}\b))?)")
+_TIME_LAST = re.compile(rf"{_AT_TIME}\W*$", re.IGNORECASE)  # "the city this morning"
+_NAMED_AREA = re.compile(r"(?<=\w)\s+(?:area|region)$")  # "the Example City area"
 _NEXT_PLACE = re.compile(rf"(?<!\band )(?<!\bor )(?<!, )\b{_IN}", re.IGNORECASE)
 _ITS_PLACE = re.compile(  # "the warning for the south"
     rf"\b(?=(?:{_NOUN}|{_MESSAGE}|{_STORM_WORDS}\b)\)?\s+(?:(?:issued|current|in force)\s+)?"
@@ -355,7 +360,8 @@ _END_PLACE = re.compile(  # "cancelled this morning for the south"
 _DISTRICT = re.compile(
     _AREA +
     # A name, but not a time or "In Force" in a title.
-    r"|\b(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:The|This|Now|Force|Effect"
+    r"|\b(?!(?<=\d )(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))"
+    r"(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:The|This|Now|Force|Effect"
     r"|Morning|Afternoon|Evening|Tonight)\b)[A-Z][a-z]"
 )
 # "All districts", but not "all districts in the north".
@@ -392,6 +398,7 @@ _PLACE_WORDS = (  # nothing but a place: "the north of Sample State"
     rf"(?:(?>(?i:the|of|in|within|all|state)\b|[A-Z][a-z][\w'-]*|{_AREA})"
     r"(?:\s+|\W*$))+$"
 )
+_ALL_PLACES = _PLACE_WORDS.replace("the|of|", "the|and|of|")
 # "In Sample State" after "Example City" says where that city lies.
 _LIES_IN = re.compile(
     rf"(?<!\b(?i:and))(?<!\b(?i:or))\s+(?i:(?:with)?in)\s+{_PLACE_WORDS}"
@@ -404,7 +411,8 @@ _CAUSES = re.compile(
 )
 _TWO = re.compile(r",|\b(?:and|or|as|plus|with)\b", re.IGNORECASE)
 _FIRST_WORD = re.compile(
-    r"(?m:^)\W*[A-Z]\w*\b(?!\s+(?:is|are|was|were|has|have|and|[A-Z]\w*)\b)"
+    r"(?m:^)\W*[A-Z]\w*\b(?!\s+(?:is|are|was|were|has|have|and|faces|expects|sees|gets"
+    r"|braces|[A-Z]\w*)\b)"
 )
 _MORE = re.compile(
     r"\b(?:(?:also|too|as well|but|plus|elsewhere|others?|another|same|own|rest)\b"
@@ -553,6 +561,9 @@ def _was_told(before: str, after: str) -> bool:
         rf"{_MORE.pattern}|\b(?:new|only|{_BUT})", after, re.I
     ):
         return False
+    said = _TIME_LAST.sub("", re.sub(rf"^{_AT_TIME}", "", after, flags=re.I))
+    if re.match(rf"\s+(?:for|in|over|across)\s+{_ALL_PLACES}", said):
+        return True  # "for the city and the hills at 4:30 pm"
     # "... and the hills are next": a second thought on a storm or a place.
     tail = "".join(re.split(r"[^\w\s:'-]|\band\b", after, maxsplit=1)[1:])
     if _DISTRICT.search(tail) or re.search(rf"\bstorm|{_STORM_WORDS}|{_NOUN}", tail):
@@ -632,7 +643,7 @@ def _ends_storm(rest: str, in_force: str) -> bool:
 def _districts(places: Iterable[str]) -> list[set[str]]:
     """The words of each of these places that is only a part of the whole area."""
     return [
-        set(re.findall(r"[\w']+", place.lower())) - _SMALL_WORDS
+        set(re.findall(r"[\w']+", _TIME_LAST.sub("", place).lower())) - _SMALL_WORDS
         for place in places
         if _DISTRICT.search(_WHOLE.sub("", place)) and not _STORM.search(place)
     ]
@@ -657,7 +668,7 @@ def _storm_told(parts: list[str], but: int) -> list[str]:
 def _one_place(named: str) -> str:
     """The one place these words name, or nothing when they name more than one.
 
-    What it is warned of and the state it lies in are left out.
+    What it is warned of, the state it lies in and the time are left out.
     """
     while (cut := _NEXT_PLACE.search(named)) and not _districts(
         [_CAUSES.sub(" ", named[: cut.start()])]
@@ -666,7 +677,11 @@ def _one_place(named: str) -> str:
     if lies := _LIES_IN.search(named):
         named = named[: lies.start()]
     places = [part for part in _NEXT_PLACE.split(named) if _districts([part])]
-    return places[0].strip() if len(places) == 1 else ""
+    if len(places) != 1:
+        return ""
+    place = _TIME_LAST.sub("", places[0]).strip()
+    short = _NAMED_AREA.sub("", place)
+    return short if re.search(r"[A-Z][\w'-]*$", short) else place
 
 
 def _is_all_of_it(text: str, was_for: str, ended: str) -> bool:
@@ -703,11 +718,15 @@ def _is_partial(rest: str, others: list[str], text: str) -> bool:
         return True
     *before, end = _OVER.finditer(rest)
     its = _ITS_PLACE.findall(rest, before[-1].end() if before else 0)
-    after = _END_PLACE.match(rest, end.start())
-    ended = _districts([after[1]] if after else its)
+    found = _END_PLACE.match(rest, end.start())
+    after = _TIME_LAST.sub("", found[1]) if found else ""
+    if not any(p.search(after) for p in (_DISTRICT, _ONE_OF, _WHOLE, _ALL_TOWNS)):
+        after = ""  # "in the latest update" is no place
+    where = [after] if after else [_TIME_LAST.sub("", place) for place in its]
+    ended = _districts(where)
     if not ended:
         return False
-    if any(_ONE_OF.search(place) for place in ([after[1]] if after else its)):
+    if any(_ONE_OF.search(place) for place in where):
         return True  # "the warning for this district"
     if not (after or others):
         return False  # the only warning in this text, wherever it was for
@@ -718,7 +737,7 @@ def _is_partial(rest: str, others: list[str], text: str) -> bool:
     if was_for and all(place <= set().union(*ended) for place in was_for):
         return False
     first = next((place for place in named if _districts([place])), "")
-    return not _is_all_of_it(text, first, after[1] if after else its[-1])
+    return not _is_all_of_it(text, first, where[-1])
 
 
 def _is_ended(text: str) -> bool:
@@ -728,6 +747,7 @@ def _is_ended(text: str) -> bool:
     said to go on after it counts again.
     """
     ended, in_force, ended_now = False, "", False
+    text = _IN_FULL.sub(lambda m: m[1] + ("m" if m[2] else "m."), text)
     parts = [_own_ends(part) for part in _SENTENCES.split(text)]
     for at, part in enumerate(parts):
         carries_on = ended_now and _CARRIES_ON.match(part) is not None
