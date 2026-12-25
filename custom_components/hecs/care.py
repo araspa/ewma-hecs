@@ -1034,7 +1034,10 @@ class Care:
             self.hub.push.news(
                 PUSH_HOT_WATER, part=load.key, name=load.name, temp=f"{value:.0f}{unit}"
             )
-        elif not load.boosted.held and load.key in self.heating:
+        elif load.key in self.heating and (
+            # A raise that never showed is only still watched, in case it does.
+            not load.boosted.held or load.boosted.over_at is not None
+        ):
             self.heating.discard(load.key)
             self.hub.push.clear(PUSH_HOT_WATER, part=load.key)
 

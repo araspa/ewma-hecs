@@ -6,16 +6,22 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant, ServiceCall
 
+from custom_components.hecs.const import PUSH_HOT_WATER
 from custom_components.hecs.devices import Car
 
 from . import test_audit_ev_a as whole_restart
-from .common import TOU, House
+from .common import TOU, House, at
 from .test_audit_clife2_b import breakable, leave, message
 from .test_audit_clife2_b import told as notes_told
+from .test_audit_clife_a import OTHER_TANK, edit
 from .test_audit_coord_life import start_again, stop
 from .test_audit_ev_b import Wallbox, cheap_night
 from .test_cars import CAR, PLUG, SWITCH, begin, choose
+from .test_load_boost import TANK, add_tank, setting, sunny, tank, writes
+from .test_push import Mobile, chosen
+from .test_push_wiring import told
 
 # --------------------------------------------------------------------- lead-242
 
@@ -191,3 +197,76 @@ async def test_lead_180_a_car_that_took_its_stop_is_not_named(
     await leave(house, "disabled")
     assert not box.on
     assert notes_told(house) == []
+
+
+# --------------------------------------------------------------------- lead-166
+
+
+def show(hass: HomeAssistant, value: float) -> None:
+    """The tank reports this set temperature."""
+    old = hass.states.get(TANK)
+    assert old
+    hass.states.async_set(TANK, old.state, {**old.attributes, "temperature": value})
+
+
+def sleepy(hass: HomeAssistant) -> None:
+    """The tank takes a new temperature, but does not show it."""
+
+    async def silent(_call: ServiceCall) -> None:
+        """Nothing is seen of it."""
+
+    hass.services.async_register("water_heater", "set_temperature", silent)
+
+
+@pytest.mark.parametrize("shows", [True, False])
+async def test_lead_166_the_message_goes_when_the_tank_stops_heating_on_sun(
+    hass: HomeAssistant, house: House, shows: bool
+) -> None:
+    """The message goes with the sun, also when the raise never showed.
+
+    A raise that shows after that is still put back to the owner's 60 degrees.
+    """
+    phone = Mobile(hass)
+    add_tank(hass, house)
+    if not shows:
+        sleepy(hass)
+    house.freezer.move_to(at("2026-06-10T10:00:10"))
+    house.soc, house.pv = 100, 3.0
+    await house.start(chosen("loads"), [tank()])
+    await house.control()
+    await house.minutes(5)
+    assert len(told(phone, PUSH_HOT_WATER)) == 1
+    assert "hecs_hot_water_tank" not in phone.cleared
+    house.pv = 0.0
+    await house.minutes(25)
+    assert hass.states.is_state(TANK, "off")
+    assert setting(hass) == 60
+    assert phone.cleared.count("hecs_hot_water_tank") == 1
+    assert len(told(phone, PUSH_HOT_WATER)) == 1
+    if not shows:
+        house.calls.clear()
+        show(hass, 70)
+        await house.tick()
+        assert writes(house) == [60]
+
+
+async def test_lead_166_an_old_tank_that_shows_the_raise_late_is_put_back(
+    hass: HomeAssistant, house: House
+) -> None:
+    """HECS goes on looking at an old tank for ten minutes, as the raise may show."""
+    await sunny(hass, house)
+    sleepy(hass)
+    await house.control()
+    await house.minutes(5)
+    assert setting(hass) == 60
+    await stop(house)
+    attrs = {"temperature": 60, "min_temp": 40, "max_temp": 80}
+    hass.states.async_set(OTHER_TANK, "off", attrs)
+    edit(house, "tank", entity=OTHER_TANK)
+    house.pv = 0.0
+    await start_again(house)
+    await house.minutes(4)
+    house.calls.clear()
+    show(hass, 70)
+    await house.tick()
+    assert writes(house) == [60]
