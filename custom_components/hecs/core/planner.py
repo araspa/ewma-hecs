@@ -824,12 +824,33 @@ def _stored_value(table: Sequence[float], energy: float, size: float) -> float:
 
 
 def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
+    """Say what the plan does now, and when it never gets to the storm reserve."""
+    storm = limits.storm_soc
+    if not storm or max(s.soc for s in plan.slots) >= storm - 1:
+        return _explain_now(plan, limits, min_soc)
+    buys = limits.allow_grid_charge or any(s.action == CHARGE for s in plan.slots)
+    return (
+        f"{_explain_now(plan, limits, min_soc, missed=True)}. "
+        f"The storm reserve of {storm:.0f}% is out of reach"
+        + (
+            " in this plan"
+            if buys
+            else ", because the battery may not charge from the grid"
+        )
+    )
+
+
+def _explain_now(
+    plan: Plan, limits: Limits, min_soc: float, *, missed: bool = False
+) -> str:
     """Describe the planned interval separately from the metered power flows."""
     first = plan.slots[0]
     dearest = max(plan.slots, key=lambda s: s.buy)
     if first.action == CHARGE:
         if plan.charge_kw < first.charge_kw and plan.target_soc:
             return f"If solar falls short, top up to {plan.target_soc:.0f}% before peak prices"
+        if missed:
+            return "Filling the battery as far as it goes"
         if limits.storm_soc and first.soc <= limits.storm_soc:
             return f"Filling to at least {limits.storm_soc:.0f}% for the storm reserve"
         if dearest.buy <= first.buy:
@@ -842,18 +863,10 @@ def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
         return (
             f"Selling at {first.sell:.3f} per kWh down to {plan.target_soc or 0:.0f}%"
         )
-    if first.action == HOLD and first.soc <= limits.storm_soc:
-        if max(s.soc for s in plan.slots) >= limits.storm_soc - 1:
-            return "Keeping the battery charge for the storm reserve"
-        return (
-            f"Keeping the battery charge. The storm reserve of {limits.storm_soc:.0f}% "
-            "is out of reach"
-            + (
-                " in this plan"
-                if limits.allow_grid_charge
-                else ", because the battery may not charge from the grid"
-            )
-        )
+    if limits.storm_soc and first.action == HOLD and first.soc <= limits.storm_soc:
+        if missed:
+            return "Keeping the battery charge"
+        return "Keeping the battery charge for the storm reserve"
     grid_kw = first.grid_in / first.hours if first.hours else 0.0
     if grid_kw > limits.import_kw + 0.05:
         return (

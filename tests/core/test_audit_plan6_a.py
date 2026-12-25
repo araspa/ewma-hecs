@@ -11,6 +11,7 @@ import pytest
 
 from custom_components.hecs.core.battery import BatterySpec
 from custom_components.hecs.core.planner import (
+    CHARGE,
     HOLD,
     SELF_USE,
     Limits,
@@ -124,3 +125,56 @@ def test_lead_155_no_schedule_gets_closer_to_the_goal(
     short = nearest_to_goal(slots, soc / 10, goal / 10)
     plan = plan_battery(with_goal(slots, 5, goal), soc, SLOWS, NO_GRID)
     assert goal / 10 - plan.slots[5].soc / 10 <= short + 0.02
+
+
+# ------------------------------------------------ lead-156: the storm reserve
+
+
+def test_lead_156_charging_that_cannot_reach_the_reserve_says_so() -> None:
+    """A plan that buys all it can but stays below the storm reserve promises nothing."""
+    # 0.2 kW is left under the import limit: 2.4 kWh in twelve hours, so 64%.
+    slots = half_hours((24, 0, 1, 0.30))
+    plan = plan_battery(slots, 40, STEADY, Limits(import_kw=1.2, storm_soc=90))
+    assert plan.action == CHARGE
+    assert max(s.soc for s in plan.slots) <= 64.1
+    assert "Filling to at least" not in plan.reason
+    assert "storm reserve of 90% is out of reach" in plan.reason
+    assert "may not charge" not in plan.reason  # it is charging from the grid
+
+
+def test_lead_156_charging_that_reaches_the_reserve_keeps_its_words() -> None:
+    """Control: a plan that does reach the storm reserve says that it fills to it."""
+    slots = half_hours((24, 0, 1, 0.30))
+    plan = plan_battery(slots, 40, STEADY, Limits(storm_soc=90))
+    assert plan.action == CHARGE
+    assert plan.reason == "Filling to at least 90% for the storm reserve"
+
+
+@pytest.mark.parametrize(
+    ("sun_kw", "level", "missed"),
+    [
+        (1.2, 44, True),  # 0.2 kW is spare for two hours, so 44% at the most
+        pytest.param(4.0, 100, False, id="control-enough-sun"),
+    ],
+)
+def test_lead_156_a_little_sun_does_not_hide_the_warning(
+    sun_kw: float, level: float, missed: bool
+) -> None:
+    """A plan that waits for the sun says when that is too little for the reserve."""
+    slots = half_hours((4, sun_kw, 1, 0.30), (20, 0, 1, 0.30))
+    limits = Limits(allow_grid_charge=False, storm_soc=90)
+    plan = plan_battery(slots, 40, STEADY, limits)
+    assert plan.action == SELF_USE
+    assert max(s.soc for s in plan.slots) == pytest.approx(level, abs=0.1)
+    assert plan.reason.startswith("The plan expects solar to supply the house")
+    assert ("storm reserve of 90% is out of reach" in plan.reason) is missed
+
+
+def test_lead_156_no_storm_is_named_without_a_storm() -> None:
+    """An empty battery on hold is not kept for a storm that nobody asked about."""
+    slots = half_hours((4, 0, 1, 0.10), (8, 0, 2, 0.60))
+    empty = replace(STEADY, min_soc=0)
+    limits = Limits(allow_grid_charge=False, reserve_soc=0)
+    plan = plan_battery(slots, 0, empty, limits, previous=HOLD)
+    assert plan.action == HOLD
+    assert "storm" not in plan.reason
