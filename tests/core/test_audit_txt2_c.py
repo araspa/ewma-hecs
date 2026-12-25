@@ -95,3 +95,16 @@ def test_requests_safety_states_the_program_figures() -> None:
     )
 
 
+# ==== 5
+def test_requests_dashboard_names_what_the_card_shows() -> None:
+    """Labels of the power flow card are quoted as the card writes them."""
+    _program("power-flow.js", "Check meter", "House usage now")
+    _quotes(
+        "docs/dashboard.md",
+        "**House usage now**",
+        "**Check meter**",
+        "wrong clock",
+        "Solar and Grid open the path",
+    )
+
+

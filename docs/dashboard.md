@@ -144,6 +144,10 @@ for rooms and appliances, and **Control** for choices, safety and learning.
 Entities that you have turned off are left out. So is a tile with nothing to say yet: the time the
 battery runs low when it will not run low, or a forecast error before HECS has measured one.
 
+The power flow card needs **House usage now** for its site readings. If you turn that sensor off,
+Home, Grid, Solar and Battery show **Unavailable** and the card says which sensor to turn on.
+Devices with their own meter still show.
+
 On a demand tariff, the highest half hour of the month and its cost are unknown until HECS has
 measured a first half hour that counts.
 
@@ -228,7 +232,7 @@ Use this read-only card to see what is drawing power now. It works in
 **Home** already includes the devices shown. Adding them to Home would count
 them twice. Read the arrows for direction and the numbers for power. Open
 **Flow readings and sources** to check the individual readings. Select a
-reading to inspect its Home Assistant entity. The first five devices appear
+reading to inspect its Home Assistant entity. Solar and Grid open the path that carries most of their power, so its number can be smaller than the total. Battery does the same when it has no level sensor. The first five devices appear
 around Home. Any others appear below the diagram.
 
 The time beside **HECS** shows when the integration sampled the site.
@@ -237,7 +241,7 @@ where available. The paths between meters are estimates. Older sensors without
 totals use the sum of the relevant
 paths. A missing path can leave that sum unavailable. If Home Assistant
 disconnects, the site sample is invalid or a timestamped sample reaches
-five minutes old, the main power readings show **Unavailable**. A lost
+five minutes old, the main power readings show **Unavailable**. A wrong clock on the phone or tablet can cause this too. The card then asks you to check the clock. A lost
 connection also hides device readings. If the estimated paths differ from
 the totals by more than 5 W and 1%, the card flags the difference. Check
 for readings taken at different times or simultaneous import and export
@@ -246,7 +250,7 @@ on separate phases.
 ### Add a clamp or a temperature reading
 
 For a device with a clamp meter, choose its **power** sensor in W or kW.
-A reading in amps or accumulated kWh cannot give the card a power value.
+A reading in amps or accumulated kWh cannot give the card a power value. **Check meter** means the sensor reads below zero. Check that it is the right sensor and that the clamp faces the right way.
 To show a separate circuit on this card only, append an item under the
 generated `devices:` list. If it reads `devices: []`, remove the brackets
 first. Use a unique key and replace the example entity ID.
