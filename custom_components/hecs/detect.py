@@ -165,7 +165,9 @@ def from_energy(hass: HomeAssistant, prefs: dict[str, Any]) -> dict[str, Any]:
     sizes = [source.get("capacity") or 0 for source in batteries]
     if sizes and all(sizes):
         found[CONF_CAPACITY] = round(sum(sizes), 3)
-    return found | lists
+    # One sensor or forecast named by several sources holds all of them already. It is
+    # listed once, or it would be added up once for every source.
+    return found | {key: list(dict.fromkeys(ids)) for key, ids in lists.items()}
 
 
 def _matches(entry: er.RegistryEntry, hints: Iterable[str]) -> bool:
