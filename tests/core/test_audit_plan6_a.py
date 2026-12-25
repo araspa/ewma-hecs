@@ -19,6 +19,7 @@ from custom_components.hecs.core.planner import (
     Slot,
     plan_battery,
 )
+from custom_components.hecs.core.storm import storm_in
 
 START = datetime(2026, 7, 1, 0, 0, tzinfo=UTC)
 # No losses, so that every sum below can be done by hand.
@@ -178,3 +179,51 @@ def test_lead_156_no_storm_is_named_without_a_storm() -> None:
     plan = plan_battery(slots, 0, empty, limits, previous=HOLD)
     assert plan.action == HOLD
     assert "storm" not in plan.reason
+
+
+# ------------------------------------------- lead-157: the end of another warning
+
+STORM = "Severe Thunderstorm Warning for the city."
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "The flood watch for the rivers and creeks has been cancelled.",
+        "The flood watch has been cancelled for the rivers and creeks.",
+        "The flood watch has been cancelled and river levels are falling.",
+        "The bushfire Watch and Act for the hills has been cancelled.",
+        "Flood and surf warnings have been cancelled.",
+        "The flood watch and the fire weather warning have expired.",
+        "The flood watch for this area has been cancelled.",
+        "The flood watch for all rivers has been cancelled.",
+        pytest.param(
+            "The flood watch for the rivers has been cancelled.", id="control"
+        ),
+    ],
+)
+def test_lead_157_the_end_of_another_warning_leaves_the_storm(other: str) -> None:
+    """The word "and" in a sentence about a flood does not end a live storm warning."""
+    assert storm_in([f"{STORM} {other}"]) == f"{STORM} {other}"
+    assert storm_in([f"{other} {STORM}"]) == f"{other} {STORM}"
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "This and the flood watch have been cancelled.",
+        "The flood watch and this warning have expired.",
+        "The flood watch for the rivers and creeks and this warning have expired.",
+        "The flood watch and the warning for the city have been cancelled.",
+        "The flood watch and all other warnings have been cancelled.",
+        "Flood and thunderstorm warnings are cancelled.",
+        "The flood watch and the wind warning have been cancelled.",
+        "Storm and flood warnings are cancelled.",
+        "The watch and the flood warning have been cancelled.",
+        "The flood watch is cancelled and the storm has passed.",
+        "The flood watch has expired and it is all clear.",
+    ],
+)
+def test_lead_157_the_end_of_both_warnings_still_ends_the_storm(end: str) -> None:
+    """Control: a sentence that ends this warning too still ends the storm."""
+    assert storm_in([f"{STORM} {end}"]) is None

@@ -77,12 +77,15 @@ _OVER = re.compile(
 )
 # "The flood watch has been cancelled" says nothing about a storm in the same text.
 # Only a plain sentence about one other warning is left out: "this warning and the
-# flood watch are cancelled" still ends the storm warning.
+# flood watch are cancelled" still ends the storm warning. Words about a place do not
+# count: "for this area", or the "and" in "for the rivers and creeks".
 _SENTENCES = re.compile(r"(?<=[.;!?])\s+|\n+")
+_ELSE = r"(?:floods?|flooding|fires?|bushfires?|marine|coastal|surf)\b"
 _OTHER = re.compile(
-    r"(?!.*\b(?:this|these|it|both|all|and)\b)\W*"
-    r"(?:(?!(?:warnings?|alerts?)\b)[\w'-]+\s+){0,4}"
-    r"(?:floods?|flooding|fires?|bushfires?|marine|coastal|surf)\b",
+    r"(?!.*(?<!\bfor )(?<!\bin )(?<!\bacross )\b(?:this|these|it|both|all)\b)"
+    rf"(?!.*\band\s+(?:(?!{_ELSE})[\w'-]+\s+){{0,3}}"
+    r"(?:warnings?|alerts?|watch(?:es)?|advisor(?:y|ies)|storms?)\b)\W*"
+    rf"(?:(?!(?:warnings?|alerts?|and)\b)[\w'-]+\s+){{0,4}}{_ELSE}",
     re.IGNORECASE,
 )
 _MARINE = re.compile(
