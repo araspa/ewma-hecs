@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.template import Template
 
-from custom_components.hecs import assist, sensor
+from custom_components.hecs import assist, dashboard, sensor
 from custom_components.hecs.core.hindsight import Hindsight
 
 from .common import FLAT, House
@@ -158,3 +159,53 @@ def test_lead_186_other_money_shows_no_minus_zero(
     """Every money figure that rounds to nothing reads 0.0, not minus zero."""
     found = told()
     assert {k: str(v) for k, v in found.items()} == dict.fromkeys(found, "0.0")
+
+
+# ----------------------------------- lead-188: ask the company before a switch
+
+
+def _money_notes(hass: HomeAssistant, house: House) -> list[str]:
+    """The words shown in the Money section, beside the tiles."""
+    view = dashboard.build(house.hub)
+    money = next(s for s in view["sections"] if s["cards"][0].get("heading") == "Money")
+    state = house.state("sensor", "cheapest_plan")
+    words = []
+    for card in money["cards"]:
+        if card["type"] != "markdown":
+            continue
+        # As the front end does it: a card is hidden in the states it names.
+        if any(state in rule["state_not"] for rule in card.get("visibility", [])):
+            continue
+        text = Template(card["content"], hass).async_render(parse_result=False)
+        if text.strip():
+            words.append(text.strip())
+    return words
+
+
+@pytest.mark.parametrize(
+    ("rate", "name", "notes"),
+    [
+        # Ten days of 240 kWh. 0.20 against the own 0.30 saves 24.00.
+        pytest.param(
+            0.20,
+            "Cheaper",
+            ["Ask the power company whether your home can have this plan."],
+            id="another-plan",
+        ),
+        pytest.param(0.40, "Test plan", [], id="control-own-plan"),
+    ],
+)
+async def test_lead_188_the_money_page_says_to_ask_before_a_switch(
+    hass: HomeAssistant, house: House, rate: float, name: str, notes: list[str]
+) -> None:
+    """A plan named as cheaper comes with the advice to ask the company first."""
+    await house.start({"plan": FLAT}, [plan("p1", "Cheaper", rate)])
+    remember(house, 10, None)
+    house.hub.forget_bills()
+    await house.tick()
+    assert house.state("sensor", "cheapest_plan") == name
+    assert _money_notes(hass, house) == notes
+    # HECS's own page writes this advice itself, so it gets no second copy.
+    page = dashboard.visual(house.hub, "energy")["cards"][0]
+    money = next(g for g in page["groups"] if g["title"] == "Money")
+    assert "switch_note" not in str(money)

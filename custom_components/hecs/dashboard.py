@@ -983,12 +983,33 @@ def build_cars(hub: HecsCoordinator) -> Card:
     }
 
 
-def build(hub: HecsCoordinator) -> Card:
+def _switch_note(plan: str, own: str) -> Card:
+    """The advice beside another plan's name. Shown only while one is named."""
+    return {
+        "type": "markdown",
+        "content": "{% set note = state_attr('" + plan + "', 'switch_note') %}"
+        "{% if note %}{{ note | e }}.{% endif %}",
+        "visibility": [
+            {
+                "condition": "state",
+                "entity": plan,
+                "state_not": [own, "unknown", "unavailable"],
+            }
+        ],
+        **FULL,
+    }
+
+
+def build(hub: HecsCoordinator, *, advise: bool = True) -> Card:
     """One view with the plan, the money, and everything you can press."""
     ids = _ids(hub)
 
     def tiles(title: str, icon: str, keys: list[str]) -> Card | None:
-        cards = [_tile(ids, k) for k in keys if k in ids]
+        cards: list[Card] = []
+        for key in (k for k in keys if k in ids):
+            cards.append(_tile(ids, key))
+            if key == "cheapest_plan" and advise:
+                cards.append(_switch_note(ids[key], hub.tariff.name))
         cards.extend(
             _comparison(key, ids[key])
             for key in ("test_run_saving", "replay_saving")
@@ -1232,7 +1253,8 @@ def power_flow_card(hub: HecsCoordinator) -> Card:
 def visual(hub: HecsCoordinator, page: str) -> Card:
     """Reuse the native rules, charts and reports. Never store sensor readings in YAML."""
     ids = _ids(hub)
-    view = build_cars(hub) if page == "cars" else build(hub)
+    # HECS's own card writes the advice about another plan itself.
+    view = build_cars(hub) if page == "cars" else build(hub, advise=False)
     keys = {value: key for key, value in ids.items()}
     groups = []
     for section in view["sections"]:
