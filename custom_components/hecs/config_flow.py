@@ -1217,7 +1217,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             if name not in shown:
                 continue
             known = isinstance(cost, (int, float))
-            price = f"{cost:.2f} {self.hass.config.currency}" if known else ""
+            # Adding 0.0 takes the minus sign off a cost that rounded to zero.
+            price = f"{cost + 0.0:.2f} {self.hass.config.currency}" if known else ""
             now = " (your plan now)" if name == own else ""
             rows.append(f"- {name}: {price or 'cost not known'}{now}")
         span = "1 full day" if days == 1 else f"{days} full days"
