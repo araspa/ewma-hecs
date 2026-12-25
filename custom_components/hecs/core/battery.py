@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from math import isfinite, nan, sqrt
+from math import ceil, isfinite, nan, sqrt
 from statistics import median, stdev
 from typing import Any
 
@@ -66,6 +66,26 @@ class BatterySpec:
             left -= need / rate
             level = (bucket + 1) * width
         return given
+
+    def charge_start(self, energy: float, hours: float) -> float:
+        """The least kWh from which this long at full speed still reaches this energy."""
+        eff = self.one_way
+        if not self.taper or self.capacity <= 0:
+            return max(energy - self.max_charge * max(hours, 0.0) * eff, 0.0)
+        # charge_room walked backwards, down through the same steps of 5%.
+        count = len(self.taper)
+        width = self.capacity / count
+        level, left = clamp(energy, 0.0, self.capacity), max(hours, 0.0)
+        while level > 1e-9 and left > 0:
+            bucket = max(ceil(level / width - 1e-9) - 1, 0)
+            seen = self.taper[bucket]
+            rate = min(self.max_charge, seen) if seen > 0 else self.max_charge
+            below = level - bucket * width
+            if rate * left * eff <= below:
+                return level - rate * left * eff
+            left -= below / (rate * eff)
+            level = bucket * width
+        return max(level, 0.0)
 
 
 def one_way(round_trip: float) -> float:

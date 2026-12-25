@@ -304,11 +304,11 @@ def _only_for_goals(
             nudges[index] = max(late[index], spare) + min(earn, GOAL_COST / 2)
         wait += 1
         net = slot.pv * sun - slot.load * use - flex[index]
-        most = spec.max_charge if net > 0 else spec.max_discharge
-        moved = min(abs(net), most * slot.hours)
-        if net > 0:
-            need = max(need - moved * spec.one_way, 0.0)
+        if net > 0:  # a battery that slows down as it fills takes less of the sun
+            slowed = spec.charge_start(need, slot.hours)
+            need = max(need - net * spec.one_way, slowed)
         elif need and not limits.allow_hold:  # the house will take this out again
+            moved = min(-net, spec.max_discharge * slot.hours)
             need = min(need + moved / spec.one_way, spec.capacity * spec.max_soc / 100)
         worth = slot.buy if net < 0 else 0.0
         if limits.allow_export:
