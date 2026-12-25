@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 
-from .common import House
+from .common import FLAT, SOC, House, at
 from .test_push import Mobile, chosen
 
 TAG = "hecs_problem_inverter"
@@ -91,3 +91,44 @@ async def test_lead_159_a_stuck_charge_seen_to_end_takes_the_message_away(
     house.battery = 0.0
     await house.minutes(2)
     assert phone.cleared == [TAG]
+
+
+async def test_lead_103_the_battery_low_message_goes_once_it_will_last(
+    house: House, phone: Mobile
+) -> None:
+    """A warning goes away when its cause is over."""
+    house.freezer.move_to(at("2026-06-10T16:30"))
+    house.soc, house.load = 30, 0.8
+    await house.start(
+        chosen("battery", alerts=["battery_low"], plan=FLAT, capacity=30.0)
+    )
+    await house.minutes(10)
+    assert [c["data"]["tag"] for c in phone.got] == ["hecs_battery_low"]
+    # The battery is filled again, so it now lasts the night.
+    for level in range(32, 101, 2):  # a level that jumps is not believed
+        house.soc = level
+        await house.tick()
+    low_at = house.hub.data.runs_low_at
+    assert low_at is None or low_at > at("2026-06-11T06:00")
+    assert phone.cleared == []  # a forecast can flap, so not at the first good look
+    await house.minutes(30)
+    assert phone.cleared == ["hecs_battery_low"]
+    assert len(phone.got) == 1
+
+
+async def test_lead_103_the_battery_low_message_stays_while_the_level_is_unknown(
+    hass: HomeAssistant, house: House, phone: Mobile
+) -> None:
+    """A level that cannot be read is not good news."""
+    house.freezer.move_to(at("2026-06-10T16:30"))
+    house.soc, house.load = 30, 0.8
+    await house.start(
+        chosen("battery", alerts=["battery_low"], plan=FLAT, capacity=30.0)
+    )
+    await house.minutes(10)
+    assert [c["data"]["tag"] for c in phone.got] == ["hecs_battery_low"]
+    house.silent = True
+    hass.states.async_set(SOC, "unavailable")
+    await house.minutes(40)
+    assert house.hub.data.meters.soc is None
+    assert phone.cleared == []

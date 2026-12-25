@@ -67,6 +67,7 @@ PROBLEM_WAIT = timedelta(minutes=30)
 PROBLEM_REPEAT = timedelta(hours=6)
 HIGH_LOAD_KW = 4.0
 HIGH_LOAD_WAIT = timedelta(minutes=5)
+BATTERY_LOW_OVER = timedelta(minutes=30)
 MORNING = time(7, 0)
 NIGHT = time(21, 0)
 PLUG_IN = time(19, 30)
@@ -257,19 +258,46 @@ class Alerts:
         """Warn while there is still time to do something about it."""
         sunset = get_astral_event_date(self.hass, "sunset", now.date())
         low_at = data.runs_low_at
-        if sunset is None or low_at is None or data.meters.soc is None:
+        if sunset is None:
+            return
+        charge_first = low_at is not None and any(
+            s.action == CHARGE for s in data.plan.slots if s.start < low_at
+        )
+        self._battery_low_over(now, data, charge_first)
+        if low_at is None or data.meters.soc is None or charge_first:
             return
         if not sunset - timedelta(hours=3) <= now <= sunset:
             return
         if low_at > sunset + timedelta(hours=12):
-            return
-        if any(s.action == CHARGE for s in data.plan.slots if s.start < low_at):
             return
         text = (
             f"The battery is at {data.meters.soc:.0f}% and should run low "
             f"around {clock(low_at)} tonight."
         )
         self._say(now, "battery_low", text, timedelta(hours=20))
+
+    def _battery_low_over(self, now: datetime, data: Data, charge_first: bool) -> None:
+        """Take the warning away once the night it was about is safe, or past."""
+        said = self.push.sent.get("battery_low")
+        if said is None:
+            return
+        day = dt_util.as_local(said).date()
+        sunset = get_astral_event_date(self.hass, "sunset", day)
+        if sunset is None:
+            return
+        morning = sunset + timedelta(hours=12)
+        # Without a level or a plan there is no forecast, which is not good news.
+        known = (
+            data.meters.soc is not None
+            and bool(data.plan.slots)
+            and not self.hub._planned_blind
+        )
+        low_at = data.runs_low_at
+        lasts = known and (charge_first or low_at is None or low_at > morning)
+        over = lasts or now > morning
+        if self._held(now, "battery_low_over", over, BATTERY_LOW_OVER):
+            # The repeat wait stays: a forecast that swings is not told again.
+            self.push.clear("battery_low", keep_wait=True)
 
     def _high_load(self, now: datetime, data: Data) -> None:
         """Something big is running in the evening on a battery that is half empty."""
