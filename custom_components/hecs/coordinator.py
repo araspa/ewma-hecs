@@ -673,9 +673,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         That is a car deleted or changed while HECS did not run. Its saved charge names
         the switch and sensors, and is ours by the same checks as after any restart: the
         car is at home, and nobody touched the charge since.
+
+        A car that shares its charger with another car or load is not controlled any
+        more, so it does not end its own charge either. It is stopped here too, once.
         """
         now = dt_util.utcnow().timestamp()
         left: list[str] = []
+        shared: list[str] = []  # of a car that is still there, but left alone now
         lowered: list[str] = []  # stopped, but still at the current HECS had set
         for key, row in rows.items():
             session = row.get("session") if isinstance(row, dict) else None
@@ -683,14 +687,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 continue
             names = {f: e for f, _, e in (str(item).partition(":") for item in session)}
             place = names.get(CONF_SWITCH) or names.get(CONF_PLUGGED)
-            if row.get("ours") is not True or not place or self.care._in_use(place):
+            if row.get("ours") is not True or not place:
+                continue
+            car = self.cars.get(key) if key in self._mapping_conflicts else None
+            own = (car.data.get(f) for f in (CONF_SWITCH, CONF_PLUGGED)) if car else ()
+            blocked = car if place in own else None
+            if blocked:
+                blocked.returning = None  # this is its only stop
+            elif self.care._in_use(place):
                 continue
             old = Car(
                 self.hass,
                 key,
                 {
                     **names,
-                    const.CONF_NAME: f"the car at {place}",
+                    const.CONF_NAME: blocked.name if blocked else f"the car at {place}",
                     # Its own limits are gone, so these are the widest that can be set.
                     const.CONF_MIN_AMPS: 1,
                     const.CONF_MAX_AMPS: 80,
@@ -704,7 +715,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if old.control.ours and CONF_SWITCH in names and not self.watch_only:
                 stopped = await care._let_go(old.name, care._stop_car(now, old))
                 await care._guarded(f"current {old.key}", care._own_current(now, old))
-            if not stopped:
+            if blocked:
+                if not stopped or care._current_left(old):
+                    shared.append(old.name)
+            elif not stopped:
                 left.append(old.name)
             elif care._current_left(old):
                 lowered.append(old.name)
@@ -717,6 +731,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 "off.",
                 "Check what was left charging",
                 "hecs_left_charging",
+            )
+        if shared:
+            persistent_notification.async_create(
+                self.hass,
+                f"HECS was charging {', '.join(shared)}, but another car or load in "
+                "HECS uses the same switch or sensors. So HECS does not control this "
+                "charger any more, and it could not undo what it had started there. "
+                "Please check that it is off, and that its charging current is set as "
+                "you want it.",
+                "Check what was left charging",
+                "hecs_shared_charging",
             )
 
     def _dump(self) -> dict[str, Any]:
