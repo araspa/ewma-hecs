@@ -10,10 +10,12 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.hecs.coordinator import NO_AMBER_PRICE
 from custom_components.hecs.guard import UNTESTED
 
-from .common import CHARGING, FLAT, FRONIUS, GRID, NORMAL, SELLING, House, at
+from .common import CHARGING, FLAT, FRONIUS, GRID, HOLDING, NORMAL, SELLING, House, at
 from .test_audit_amber_a import (
+    BUY,
     BUY_NOW,
     PLAN,
     SELL,
@@ -29,6 +31,7 @@ from .test_selftest import modes, press
 
 STORM = "binary_sensor.test_storm_warning"
 FEED_IN = "sensor.test_feed_in"
+EVENING = {"name": "Evening", "start": "15:00", "end": "22:00", "days": "all"}
 
 
 def health(house: House) -> list[str]:
@@ -228,3 +231,67 @@ async def test_lead_251_a_plain_selling_price_waits_as_the_buying_price_does(
     assert health(house) == []
     await house.minutes(20)
     assert health(house) == ["There is no live price to sell, so the fallback is used"]
+
+
+# -------------------------------------------- lead-253: a hold for a typed price
+
+
+async def typed_hold(
+    hass: HomeAssistant, house: House, sky: Any, *, gone: bool, **more: Any
+) -> None:
+    """The typed plan is 0.10 now and 0.50 from 15:00, so it would hold the battery."""
+    sky.peak, house.soc = 0, 50
+    typed = {"base_rate": 0.10, "windows": [{**EVENING, "rate": 0.50}]}
+    now, evening = (0.50, 0.10) if gone else (0.10, 0.50)
+    hass.states.async_set(STORM, "off")
+    await amber_day(
+        hass, house, "2026-06-10T09:00", now, 0.0, typed, evening, storm=STORM, **more
+    )
+    await house.call("switch.turn_off", house.entity("switch", "grid_charging"))
+    await house.minutes(2)
+    if gone:
+        assert modes(house) == []
+        away(hass, BUY, SELL, BUY_NOW, SELL_NOW)
+
+
+async def test_lead_253_no_hold_for_a_typed_price(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """In an outage the battery runs the house, whatever the typed prices say."""
+    await typed_hold(hass, house, sky, gone=True)
+    await house.tick(15, 120)
+    assert house.hub.data.price == 0.10
+    assert written(house) == []
+    assert house.state("sensor", "why") == NO_AMBER_PRICE
+
+
+async def test_lead_253_a_hold_for_live_prices_stays(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """The same two prices from Amber itself are a good reason to hold."""
+    await typed_hold(hass, house, sky, gone=False)
+    await house.tick(5, 120)
+    assert modes(house) == [HOLDING]
+
+
+async def test_lead_253_the_reserve_for_a_storm_is_still_held(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """A storm keeps the battery at 80 %, with or without a price."""
+    await typed_hold(hass, house, sky, gone=True)
+    hass.states.async_set(STORM, "on")
+    await house.tick(12, 120)
+    assert modes(house) == [HOLDING]
+    assert house.mode == HOLDING
+
+
+async def test_lead_253_a_battery_goal_is_still_held(
+    hass: HomeAssistant, house: House, sky: Any
+) -> None:
+    """The owner asked for a level by a time, so what is stored for it stays."""
+    await typed_hold(hass, house, sky, gone=True)
+    await house.call(
+        "number.set_value", house.entity("number", "battery_goal"), value=50
+    )
+    await house.tick(15, 120)
+    assert modes(house) == [HOLDING]

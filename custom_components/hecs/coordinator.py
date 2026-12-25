@@ -2790,6 +2790,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 and amber_demand_window(self.hass, home.get(CONF_LIVE_IMPORT)) is None
             ):
                 mode, kw, reason = SELF_USE, 0.0, DEMAND_UNKNOWN
+        elif (
+            mode == HOLD
+            and not (self.override or reserve or self.foresight.goals(now))
+            and amber_price_missing(
+                self.hass, self.options.get(CONF_PLAN) or {}, self.tariff, local(now)
+            )
+        ):
+            # A typed price is no reason to keep the battery idle and buy for the
+            # house at a price nobody knows.
+            mode, kw, reason = SELF_USE, 0.0, NO_AMBER_PRICE
         for_car = False
         if (
             mode == SELF_USE
