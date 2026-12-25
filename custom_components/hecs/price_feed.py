@@ -9,14 +9,12 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
-import aiohttp
-import probatio as vol
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from .devices import NO_ANSWER, REFUSED
 from .prices import Table, moment, parse_table
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,6 +40,7 @@ class PriceFeed:
     table: Table = field(default_factory=list)
     _due: float = 0.0
     _lead_until: float = 0.0
+    _told: bool = False  # an error nobody expects is logged once, until it works again
 
     def leads(self, now: float) -> bool:
         """Whether this table beats the price list on the sensor itself.
@@ -67,18 +66,18 @@ class PriceFeed:
         try:
             async with asyncio.timeout(TIMEOUT_S):
                 found = await ask(entry)
-        except (
-            HomeAssistantError,
-            aiohttp.ClientError,
-            TimeoutError,
-            vol.Invalid,
-            ValueError,
-            TypeError,
-            AttributeError,
-        ) as err:
+        except (*REFUSED, *NO_ANSWER, AttributeError) as err:
             _LOGGER.debug("No coming prices from %s: %s", entry.platform, err)
             self._due = now + RETRY_S
             return
+        except Exception:
+            # The other integration may raise anything, and HECS must go on.
+            if not self._told:
+                self._told = True
+                _LOGGER.exception("Asking %s for prices went wrong", entry.platform)
+            self._due = now + RETRY_S
+            return
+        self._told = False
         if found is None:
             self._due = now + WAIT_S
             return
@@ -112,7 +111,7 @@ class PriceFeed:
                         "areas": [area],
                     },
                 )
-            except HomeAssistantError:
+            except (*REFUSED, *NO_ANSWER):
                 if not table:
                     raise
                 # Today is still right. Keep what is already known of tomorrow.
