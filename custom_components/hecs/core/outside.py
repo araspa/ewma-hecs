@@ -82,6 +82,11 @@ class OutsideWatch:
     ) -> None:
         """Feed one reading. Counts only while HECS steers and asked for calm."""
         previous, self.last_ts = self.last_ts, ts
+        # A time further off than this was saved while the clock was ahead.
+        if self.aside_until is not None:
+            self.aside_until = min(self.aside_until, ts + ASIDE_S)
+        if self.ignore_until is not None:
+            self.ignore_until = min(self.ignore_until, ts + IGNORE_S)
         if not in_control or mode not in _QUIET:
             self._clear()
             return

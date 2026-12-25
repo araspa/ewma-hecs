@@ -68,6 +68,9 @@ class SocCarry:
         efficiency: float = 0.9,
     ) -> float | None:
         """The level to use now."""
+        # A time still to come was saved while the clock was ahead: count from now.
+        self.changed_at = min(self.changed_at, ts)
+        self.seen_at = min(self.seen_at, ts)
         self._add_energy(ts)
         power = _finite(kw)
         self.last_kw = max(power, 0.0) if charging and power is not None else 0.0
@@ -318,7 +321,8 @@ class TimerWriter:
         times = (start.time().replace(tzinfo=None), end.time().replace(tzinfo=None))
         if not (_apart(times[0], current[0]) or _apart(times[1], current[1])):
             return None
-        if ts - self.sent_at < EVERY_S:
+        # A time still to come was saved while the clock was ahead: it blocks nothing.
+        if 0 <= ts - self.sent_at < EVERY_S:
             return None
         self.sent_at = ts
         return times
