@@ -247,6 +247,7 @@ class Links:
         good: list[tuple[Reading, float]] = []
         levels: list[float | None] = []  # the sizes of the batteries with a level
         charge: list[float] = []  # and how full each of them is
+        blank: list[str] = []  # batteries that show neither a size nor a level
         problem = ""
         unknown: set[str] = set()
         for saved, size, answer in zip(self.saved, self.sizes, answers, strict=True):
@@ -263,6 +264,8 @@ class Links:
                 if answer.soc is not None:
                     levels.append(size)
                     charge.append(answer.soc)
+                elif size is None and has_battery(saved):
+                    blank.append(str(saved.get("model") or saved.get("driver")))
             elif isinstance(answer, LinkError | TimeoutError | OSError):
                 name = saved.get("model") or saved.get("driver")
                 problem = f"{name} did not answer: {str(answer) or 'it took too long'}"
@@ -284,6 +287,11 @@ class Links:
             # Sizes that are known and one that is not: how full the batteries are
             # together cannot be worked out.
             unknown.add("soc")
+            if self.even is not None and blank:  # the size of all is typed already
+                problem = problem or (
+                    f"No battery level from: {', '.join(blank)}. Without it, how full "
+                    "your batteries are together is not known"
+                )
             problem = problem or (
                 "One battery does not say how big it is. In the battery settings, type "
                 "the size of all your batteries together"
