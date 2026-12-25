@@ -11,8 +11,11 @@ from typing import Any
 
 import pytest
 
+from custom_components.hecs.const import DOMAIN
+
 from .common import House, at, part
-from .test_audit_base2_a import off_the_house_meters
+from .insight_helpers import reload
+from .test_audit_base2_a import WEEK, kept, off_the_house_meters, old_save
 from .test_audit_base_a import (
     CAR,
     CAR_HOME,
@@ -35,6 +38,9 @@ from .test_audit_base_a import (
     until,
     water,
 )
+
+OLD_WEEK = [f"2026-06-0{day}" for day in range(3, 10)]
+
 
 # ---------------------------------------------- lead-199: faster than the form allows
 
@@ -176,3 +182,50 @@ async def test_lead_201_a_status_that_is_reported_only_once(
     await begin(house, [car()], [bare(plug)])
     await until(house, "03:02")
     assert night(house) == expected
+
+
+# ------------------------------------------------ lead-202: old nights of such a load
+
+
+async def updated(house: House, storage: dict[str, Any], use: Use, switch: str) -> None:
+    """The home a minute before 02:00, with the nights that 2.1.10 kept."""
+    await begin(house, [use], [SWITCHED], {WATER_SWITCH: lambda: switch})
+    entry = house.entry
+    assert entry is not None
+    assert await house.hass.config_entries.async_unload(entry.entry_id)
+    storage[f"{DOMAIN}.{entry.entry_id}"]["data"].update(old_save(*WEEK))
+    assert await house.hass.config_entries.async_setup(entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["at_once", "after_a_restart"])
+async def test_lead_202_old_nights_of_a_load_that_runs_elsewhere_go(
+    house: House, hass_storage: dict[str, Any], restart: bool
+) -> None:
+    """Old nights go once HECS sees a load run while its switch says off.
+
+    2.1.10 counted that as always on. The run starts at 02:30, after the update and,
+    in one case, after one more restart.
+    """
+    await updated(house, hass_storage, Use(WATER_METER, 3.5, 150, 250), "off")
+    if restart:
+        await reload(house)
+    assert [str(day) for day in kept(house)] == OLD_WEEK  # nothing is known yet
+    await until(house, "03:02")
+    assert kept(house) == {}
+    assert house.state("sensor", "always_on") == "unknown"
+
+    # A night learned since then is good. It stays, also over a restart.
+    house.hub.insight.baseload.nights[DAY] = 0.85
+    await reload(house)
+    await until(house, "03:32")
+    assert kept(house) == {DAY: 0.85}
+
+
+async def test_lead_202_control_a_load_that_its_switch_runs_keeps_them(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """2.1.10 took such a load off by itself, so its nights are good."""
+    await updated(house, hass_storage, water(), "on")
+    await until(house, "03:02")
+    assert [str(day) for day in kept(house)] == OLD_WEEK

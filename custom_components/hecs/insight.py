@@ -88,6 +88,8 @@ class Insight:
         self.watched = Ledger(keep_hours=48)
         self._elsewhere: set[str] = set()  # loads seen to run while switched off
         self._lost = False  # a load with a switch dropped out while it may run
+        # The last night in a save of 2.1.10 or older, which may hold watched use.
+        self._old_nights: date | None = None
         # When the house was last set to normal, away or guests. Not saved: after a
         # restart all hours of today count as lived in the setting of now.
         self._lived: dict[str, float] = {}
@@ -110,8 +112,14 @@ class Insight:
         """Read what was kept. A store from 1.x has no value and starts empty."""
         data = saved.get(STORE_INSIGHT)
         if isinstance(data, Mapping):
-            if self._nights_clean(data.get("night_hours")):
+            hours = data.get("night_hours")
+            if self._nights_clean(hours):
                 self.baseload.load(data.get("baseload"))
+                self._old_nights = (
+                    self.baseload.newest()
+                    if hours is None
+                    else dt_util.parse_date(str(data.get("old_nights")))
+                )
             self.rising_told = data.get("rising_told") is True
             self.replay_told = data.get("replay_told") is True
             return
@@ -126,6 +134,7 @@ class Insight:
         return {
             "baseload": self.baseload.dump(),
             "night_hours": list(self.baseload.night_hours),
+            "old_nights": self._old_nights and self._old_nights.isoformat(),
             "rising_told": self.rising_told,
             "replay_told": self.replay_told,
         }
@@ -235,7 +244,8 @@ class Insight:
         """Whether something else runs this load while its own switch says off.
 
         Known once its meter has shown a run long after the switch last changed. A
-        meter that is only late does not count.
+        meter that is only late does not count. 2.1.10 took such a run for always-on
+        use, so its nights go then, once.
         """
         switch = self.hub.hass.states.get(load.data[CONF_ENTITY])
         shown = self.hub.hass.states.get(meter)
@@ -248,6 +258,10 @@ class Insight:
             >= STALE_AFTER_S
         ):
             self._elsewhere.add(load.key)
+            if self._old_nights is not None:
+                self.baseload.forget_until(self._old_nights)
+                self._old_nights = None
+                self.hub.save_soon()
         return load.key in self._elsewhere
 
     def _meter_kw(self, meter: str) -> float | None:

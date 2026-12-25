@@ -107,6 +107,15 @@ class Baseload:
         self.nights.clear()
         return True
 
+    def newest(self) -> date | None:
+        """The last night held, finished or still open."""
+        return max([*self.nights, *self.hours], default=None)
+
+    def forget_until(self, day: date) -> None:
+        """Drop every night up to and including `day`."""
+        self.nights = {d: kw for d, kw in self.nights.items() if d > day}
+        self.hours = {d: hours for d, hours in self.hours.items() if d > day}
+
     def _recent(self) -> list[float]:
         return [self.nights[d] for d in sorted(self.nights)[-RECENT:]]
 

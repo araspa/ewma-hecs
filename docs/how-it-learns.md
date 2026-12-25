@@ -200,7 +200,8 @@ These stay in the figure:
 - appliances on a smart plug
 
 HECS 2.1.10 and older counted the cars and loads that HECS only watches. If you have one, the
-figure starts again after the update, once, and needs three new nights.
+figure starts again after the update, once, and needs three new nights. For a load that runs while
+its switch says off, that happens when HECS first sees it run.
 
 The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
 HECS leaves that hour out. It does the same for a load that it can switch when neither the switch
