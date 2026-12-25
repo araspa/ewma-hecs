@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -23,6 +23,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.service import verify_domain_control
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 from homeassistant.util import yaml as yaml_util
@@ -295,19 +296,36 @@ async def _report(call: ServiceCall) -> ServiceResponse:
     return report.build(_hub(call.hass), str(version or "unknown"))
 
 
+def _order(
+    handler: Callable[[ServiceCall], Awaitable[None]],
+) -> Callable[[ServiceCall], Coroutine[Any, Any, None]]:
+    """Refuse an order from a person who may look at HECS but not control it.
+
+    Home Assistant checks this for buttons and switches, but not for actions like
+    these. An automation has no person behind it, and is let through.
+    """
+    allowed = verify_domain_control(DOMAIN)(handler)
+
+    async def run(call: ServiceCall) -> None:
+        _hub(call.hass)  # with HECS removed, say that and not that it is forbidden
+        await allowed(call)
+
+    return run
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    """Register every action."""
+    """Register every action. The ones that change something are orders."""
     only = SupportsResponse.ONLY
     add = hass.services.async_register
-    add(DOMAIN, "set_event", _set_event, SET_EVENT)
-    add(DOMAIN, "clear_events", _clear_events, EMPTY)
+    add(DOMAIN, "set_event", _order(_set_event), SET_EVENT)
+    add(DOMAIN, "clear_events", _order(_clear_events), EMPTY)
     add(DOMAIN, "best_time", _best_time, BEST_TIME, supports_response=only)
     add(DOMAIN, "what_if", _what_if, WHAT_IF, supports_response=only)
-    add(DOMAIN, "run_load", _run_load, RUN_LOAD)
-    add(DOMAIN, "charge_car", _charge_car, CHARGE_CAR)
-    add(DOMAIN, "charge_battery", _charge_battery, CHARGE_BATTERY)
-    add(DOMAIN, "back_to_auto", _back_to_auto, EMPTY)
+    add(DOMAIN, "run_load", _order(_run_load), RUN_LOAD)
+    add(DOMAIN, "charge_car", _order(_charge_car), CHARGE_CAR)
+    add(DOMAIN, "charge_battery", _order(_charge_battery), CHARGE_BATTERY)
+    add(DOMAIN, "back_to_auto", _order(_back_to_auto), EMPTY)
     add(DOMAIN, "compare_plans", _compare, COMPARE, supports_response=only)
     add(DOMAIN, "get_dashboard", _dashboard, DASHBOARD, supports_response=only)
     add(
