@@ -39,7 +39,7 @@ jobs:
           pip install gazetteer-matcher hassil home-assistant-intents PyTurboJPEG
           -c "$(python -c 'import homeassistant as h; print(h.__path__[0])')/package_constraints.txt"
       - run: pip list | grep -i homeassistant
-      - run: pytest
+      - run: pytest -n 4 --dist loadfile
 
   hassfest:
     name: Home Assistant checks
