@@ -25,6 +25,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from .const import (
     CONF_ARRAYS,
     CONF_FORECAST_ENTRIES,
+    CONF_HAS_SOLAR,
     CONF_OPEN_METEO,
     CONF_SOLAR_LIMIT,
     CONF_WEATHER,
@@ -159,6 +160,10 @@ class Forecasts:
         self._entries = list(options.get(CONF_FORECAST_ENTRIES) or ())
         self._weather_entity = options.get(CONF_WEATHER)
         self._limit = float(options.get(CONF_SOLAR_LIMIT) or 0)
+        # With panels, only a new forecast of the sun counts as a new forecast.
+        self._wants_sun = bool(options.get(CONF_HAS_SOLAR)) and bool(
+            self._entries or (self._open_meteo and self._arrays)
+        )
         self._key = repr((self._arrays, sorted(self._entries), self._limit))
 
     def due(self, now: float) -> bool:
@@ -174,6 +179,8 @@ class Forecasts:
     async def async_refresh(self, now: float) -> None:
         """Refresh every source. One failing source never stops the others."""
         self.fetched_at = now
+        if not self.good_at:  # new, so nobody has waited for a forecast yet
+            self.good_at = now
         self.problems.clear()
         if self._open_meteo:
             await self._guard(OPEN_METEO, now, self._refresh_open_meteo)
@@ -199,7 +206,8 @@ class Forecasts:
         try:
             async with asyncio.timeout(ANSWER_WITHIN_S):
                 await job()
-            self.good_at = now
+            if not self._wants_sun:
+                self.good_at = now
         except (HomeAssistantError, aiohttp.ClientError, TimeoutError) as err:
             self.problems[name] = _reason(err)
             _LOGGER.debug("Forecast %s failed: %s", name, self.problems[name])
@@ -238,6 +246,7 @@ class Forecasts:
         self.weather.update(weather)
         if self._arrays:
             self._store(OPEN_METEO, total)
+            self.good_at = self.fetched_at
 
     async def _refresh_platforms(self) -> None:
         """Forecasts from Solcast, Forecast.Solar and others, via the Energy panel."""
@@ -249,14 +258,17 @@ class Forecasts:
         platforms = await async_get_energy_platforms(self.hass)
         totals: dict[str, Slots] = {}
         missing = []
+        short: set[str | None] = set()  # an entry is missing; None fits any domain
         for entry_id in self._entries:
             entry = self.hass.config_entries.async_get_entry(entry_id)
             if entry is None or entry.domain not in platforms:
                 missing.append(entry.title if entry else "a removed forecast")
+                short.add(entry.domain if entry else None)
                 continue
             answer = await platforms[entry.domain](self.hass, entry_id)
             if not answer or not answer.get("wh_hours"):
                 missing.append(entry.title)
+                short.add(entry.domain)
                 continue
             # Two entries of one integration are two roofs, so they add up.
             table = totals.setdefault(entry.domain, {})
@@ -264,6 +276,9 @@ class Forecasts:
                 table[slot] = table.get(slot, 0.0) + kwh
         for domain, table in totals.items():
             self._store(domain, table)
+            # One forecaster that knows the whole roof is enough.
+            if table and short.isdisjoint((domain, None)):
+                self.good_at = self.fetched_at
         if missing:
             raise ForecastError(f"No forecast from {', '.join(missing)}")
 
