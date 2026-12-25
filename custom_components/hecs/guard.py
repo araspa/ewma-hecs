@@ -550,7 +550,8 @@ class Guard:
             found = found or sign
         weather = hub.options.get(CONF_GUST_WEATHER)
         if isinstance(weather, str) and weather:
-            if now >= self._forecast_due:
+            wait = self._forecast_due - now
+            if wait <= 0 or wait > GUST_EVERY_S:  # or the clock was ahead
                 self._forecast_due = now + GUST_EVERY_S
                 self._forecast = await self._gusts(weather)
             sign = self._storm_sign(now, FORECAST, self._forecast)
@@ -570,7 +571,10 @@ class Guard:
         if said:
             self._signs[key] = (now, said)
         elif said is None and key in self._signs:
-            if now - self._signs[key][0] >= STORM_UNREAD_S:
+            at, last = self._signs[key]
+            at = min(at, now)  # noted while the clock was ahead
+            self._signs[key] = (at, last)
+            if now - at >= STORM_UNREAD_S:
                 del self._signs[key]
         else:
             self._signs.pop(key, None)
@@ -950,7 +954,11 @@ class Guard:
 
     def expire_trial(self, now: float) -> None:
         """Revoke trial control before any commands are issued."""
-        if self.trial_until is not None and now >= self.trial_until:
+        if self.trial_until is None:
+            return
+        # Begun while the clock was ahead: a day from now at the latest.
+        self.trial_until = min(self.trial_until, now + TRIAL_S)
+        if now >= self.trial_until:
             self._end_trial()
 
     async def async_act(self, now: float, here: datetime, data: Data) -> None:
