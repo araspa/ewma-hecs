@@ -14,6 +14,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from math import ceil
+from statistics import median
 
 from .ledger import HourRow
 from .savings import Clock, row_rates
@@ -36,6 +37,8 @@ FILLED = 0.8
 IDLE = 0.2
 # Buying no more than this at dearer rates is not worth calling out.
 DEAR_MIN_KWH = 2.0
+# Energy that is this share of a charge can be the charge; two meters never agree.
+HOLDS = 0.8
 WEEK_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 
@@ -96,11 +99,12 @@ def insights(
     seen = _days(rows, tariff, clock, days)
     if len(seen) < MIN_DAYS or limit <= 0:
         return []
+    own, kwh, worth = _watched(seen, charges)
     found = [
-        _car(seen, charges),
+        _car(seen, kwh, worth),
         _flex(seen),
         _sun(seen, has_battery, battery_kwh),
-        None if tariff.live else _peak(seen, charges),
+        None if tariff.live else _peak(seen, own),
         _idle(seen, battery_kwh) if has_battery else None,
     ]
     kept = [item for item in found if item is not None and item.yearly >= MIN_YEARLY]
@@ -167,64 +171,76 @@ def _placed(
 ) -> Iterator[tuple[Session, list[tuple[_Day, _Hour] | None]]]:
     """Each charge with the hours it touched. None: nobody can price that hour.
 
-    Left out when the rows already hold the car, as those of 2.1.10 and older do.
+    Left out when the rows already hold the car, as those of 2.1.10 and older do. A
+    car that HECS controls is in `ev` too, so `ev` alone does not tell: the charge is
+    house use when `ev` of all its hours is too small for it, or when the house used
+    that much more than it does in a usual hour of the day.
     """
     at = {hour.row.ts: (day, hour) for day in days for hour in day.hours}
+    usual: dict[int, float] = {}
+    for day in days:
+        middle = median(hour.row.base_load for hour in day.hours)
+        usual.update((hour.row.ts, middle) for hour in day.hours)
     for charge in charges:
         spots = [at.get(ts) for ts in _hours_of(charge)]
-        if not any(spot and spot[1].row.ev > 0 for spot in spots):
+        rows = [spot[1].row for spot in spots if spot is not None]
+        ev = sum(row.ev for row in rows)
+        extra = sum(row.base_load - usual[row.ts] for row in rows)
+        need = charge.kwh * HOLDS
+        small = ev < need and None not in spots
+        if ev <= 0 or small or extra >= need:
             yield charge, spots
 
 
 def _watched(
     days: list[_Day], charges: Sequence[Session]
-) -> Iterator[tuple[float, float]]:
-    """(kWh, money) that each charge bought and paid above the day's cheapest rate.
+) -> tuple[dict[int, float], float, float]:
+    """The house's own use in each hour without watched cars, and their dear power.
 
-    A charge is kept as one total, so the kWh are the least that the money stands for.
+    The dear power is the kWh and the money that the charges paid above the day's
+    cheapest rate. A charge is kept as one total, so the kWh are the least that the
+    money stands for, and it comes off the house's dearest hours first.
     """
+    own = {hour.row.ts: hour.own for day in days for hour in day.hours}
+    kwh = worth = 0.0
     for charge, found in _placed(days, charges):
         spots = [spot for spot in found if spot is not None]
-        if not spots or len(spots) < len(found) or charge.grid_kwh <= 0:
+        if not spots or charge.grid_kwh <= 0:
             continue
+        left, money = charge.grid_kwh, charge.cost
+        for _, hour in sorted(spots, key=lambda spot: -spot[1].buy):
+            taken = min(left, own[hour.row.ts])
+            own[hour.row.ts] -= taken
+            left -= taken
+            money -= taken * hour.buy
         paid = charge.cost / charge.grid_kwh
         rates = [hour.buy for _, hour in spots]
+        if len(spots) < len(found):
+            continue
         if not min(rates) - SAME_RATE <= paid <= max(rates) + SAME_RATE:
             continue  # the plan was edited since
         cheapest = max(day.cheapest for day, _ in spots)
         gap = paid - cheapest
-        if gap > SAME_RATE:
-            worth = charge.grid_kwh * gap
-            yield worth / max(max(rates) - cheapest, gap), worth
+        if gap <= SAME_RATE:
+            continue
+        extra = charge.grid_kwh * gap
+        if any(hour.car or hour.flex for _, hour in spots):
+            # On sun, two devices can claim the same bought power. What the house
+            # has no room for is counted with the controlled car or the loads.
+            extra -= max(money - left * cheapest, 0.0)
+        if extra > 0:
+            kwh += extra / max(max(rates) - cheapest, gap)
+            worth += extra
+    return own, kwh, worth
 
 
-def _own(days: list[_Day], charges: Sequence[Session]) -> dict[int, float]:
-    """The house's own use in each hour, without what watched cars bought.
-
-    A charge is kept as one total, so it comes off its dearest hours first.
-    """
-    own = {hour.row.ts: hour.own for day in days for hour in day.hours}
-    for charge, found in _placed(days, charges):
-        left = charge.grid_kwh
-        hours = [spot[1] for spot in found if spot is not None]
-        for hour in sorted(hours, key=lambda hour: -hour.buy):
-            taken = min(left, own[hour.row.ts])
-            own[hour.row.ts] -= taken
-            left -= taken
-    return own
-
-
-def _car(days: list[_Day], charges: Sequence[Session]) -> Insight | None:
-    """Car energy bought from the grid above the day's cheapest rate."""
-    kwh = worth = 0.0
+def _car(days: list[_Day], kwh: float, worth: float) -> Insight | None:
+    """Car energy bought above the day's cheapest rate, from what watched cars bought."""
     for day in days:
         for hour in day.hours:
             if day.gap(hour) and hour.car > 0:
                 kwh += hour.car
                 worth += hour.car * day.gap(hour)
-    for dear, extra in _watched(days, charges):
-        kwh += dear
-        worth += extra
     if worth <= 0:
         return None
     return _make(
@@ -321,9 +337,8 @@ def _sun(days: list[_Day], has_battery: bool, battery_kwh: float) -> Insight | N
     )
 
 
-def _peak(days: list[_Day], charges: Sequence[Session]) -> Insight | None:
+def _peak(days: list[_Day], own: dict[int, float]) -> Insight | None:
     """The house's own use bought in the dearest rate of each day."""
-    own = _own(days, charges)
     kwh = worth = 0.0
     counts: Counter[int] = Counter()
     for day in days:
