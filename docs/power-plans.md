@@ -31,7 +31,7 @@ How it works, and what it does not do:
   gets the Synergy page, but HECS does not compare those plans for it.
 - Some plans have parts HECS does not fill in, such as a controlled load or a demand charge. HECS
   says so in a note above the prices. A published demand charge is not filled in for you: type it
-  yourself, see [Demand charges](#demand-charges).
+  yourself, see [Demand charges](#demand-charges). It cannot count a controlled load.
 - If the lookup fails, HECS says so and you can type the prices yourself.
 
 The same choice is there when you add a plan to compare, and under **Configure**.
@@ -224,7 +224,7 @@ HECS then:
 - plans the battery with the cost of a new high in the window, so it keeps buying low there
 - measures every half hour in the window. **Highest half hour this month** shows the peak in kW,
   and **Demand charge this month** shows what it costs: the peak times the price times the days
-  in the month
+  in the month. Both are unknown until the first half hour of the month is measured
 - pauses cars and flexible loads it started when a half hour is heading for a new high, and says
   *Paused: this half hour is close to the month's highest*. **Charge now**, air conditioning, a
   **Run now** and anything you switched by hand are never paused
