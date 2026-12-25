@@ -42,6 +42,7 @@ OTHERS = "Somebody else started this charge"
 NOT_SURE = "Running since before HECS restarted. Not sure it is ours, so leaving it"
 PART_SUN = "Charging with partial solar cover. Grid power is allowed"
 LOW_SUN = "Spare solar is low. Charging will pause if the shortage continues"
+NEAR_LIMIT = "Waiting: the house is near its power limit"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
 LATE_LEVEL_S = 1200.0  # the last level of a charge may come this late
 
@@ -556,13 +557,19 @@ class CarController:
             share,
             bounded=bounded,
         )
+        least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
+        need = self.spec.kw(least) * share
+        if (
+            command.on is None
+            and self.spec.amps(room) < least
+            and max(spare_kw, fed) >= need + 0.1
+        ):
+            command = replace(command, reason=NEAR_LIMIT)  # it is not the sun
         if running_kw > 0:
             # Keep the priority claim separate from the charge current. A
             # pump may need longer to stop than the car needs to start, and
             # one step of the current ramp may be smaller than the pump.
-            least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
             ready = not charging and site.ts - self.stopped_at >= RESTART_WAIT_S
-            need = self.spec.kw(least) * share
             if (command.on or ready) and priority >= need + 0.1 and ceiling >= least:
                 claim = max(least, min(self.spec.amps(priority), ceiling))
                 command = replace(command, claim_amps=claim)
@@ -611,7 +618,7 @@ class CarController:
         if ceiling < self.spec.min_amps or wanted > ceiling:
             if car.charging and self.ours:
                 return self._stop(site, "Paused: the house is near its power limit")
-            return CarCommand(None, 0, "Waiting: the house is near its power limit")
+            return CarCommand(None, 0, NEAR_LIMIT)
         # Going down protects the breaker, so it is instant. Going up is gentle.
         settled = site.ts - self.changed_at >= CHANGE_WAIT_S
         if not self.amps or wanted < self.amps or (settled and wanted != self.amps):

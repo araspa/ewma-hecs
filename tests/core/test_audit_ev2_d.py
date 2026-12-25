@@ -101,3 +101,46 @@ def test_gapcar_05_a_level_long_after_the_charge_is_not_part_of_it() -> None:
         on = 0 <= minute <= 100
         pack.update(100_000 + 60 * minute, shown, KW if on else 0.0, on)
     assert pack.size.value == pytest.approx(60, rel=0.01)
+
+
+# ------------------------------------------------------------------- gapcar-06
+
+NEAR_LIMIT = "Waiting: the house is near its power limit"
+# 6 A at 230 V is 1.38 kW, the least this car takes.
+WALLBOX = CarSpec("car", "Test car", volts=230, phases=1, min_amps=6, max_amps=32)
+READY = CarState(True, False, soc=50.0, home=True)
+
+
+def waits_for(spare_kw: float, used_kw: float, share: float) -> str:
+    """What the status says on a 5 kW grid connection."""
+    site = SiteState(ts=1000.0, export_kw=0.0, import_kw=used_kw, import_limit_kw=5.0)
+    command = CarController(WALLBOX).decide(
+        SOLAR, READY, site, spare_kw, sun_share=share
+    )
+    assert command.on is None
+    return command.reason
+
+
+@pytest.mark.parametrize("share", [0.25, 1.0])
+def test_gapcar_06_the_status_names_the_grid_limit(share: float) -> None:
+    """With enough sun and too little room, the car waits for room, not for sun.
+
+    By hand: 2 kW is spare and at most 1.38 kW of it is needed. Of the 5 kW grid
+    connection 4 kW is in use, so 1 kW is left: 4 A, under the 6 A it needs.
+    """
+    assert waits_for(2.0, 4.0, share) == NEAR_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("spare", "used", "share", "need"),
+    [
+        (0.2, 0.0, 0.25, "0.3"),  # a quarter of 1.38 kW is 0.345
+        (1.0, 0.0, 1.0, "1.4"),
+        (0.2, 4.0, 0.25, "0.3"),  # neither the sun nor the room is enough
+    ],
+)
+def test_gapcar_06_too_little_sun_still_reads_as_that(
+    spare: float, used: float, share: float, need: str
+) -> None:
+    """Control: when the sun is short, the status names the sun."""
+    assert waits_for(spare, used, share) == f"Waiting for {need} kW of spare sun"
