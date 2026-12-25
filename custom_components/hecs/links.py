@@ -82,11 +82,18 @@ def inverters(options: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The saved connections, with every inverter once.
 
     One inverter can answer at two addresses, or get a new one from the router. Its
-    serial number tells. The connection that was made last is the one to use.
+    serial number tells. The connection that was made last is the one to use, but one
+    that can only read does not take the place of one that can control the battery.
     """
     saved = list(options.get(CONF_LINKS) or ())
-    last = {serial: i for i, s in enumerate(saved) if (serial := s.get("serial"))}
-    return [s for i, s in enumerate(saved) if last.get(s.get("serial"), i) == i]
+    use: dict[str, int] = {}
+    for i, s in enumerate(saved):
+        if serial := s.get("serial"):
+            before = use.get(serial, i)
+            use[serial] = (
+                i if s.get("modes") or not saved[before].get("modes") else before
+            )
+    return [s for i, s in enumerate(saved) if use.get(s.get("serial"), i) == i]
 
 
 def covered(options: Mapping[str, Any]) -> set[str]:
