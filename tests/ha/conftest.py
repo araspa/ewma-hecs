@@ -17,6 +17,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMockResponse,
 )
 
+from custom_components.hecs import care
 from custom_components.hecs.providers import OPEN_METEO_URL
 
 from .common import House, sun_payload
@@ -28,6 +29,15 @@ NOT_OURS = {"homeassistant.components.camera.img_util"}
 @pytest.fixture(autouse=True)
 def _our_integration(enable_custom_integrations: None) -> None:
     """Let Home Assistant load custom_components from this repository."""
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_for_a_stopped_car(monkeypatch: pytest.MonkeyPatch) -> None:
+    """HECS that goes does not wait here: the clock of a test stands still.
+
+    A test about this wait sets its own value.
+    """
+    monkeypatch.setattr(care, "STOP_SHOWN_S", 0.0)
 
 
 @pytest.fixture(autouse=True)
