@@ -106,19 +106,26 @@ def test_lead_236_every_message_the_phone_can_get_is_listed(tmp_path: Path) -> N
     sent |= {"storm_seen", "source_silent", "negative_price", "replay"}
     sent |= {"advice", "test"}
     assert {f"alert:{key}" for key in sent} - alerts == set()
-    # Words that nothing sends cannot be met, until a module sends them.
-    assert not alerts & {"alert:goal_at_risk", "alert:slow_charge"}
-    shutil.copytree(
-        ROOT / "custom_components/hecs", tmp_path / "custom_components/hecs"
-    )
-    (tmp_path / "custom_components/hecs/later.py").write_text(
+    # Words that nothing sends cannot be met, until a module sends them. HECS words
+    # no such message now, so two are made up in a copy.
+    made_up = {"alert:made_up_first", "alert:made_up_second"}
+    copy = tmp_path / "custom_components/hecs"
+    shutil.copytree(ROOT / "custom_components/hecs", copy)
+    with (copy / "const.py").open("a", encoding="utf-8") as const:
+        const.write('PUSH_MADE_UP: Final = "made_up_first"\n')
+    words = (copy / "push.py").read_text(encoding="utf-8")
+    table = "MESSAGES: dict[str, Kind] = {\n"
+    assert table in words
+    added = '    PUSH_MADE_UP: None,\n    "made_up_second": None,\n'
+    (copy / "push.py").write_text(words.replace(table, table + added), "utf-8")
+    assert not made_up & set(ux.discover(tmp_path)["alert"])
+    (copy / "later.py").write_text(
         "def warn(push):\n"
-        "    push.news(PUSH_GOAL_AT_RISK)\n"
-        '    push.tell("slow_charge")\n',
+        "    push.news(PUSH_MADE_UP)\n"
+        '    push.tell("made_up_second")\n',
         encoding="utf-8",
     )
-    later = set(ux.discover(tmp_path)["alert"])
-    assert {"alert:goal_at_risk", "alert:slow_charge"} <= later
+    assert made_up <= set(ux.discover(tmp_path)["alert"])
 
 
 # Each name is a test that pytest can collect but does not run, or may not.

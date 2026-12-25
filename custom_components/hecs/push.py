@@ -34,20 +34,15 @@ from .const import (
     LEGACY_TOPICS,
     PUSH_ADVICE,
     PUSH_ALWAYS_ON,
-    PUSH_BOUGHT_DEAR,
     PUSH_CAR_LIMIT_BACK,
     PUSH_CAR_LIMIT_FAILED,
     PUSH_CAR_READY,
     PUSH_CHARGER_NO_POWER,
-    PUSH_DEMAND_PEAK,
-    PUSH_GOAL_AT_RISK,
     PUSH_HOT_WATER,
-    PUSH_LOW_WHILE_CAR,
     PUSH_NEGATIVE_PRICE,
     PUSH_POOL,
     PUSH_REPLAY,
     PUSH_SELF_TEST,
-    PUSH_SLOW_CHARGE,
     PUSH_SOURCE_SILENT,
     PUSH_STEPPED_ASIDE,
     PUSH_STORM_SEEN,
@@ -140,36 +135,8 @@ MESSAGES: dict[str, Kind] = {
         "Buying power costs {price} per kWh until {until}. "
         "A good time to run big things.",
     ),
-    PUSH_BOUGHT_DEAR: Kind(
-        TOPIC_MONEY,
-        "Bought at a dear time",
-        "Yesterday {kwh} kWh was bought at a dear time. "
-        "Buying it at the cheapest time would have saved {saving}.",
-    ),
-    PUSH_DEMAND_PEAK: Kind(
-        TOPIC_MONEY,
-        "Close to a demand peak",
-        "This half hour is heading for a new high of {kw} kW. "
-        "Cars and flexible loads are paused.",
-        critical=True,
-    ),
     PUSH_SUN_LOST: Kind(TOPIC_MONEY, "Sun will be thrown away", "{text}"),
     PUSH_ALWAYS_ON: Kind(TOPIC_MONEY, "More is left on", "{text}"),
-    PUSH_GOAL_AT_RISK: Kind(
-        TOPIC_BATTERY,
-        "Battery goal at risk",
-        "The battery may only reach about {level} by {by}. The goal is {goal}.",
-    ),
-    PUSH_SLOW_CHARGE: Kind(
-        TOPIC_BATTERY,
-        "Battery filling slowly",
-        "The battery is filling from the grid at {kw} kW. The plan expected {planned} kW.",
-    ),
-    PUSH_LOW_WHILE_CAR: Kind(
-        TOPIC_BATTERY,
-        "Battery low while a car charged",
-        "The battery fell to {level} while {name} was charging.",
-    ),
     PUSH_CHARGER_NO_POWER: Kind(
         TOPIC_CARS,
         "Charger has no power",

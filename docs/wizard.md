@@ -276,8 +276,8 @@ decide what is sent.
 | Topic | What it covers | On at first |
 | --- | --- | --- |
 | **Safety** | Alarms, faults, a reading that stopped, the battery test, a storm watch and HECS stepping aside | Yes |
-| **Money** | Cheap and dear power, power below zero, a demand peak, sun thrown away, more left on at night | Yes |
-| **Battery** | Running low, a battery goal at risk, filling slowly | Yes |
+| **Money** | Cheap and dear power, power below zero, sun thrown away, more left on at night | Yes |
+| **Battery** | Running low | Yes |
 | **Cars** | Plug in, charged, not ready in time, the car's charge limit, a charger with no power | Yes |
 | **Loads** | An appliance has finished, hot water heating on sun, the pool pump | No |
 | **Reports** | The evening report, what the plan would have saved | Yes |

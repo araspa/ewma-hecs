@@ -448,8 +448,8 @@ alerts settings. See [the wizard](wizard.md#12-alerts).
   week.
 - **Quiet hours.** Messages in the quiet hours wait. When the quiet hours end they arrive as one
   message.
-- **Urgent ones do not wait.** HECS stepping aside, a storm watch, a demand peak, a charger with
-  no power and a car limit that could not be put back come at once. On a phone they are marked
+- **Urgent ones do not wait.** HECS stepping aside, a storm watch, a charger with no power
+  and a car limit that could not be put back come at once. On a phone they are marked
   time-sensitive and use the *HECS urgent* channel.
 - **Over is over.** When the thing a message was about is over, HECS takes the message away.
 - **Test.** **Send a test alert** works in **Watch only** too. It ignores topics and quiet hours.
