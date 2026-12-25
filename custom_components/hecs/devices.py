@@ -90,6 +90,8 @@ CHARGING_KW = 0.3
 CARRY_KW = 1.0  # with no word from the car, less than this may be it heating itself
 RESEND_S = 90.0
 MAX_TRIES = 3
+MORE_TRIES = 5  # for a higher current that fails, this far apart
+MORE_AGAIN_S = 60.0  # and then only every RESET_AGAIN_S
 RESET_AGAIN_S = 600.0  # after those, to put the owner's own current back
 CONFIRM_S = 120.0  # a charger may show a new current only when it is next asked
 SLOW_CONFIRM_S = 360.0  # some are asked every five minutes. Only while it is safe
@@ -278,6 +280,8 @@ class Car:
     refused: int = 0  # orders in a row for a current that never came
     again_at: float = float("-inf")  # no new start before this, after those
     slips: int = 0  # times the charger soon went back to a current of its own
+    denied: int = 0  # orders in a row that failed during a charge
+    denied_until: float = float("-inf")  # no higher current is sent before this
     kept: float | None = None  # the charger does not go higher than this
     kept_until: float = float("-inf")  # and is not asked to before this
     original_amps: float | None = None
@@ -858,6 +862,10 @@ class Car:
             if self.slips > 1:
                 await self._not_taken(ts, command, shown, context)
                 return
+        if self.sent_amps < 0 and ts < self.denied_until:
+            known = self.applied_amps if shown is None else shown
+            if known is not None and command.amps >= known:
+                return  # it failed just now, and only less is urgent
         await self._send(ts, command, context, start=False)
 
     async def _begin(
@@ -1126,7 +1134,7 @@ class Car:
                         return
                 if not (start and self._is_set(command.amps)):
                     await self._set_amps(command.amps, context)
-                current_set = True
+                current_set, self.denied = True, 0
                 if not self.can_start:
                     if start:
                         self.control.ours = False
@@ -1184,6 +1192,9 @@ class Car:
                 if not current_set:
                     self.tries -= 1  # the charger has not been asked to start
             elif command.on:
+                self.denied += 1
+                soon = self.denied < MORE_TRIES
+                self.denied_until = ts + (MORE_AGAIN_S if soon else RESET_AGAIN_S)
                 await self._stop_above(ts, command, context)
             self.sent_amps = -1  # not what the car was told, so ask again
 
