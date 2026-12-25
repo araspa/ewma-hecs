@@ -421,8 +421,8 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   costs over a year. You get at most one alert a week if it rises, because a fridge on its way out or a
   heater left on can show up there first. Air conditioning
   that runs every night counts in this figure too.
-- **Sun lost to the selling limit.** How many kWh of sun your export limit will throw away
-  today, and when, so you can run something then.
+- **Sun lost today.** How many kWh of sun will be thrown away today because selling
+  is limited or stopped, and when, so you can run something then.
 - **What a stored kWh is worth right now**, worked out from the plan ahead.
 - **Replay last month on day one.** With a home battery, see what the plan could have saved on
   your own history.

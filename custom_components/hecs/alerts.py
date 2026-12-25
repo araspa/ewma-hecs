@@ -245,7 +245,7 @@ class Alerts:
             return False
         return self.gave_in == battery.since
 
-    # v2 X2: sun the selling limit will throw away today.
+    # v2 X2: sun that can be neither used, stored nor sold today.
     def _sun_lost(self, now: datetime, data: Data) -> None:
         """Say once a day, early enough to move something into those hours."""
         if self.hub._planned_blind:
@@ -261,9 +261,11 @@ class Alerts:
             return
         if first is None or first - now < timedelta(seconds=SUN_LOST_AHEAD_S):
             return
+        # The loss can come from a selling limit, or from HECS stopping the selling at
+        # a price below zero, or from both on one day. The words hold for each.
         text = (
             f"About {lost['today']:.1f} kWh of sun will be thrown away today "
-            "because of the selling limit. Run something between "
+            "because selling is limited or stopped. Run something between "
             f"{lost['from']} and {lost['until']}."
         )
         self._tell(PUSH_SUN_LOST, timedelta(hours=1), text=text)

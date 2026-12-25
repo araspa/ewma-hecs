@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: which homes Find my plan leaves out."""
+"""Audit: which homes Find my plan leaves out, and why sun is lost."""
 
 from __future__ import annotations
 
@@ -49,3 +49,14 @@ def test_lead_258_the_homepage_says_what_a_home_in_wa_gets() -> None:
     assert "type your own prices" in point
     # coordinator.py days_of_use: every hour of one local day.
     assert "from midnight to midnight" in point
+
+
+def test_lead_260_the_guides_give_both_causes_of_lost_sun() -> None:
+    """Sun is lost to a selling limit, and also while HECS stops the selling."""
+    points = _points("README.md")
+    home = " ".join(p for p in points if p.startswith("- **Sun") and "kWh of sun" in p)
+    rows = (ROOT / "docs/wizard.md").read_text(encoding="utf-8").splitlines()
+    row = " ".join(r for r in rows if r.startswith("| **Sun will be thrown away**"))
+    for text in (home, row):
+        assert "limited" in text
+        assert "stopped" in text

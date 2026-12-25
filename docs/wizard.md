@@ -271,7 +271,7 @@ decide what is sent.
 | **An appliance has finished** | With what the run used and cost | No |
 | **Morning summary** | 07:00 | No |
 | **Night summary** | The evening report, at **Evening report at** (20:00 unless you change it) | No |
-| **Sun will be thrown away** | The plan expects to lose 2 kWh or more of sun today to the selling limit, an hour or more before it starts. Once a day. | No |
+| **Sun will be thrown away** | The plan expects to lose 2 kWh or more of sun today because selling is limited or stopped, an hour or more before it starts. Once a day. | No |
 
 | Topic | What it covers | On at first |
 | --- | --- | --- |
