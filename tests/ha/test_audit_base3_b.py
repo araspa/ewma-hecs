@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: the yearly cost at rest."""
+"""Audit: the yearly cost at rest and a battery behind a selling limit."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -14,6 +15,7 @@ from custom_components.hecs.core.ledger import HourRow
 from .common import FLAT, TOU, House, at
 from .insight_helpers import nights, restart_with, saved_day
 from .test_audit_money_a import LIVE, PRICE
+from .test_curtail import limits, prices, sunny
 
 DAY = date(2026, 6, 9)  # the day before the house fixture's Wednesday
 
@@ -142,3 +144,70 @@ async def test_gapmoney_03_control_an_ordinary_plan_keeps_its_figure(
     await restart_with(house, hass_storage, store=at_rest(), plan=plan)
     shown = house.attributes("sensor", "always_on")["yearly_cost"]
     assert shown == pytest.approx(cost, abs=0.005)
+
+
+# ------------------------------------------ lead-226: a battery that covers the house
+
+
+async def test_lead_226_a_battery_that_covers_the_house_shows_weak_sun(
+    house: House,
+) -> None:
+    """Panels are not held back while the battery has to give what they lack.
+
+    By hand: 0.5 kW of sun and 2.5 kW of use, so a full battery gives 2 kW and
+    nothing is bought or sold.
+    """
+    house.freezer.move_to(at("2026-06-10T11:58"))
+    house.soc, house.battery, house.pv, house.load = 100.0, -2.0, 0.5, 2.5
+    await house.start({"export_limit": 0.0})
+    await house.tick(4)
+    assert house.hub.data.meters.soc >= 97
+    assert house.state("binary_sensor", "solar_limited") == "off"
+
+
+async def test_lead_226_the_same_while_hecs_has_stopped_the_selling(
+    hass: HomeAssistant, house: House
+) -> None:
+    """A cloud with the limit at zero by HECS is weak sun too, on battery power."""
+    await sunny(hass, house)
+    await house.control()
+    await house.minutes(5)
+    assert limits(house) == [0.0]
+    assert house.state("binary_sensor", "solar_limited") == "on"
+    house.battery, house.pv, house.load = -2.0, 0.5, 2.5
+    prices(house, "-0.05")
+    await house.minutes(2)
+    assert house.state("binary_sensor", "selling_stopped") == "on"
+    assert house.state("binary_sensor", "solar_limited") == "off"
+    assert limits(house) == [0.0]
+
+
+@pytest.mark.parametrize(
+    ("limit", "given", "sold", "held"),
+    [
+        pytest.param(0.0, 2.0, 0.0, False, id="battery-gives"),
+        pytest.param(0.3, 2.0, 0.15, False, id="battery-gives-and-a-little-noise"),
+        pytest.param(0.0, 0.0, 0.0, True, id="control-battery-rests"),
+        pytest.param(0.0, None, 0.0, True, id="control-battery-unknown"),
+        pytest.param(0.0, 0.1, 0.0, True, id="control-meter-noise"),
+        # The battery sells, so the limit is what holds the panels back.
+        pytest.param(1.5, 2.0, 1.5, True, id="control-sells-at-the-limit"),
+        pytest.param(0.0, 2.0, None, True, id="control-sold-unknown"),
+    ],
+)
+async def test_lead_226_only_a_battery_that_covers_the_house_rules_the_limit_out(
+    house: House, limit: float, given: float | None, sold: float | None, held: bool
+) -> None:
+    """A limit holds panels back at the limit, not in a house that takes all sun."""
+    await house.start({"export_limit": limit})
+    meters = replace(
+        house.hub.data.meters,
+        pv=0.5,
+        load=2.5,
+        soc=100.0,
+        batt_in=0.0,
+        batt_out=given,
+        grid_in=0.0,
+        grid_out=sold,
+    )
+    assert house.hub._throttled(meters) is held

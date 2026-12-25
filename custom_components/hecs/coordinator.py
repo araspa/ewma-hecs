@@ -1057,9 +1057,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         full = m.soc is None or m.soc >= 97
         most = o.get(CONF_MAX_CHARGE)
         full = full or (m.batt_in or 0) >= 0.95 * float(1e9 if most is None else most)
-        # A house that sells nothing and buys power already takes all the panels give.
+        # A house that sells nothing and buys power, or takes it from the battery,
+        # already uses all the panels give.
         sold = m.grid_out is None or m.grid_out >= 0.2
-        if not sold and (m.grid_in or 0.0) >= 0.2:
+        if not sold and max(m.grid_in or 0.0, m.batt_out or 0.0) >= 0.2:
             return False
         if stopped:
             return full

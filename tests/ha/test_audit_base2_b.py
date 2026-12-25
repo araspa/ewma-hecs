@@ -77,8 +77,14 @@ async def test_lead_164_only_a_house_that_sells_nothing_and_buys_rules_the_limit
     """A limit holds the panels back at the limit, not in a house that only buys."""
     await house.start({"export_limit": limit})
     hub = house.hub
-    meters = replace(
-        hub.data.meters, pv=0.5, load=2.5, soc=100.0, grid_in=bought, grid_out=sold
+    meters = replace(  # the battery rests
+        hub.data.meters,
+        pv=0.5,
+        load=2.5,
+        soc=100.0,
+        batt_out=0.0,
+        grid_in=bought,
+        grid_out=sold,
     )
     assert hub._throttled(meters) is held
 
