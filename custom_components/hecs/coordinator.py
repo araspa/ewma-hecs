@@ -2982,7 +2982,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         ):
             return MorningBudget(0, "Keeping the home battery for the house")
         if car.state.charging and not car.control.ours:
-            return MorningBudget(0, "Somebody else started this charge")
+            return MorningBudget(0, ev.NOT_SURE if car.control.unsure else ev.OTHERS)
         pack = self.foresight.spec(self.battery_spec())
         charger = car.control.spec
         least = charger.min_amps if charger.adjustable else charger.max_amps
