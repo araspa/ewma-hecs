@@ -56,9 +56,9 @@ CLOUD_BY_CONDITION = {
 OPEN_METEO = "open_meteo"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 NOT_ASKED = (
-    "nothing is sent until you say so, so there is no temperature forecast. "
-    "Turn on Use the built-in forecast in Configure, under Your house, "
-    "or fill in Weather there"
+    "nothing is sent until you say so, so there is no built-in forecast of the sun "
+    "or the temperature. Turn on Use the built-in forecast in Configure, under Your "
+    "house, or fill in Weather there for the temperature"
 )
 SLOT_S = 1800
 RETRY_S = 900

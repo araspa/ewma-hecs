@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A sensor or forecast that was saved twice."""
+"""The forecast question, and a sensor or forecast that was saved twice."""
 
 from __future__ import annotations
 
@@ -13,8 +13,24 @@ from custom_components.hecs.const import (
     CONF_SOLAR_POWER,
 )
 
-from .common import at
+from .common import BASE, House, at
+from .conftest import Sky
 from .test_forecasts import flat_day, forecaster
+
+
+async def test_lead_249_a_solar_home_never_asked_hears_of_the_sun_forecast(
+    house: House, sky: Sky, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With panels and no forecaster, the message says the sun forecast is missing."""
+    monkeypatch.delitem(BASE, "open_meteo")  # a home never asked
+    await house.start()
+    assert house.hub.has_solar
+    assert not house.hub.forecasts.solar  # there really is no sun forecast
+    assert sky.asked == 0
+    said = house.hub.data.problems["forecast"]
+    missing = said.split(". ")[0]  # the sentence that says what is missing
+    assert "temperature" in missing  # control: this one was always named
+    assert "sun" in missing
 
 
 async def test_lead_254_a_sensor_saved_twice_is_read_once(

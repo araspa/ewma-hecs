@@ -21,9 +21,9 @@ from .test_prices import OTHER
 
 NO_SOLAR: dict[str, Any] = {"has_solar": False, "solar_power": [], "arrays": []}
 ASK = (
-    "Nothing is sent until you say so, so there is no temperature forecast. "
-    "Turn on Use the built-in forecast in Configure, under Your house, "
-    "or fill in Weather there"
+    "Nothing is sent until you say so, so there is no built-in forecast of the sun "
+    "or the temperature. Turn on Use the built-in forecast in Configure, under Your "
+    "house, or fill in Weather there for the temperature"
 )
 
 
