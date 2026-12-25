@@ -8,9 +8,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from custom_components.hecs.core.battery import BatterySpec
 from custom_components.hecs.core.insights import Insight, insights
 from custom_components.hecs.core.ledger import HourRow
+from custom_components.hecs.core.planner import HOLD, Limits
 from custom_components.hecs.core.rooms import RoomModels
+from custom_components.hecs.core.shadow import Shadow, ShadowDay
 from custom_components.hecs.core.solar import SolarModel
 from custom_components.hecs.core.tariff import Tariff, Window
 from custom_components.hecs.core.thermal import Thermal
@@ -224,6 +227,63 @@ def test_gaplearn_02_other_scores_load_as_before() -> None:
     ):
         rooms.load({"one": bad})
         assert rooms.report()["one"]["scored"] == 0
+
+
+# -------------------------------------------------------------- the test run
+
+SPEC = BatterySpec(10, 5, 5, round_trip=1.0)
+FIRST = "2026-07-01"
+# 24 kWh bought at 0.30 is 7.20. HECS held the battery at 5 kWh and the real one
+# ended at 4, so HECS has 1 kWh more, worth 0.30: 7.20 - 0.30 = 6.90.
+WHOLE_DAY = ShadowDay(FIRST, 7.2, 6.9, 24)
+
+
+def follow(shadow: Shadow, hours: range) -> None:
+    """Follow these hours, counted from the first midnight, with a held battery."""
+    for hour in hours:
+        when = START + timedelta(hours=hour)
+        ts = int(when.timestamp())
+        for second in range(0, 3600, 300):
+            shadow.decide(ts + second, HOLD, 0)
+        level = 40 if hour == 23 else 50
+        row = HourRow(ts, load=1, grid_in=1, seconds=3600, soc=level)
+        day = when.date().isoformat()
+        shadow.hour(day, when, row, 0.30, 0, 50, SPEC, Limits())
+
+
+def test_gaplearn_03_a_pause_after_midnight_keeps_the_finished_day() -> None:
+    """A day that was followed to its end counts, also when the run stops at 00:20."""
+    shadow = Shadow()
+    follow(shadow, range(24))
+    shadow.decide((START + timedelta(days=1)).timestamp(), HOLD, 0)
+    shadow.pause()
+    assert shadow.days == [WHOLE_DAY]
+    shadow.pause()  # every update with control on pauses again
+    follow(shadow, range(24, 26))
+    assert shadow.days == [WHOLE_DAY]
+
+
+def test_gaplearn_03_a_pause_after_a_restart_keeps_the_finished_day() -> None:
+    """The finished day also counts when Home Assistant restarted in between."""
+    shadow = Shadow()
+    follow(shadow, range(24))
+    again = Shadow.restore(json.loads(json.dumps(shadow.dump())))
+    again.pause()
+    assert again.days == [WHOLE_DAY]
+
+
+def test_gaplearn_03_other_pauses_still_break_the_day() -> None:
+    """A day that had not ended is never counted, however late the pause."""
+    shadow = Shadow()
+    follow(shadow, range(23))
+    shadow.pause()
+    assert shadow.days == []
+    follow(shadow, range(23, 25))
+    assert shadow.days == []
+    whole = Shadow()
+    follow(whole, range(25))  # without a pause the day counts, as before
+    whole.pause()
+    assert whole.days == [WHOLE_DAY]
 
 
 # ------------------------------------------------------------- solar storage

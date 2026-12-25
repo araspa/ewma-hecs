@@ -132,7 +132,12 @@ class Shadow:
         self._runs.append((before, before_kw, gap))
 
     def pause(self) -> None:
-        """HECS stopped deciding (it took control, or it is off). Break the day."""
+        """HECS stopped deciding (it took control, or it is off). Break the day.
+
+        A day that has ended only waits for the first hour of the next one, so it
+        is closed here.
+        """
+        self._finish()
         self.mix.clear()
         self._runs.clear()
         self.last_ts = None
