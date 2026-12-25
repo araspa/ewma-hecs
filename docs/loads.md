@@ -105,8 +105,7 @@ Tell HECS about each device that has its own power meter:
 - **A load.** Pick its **Power sensor** and leave **What to switch** empty.
 - **A car.** Pick **Charging power**, **Plugged in** and **Where the car is**. Leave **Charging
   switch**, both lists of actions and both timer fields empty. Without **Plugged in** and **Where
-  the car is**, HECS cannot tell whether the car charges at home. It then learns nothing from the
-  hours in which the car charges.
+  the car is**, HECS takes it that the car charges at home.
 
 What HECS does with these devices:
 

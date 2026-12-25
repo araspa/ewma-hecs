@@ -7,6 +7,7 @@ charge a car at night. HECS only watches, so it must send nothing.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from custom_components.hecs.const import DOMAIN
 
 from .common import House, at, part
 from .insight_helpers import reload
-from .test_audit_base2_a import WEEK, kept, off_the_house_meters, old_save
+from .test_audit_base2_a import BARE, WEEK, kept, off_the_house_meters, old_save
 from .test_audit_base_a import (
     CAR,
     CAR_HOME,
@@ -39,6 +40,7 @@ from .test_audit_base_a import (
     water,
 )
 
+GUIDE = Path(__file__).parents[2] / "docs" / "loads.md"
 OLD_WEEK = [f"2026-06-0{day}" for day in range(3, 10)]
 
 
@@ -229,3 +231,27 @@ async def test_lead_202_control_a_load_that_its_switch_runs_keeps_them(
     await updated(house, hass_storage, water(), "on")
     await until(house, "03:02")
     assert [str(day) for day in kept(house)] == OLD_WEEK
+
+
+# ------------------------------------------------------------- lead-218: the guide
+
+
+async def test_lead_218_the_guide_is_right_about_a_car_with_only_a_meter(
+    house: House,
+) -> None:
+    """The guide says what HECS does with a car that has a power meter and no more."""
+    only = {k: BARE[k] for k in ("name", "power")}
+    await begin(house, [car()], [part("car", "car", "Test car", only)])
+    await until(house, "03:02")
+    start = int(at(f"{DAY}T02:00").timestamp())
+    (row,) = house.hub.ledger.between(start, start + 3600)
+    # By hand: 0.85 kWh of house and 3.3 kWh of car, all learned as house use.
+    assert row.base_load == pytest.approx(4.15, abs=0.01)
+    assert row.complete
+    assert house.hub.use_known(row)
+    text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "learns nothing from the hours in which the car charges" not in text
+    assert (
+        "Without **Plugged in** and **Where the car is**, HECS takes it that the car "
+        "charges at home."
+    ) in text
