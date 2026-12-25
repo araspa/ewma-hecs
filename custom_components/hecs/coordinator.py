@@ -203,6 +203,7 @@ DEMAND_WINDOW = "Amber says the demand window is on, so the battery runs the hou
 NO_AMBER_PRICE = (
     "There is no live price from Amber, so HECS does not buy or sell for the battery"
 )
+NO_LIVE_SALE = "There is no live price to sell, so HECS does not sell from the battery"
 DEMAND_UNKNOWN = (
     "Amber does not say whether the demand window is on, "
     "so HECS does not charge from the grid"
@@ -459,6 +460,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._was_unclear = False
         self._dead: list[str] = []
         self._price_seen: tuple[float, float] | None = None
+        self._no_sale = False  # Amber gives no price to sell, so nothing is sold
         self._unsub: list[CALLBACK_TYPE] = []
         self._act_lock = asyncio.Lock()
         self._closing = False
@@ -1425,6 +1427,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if rates != self._price_seen:
             self._price_seen, self._replan = rates, True
             data.next_change = None
+        no_sale = self.has_battery and amber_price_missing(
+            self.hass,
+            self.options.get(CONF_PLAN) or {},
+            self.tariff,
+            here,
+            selling=True,
+        )
+        if no_sale != self._no_sale:
+            self._no_sale, self._replan = no_sale, True
         if data.next_change is None or data.next_change <= here:
             data.next_change = self.tariff.next_change(here)
         prices = [
@@ -2006,8 +2017,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         slots = self.build_slots(now)
         self._outlook_numbers(here, data)
         spec, limits = self.battery_spec(), self.limits()
-        if "soc" in self.guard.stale_slow:
-            # An old level does not sell, so nothing is bought for a sale either.
+        if "soc" in self.guard.stale_slow or self._no_sale:
+            # Neither an old level nor an unknown price sells, so nothing is bought
+            # for a sale either.
             limits = replace(limits, allow_export=False)
         soc = meters.soc if meters.soc is not None else self.reserve_soc
         # A poor day, the expected day and a good day, each as likely as the
@@ -2649,6 +2661,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         if old_level and self.allow_export:
             reason = f"{reason}. {no_sale}"
+        elif self._no_sale and self.allow_export:
+            reason = f"{reason}. {NO_LIVE_SALE}"
         if self.override and self.override_over(now, m):
             self.override = None
             self._replan = True

@@ -12,6 +12,7 @@ from custom_components.hecs.coordinator import (
     DEMAND_UNKNOWN,
     DEMAND_WINDOW,
     NO_AMBER_PRICE,
+    NO_LIVE_SALE,
 )
 
 from .common import CHARGING, FRONIUS, HOLDING, NORMAL, SELLING, TOU, House, at
@@ -198,7 +199,7 @@ async def test_lead_122_no_sale_at_a_typed_price(
         assert house.hub.data.sell == 2.0
         # Amber still gives the price to buy, so only the sale is stopped.
         assert SELLING not in modes(house)
-        assert house.state("sensor", "why") == NO_AMBER_PRICE
+        assert house.state("sensor", "why").endswith(NO_LIVE_SALE)
     else:
         await house.minutes(10)
         assert modes(house) == [SELLING]

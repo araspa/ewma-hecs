@@ -3,11 +3,24 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
+import pytest
 from homeassistant.core import HomeAssistant
 
-from .common import FLAT, FRONIUS, GRID, NORMAL, SELLING, House
+from .common import CHARGING, FLAT, FRONIUS, GRID, NORMAL, SELLING, House, at
+from .test_audit_amber_a import (
+    BUY_NOW,
+    PLAN,
+    SELL,
+    SELL_NOW,
+    amber_home,
+    price_now,
+    row,
+    rows,
+)
+from .test_audit_cctl4_a_amber import away, written
 from .test_selftest import modes, press
 
 STORM = "binary_sensor.test_storm_warning"
@@ -66,3 +79,69 @@ async def test_lead_104_a_long_outage_gives_the_battery_back_once(
     assert modes(house) == [NORMAL]
     await house.tick(2)
     assert modes(house).count(NORMAL) == 1
+
+
+# ------------------------------------------ an Amber home with its own prices
+
+
+async def amber_day(
+    hass: HomeAssistant,
+    house: House,
+    when: str,
+    buys: float,
+    sells: float,
+    typed: dict[str, Any],
+    evening: float | None = None,
+    **more: Any,
+) -> None:
+    """A battery on Amber's prices. `evening` is Amber's price from 15:00."""
+    start = at(when)
+    house.freezer.move_to(start + timedelta(seconds=30))
+    until = round((at("2026-06-10T15:00") - start) / timedelta(minutes=30))
+    later = buys if evening is None else evening
+    amber_home(
+        hass,
+        rows(start, (6, 5, buys), (until - 1, 30, buys), (14, 30, later)),
+        rows(start, (6, 5, sells), (until + 13, 30, sells)),
+    )
+    refresh(hass, start, buys, sells)
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": {**PLAN, **typed}, **more})
+    await house.control()
+
+
+def refresh(hass: HomeAssistant, now: datetime, buys: float, sells: float) -> None:
+    """The two sensors with the price of this moment."""
+    price_now(hass, BUY_NOW, row(now, 5, buys))
+    price_now(hass, SELL_NOW, row(now, 5, sells))
+
+
+# ---------------------------------------------- lead-252: bought for no sale
+
+
+@pytest.mark.parametrize("gone", [True, False])
+async def test_lead_252_nothing_is_bought_for_a_sale_that_is_refused(
+    hass: HomeAssistant, house: House, sky: Any, gone: bool
+) -> None:
+    """A typed selling price of 2.00 is no reason to buy at Amber's 0.30.
+
+    Without a live selling price HECS refuses every sale. One kWh bought and stored
+    then only saves the same 0.30 later, less the loss of 10 %. So 0.27 comes back
+    for 0.30 paid. The control has a live 2.00, and there HECS does buy.
+    """
+    sky.peak, house.soc = 100, 10
+    sells = 0.0 if gone else 2.0
+    await amber_day(hass, house, "2026-06-10T01:00", 0.30, sells, {"export_rate": 2.0})
+    await house.minutes(2)
+    assert written(house) == []
+    if gone:
+        away(hass, SELL, SELL_NOW)
+        await house.tick(8, 120)
+    await house.call("switch.turn_on", house.entity("switch", "battery_export"))
+    await house.tick(10, 120)
+    assert house.hub.data.price == 0.30
+    assert house.hub.data.sell == 2.0
+    if gone:
+        assert modes(house) == []
+    else:
+        assert modes(house)[0] == CHARGING
