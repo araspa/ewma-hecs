@@ -65,6 +65,19 @@ async def test_lead_111_the_pump_rests_after_the_owners_stop(house: House) -> No
     assert house.sent() == [STARTED]
 
 
+async def test_lead_83_a_plug_that_refuses_once_is_off_a_minute_later(
+    house: House,
+) -> None:
+    """The sun is gone and the first stop fails. The pump does not run on for long."""
+    await running(house)
+    after = refusing(house, 1)
+    house.pv = 0.0
+    await house.minutes(12)
+    assert after == [0, 60]
+    assert house.sent() == [STOPPED, STOPPED]
+    assert house.hass.states.is_state(PUMP, "off")
+
+
 async def test_lead_90_a_plug_that_never_answers_is_asked_less_often(
     house: House,
 ) -> None:

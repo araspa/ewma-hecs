@@ -207,3 +207,50 @@ def test_lead_90_control_a_load_that_answers_gets_one_order() -> None:
     controller = _by_hecs()
     sent = _orders(controller, True, 1200, 1200 + HOUR, SUN, mode=loads.OFF)
     assert sent == [(1200, False)]
+
+
+# --------------------------------------------------------------------- lead-83
+
+
+def test_lead_83_a_refused_stop_is_asked_again_after_a_minute() -> None:
+    """The shortest run protects a pump that did switch, not one that did not."""
+    controller = _by_hecs()
+    # The sun goes at 1200 s. After 300 s of cloud HECS orders it off, at 1500 s.
+    sent = _orders(controller, True, 1200, 3600, 0.0, refuses=1)
+    assert sent == [(1500, False), (1560, False)]
+
+
+def test_lead_83_a_refused_stop_does_not_start_a_new_shortest_run() -> None:
+    """The shortest run counts from the start, not from an order that did not work."""
+    controller = LoadController(PUMP)
+    assert _orders(controller, False, 0, 300, SUN) == [(120, True)]
+    controller.observe(300, True)
+    assert controller.decide(loads.OFF, 300, True, SUN).on is False  # refused
+    # Back in solar mode without sun. On since 120 s, so 900 s of run end at 1020 s.
+    assert _orders(controller, True, 330, 3000, 0.0) == [(1020, False)]
+
+
+def test_lead_83_a_stop_lost_in_a_restart_is_asked_again() -> None:
+    """HECS restarts just after the order, and finds the pump still running."""
+    controller = _by_hecs()
+    assert _orders(controller, True, 1200, 1530, 0.0, refuses=1) == [(1500, False)]
+    again = _restarted(controller)
+    # Back at 1800 s. It rides through 300 s of cloud, as after any restart.
+    assert _orders(again, True, 1800, 3600, 0.0) == [(2100, False)]
+
+
+def test_lead_83_a_load_that_never_goes_off_is_asked_less_often() -> None:
+    """The slower pace also holds when the sun is what ended the run."""
+    controller = _by_hecs()
+    sent = _orders(controller, True, 1200, 1500 + HOUR, 0.0, refuses=1000)
+    assert sent == [(1500 + after, False) for after in SLOWER]
+
+
+def test_lead_83_control_a_real_stop_starts_the_rest_and_the_next_run() -> None:
+    """After a stop that worked, the shortest rest and run count as before."""
+    controller = _by_hecs()
+    assert _orders(controller, True, 1200, 1560, 0.0) == [(1500, False)]
+    # Off since 1500 s: 600 s of rest end at 2100 s.
+    assert _orders(controller, False, 1560, 2130, SUN) == [(2100, True)]
+    # On since 2100 s: with no sun at all it still runs its 900 s, until 3000 s.
+    assert _orders(controller, True, 2130, 4000, 0.0) == [(3000, False)]

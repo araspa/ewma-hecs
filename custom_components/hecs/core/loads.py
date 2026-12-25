@@ -75,6 +75,8 @@ class LoadController:
     _stop_reason: str = field(default="", repr=False)
     _seen_at: float | None = field(default=None, repr=False)
     _may_wait: bool = field(default=False, repr=False)
+    # When the run began that an order to stop did not end.
+    _run_from: float | None = field(default=None, repr=False)
 
     def new_day(self) -> None:
         """Forget yesterday's run time and any hand-off."""
@@ -116,6 +118,7 @@ class LoadController:
         ):
             self.minutes_today += (ts - self.last_ts) / 60
         if self.last_on and not is_on:
+            self._run_from = None
             if not self._asked_off:  # somebody else's stop needs its rest too
                 self.switched_at = ts
             # A stop by hand also ends a run on a load that a person had started, but
@@ -211,7 +214,10 @@ class LoadController:
     def _hold(self, on: bool, is_on: bool, ts: float, reason: str) -> LoadCommand:
         """Switch, but never faster than the equipment likes."""
         wait = self.spec.min_on_s if is_on else self.spec.min_off_s
-        if on != is_on and ts - self.switched_at < wait:
+        since = self.switched_at
+        if is_on and self._run_from is not None:
+            since = self._run_from  # an order that did not work is not a new run
+        if on != is_on and ts - since < wait:
             return LoadCommand(None, "Waiting so it is not switched too often")
         return self._switch(on, is_on, ts, reason)
 
@@ -219,11 +225,13 @@ class LoadController:
         if on == is_on or (not on and not self.ours):
             return LoadCommand(None, reason)
         if on:
-            self._stops = 0
+            self._stops, self._run_from = 0, None
             self.ours = True
             self.awaiting_on = ts
         elif self._too_soon(ts, reason):
             return LoadCommand(None, reason)
+        elif self._run_from is None:
+            self._run_from = self.switched_at
         self.switched_at = ts
         self._asked_off = not on
         return LoadCommand(on, reason)
@@ -264,5 +272,8 @@ class LoadController:
         self.awaiting_on = awaiting if awaiting >= 0 else None
         self.last_on = data.get("last_on") is True
         self._asked_off = data.get("asked_off") is True
+        # Still on after a lost stop: when that run began was not saved, but its stop
+        # was due.
+        self._run_from = float("-inf") if self._asked_off else None
         self.switched_at = saved_number(data.get("switched_at"), float("-inf"))
         self._restored = True

@@ -326,8 +326,8 @@ async def test_lead_39_one_hanging_switch_does_not_hold_up_an_update(
     assert first.problem == ("Could not switch it: no answer" if hangs else None)
     assert ("Test first: Could not switch it: no answer" in logged) is hangs
     assert second.problem is None
-    # It answers again: HECS asks once more after its shortest run of 15 minutes, as
-    # after a stop that was refused, and then it is off.
+    # It answers again: HECS asks once more, as after a stop that was refused, and then
+    # it is off.
     again, hangs = hangs, False
     house.calls.clear()
     await house.minutes(20)

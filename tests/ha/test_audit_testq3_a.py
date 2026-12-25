@@ -106,11 +106,11 @@ async def test_lead_58_a_plug_that_stays_away_is_told(
         await house.tick()
         if len(house.sent()) > before:
             asked.append(index * TICK // 60)
-    # By hand: a pump runs for at least 15 minutes, and HECS waits as long again
-    # before it repeats a stop.
-    assert asked == [15, 30, 45, 60]
-    assert house.sent() == [PUMP_OFF] * 4
-    assert complaints(caplog) == [PLUG_AWAY] * 4
+    # By hand: a pump runs for at least 15 minutes. HECS asks five times, a minute
+    # apart, and then every ten minutes.
+    assert asked == [15, 16, 17, 18, 19, 29, 39, 49, 59]
+    assert house.sent() == [PUMP_OFF] * 9
+    assert complaints(caplog) == [PLUG_AWAY] * 9
     assert house.state("sensor", "health") == PLUG_AWAY[1]
     notes = house.hass.data["persistent_notification"]
     assert [n["message"] for n in notes.values()] == [f"- {PLUG_AWAY[1]}"]
