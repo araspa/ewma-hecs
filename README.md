@@ -414,7 +414,8 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   house bought at peak. No AI guesses here.
 - **The always-on load.** What the house draws when nobody is using anything, and what that
   costs over a year. You get at most one alert a week if it rises, because a fridge on its way out or a
-  heater left on can show up there first.
+  heater left on can show up there first. Air conditioning
+  that runs every night counts in this figure too.
 - **Sun lost to the selling limit.** How many kWh of sun your export limit will throw away
   today, and when, so you can run something then.
 - **What a stored kWh is worth right now**, worked out from the plan ahead.
