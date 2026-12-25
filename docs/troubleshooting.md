@@ -199,6 +199,13 @@ The order went out and the battery did not do it.
 - *The battery is full, so charging could not be tested* and *The battery is too low to test
   selling* skip one step. The rest still counts.
 
+### AI second opinion
+
+| Message | What to do |
+| --- | --- |
+| *The chosen AI task cannot be used now. Check it in Home Assistant or choose another one.* | Check the AI task in Home Assistant, or choose another one. |
+| *The saved AI request count could not be read, so no AI requests are sent. Restore a Home Assistant backup from before this happened. Removing HECS and adding it again also works, but that deletes its settings and all it learned.* | Restore the backup. Removing HECS is the last resort. |
+
 ## Messages while you set it up
 
 | Problem | Why |
