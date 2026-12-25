@@ -40,11 +40,11 @@ everything that can be sent:
 
 | When | What is in it |
 | --- | --- |
-| Each evening, for the second opinion | The solar and house energy for each of the last seven days, with the weekday and the warmest hour. Tomorrow's temperature range and sunlight. What HECS itself expects. |
+| Each evening, for the second opinion | The solar and house energy for each of the last seven days, with the weekday and the warmest hour, and "at least" before the solar energy when the panels were held back. Tomorrow's temperature range and sunlight. What HECS itself expects. |
 | Each night, **only if you enable reviews** | The finished day, hour by hour: solar energy, energy used by the house, the cars and the loads HECS can switch, energy bought and sold, the battery level and the price. What the day cost, the least it could have cost, what it would have cost with no planning, how much of the gap came from running short and how much from buying or keeping too much, and how far the forecasts were off. |
 | Each evening, **only if you picked a calendar** | The names and times of tomorrow's events from that one calendar. Event names can say a lot: pick a calendar you are happy to share, or leave the field empty. |
 | When you choose the connection test | A fixed, fictional question. The provider may charge for it. |
-| When you paste a bill | Only the lines that talk about prices and times. A filter then throws away lines that look personal: an account, a payment, a web address, a street, a postcode, a phone number, or any number of eight digits or more. It works on words and patterns, so it cannot know a name, or an address with no street word such as a unit and building name. Either can get through if it sits on a price line. At most 60 lines go out. Read what you paste, and delete what you do not want to send. |
+| When you paste a bill | Only the lines that talk about prices and times. A filter then throws away lines that look personal: an account, a payment, a web address, a street, a postcode with its state, a phone number, a date of birth, a pension, a concession or a medical need, or any number of eight digits or more. It works on words and patterns, so it cannot know a name, a postcode on its own, or an address with no street word such as a unit and building name. Any of these can get through if it sits on a price line. At most 60 lines go out. Read what you paste, and delete what you do not want to send. |
 
 Apart from the calendar and a pasted bill, there are no names, addresses or entity names in any of it. The AI's
 guess can move tomorrow's forecast only if you turned that on, and it never controls the battery.
@@ -99,6 +99,7 @@ Use synthetic examples when reporting a problem.
 **Download diagnostics** applies some redactions.
 
 - Entity names are replaced with numbers.
+- Of what your entities show, only numbers and plain words such as on or off are kept.
 - The names you typed, your notify service, your own inverter actions, the plan name and your
   coordinates are taken out.
 - Where a car or person is, is hidden.

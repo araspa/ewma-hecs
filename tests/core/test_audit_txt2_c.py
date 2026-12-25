@@ -152,3 +152,16 @@ def test_requests_chargers_say_what_a_power_sensor_and_a_plug_do() -> None:
     )
 
 
+# ==== 9
+def test_requests_privacy_says_what_leaves_the_home() -> None:
+    """The privacy guide lists what a bill and a diagnostics file keep back."""
+    _program("second_opinion.py", "at least")
+    _quotes(
+        "docs/privacy.md",
+        '"at least" before the solar energy',
+        "a date of birth, a pension, a concession or a medical need",
+        "a postcode on its own",
+        "only numbers and plain words such as on or off are kept",
+    )
+
+
