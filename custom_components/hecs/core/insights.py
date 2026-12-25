@@ -129,7 +129,11 @@ def _day(rows: list[HourRow], tariff: Tariff, clock: Clock) -> _Day:
 
 
 def _cheapest(rows: list[HourRow], tariff: Tariff, clock: Clock) -> float:
-    """The lowest buy rate on offer that day, read the same way as `cost_gap`."""
+    """The lowest buy rate that day on the plan as it reads now.
+
+    A live price or an event is read from the history. After a plan edit `cost_gap`
+    uses the old prices, because it says what was paid. Advice uses the new ones.
+    """
     midnight = clock(rows[0].ts).replace(hour=0, minute=0, second=0, microsecond=0)
     known = [row.price_in for row in rows if row.price_in is not None]
     if not (tariff.live and known):  # live prices are only in the history
