@@ -74,6 +74,10 @@ class ForecastError(HomeAssistantError):
     """A forecast could not be fetched."""
 
 
+class MissingForecastError(ForecastError):
+    """Some forecasters gave nothing. One that needs a rest has a rest of its own."""
+
+
 def _reason(err: Exception) -> str:
     """Why it failed, never with the address asked: that holds the home's location."""
     text = re.sub(r"\S*://\S*", "address left out", str(err))
@@ -223,7 +227,7 @@ class Forecasts:
         except (HomeAssistantError, aiohttp.ClientError, TimeoutError) as err:
             self.problems[name] = _reason(err)
             _LOGGER.debug("Forecast %s failed: %s", name, self.problems[name])
-            if "429" in str(err):
+            if "429" in str(err) and not isinstance(err, MissingForecastError):
                 self._next[name] = now + BLOCKED_S
         except Exception as err:  # a forecast must never stop the house
             self.problems[name] = f"unexpected answer ({type(err).__name__})"
@@ -277,14 +281,14 @@ class Forecasts:
                 missing.append(entry.title if entry else "a removed forecast")
                 short.add(entry.domain if entry else None)
                 continue
-            answer = await platforms[entry.domain](self.hass, entry_id)
-            if not answer or not answer.get("wh_hours"):
-                missing.append(entry.title)
+            slots, why = await self._ask_platform(platforms[entry.domain], entry_id)
+            if not slots:
+                missing.append(f"{entry.title} ({why})" if why else entry.title)
                 short.add(entry.domain)
                 continue
             # Two entries of one integration are two roofs, so they add up.
             table = totals.setdefault(entry.domain, {})
-            for slot, kwh in slots_from_wh(answer["wh_hours"]).items():
+            for slot, kwh in slots.items():
                 table[slot] = table.get(slot, 0.0) + kwh
         for domain, table in totals.items():
             self._store(domain, table)
@@ -292,7 +296,28 @@ class Forecasts:
             if table and short.isdisjoint((domain, None)):
                 self.good_at = self.fetched_at
         if missing:
-            raise ForecastError(f"No forecast from {', '.join(missing)}")
+            raise MissingForecastError(f"No forecast from {', '.join(missing)}")
+
+    async def _ask_platform(self, ask: Any, entry_id: str) -> tuple[Slots, str]:
+        """(What one forecaster says, why it says nothing). It never raises.
+
+        An error here would throw away the answers of the other forecasters.
+        """
+        if 0 < self._next.get(entry_id, 0) - self.fetched_at <= BLOCKED_S:
+            return {}, "waiting before asking again"
+        try:
+            # One that hangs leaves time for the ones after it.
+            async with asyncio.timeout(ANSWER_WITHIN_S / len(self._entries)):
+                answer = await ask(self.hass, entry_id)
+            return slots_from_wh((answer or {}).get("wh_hours") or {}), ""
+        except (HomeAssistantError, aiohttp.ClientError, TimeoutError) as err:
+            why = _reason(err)
+            if "429" in str(err):  # only this one asked for a rest
+                self._next[entry_id] = self.fetched_at + BLOCKED_S
+        except Exception as err:  # a forecast must never stop the house
+            why = f"unexpected answer ({type(err).__name__})"
+        _LOGGER.debug("Forecast %s failed: %s", entry_id, why)
+        return {}, why
 
     async def _refresh_weather(self) -> None:
         answer = await self.hass.services.async_call(
