@@ -21,8 +21,17 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Context, CoreState
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    CoreState,
+    Event,
+    EventStateChangedData,
+    State,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import readings
@@ -265,6 +274,9 @@ class Guard:
         self.trial_orders = 0
         self.trial_misses = 0
         self.released = False  # the one order that gave the battery back when aside
+        self._modes_seen: dict[str, str] = {}  # the last mode each entity showed
+        self._mode_changed: set[str] = set()  # those with another one since the order
+        self._unfollow: CALLBACK_TYPE | None = None
         # Updated from a version without the test, with control already on: the
         # missing test is a note, not a problem, until the owner turns control on.
         self.quiet = False
@@ -741,26 +753,47 @@ class Guard:
     def taken_over(self) -> bool:
         """Whether the inverter got another mode after HECS gave the battery back.
 
-        HECS then leaves it alone. Only a mode that an entity shows can tell.
+        HECS then leaves it alone. Only a mode that an entity shows can tell. While the
+        entity is away its last mode counts, so the same mode after that is no other one.
         """
-        battery, preset = self.hub.battery, self.hub.inverter.preset
-        if battery.mode != SELF_USE or preset is None:
-            return False
-        if not isfinite(battery.sent_at):
-            return False  # not sent since the start
-        for step in preset.modes.get(SELF_USE, ()):
-            if not isinstance(step, Step) or not isinstance(step.value, tuple):
-                continue
-            for entity_id in _ids(self.hub.inverter.roles.get(step.role)):
-                state = self.hub.hass.states.get(entity_id)
-                if (
-                    state is not None
-                    and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-                    and match_option([state.state], step.value) is None
-                    and state.last_changed.timestamp() > battery.sent_at
-                ):
-                    return True
-        return False
+        return self.hub.battery.mode == SELF_USE and any(
+            entity_id in self._mode_changed
+            and match_option([self._modes_seen[entity_id]], normal) is None
+            for entity_id, normal in self._mode_entities().items()
+        )
+
+    def _mode_entities(self) -> dict[str, tuple[str, ...]]:
+        """The entities that show the inverter's mode, each with its names for normal."""
+        preset = self.hub.inverter.preset
+        return {
+            entity_id: step.value
+            for step in (preset.modes.get(SELF_USE, ()) if preset else ())
+            if isinstance(step, Step) and isinstance(step.value, tuple)
+            for entity_id in _ids(self.hub.inverter.roles.get(step.role))
+        }
+
+    def _follow_modes(self) -> None:
+        """From this order on, note each mode that really changes."""
+        entities = self._mode_entities()
+        if entities and self._unfollow is None:
+            self._unfollow = async_track_state_change_event(
+                self.hub.hass, entities, self._mode_shown
+            )
+        for entity_id in entities:
+            self._note_mode(self.hub.hass.states.get(entity_id))
+        self._mode_changed.clear()
+
+    @callback
+    def _mode_shown(self, event: Event[EventStateChangedData]) -> None:
+        self._note_mode(event.data["new_state"])
+
+    def _note_mode(self, state: State | None) -> None:
+        """Remember what an entity shows. While it is away the last mode still counts."""
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return
+        if self._modes_seen.get(state.entity_id) != state.state:
+            self._modes_seen[state.entity_id] = state.state
+            self._mode_changed.add(state.entity_id)
 
     def test_order(self, now: float, m: Meters) -> tuple[str, float, float, str] | None:
         """The battery order of a running test: mode, kW, target and reason."""
@@ -845,6 +878,7 @@ class Guard:
         """A battery order went out. Counted for the trial's report."""
         if self.trial_until is not None:
             self.trial_orders += 1
+        self._follow_modes()
 
     # -------------------------------------------------------------- buttons
 
@@ -1118,6 +1152,9 @@ class Guard:
         setting and writes it again if it did not take. A value the owner set in
         the meantime is left alone.
         """
+        if self._unfollow is not None:
+            self._unfollow()
+            self._unfollow = None
         await self.hub.care.async_close()
         entity_id, _chosen = self._limit()
         if entity_id is None:
