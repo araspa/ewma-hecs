@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from collections.abc import Mapping
@@ -58,6 +59,7 @@ RETRY_S = 900
 BLOCKED_S = 3 * 3600
 ANSWER_WITHIN_S = 60
 TIMEOUT = aiohttp.ClientTimeout(total=20)
+MAX_BYTES = 1024 * 1024  # one answer; four days of weather are a few kilobytes
 
 Slots = dict[int, float]
 
@@ -212,12 +214,18 @@ class Forecasts:
             params = open_meteo_params(
                 array, self.hass.config.latitude, self.hass.config.longitude
             )
+            # No redirects: the location goes to Open-Meteo and nobody else.
             async with session.get(
-                OPEN_METEO_URL, params=params, timeout=TIMEOUT
+                OPEN_METEO_URL, params=params, timeout=TIMEOUT, allow_redirects=False
             ) as response:
                 if response.status != HTTPStatus.OK:
                     raise ForecastError(f"Open-Meteo answered {response.status}")
-                solar, weather = parse_open_meteo(array, await response.json())
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    body += chunk
+                    if len(body) > MAX_BYTES:  # read no further than this
+                        raise ForecastError("Open-Meteo sent too much")
+            solar, weather = parse_open_meteo(array, json.loads(body))
             if not weather:
                 raise ForecastError("Open-Meteo sent no data")
             for slot, kwh in solar.items():
