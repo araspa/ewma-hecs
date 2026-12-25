@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A battery mode the owner chose just before a power cut stays the owner's."""
+"""What the owner chose stays, and what HECS still has to stop is stopped."""
 
 from __future__ import annotations
 
@@ -13,8 +13,12 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from custom_components.hecs.const import DOMAIN
 
 from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, House
-from .test_audit_coord_life import charging, crash, start_again, stop
+from .test_audit_coord_life import OFF, charging, crash, disable, start_again, stop
+from .test_audit_csafe_a import delete
 from .test_audit_ctl_a import charging_then_off, options
+from .test_cars import SWITCH, Charger, begin
+from .test_loads import PUMP
+from .test_safety_net import running_pump
 
 
 @pytest.fixture(autouse=True)
@@ -22,6 +26,7 @@ def _no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
     """A hand back tries again at once. An entity that is away is asked only once."""
     real = asyncio.sleep
     monkeypatch.setattr("custom_components.hecs.coordinator.RELEASE_PAUSE_S", 0)
+    monkeypatch.setattr("custom_components.hecs.care.STOP_SHOWN_S", 0.0)
     monkeypatch.setattr("custom_components.hecs.inverters.WAIT_AVAILABLE_S", 1)
     monkeypatch.setattr(
         "custom_components.hecs.inverters.asyncio.sleep", lambda _s: real(0)
@@ -185,3 +190,94 @@ async def test_lead_269_a_file_of_an_older_version_acts_as_before(
     house.battery = None
     await house.minutes(5)
     assert options(house) == [NORMAL]
+
+
+# --------------------------------------------------------------- lead-270
+
+
+async def running(house: House, switch: str) -> None:
+    """HECS switched this pump or this charger on."""
+    if switch == PUMP:
+        await running_pump(house)
+        return
+    house.soc, house.pv = 100, 4.0
+    await Charger(house).add()
+    await begin(house, "2026-06-10T11:00", "solar")
+    await house.minutes(8)
+    assert house.hub.cars["car"].control.ours
+    assert house.hass.states.is_state(SWITCH, "on")
+
+
+def deaf(house: House, switch: str) -> list[bool]:
+    """The switch takes the order to go off and does nothing, until this is False."""
+    ignores = [True]
+
+    async def off(_call: ServiceCall) -> None:
+        if not ignores[0]:
+            house.hass.states.async_set(switch, "off")
+
+    house.hass.services.async_register("input_boolean", "turn_off", off)
+    return ignores
+
+
+def shows(house: House, switch: str, *states: str) -> None:
+    """The switch shows these states, each five seconds after the one before."""
+    for state in states:
+        house.freezer.tick(5)
+        house.hass.states.async_set(switch, state)
+
+
+@pytest.mark.parametrize(
+    ("switch", "disabled"),
+    [
+        pytest.param(SWITCH, True, id="charger_after_disabling"),
+        pytest.param(SWITCH, False, id="charger_while_running"),
+        pytest.param(PUMP, True, id="pump_after_disabling"),
+        pytest.param(PUMP, False, id="pump_while_running"),
+    ],
+)
+async def test_lead_270_a_switch_that_was_away_is_not_started_by_somebody(
+    house: House, switch: str, disabled: bool
+) -> None:
+    """HECS started it and the stop did nothing, so HECS still has to stop it.
+
+    In between, the switch is unavailable for five seconds and then shows on again.
+    Nobody touched it, though its state now changed after the stop.
+    """
+    await running(house, switch)
+    ignores = deaf(house, switch)
+    house.calls.clear()
+    await (disable(house) if disabled else house.control(on=False))
+    if not house.sent(OFF):
+        await house.tick()
+    assert house.sent(OFF) == [(OFF, {"entity_id": switch})]
+    shows(house, switch, STATE_UNAVAILABLE, "on")
+    house.freezer.tick(40)  # a car is asked again after 45 seconds
+    house.report()
+    ignores[0] = False
+    house.calls.clear()
+    await delete(house)
+    assert house.sent() == [(OFF, {"entity_id": switch})]
+    assert house.hass.states.is_state(switch, "off")
+
+
+@pytest.mark.parametrize("disabled", [True, False], ids=["disabled", "running"])
+@pytest.mark.parametrize("switch", [SWITCH, PUMP], ids=["charger", "pump"])
+async def test_lead_270_a_start_after_it_was_off_is_left_alone(
+    house: House, switch: str, disabled: bool
+) -> None:
+    """The switch went off late and somebody started it again: that is not HECS's.
+
+    It was started at the device itself, so no person stands behind the change. A
+    moment without a connection after that makes no difference.
+    """
+    await running(house, switch)
+    deaf(house, switch)
+    await (disable(house) if disabled else house.control(on=False))
+    shows(house, switch, "off", "on", STATE_UNAVAILABLE, "on")
+    house.freezer.tick(600 if disabled else 30)
+    house.report()
+    house.calls.clear()
+    await delete(house)
+    assert house.sent() == []
+    assert house.hass.states.is_state(switch, "on")

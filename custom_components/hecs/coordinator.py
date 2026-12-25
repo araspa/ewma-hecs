@@ -19,12 +19,15 @@ from homeassistant.core import (
     CALLBACK_TYPE,
     Context,
     CoreState,
+    Event,
+    EventStateChangedData,
     HomeAssistant,
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -477,6 +480,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._unsub: list[CALLBACK_TYPE] = []
         self._act_lock = asyncio.Lock()
         self._closing = False
+        # Switches HECS told to go off, and when each was last seen off (0: never).
+        self._seen_off: dict[str, float] = {}
         self.guard = Guard(self)
         # v2 X2: smarter planning (taper, goals, demand charge, solar caution)
         self.foresight = Foresight(self)
@@ -1031,13 +1036,19 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         care = self.care
 
         def restarted(device: Car | Load, entity_id: str | None, asked: float) -> bool:
-            """Whether it is on by a change that came after HECS last switched it."""
+            """Whether somebody switched it on after HECS last switched it.
+
+            One that was only away for a moment has a new time of change too. So it was
+            seen off since HECS asked for that, or a person stands behind the change.
+            """
             state = self.hass.states.get(entity_id) if entity_id else None
+            off = self._seen_off.get(entity_id or "", 0.0)
             return (
                 state is not None
                 and readings.on(self.hass, entity_id) is True
                 and device.problem is None
                 and state.last_changed.timestamp() > asked
+                and (off >= max(asked, 1.0) or state.context.user_id is not None)
             )
 
         # Deleted some time after it was disabled: a start since then is not HECS's.
@@ -1064,6 +1075,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 for x in self.loads.values()
             ),
         )
+        devices: list[Car | Load] = [*self.cars.values(), *self.loads.values()]
+        for device in devices:
+            self._follow_stop(device)
         await self._last_step(care.act(now, local(now), stopping=True))
         for load in self.loads.values():
             load.read()
@@ -1077,7 +1091,6 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     # No switch shows who starts it next, so that charge is not ours.
                     car.stopping = 0
         started |= {key for key, load in self.loads.items() if load.control.ours}
-        devices: list[Car | Load] = [*self.cars.values(), *self.loads.values()]
         left = [
             device.name
             for device, done in zip(devices, stopped, strict=True)
@@ -2557,8 +2570,33 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return set()
         return set(order[: order.index(ev.BATTERY)])
 
-    @staticmethod
-    async def _send(device: Car | Load, work: Awaitable[None]) -> None:
+    def _follow_stop(self, device: Car | Load) -> None:
+        """After an order to stop, keep the time that the switch was last seen off."""
+        name = CONF_SWITCH if isinstance(device, Car) else CONF_ENTITY
+        entity_id = device.data.get(name)
+        if device.command.on is not False or not entity_id:
+            return
+
+        @callback
+        def look(_event: Event[EventStateChangedData] | None = None) -> None:
+            if self._closing and self._replaced():
+                unfollow()
+            elif readings.on(self.hass, entity_id) is False:
+                self._seen_off[entity_id] = dt_util.utcnow().timestamp()
+
+        if entity_id not in self._seen_off:
+            self._seen_off[entity_id] = 0.0
+            unfollow = async_track_state_change_event(self.hass, entity_id, look)
+        if readings.on(self.hass, entity_id) is False:
+            self._seen_off[entity_id] = dt_util.utcnow().timestamp()
+
+    def _replaced(self) -> bool:
+        """Whether HECS was loaded again or deleted, so this one has nothing to do."""
+        entry = self.config_entry
+        known = self.hass.config_entries.async_get_entry(entry.entry_id)
+        return known is None or getattr(entry, "runtime_data", self) is not self
+
+    async def _send(self, device: Car | Load, work: Awaitable[None]) -> None:
         """Carry out one device's command. Its error never stops the other devices.
 
         A load that does not answer is left after a while, so the others get their
@@ -2576,6 +2614,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         except Exception as err:
             device.problem = f"Could not switch it: {str(err) or type(err).__name__}"
             _LOGGER.exception("%s: %s", device.name, device.problem)
+        self._follow_stop(device)
 
     async def _act_blind(self, now: float, let_go: bool) -> None:
         """No meters: finish what people asked for, and stop the rest after a while."""
