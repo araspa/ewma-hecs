@@ -679,6 +679,10 @@ class Care:
         """Remember what HECS left on behind a switch that no load has any more."""
         stored, care = saved.get("loads"), saved.get("load_care")
         care = care if isinstance(care, dict) else {}
+        # The package itself imports this module, so this can not be at the top.
+        from . import STOPPED  # noqa: PLC0415
+
+        stopped = self.hass.data.get(STOPPED, {}).get(self.hub.config_entry.entry_id)
         self.left = []
         for key, row in (stored if isinstance(stored, dict) else {}).items():
             entity_id = row.get("entity") if isinstance(row, dict) else None
@@ -694,8 +698,12 @@ class Care:
                 CONF_KIND: KIND_AC if climate else KIND_OTHER,
             }
             old = Load(self.hass, entity_id, data)
-            old.control.ours = row.get("ours") is True and not self._by_hand(
-                entity_id, row.get("switched_at")
+            before = stopped.loads.get(key) if stopped else None
+            old.control.ours = (
+                row.get("ours") is True
+                and not self._by_hand(entity_id, row.get("switched_at"))
+                # Seen off since HECS let go of it, so somebody else started it.
+                and not (stopped and before and stopped._restarted(before))
             )
             old.restore_care(care.get(key))
             if old.control.ours or old.boosted.held:
