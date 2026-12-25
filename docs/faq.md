@@ -164,7 +164,7 @@ battery covers whole half hours or none. See [demand charges](power-plans.md#dem
 Not yet. It treats each kWh at its own price.
 
 **Can it find my plan for me?**
-In Australia, yes, outside WA and the NT. **Find my plan** reads the plans that retailers publish
+In Australia, yes, except in the NT. **Find my plan** reads the plans that retailers publish
 for everyone. Your postcode stays in Home Assistant. In WA, on Perth time, it shows the three
 Synergy plans instead, and HECS compares them by itself. In the NT, type the prices from your
 bill. See [power plans](power-plans.md#find-your-plan-australia).

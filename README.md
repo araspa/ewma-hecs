@@ -222,8 +222,8 @@ for manual installation and updates.
 2. **Install it.** Press **Install**. Home Assistant takes you straight to the set-up. If it
    asks for a restart first, restart.
 3. **Answer the questions.** The set-up fills in what it can from your Energy dashboard. For
-   your prices, have a bill near you. In Australia (not WA or NT) you can pick your
-   retailer and plan instead (see [Find my plan](#save-money)).
+   your prices, have a bill near you. In Australia you can pick your plan from a list
+   instead, except in the Northern Territory (see [Find my plan](#save-money)).
 
 Once setup is complete, open Home Assistant as an administrator and refresh.
 A notification gives the [location of the HECS tab](docs/dashboard.md).
@@ -312,6 +312,11 @@ device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling 
   (Australia)**. Pick your retailer, type your postcode and choose your plan from
   the published plan data. The form comes back filled in for you to check. Your postcode stays
   on your device: HECS downloads the retailer's whole list and filters it at home.
+- **Find my plan in Western Australia.** On Perth time you get three Synergy plans to pick from,
+  with their prices filled in. HECS compares them on your own use once it has recorded every hour
+  of one day, from midnight to midnight. The **Cheapest power plan** sensor and the **Costs** tab
+  show the result. If your power comes from another company, as in parts of regional Western
+  Australia, type your own prices. See [the Synergy plans](docs/power-plans.md#western-australia-synergy).
 - **A stale price is not acted on.** If a live price feed stops updating, HECS plans on your
   normal rates and says so. It will not react to a "negative" or "spike" price that is hours
   old.
@@ -446,9 +451,10 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 
 - **Demand charges: whole half hours or none.** The battery covers whole half hours of the
   window. It does not hold the house at a set kW through a window it cannot cover in full.
-- **Find my plan does not cover Western Australia or the Northern Territory.** They are not in
-  the published plan data. It is for Australia only. Demand charges, controlled load,
-  discounts and fees in a published plan are not carried over; the form tells you which.
+- **Find my plan does not cover the Northern Territory.** Its plans are not in the published plan
+  data, so type the prices from your bill. Find my plan is for Australia only. Demand charges,
+  controlled load, discounts and fees in a published plan are not carried over; the form tells
+  you which.
 - **The replay is an upper bound.** It knows the weather and the use that really happened. Real
   forecasts are never perfect, so real savings will be lower. The test run has no such head
   start, so trust it over the replay.
