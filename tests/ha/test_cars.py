@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -278,7 +279,7 @@ async def test_charge_car_action(
         )
         if any(i == (DOMAIN, f"{house.entry.entry_id}_car") for i in d.identifiers)
     )
-    with pytest.raises(Exception, match="target"):
+    with pytest.raises(vol.Invalid, match="target"):
         await house.call("hecs.charge_car", device_id=device, target=15)
     await house.call("hecs.charge_car", device_id=device, target=20)
     await house.tick()

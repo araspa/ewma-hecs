@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
@@ -179,7 +179,7 @@ async def test_a_person_wins(house: House) -> None:
 async def test_run_now(house: House) -> None:
     await add_pump(house)
     await house.start(parts=[pump(daily_minutes=60)])
-    with pytest.raises(Exception, match="control first"):
+    with pytest.raises(HomeAssistantError, match="control first"):
         await house.call("hecs.run_load", device_id=device(house, "pump"))
     await house.control()
     await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=20)
