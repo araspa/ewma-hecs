@@ -474,6 +474,61 @@ async def half_loaded(browser: Browser) -> None:
     print("A missing HECS file asks for a refresh")
 
 
+async def slow_start(browser: Browser) -> None:
+    """The HECS tab opens however long Home Assistant takes to start."""
+    for seconds in (5, 40, 120):
+        page = await browser.new_page(offline=True, service_workers="block")
+        page.set_default_timeout(5000)
+        errors: list[str] = []
+        page.on("pageerror", lambda err, found=errors: found.append(str(err)))
+        await page.clock.install()
+        await page.set_content(BLANK)
+        await script(page, "home.js")
+        await page.clock.run_for(seconds * 1000)
+        require(
+            await page.evaluate("!!customElements.get('hecs-home')") == (seconds > 35),
+            f"Wrong card list {seconds} s after a load without Home Assistant",
+        )
+        # At its start the frontend can put its own register of cards over the
+        # browser's. Cards from before that are then unknown to it.
+        await page.evaluate(
+            """({ha, layout}) => {
+            const native = customElements, cards = new Map();
+            Object.defineProperty(window, "customElements", {configurable:true, value:{
+                get: tag => cards.get(tag),
+                define: (tag, card) => {
+                    if (cards.has(tag)) throw Error(tag + " is already registered");
+                    cards.set(tag, card);
+                    if (!native.get(tag)) native.define(tag, card);
+                },
+                whenDefined: tag => native.whenDefined(tag)}});
+            const shell = document.createElement("home-assistant");
+            shell.hass = {...ha, connected:true, formatEntityState: s => s.state,
+                callWS: async () => layout};
+            document.body.append(shell);
+        }""",
+            sample(),
+        )
+        # Long enough for the longest wait, and to see a second registration.
+        await page.clock.run_for(3000)
+        require(
+            await page.evaluate("!!customElements.get('hecs-home')"),
+            f"No HECS tab when Home Assistant starts after {seconds} s",
+        )
+        for name in CARDS:
+            await script(page, name)
+        await page.evaluate("""() => {
+            const app = document.createElement("hecs-home");
+            app.setConfig({type:"custom:hecs-home"});
+            document.body.append(app);
+            app.hass = document.querySelector("home-assistant").hass;
+        }""")
+        await expect(page.locator("hecs-home").get_by_role("tab")).to_have_count(3)
+        require(not errors, f"Browser errors: {errors}")
+        await page.close()
+    print("The HECS tab opens after a slow start of Home Assistant")
+
+
 def example(name: str, page: dict[str, Any]) -> dict[str, Any]:
     """Give the entities of a page that HECS made the readings of the fixture."""
     power = page["power"]
@@ -625,6 +680,7 @@ async def main() -> None:
             await options(page)
             require(not errors, f"Browser errors: {errors}")
             await half_loaded(browser)
+            await slow_start(browser)
             await made_by_hecs(browser)
         finally:
             await browser.close()

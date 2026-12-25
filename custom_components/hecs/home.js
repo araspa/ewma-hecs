@@ -285,15 +285,13 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
   customElements.define("hecs-home", HecsHome);
 }
 
-// The frontend can replace the native registry during startup.
+// The frontend can replace the native registry during startup, however late that
+// is. Register after a while without it, and once more when it has started.
 function startHecsHome(attempt = 0) {
-  if (
-    document.querySelector("home-assistant")?.hass ||
-    window.loadCardHelpers ||
-    attempt >= 80
-  )
-    installHecsHome();
-  else
+  const started =
+    document.querySelector("home-assistant")?.hass || window.loadCardHelpers;
+  if (started || attempt >= 80) installHecsHome();
+  if (!started)
     setTimeout(
       () => startHecsHome(attempt + 1),
       Math.min(500, 25 * (attempt + 1)),
