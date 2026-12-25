@@ -6,7 +6,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from math import ceil
 
 from .battery import BatterySpec
@@ -25,6 +25,9 @@ PEAK_SLACK = 1.05  # an hour this far above the month's peak was not in that pea
 def hour_rates(tariff: Tariff, when: datetime) -> tuple[float, float]:
     """Average buy and sell prices, weighted by the duration of each rate."""
     end = when + timedelta(hours=1)
+    if when.tzinfo is not None:
+        # One hour of real time, also in the night that the clocks change.
+        end = (when.astimezone(UTC) + timedelta(hours=1)).astimezone(when.tzinfo)
     return tariff.import_over(when, end), tariff.export_over(when, end)
 
 
