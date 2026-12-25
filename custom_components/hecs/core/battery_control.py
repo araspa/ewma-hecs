@@ -138,7 +138,12 @@ class BatteryControl:
                 mode == HOLD and self.mode in (CHARGE, EXPORT)
             )
             if not calmer and not asked and ts - self.since < MIN_DWELL_S:
-                return None
+                owed = self.mode == SELF_USE and self.owned
+                if not owed or ts - self.sent_at < RETRY_EVERY_S:
+                    return None
+                # The new plan waits, but a release that did not arrive or did
+                # nothing does not wait with it.
+                return self._send(ts, SELF_USE, 0.0, 100.0, "Giving the battery back")
             if self.tries >= GIVE_UP_AFTER and not self.unsent:
                 self.missed = self.mode
             self.since, self.tries, self.problem = ts, 0, None
