@@ -771,12 +771,14 @@ class PackLearner:
     ended_at: float | None = None  # None: no level is waited for
     end_soc: float = 0.0  # the level shown as it ended
     used_soc: float = 0.0  # the level it was last counted with
+    last_soc: float | None = None  # the level of the update before
 
     def update(
         self, ts: float, soc: float | None, kw: float, charging: bool, loss: float = 0.1
     ) -> bool:
         """Feed one reading. Returns True when a charge was counted."""
         previous, self.last_ts = self.last_ts, ts
+        shown, self.last_soc = self.last_soc, soc
         if soc is None or previous is None or not 0 < ts - previous <= 600:
             self.start_soc = self.ended_at = None
             return False
@@ -790,6 +792,10 @@ class PackLearner:
                 self.before = replace(self.size)
             elif self.ended_at is None:
                 self.energy += kw * (1 - loss) * (ts - previous) / 3600
+                if shown is not None and max(shown, soc) < self.start_soc:
+                    # The first level was from before the drive. Two in a row are
+                    # lower, so it is no odd reading, and it counts from here.
+                    self.start_soc, self.energy = soc, 0.0
             self.ended_at = None  # after a short pause the same charge goes on
             return False
         if self.start_soc is None:
