@@ -64,8 +64,6 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 - A switch that a person turned on is not turned off by HECS. If a person turns off
   something that HECS started, it stays off for the day.
 - Pumps and compressors have a shortest run and a shortest rest.
-- If a pump or other load does not switch off, HECS asks five times, a minute apart, and then
-  every ten minutes.
 - If a pump or other load does not switch off, HECS asks five times, a minute apart, and then every
   ten minutes.
 - **Smoke and gas alarms.** If you chose alarm sensors in **Your house**, HECS does not start the
