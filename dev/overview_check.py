@@ -760,6 +760,8 @@ async def lead_125(page: Page) -> None:
     estimate = "Plan costs are an estimate from your use over the last"
     promise = "not a promise of your next bill."
     less = "The cheapest other plan would have cost"
+    small = "That is too little to switch for, so HECS still names your own plan."
+    ask = "Ask the power company whether your home can have this plan"
     # The figures in the shape the sensor gives them.
     none = {"days_compared": 0, "waiting_note": waiting, "switch_would_save": None}
     for name, home, rows, want in (
@@ -774,7 +776,7 @@ async def lead_125(page: Page) -> None:
             "another plan costs less",
             compared("Example plan", days_compared=12, switch_would_save=0.35),
             ["Cheapest power plan Example plan"],
-            [f"{estimate} 12 full days, {promise} {less} 0.35 AUD less."],
+            [f"{estimate} 12 full days, {promise} {less} 0.35 AUD less. {small}"],
         ),
         (
             "own cost not known",
@@ -789,9 +791,10 @@ async def lead_125(page: Page) -> None:
         got = [r for r in await shown(page, ".metric") if r.startswith("Cheapest")]
         check(f"lead-125 {name}, row", got, rows)
         check(f"lead-125 {name}, note", await plan_notes(page), want)
-    home = compared("Example plan", days_compared=12, switch_would_save=1234.5)
+    figures = {"days_compared": 12, "switch_would_save": 1234.5, "switch_note": ask}
+    home = compared("Synergy EV Add-On", **figures)
     await costs(page, home, number_format="decimal_comma")
-    want = [f"{estimate} 12 full days, {promise} {less} 1.234,5 AUD less."]
+    want = [f"{estimate} 12 full days, {promise} {less} 1.234,5 AUD less. {ask}."]
     check("lead-125 number style", await plan_notes(page), want)
 
 
@@ -804,9 +807,10 @@ async def lead_170(page: Page) -> None:
         " promise of your next bill. The cheapest other plan would have cost 4.2 AUD"
         " less."
     )
+    small = "That is too little to switch for, so HECS still names your own plan."
     for name, plan, note, want in (
         ("another plan", "Synergy EV Add-On", ask, [f"{rest} {ask}."]),
-        ("own plan", "Example plan", None, [rest]),
+        ("own plan", "Example plan", None, [f"{rest} {small}"]),
     ):
         await costs(page, compared(plan, **figures, switch_note=note))
         check(f"lead-170 {name}", await plan_notes(page), want)
@@ -829,6 +833,28 @@ async def lead_182(page: Page) -> None:
         figures = {"days_compared": days, "waiting_note": wait, "own_plan_note": note}
         await costs(page, compared("unknown", **figures, switch_would_save=None))
         check(f"lead-182 {name}", await plan_notes(page), want)
+
+
+async def lead_220(page: Page) -> None:
+    """Where a plan costs less but is not named the cheapest, the tab says why.
+
+    The own plan cost 300 and the other 295. The sensor names another plan only for
+    more than 2 %, here 6, so the row names the own plan beside a note of "5 less".
+    """
+    less = "The cheapest other plan would have cost 5 AUD less."
+    why = "That is too little to switch for, so HECS still names your own plan."
+    ask = "Ask the power company whether your home can have this plan"
+    for name, plan, saves, note, want in (
+        ("own plan", "Example plan", 5.0, None, f"{less} {why}"),
+        ("another plan", "Synergy EV Add-On", 5.0, ask, f"{less} {ask}."),
+        ("own plan is cheapest", "Example plan", 0.0, None, ""),
+    ):
+        figures = {"days_compared": 12, "switch_would_save": saves}
+        await costs(page, compared(plan, **figures, switch_note=note))
+        got = [r for r in await shown(page, ".metric") if r.startswith("Cheapest")]
+        check(f"lead-220 {name}, row", got, [f"Cheapest power plan {plan}"])
+        notes = [n.partition("next bill.")[2].strip() for n in await plan_notes(page)]
+        check(f"lead-220 {name}, note", notes, [want])
 
 
 async def cardsplan_09(page: Page) -> None:
@@ -1270,6 +1296,7 @@ CHECKS = (
     lead_125,
     lead_170,
     lead_182,
+    lead_220,
     cardsplan_09,
     cardsplan_08,
 )

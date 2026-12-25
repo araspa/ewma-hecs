@@ -1501,6 +1501,11 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               days > 0 &&
                 less > 0 &&
                 `The cheapest other plan would have cost ${this.fmt(less)} ${this.ha.config.currency} less.`,
+              // The sensor names another plan only when it saves enough.
+              days > 0 &&
+                less > 0 &&
+                !a.switch_note &&
+                "That is too little to switch for, so HECS still names your own plan.",
               // The sensor gives this one only beside a plan to switch to.
               a.switch_note && a.switch_note + ".",
             ]
