@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Checks that a tag, the manifest and the changelog agree, then builds hecs.zip."""
+"""Checks tag, manifest, changelog and price dates, then builds hecs.zip."""
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import subprocess
 import sys
+import types
 import zipfile
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -23,6 +26,30 @@ def notes(version: str) -> str:
         re.M | re.S,
     )
     return match.group(1).strip() if match else ""
+
+
+def stale_prices(today: date) -> list[str]:
+    """Plan templates whose prices must be read again from the company's pages."""
+    if not (SOURCE / "plans.py").is_file():
+        return []
+    # The templates alone: importing the integration would need Home Assistant.
+    alone = types.ModuleType("hecs_templates")
+    alone.__path__ = [str(SOURCE)]
+    sys.modules[alone.__name__] = alone
+    try:
+        templates = importlib.import_module("hecs_templates.plans").TEMPLATES
+    finally:
+        for name in [n for n in sys.modules if n.split(".")[0] == alone.__name__]:
+            del sys.modules[name]
+    found = []
+    for key, plan in templates.items():
+        if not plan.checked:
+            continue
+        if not (plan.checked_on and plan.valid_to and plan.price_pages):
+            found.append(f"{key}: the prices lack a day read, a last day or a page")
+        elif today > plan.valid_to:
+            found.append(f"{key}: the prices were due to change after {plan.valid_to}")
+    return found
 
 
 def packed() -> list[Path]:
@@ -61,6 +88,11 @@ def main(tag: str) -> int:
     text = notes(version)
     if not text:
         print(f"CHANGELOG.md has no section for {version}")
+        return 1
+    stale = stale_prices(date.today())
+    if stale:
+        print("Read these prices again, then update their stamp in plans.py:")
+        print("\n".join(stale))
         return 1
     footer = (ROOT / ".github/release-licence.md").read_text(encoding="utf-8").strip()
     if not text.endswith(footer):

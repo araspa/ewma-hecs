@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import privacy_check
+from scripts import build_release, privacy_check
 
 # Every private-looking string is put together here, so that none stands in the file.
 EXAMPLE = ".".join(("10", "0", "0", "20"))
@@ -105,3 +105,59 @@ def test_lead_225_branch_and_tag_names_are_read(repo, tmp_path: Path) -> None:
     # The log of a public project is public: a finding never repeats the name.
     assert not [item for item in found if "zorblax" in item.lower() or HOST in item]
     assert [item for item in found if item.endswith(f"{ADDRESS} (192...)")]
+
+
+# --- tariffs-i4
+def release_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str):
+    """Build a release of a copy of the plan templates with one stamp changed."""
+    real = build_release.ROOT
+    for name in (".github/release-licence.md", "hacs.json", "LICENSE", "NOTICE"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes((real / name).read_bytes())
+    source = tmp_path / "custom_components" / "hecs"
+    source.mkdir(parents=True)
+    (source / "manifest.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+    (tmp_path / "CHANGELOG.md").write_text("## 1.0.0\nText\n", encoding="utf-8")
+    (source / "const.py").write_bytes((build_release.SOURCE / "const.py").read_bytes())
+    plans = (build_release.SOURCE / "plans.py").read_text(encoding="utf-8")
+    # The last day of the shipped prices is moved far ahead, so that this test does
+    # not age with them.
+    plans, moved = re.subn(
+        r"(_SYNERGY_VALID_TO = )date\(\d+, \d+, \d+\)", r"\1date(2999, 6, 30)", plans
+    )
+    assert moved == 1
+    assert old in plans
+    (source / "plans.py").write_text(plans.replace(old, new), encoding="utf-8")
+    monkeypatch.setattr(build_release, "ROOT", tmp_path)
+    monkeypatch.setattr(build_release, "SOURCE", source)
+    return build_release.main("v1.0.0")
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("date(2999, 6, 30)", "date(2020, 6, 30)"),
+        ("price_pages=_SYNERGY_PAGES,", "price_pages=(),"),
+        ("checked_on=_SYNERGY_CHECKED,", "checked_on=None,"),
+    ],
+    ids=["past-its-last-day", "no-source-page", "no-day-read"],
+)
+def test_tariffs_i4_no_release_with_prices_to_read_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    old: str,
+    new: str,
+) -> None:
+    """A release is refused while a priced template is overdue or has no source."""
+    assert release_with(tmp_path, monkeypatch, old, new) == 1
+    assert not (tmp_path / "hecs.zip").exists()
+    assert "synergy_a1" in capsys.readouterr().out
+
+
+def test_tariffs_i4_current_prices_are_released(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Control: stamped prices that are still current do not hold up a release."""
+    assert release_with(tmp_path, monkeypatch, "PERTH", "PERTH") == 0
+    assert (tmp_path / "hecs.zip").exists()
