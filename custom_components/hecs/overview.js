@@ -1602,14 +1602,13 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
 
   customElements.define("hecs-overview", HecsOverview);
 }
-// Resource modules can execute before the HA scoped registry polyfill.
+// Resource modules can execute before the HA scoped registry polyfill, however
+// late that is. Register after a while without it, and once more when it has started.
 function ready(attempt = 0) {
-  if (
-    document.querySelector("home-assistant")?.hass ||
-    window.loadCardHelpers ||
-    attempt >= 80
-  )
-    install();
-  else setTimeout(() => ready(attempt + 1), Math.min(500, 25 * (attempt + 1)));
+  const started =
+    document.querySelector("home-assistant")?.hass || window.loadCardHelpers;
+  if (started || attempt >= 80) install();
+  if (!started)
+    setTimeout(() => ready(attempt + 1), Math.min(500, 25 * (attempt + 1)));
 }
 ready();

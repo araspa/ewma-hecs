@@ -928,9 +928,82 @@ async def cards_03(page: Page) -> None:
         check(f"cards-03 {minutes} minutes", await shown(page, ".warn p"), want)
 
 
+# What Home Assistant does at its start: the page gets another list of cards.
+REPLACE = """() => {
+    const native = window.customElements, cards = new Map();
+    window.defined = [];
+    Object.defineProperty(window, "customElements", {configurable:true, value:{
+        get: tag => cards.get(tag),
+        define: (tag, card) => {
+            if (cards.has(tag)) throw Error(tag + " is already registered");
+            cards.set(tag, card);
+            defined.push(tag);
+            if (!native.get(tag)) native.define(tag, card);
+        },
+    }});
+}"""
+
+
+async def cards_09(page: Page) -> None:
+    """The card is there however long Home Assistant takes to start.
+
+    The first 80 looks take 5.25 s and then 30 s, so 35.25 s in all.
+    """
+    browser = page.context.browser
+    assert browser is not None
+    helpers = "() => { window.loadCardHelpers = async () => ({}); }"
+    shell = """() => {
+        const app = document.createElement("home-assistant");
+        app.hass = {};
+        document.body.append(app);
+    }"""
+    for name, seconds, start in (
+        ("5 s", 5, helpers),
+        ("34 s", 34, helpers),
+        ("40 s", 40, helpers),
+        ("40 s, by its state", 40, shell),
+        ("10 minutes", 600, helpers),
+    ):
+        slow = await browser.new_page(offline=True, service_workers="block")
+        errors: list[str] = []
+        slow.on("pageerror", lambda err, seen=errors: seen.append(str(err)))
+        await slow.clock.install()
+        await slow.set_content('<!doctype html><html lang="en"><body></body></html>')
+        await slow.add_script_tag(
+            content=MODULE.with_name("overview.js").read_text(encoding="utf-8"),
+            type="module",
+        )
+        await slow.clock.run_for(seconds * 1000)
+        await slow.evaluate(REPLACE)
+        await slow.evaluate(start)
+        # Once is enough, also when much more time goes by.
+        for wait in (1000, 60000):
+            await slow.clock.run_for(wait)
+            got = await slow.evaluate("defined")
+            check(f"cards-09 {name}, {wait} ms later", got, ["hecs-overview"])
+        check(f"cards-09 {name}, script errors", errors, [])
+        await slow.close()
+
+    # Where the page never says that it started, the card still comes.
+    slow = await browser.new_page(offline=True, service_workers="block")
+    await slow.clock.install()
+    await slow.set_content('<!doctype html><html lang="en"><body></body></html>')
+    await slow.evaluate(REPLACE)
+    await slow.add_script_tag(
+        content=MODULE.with_name("overview.js").read_text(encoding="utf-8"),
+        type="module",
+    )
+    for seconds, want in ((30, []), (10, ["hecs-overview"]), (60, ["hecs-overview"])):
+        await slow.clock.run_for(seconds * 1000)
+        got = await slow.evaluate("defined")
+        check(f"cards-09 no sign of a start, {seconds} s more", got, want)
+    await slow.close()
+
+
 CHECKS = (
     lead_80,
     cards_03,
+    cards_09,
     cardsplan_01,
     cardsplan_02,
     cardshome_03,
