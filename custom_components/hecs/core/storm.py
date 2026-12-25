@@ -224,7 +224,7 @@ _PASSIVE = re.compile(
     r"\b(?:is|are|was|were|be|been|being|now|all|both)\s+(?:\w+ly\s+)?$", re.IGNORECASE
 )
 _OBJECT = re.compile(
-    rf"(?:s|l?ed|l?ing|lation\s+of)?\s+((?:(?!{_CAUSE}|\b(?:and|{_BUT}))[^,;:.(])+)",
+    rf"(?:s|l?ed|l?ing|lation\s+(?:of|for(?=[^,;:.(]*{_NOUN})))?\s+((?:(?!{_CAUSE}|\b(?:and|{_BUT}))[^,;:.(])+)",
     re.IGNORECASE,
 )
 _NO_OBJECT = re.compile(
@@ -261,6 +261,38 @@ _NEWS = re.compile(
     rf"(?:(?:^|[^\w\s]|\b(?:is|are|and|{_BUT}))\s*"
     r"(?:(?:it|this|is|are|now|an?|the|notice|of)\s+)*"
     rf"|\b(?:has|have)\s+(?:\w+\s+){{1,2}}(?:an?|the)\s+|{_NOUN}\s+)$",
+    re.IGNORECASE,
+)
+# "The bureau gave the all clear" is news too, but not when it is that of a bridge or a
+# flood, and not when nobody gave it.
+_TELL = (
+    r"(?:gave|issued|announced|sounded|declared|published|confirmed"
+    r"|sent(?:\s+out)?)"
+)
+_TOLD = re.compile(
+    rf"\b{_TELL}\s+(?:(?<=\bgave )(?:us|you|everyone|residents|people)\s+)?(?:an?|the)\s+$",
+    re.IGNORECASE,
+)
+_AT_TIME = (
+    r"(?:\s+(?:at|by|on|around|about|just|shortly|soon|early|earlier|late|later|this|last"
+    r"|today|tonight|yesterday|now|noon|midday|midnight|dawn|dusk|morning|afternoon"
+    r"|evening|night|am|pm|\d[\w:.]*|\w+day|(?:after|before)(?=\s+\d)"
+    r"|(?<=\d )(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*))*"
+)
+_OF_THIS = re.compile(
+    rf"{_AT_TIME}\s*(?:$|[^\w\s]|and\b"
+    rf"|for\s+(?:the|this)\s+{_NOUN}"
+    rf"|(?:for|after|as|because|when|since)\s+(?:(?:the|this)\s+)?(?:severe\s+)?"
+    rf"(?:{_STORM_WORDS}|storms?|winds?|danger)"
+    rf"(?=\s*(?:$|[^\w\s])|\s+(?:{_IS}|{_NOUN}|had|pass|eas|mov|weaken|clear|end)))"
+    rf"|lation\s+(?:of|for)\s+(?:the|this|these|all)\s+"
+    rf"(?:(?:severe|current|weather|storm|{_STORM_WORDS})\s+)*{_NOUN}",
+    re.IGNORECASE,
+)
+_SO_FAR = r"(?:(?!\b(?:and|so|as|because|since)\b).)*"
+_NOBODY = re.compile(
+    rf"(?:^\W*no\b|\b(?:not|never|nobody|no one|none|neither)\b|{_WILL}){_SO_FAR}"
+    rf"\b(?:{_TELL}|given|has|have)\b{_SO_FAR}\b(?:an?|the)\s+$",
     re.IGNORECASE,
 )
 _COMING = re.compile(
@@ -465,13 +497,36 @@ def _clause_before(words: str) -> str:
     return words[start:]
 
 
+def _was_told(before: str, after: str) -> bool:
+    """True when somebody "gave the all clear", and not that of a bridge or a flood."""
+    if not _TOLD.search(before) or re.search(
+        rf"{_MORE.pattern}|\b(?:new|only|{_BUT})", after, re.I
+    ):
+        return False
+    if tail := re.split(r"[^\w\s:'-]|\band\b", after, maxsplit=1)[1:]:
+        # "... and the hills are next": a second thought on a storm or a place.
+        if _DISTRICT.search(tail[0]) or re.search(
+            rf"\bstorm|{_STORM_WORDS}|{_NOUN}", tail[0]
+        ):
+            return False
+    if _OF_THIS.match(after):
+        return True
+    # "For the city at 4 pm", but not "for the city markets".
+    where = re.sub(rf"^{_AT_TIME}|{_AT_TIME}$", "", _PAUSE.split(after)[0], flags=re.I)
+    return re.match(rf"\s+(?:for|in|over|across)\s+{_PLACE_WORDS}", where) is not None
+
+
 def _is_elsewhere(part: str, end: re.Match[str]) -> bool:
     """True when the end found here is that of trains or a concert, or is yet to come."""
     word, before, after = end[0].lower(), part[: end.start()], part[end.end() :]
     said = _PAUSE.split(before)[-1]
     if _UNTIL.search(said) or _WILL_BE.search(said):
         return True
-    is_news = _NEWS.search(before) and not _COMING.match(after)
+    is_news = (
+        (_NEWS.search(before) or _was_told(before, after))
+        and not _NOBODY.search(said)
+        and not _COMING.match(after)
+    )
     if (word == "all clear" or after.startswith("lation")) and not is_news:
         return True
     if word in ("all clear", "final warning"):

@@ -109,3 +109,81 @@ def test_lead_313_an_end_for_the_whole_area_ends_the_storm(text: str) -> None:
 def test_lead_313_a_place_that_is_left_keeps_the_storm(text: str) -> None:
     """Control: some place may still have its warning, so the storm stays."""
     assert storm_in([text]) == text[:120]
+
+
+# ------------------------------------------- lead-314: an end told in the plain past
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        pytest.param("The bureau has given the all clear.", id="control"),
+        "The bureau gave the all clear.",
+        "The bureau gave the all clear at 4 pm.",
+        "The bureau issued the all clear at 4 pm.",
+        "The bureau issued an all clear this afternoon.",
+        "The bureau announced the all clear on Friday.",
+        "Emergency services gave the all clear.",
+        "Emergency services sounded the all clear shortly after 4 pm.",
+        "The bureau gave residents the all clear at noon.",
+        "At 4 pm the bureau gave the all clear.",
+        "The storm moved away and the bureau gave the all clear.",
+        "The bureau gave the all clear after the storm passed.",
+        "The bureau gave the all clear for the city.",
+        "The bureau gave the all clear, and the wind has eased.",
+        "The bureau gave the all clear for the city at 4 pm on 3 March.",
+        "The bureau sent out the all clear for this warning.",
+        "The bureau issued a cancellation of this warning at 4 pm.",
+        "The bureau issued a cancellation of the severe thunderstorm warning.",
+        "The bureau announced the cancellation of the warning.",
+        "The bureau published the cancellation of this warning today.",
+    ],
+)
+def test_lead_314_an_end_told_in_the_past_ends_the_storm(end: str) -> None:
+    """The bureau "gave" the all clear as much as it "has given" it."""
+    assert storm_in([f"{STORM} {end}"]) is None
+
+
+@pytest.mark.parametrize(
+    "advice",
+    [
+        "The bureau will give the all clear at 4 pm.",
+        "Stay inside and wait for the all clear.",
+        "The bureau has not given the all clear.",
+        "The bureau has never issued a cancellation of this warning.",
+        "The bureau has not yet issued the all clear.",
+        "Nobody gave the all clear.",
+        "No one issued a cancellation of this warning.",
+        "Stay inside until the bureau issued the all clear.",
+        "Go outside only once the bureau gave the all clear.",
+        "Do not go outside unless the bureau gave the all clear.",
+        "Nobody should go outside before the bureau gave the all clear.",
+        "By 5 pm the bureau might have issued the all clear.",
+        "The bureau gave advice on the all clear.",
+        "The bureau issued the all clear by mistake.",
+        "Police gave the all clear for the drinking water.",
+        "The bureau gave the all clear for the flood watch.",
+        "Engineers gave the all clear to the bridge.",
+        "The fire service gave the all clear at the school.",
+        "The bureau gave the all clear for the hills.",
+        "The bureau gave the all clear for the city markets.",
+        "The bureau gave the all clear for storm repairs.",
+        "The bureau gave the all clear, but the hills still have a warning.",
+        "The bureau gave the all clear and the hills are next.",
+        "The bureau gave the all clear and thunderstorms are likely again tonight.",
+        "Police gave the all clear after a bomb threat.",
+        "The bureau issued a cancellation of the flood watch.",
+        "The council announced the cancellation of the night market.",
+        "The airline issued a cancellation notice for all flights.",
+        "The airline issued a cancellation at 4 pm.",
+    ],
+)
+def test_lead_314_an_end_that_nobody_gave_keeps_the_storm(advice: str) -> None:
+    """Control: no end of this warning has been told, or it is that of another thing."""
+    assert storm_in([f"{STORM} {advice}"]) == f"{STORM} {advice}"[:120]
+
+
+def test_lead_314_the_all_clear_for_one_district_keeps_the_storm() -> None:
+    """Control: an all clear for the hills says nothing about the city."""
+    text = f"{TWO} The bureau gave the all clear for the hills."
+    assert storm_in([text]) == text[:120]
