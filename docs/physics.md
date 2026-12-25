@@ -42,8 +42,8 @@ Missing weather leaves the advice blank.
 
 ## The advice
 
-For each air conditioner you add, HECS gives one of these. You set the comfort limits: *cool to*,
-*too hot*, *heat to* and *too cold*.
+For each air conditioner you add, HECS gives one of these. You set the comfort limits: *cool down
+to*, *too hot*, *warm up to* and *too cold*.
 
 | Advice | What it says | Meaning |
 | --- | --- | --- |
