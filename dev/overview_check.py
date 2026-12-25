@@ -297,7 +297,7 @@ async def cardshome_03(page: Page) -> None:
         warn = " ".join(await shown(page, ".warn"))
         check(
             f"cardshome-03 {name}, old plan",
-            "Plan data is over 15 minutes old." in warn,
+            "Plan data looks over 15 minutes old." in warn,
             True,
         )
 
@@ -915,8 +915,22 @@ async def lead_80(page: Page) -> None:
         await tabs.get_by_text("Now", exact=True).click()
 
 
+async def cards_03(page: Page) -> None:
+    """An old plan may also mean that the clock of this device is wrong.
+
+    The age is the time of this device less the time of the plan in Home Assistant.
+    """
+    looks = "Plan data looks over 15 minutes old."
+    act = "Check HECS and the clock on this device before acting."
+    for minutes, want in ((0, []), (14, []), (16, [f"{looks} {act}"])):
+        states = running()
+        await mount(page, energy(states), states, minutes)
+        check(f"cards-03 {minutes} minutes", await shown(page, ".warn p"), want)
+
+
 CHECKS = (
     lead_80,
+    cards_03,
     cardsplan_01,
     cardsplan_02,
     cardshome_03,

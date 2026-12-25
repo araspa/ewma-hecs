@@ -498,7 +498,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         message.textContent = [
           off && "Disconnected. Showing last known readings.",
           remaining <= 0 &&
-            "Plan data is over 15 minutes old. Check HECS before acting.",
+            "Plan data looks over 15 minutes old. Check HECS and the clock on this device before acting.",
           silent &&
             "HECS is not reporting. Check the integration.",
           problem ||
