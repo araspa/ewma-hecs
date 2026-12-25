@@ -45,6 +45,21 @@ def test_lead_241_the_end_of_trains_or_a_concert_keeps_the_storm(text: str) -> N
 @pytest.mark.parametrize(
     "text",
     [
+        pytest.param(f"{STORM} It remains in force.", id="control"),
+        f"{STORM} Stay inside until this warning has been cancelled.",
+        f"{STORM} Stay inside until the all clear is given.",
+        f"{STORM} This warning will be updated or cancelled by 5 pm.",
+        "The severe thunderstorm warning may be cancelled later this evening.",
+    ],
+)
+def test_lead_241_an_end_that_is_still_to_come_keeps_the_storm(text: str) -> None:
+    """A warning that will end later, or tells what to do until then, is live."""
+    assert storm_in([text]) == text[:120]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         # Plain ends.
         f"{STORM} This warning has been cancelled.",
         f"{STORM} The immediate threat has passed. The warning is cancelled.",

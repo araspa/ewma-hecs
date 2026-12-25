@@ -208,6 +208,19 @@ _NO_OBJECT = re.compile(
     r"(?:for|in|at|on|from|over|across|effective|today|tonight|this|now|immediately|\d+)\b",
     re.IGNORECASE,
 )
+# "Stay inside until the warning is cancelled" and "will be cancelled by 5 pm" are not
+# ends yet. "Current until 5 pm has been cancelled" is one.
+_UNTIL = re.compile(
+    r"\b(?:until|unless|if)\s+(?!(?:\d|late|early|mid|noon|today|tonight|tomorrow"
+    r"|further|(?:the|this)\s+(?:end|early|late|morning|afternoon|evening)|\w+day\b))"
+    rf"(?:(?!(?:and|{_BUT})\b)[\w'-]+\s+)*$",
+    re.IGNORECASE,
+)
+_WILL_BE = re.compile(
+    r"\b(?:will|may|might|can|could|would|should|to)\s+be\s+"
+    r"(?:[\w-]+\s+(?:and|or)\s+)?(?:[\w-]+\s+)?$",
+    re.IGNORECASE,
+)
 _PLACE = re.compile(
     r"\b(?:for|in|over|across)\s+(?!\d|now\b|today\b|force\b|effect\b|this\b)\w",
     re.IGNORECASE,
@@ -328,8 +341,12 @@ def _clause_before(words: str) -> str:
 
 
 def _is_elsewhere(part: str, end: re.Match[str]) -> bool:
-    """True when the end found here is said of trains or a concert, not of a warning."""
+    """True when the end found here is that of trains or a concert, or is yet to come."""
     word, before, after = end[0].lower(), part[: end.start()], part[end.end() :]
+    if _UNTIL.search(before) or (
+        word in ("cancel", "expired") and _WILL_BE.search(before)
+    ):
+        return True
     if word in ("all clear", "final warning"):
         return False
     if word != "expired" and not _PASSIVE.search(before):
