@@ -222,7 +222,11 @@ while its switch said off is different: when its meter gives no reading and the 
 on, HECS leaves the hours out until a week after the last such run. When the switch says on and
 only the meter gives no power, it leaves the hours out for a day, counted from the last power it
 read. After that it takes off the power you typed for the load. Many meters report only a change, so
-a quiet meter that last showed next to nothing still counts. HECS also leaves an hour
+a quiet meter that last showed next to nothing still counts. It does not when the load was switched
+on after that and the house uses enough for it to run, because the meter may be broken. HECS then
+leaves the hours out for a day. If the meter gives a new reading in that day, HECS takes it that the
+load rests, and doubts the meter again a week later at the earliest. If it gives none, HECS takes
+off the power you typed. HECS also leaves an hour
 out when those meters show more than the whole house used, because then a meter is wrong or shows
 use from somewhere else. It leaves the hour out too when a watched car charges and HECS cannot tell
 how much it takes, or when the sensor for its plug or its place gives no reading. For a watched car

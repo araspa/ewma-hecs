@@ -96,6 +96,10 @@ class Insight:
         self._seen: dict[str, tuple[bool, float]] = {}
         # When the meter of such a load last gave a power.
         self._metered: dict[str, float] = {}
+        # When the switch of each load last said off, and when a quiet meter was first
+        # doubted because the load was switched on after its last word.
+        self._off: dict[str, float] = {}
+        self._doubted: dict[str, float] = {}
         # The last night in a save of 2.1.10 or older, which may hold watched use.
         self._old_nights: date | None = None
         # When the house was last set to normal, away or guests. Not saved: after a
@@ -132,6 +136,8 @@ class Insight:
             self.replay_told = data.get("replay_told") is True
             self._load_seen(data.get("seen"), data.get("elsewhere"))
             self._load_metered(data.get("metered"))
+            self._off = self._load_times(data.get("off"))
+            self._doubted = self._load_times(data.get("doubted"))
             return
         since = self.hub.since
         now = dt_util.utcnow().timestamp()
@@ -150,6 +156,8 @@ class Insight:
             "seen": {key: list(seen) for key, seen in self._seen.items()},
             "elsewhere": dict(self._elsewhere),
             "metered": dict(self._metered),
+            "off": dict(self._off),
+            "doubted": dict(self._doubted),
         }
 
     def _load_seen(self, saved: Any, elsewhere: Any) -> None:
@@ -171,6 +179,15 @@ class Insight:
         for meter, last in saved.items() if isinstance(saved, Mapping) else ():
             if meter in used and isinstance(last, int | float):
                 self._metered[meter] = min(last, now)
+
+    def _load_times(self, saved: Any) -> dict[str, float]:
+        """Read one saved time for each load that is still set up."""
+        now = dt_util.utcnow().timestamp()
+        return {
+            key: min(last, now)
+            for key, last in (saved.items() if isinstance(saved, Mapping) else ())
+            if key in self.hub.loads and isinstance(last, int | float)
+        }
 
     def _nights_clean(self, hours: Any) -> bool:
         """Whether saved nights hold only what the figure counts now.
@@ -281,15 +298,19 @@ class Insight:
         """Whether a load may run while neither its switch nor its meter is read.
 
         It may when it ran as it was last read, and for a day at most. After that
-        it was put away. A house that uses too little to hold it rules it out.
+        it was put away. A house that uses too little to hold it rules it out. A
+        meter that went quiet before the load was switched on says nothing either.
         """
         now = dt_util.utcnow().timestamp()
         meter, runs = load.data.get(CONF_POWER), load.is_on
         if runs is None and meter and (kw := self._meter_kw(meter)) is not None:
             runs = kw >= 0.01
+        if load.is_on is False:
+            self._off[load.key] = now
         if runs is not None:
             self._seen[load.key] = (runs, now)
-            return False
+            kw = readings.power(self.hub.hass, [meter]) if meter else None
+            return self._low(load, kw) and self._rests(load) is None
         if load.key not in self._seen:
             # HECS never saw it, so Home Assistant says how long it has been gone.
             switch = self.hub.hass.states.get(load.data[CONF_ENTITY])
@@ -328,11 +349,56 @@ class Insight:
         meters report only a change, though. A quiet one that last showed too little
         for a run still says that the load rests, as hot water does when it is hot.
         """
-        meter, usual = load.data.get(CONF_POWER), load.control.spec.kw
+        meter = load.data.get(CONF_POWER)
         kw = readings.power(self.hub.hass, [meter]) if meter else None
-        if kw is not None and kw < max(0.05, 0.1 * usual):
+        if kw is not None and self._low(load, kw) and self._rests(load):
             return max(kw, 0.0)
         return load.kw
+
+    @staticmethod
+    def _low(load: Load, kw: float | None) -> bool:
+        """Whether a reading is too little for a run of this load."""
+        return kw is not None and kw < max(0.05, 0.1 * load.control.spec.kw)
+
+    def _rests(self, load: Load) -> bool | None:
+        """Whether a meter that last showed too little for a run still counts.
+
+        It may have stopped before the load was switched on, and then it knows nothing
+        of this run. None: nobody knows, for a day at most. If the meter spoke in that
+        day it is only quiet, so the load rests. If not, the meter is broken, and the
+        load counts as one without a meter. Once a week a quiet meter is doubted again.
+        """
+        shown = self.hub.hass.states.get(load.data[CONF_POWER])
+        switch = self.hub.hass.states.get(load.data.get(CONF_ENTITY) or "")
+        if load.is_on is not True or shown is None or switch is None:
+            return True
+        now, spoke = dt_util.utcnow().timestamp(), shown.last_reported.timestamp()
+        # HECS never saw it off, so Home Assistant says since when it is on. After a
+        # restart that is the start, and the meter may have come back a little earlier.
+        off = self._off.setdefault(load.key, switch.last_changed.timestamp() - 60)
+        # What runs comes on top of the always-on use, once that has been learned.
+        least = (self.baseload.watts or 0.0) / 1000 + load.control.spec.kw / 2
+        if now - spoke <= STALE_AFTER_S or spoke >= off or self._left_kw(load) < least:
+            return True
+        first = self._doubted.get(load.key)
+        if first is None or (spoke > first and now - first >= ELSEWHERE_S):
+            first = self._doubted[load.key] = now
+            self.hub.save_soon()
+        return None if now - first < LOST_S else spoke > first
+
+    def _left_kw(self, but: Load) -> float:
+        """What the house uses now, less what every car and every other load takes."""
+        kw = self.hub.data.meters.load or 0.0
+        for car in self.hub.cars.values():
+            planned = car.controllable or car.has_timer
+            kw -= car.state.home_kw if planned else self._car_kw(car, kw) or 0.0
+        for load in self.hub.loads.values():
+            meter = load.data.get(CONF_POWER)
+            if load is but or (load.kind == KIND_AC and not meter):
+                continue
+            shown = readings.power(self.hub.hass, [meter]) if meter else None
+            kw -= load.kw if shown is None else min(load.kw, max(shown, 0.0))
+        return kw
 
     def _runs_elsewhere(self, load: Load, meter: str, kw: float | None) -> bool:
         """Whether something else runs this load while its own switch says off.
