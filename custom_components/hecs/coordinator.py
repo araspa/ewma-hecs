@@ -1752,12 +1752,18 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         pv = self.data.meters.pv
         if pv is not None and not self.data.throttled:
             self.solar.see(now, pv, solar.get(int(now) // SLOT_S * SLOT_S, 0.0) / 0.5)
-        _, sun_vote, use_vote = self.ai_vote()
-        voted = self.ai.get("day")
+        this_day = local(now).date()
+        votes = {
+            day: self.ai_vote(day)[1:]
+            for day in (
+                this_day.isoformat(),
+                (this_day + timedelta(days=1)).isoformat(),
+            )
+        }
         # The panels are compared with the forecast that is corrected below, so the
         # AI's say about today counts in both. The readings themselves stay as seen.
         seen = deque(
-            (t, made, kw * sun_vote if local(t).date().isoformat() == voted else kw)
+            (t, made, kw * votes.get(local(t).date().isoformat(), (1.0, 1.0))[0])
             for t, made, kw in self.solar.recent
         )
         solar = replace(self.solar, recent=seen).live(now, solar)
@@ -1783,9 +1789,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             key = int(start) // SLOT_S * SLOT_S
             outlook = self.forecasts.outlook(start)
             # The AI's guess is for one day, so only that day's slots are moved.
-            sun, use = (
-                (sun_vote, use_vote) if when.date().isoformat() == voted else (1.0, 1.0)
-            )
+            sun, use = votes.get(when.date().isoformat(), (1.0, 1.0))
             slots.append(
                 Slot(
                     start=when,
@@ -3580,8 +3584,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.load_model.predict(h, rest, temps.get(h), weekday) * house[h]
             for h in hours
         )
-        if self.ai.get("day") == here.date().isoformat():
-            predicted *= self.ai_vote()[2]
+        predicted *= self.ai_vote(here.date().isoformat())[2]
         return InDay.ratio(sum(hours.values()), predicted, len(hours))
 
     def sun_measured(self, day: date, rows: list[HourRow]) -> bool:
@@ -4120,21 +4123,27 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """Use the measured day exactly once."""
         self.comparison.record(day, ai, pv, used)
 
-    def ai_vote(self) -> tuple[float, float, float]:
+    def ai_vote(self, day: str | None = None) -> tuple[float, float, float]:
         """The say the AI has earned, and what it does to the sun and the use.
 
         Nothing moves unless the owner switched this on, the AI has been scored
         for ten days, and its guesses have been closer than the ones made here.
+        Without a day it is about the latest answer.
         """
+        ai = self.ai
+        if day is not None and ai.get("day") != day:
+            # At 20:30 the answer about tomorrow takes over. Today's pair is kept
+            # until it is scored, so it still counts for the rest of today.
+            ai = {"day": day, **self.ai_pending.get(day, {})}
         if (
             not self.ai_entity
             or self.options.get(CONF_AI_VOTE) is not True
-            or self.ai.get("day")
+            or ai.get("day")
             not in {
                 dt_util.now().date().isoformat(),
                 (dt_util.now().date() + timedelta(days=1)).isoformat(),
             }
-            or "load" not in self.ai
+            or "load" not in ai
             or self.ai_error.n != self.own_error.n
             or self.comparison.suspension() is not None
         ):
@@ -4142,7 +4151,6 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         share = opinion.weight(
             self.ai_error.value, self.own_error.value, self.ai_error.n
         )
-        ai = self.ai
         solar_ok, load_ok = self.comparison.channels()
         return (
             share if solar_ok or load_ok else 0.0,
