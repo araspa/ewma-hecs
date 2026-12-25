@@ -155,9 +155,9 @@ class Insight:
             match seen:
                 case [bool(ran), int(ts) | float(ts)] if key in self.hub.loads:
                     self._seen[key] = (ran, min(ts, now))
-        for key, load in self.hub.loads.items():
-            last = elsewhere.get(key) if isinstance(elsewhere, Mapping) else None
-            if load.controllable and isinstance(last, int | float):
+        for key, last in elsewhere.items() if isinstance(elsewhere, Mapping) else ():
+            load = self.hub.loads.get(key)
+            if load and load.controllable and isinstance(last, int | float):
                 self._elsewhere[key] = min(last, now)
 
     def _nights_clean(self, hours: Any) -> bool:
