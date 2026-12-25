@@ -291,9 +291,11 @@ class Forecasts:
             for slot, kwh in slots.items():
                 table[slot] = table.get(slot, 0.0) + kwh
         for domain, table in totals.items():
+            if domain in short:
+                continue  # half a roof is not the roof, so the last whole one stays
             self._store(domain, table)
             # One forecaster that knows the whole roof is enough.
-            if table and short.isdisjoint((domain, None)):
+            if None not in short:
                 self.good_at = self.fetched_at
         if missing:
             raise MissingForecastError(f"No forecast from {', '.join(missing)}")

@@ -149,3 +149,72 @@ async def test_lead_229_too_many_requests_only_rests_that_forecaster(
     assert "other" in forecasts.problems["solar_forecasts"]
     await forecasts.async_refresh(T + 3 * 3600)
     assert asked == ["good", "busy", "good", "good", "busy"]
+
+
+# ---------------------------------------- lead-230: one of two roofs is missing
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        None,
+        {"wh_hours": {}},
+        {"wh_hours": {"soon": 500}},
+        fails(HomeAssistantError("The service answered 500")),
+    ],
+)
+async def test_lead_230_a_roof_that_does_not_answer_is_not_counted_as_zero(
+    hass: HomeAssistant, house: House, missing: Any
+) -> None:
+    """Two roofs of 10 and 5 kWh: while the second is silent the sum stays 15."""
+    west: Any = flat_day(500)
+    names = forecaster(
+        hass,
+        "test_solar",
+        {
+            "east": flat_day(1000),
+            "west": lambda: west() if callable(west) else west,
+        },
+    )
+    await house.start({"open_meteo": False, "forecast_entries": names})
+    assert tomorrow(house) == pytest.approx(15)
+    west = missing
+    await house.jump(at("2026-06-10T02:10"))
+    await house.minutes(6)
+    assert "west" in house.hub.forecasts.problems["solar_forecasts"]
+    assert tomorrow(house) == pytest.approx(15)
+    # Control: once both answer again, the sum is the new one.
+    west = flat_day(800)
+    await house.jump(at("2026-06-10T03:20"))
+    await house.minutes(6)
+    assert house.hub.forecasts.problems == {}
+    assert tomorrow(house) == pytest.approx(18)
+
+
+async def test_lead_230_half_a_roof_is_never_taken_for_the_whole(
+    hass: HomeAssistant,
+) -> None:
+    """The second roof never answered, so the sum is not known, not 10 kWh."""
+    west: Any = None
+    names = forecaster(
+        hass, "test_solar", {"east": flat_day(1000), "west": lambda: west}
+    )
+    forecasts = made(hass, names)
+    await forecasts.async_refresh(T)
+    assert forecasts.solar == {}
+    # Control: a roof that says it makes nothing has answered.
+    west = flat_day(0)
+    await forecasts.async_refresh(T + 900)
+    assert total(forecasts, "test_solar") == pytest.approx(10)
+    assert forecasts.good_at == T + 900
+
+
+async def test_lead_230_a_removed_forecast_does_not_silence_the_rest(
+    hass: HomeAssistant,
+) -> None:
+    """Control: a forecast the owner took out is told, and the others still count."""
+    names = forecaster(hass, "test_solar", {"roof": flat_day(1000)})
+    forecasts = made(hass, [*names, "gone"])
+    await forecasts.async_refresh(T)
+    assert total(forecasts, "test_solar") == pytest.approx(10)
+    assert "a removed forecast" in forecasts.problems["solar_forecasts"]
