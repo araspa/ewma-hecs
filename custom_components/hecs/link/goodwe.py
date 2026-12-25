@@ -78,9 +78,11 @@ class GoodweLink(ModbusLink):
         grid = flip(kw(s32(meter, 8))) if meter else None
         battery = soc = None
         if self.found.has_battery:
-            battery = flip(kw(s32(await client.read(unit, 35182, 2))))
+            power = await client.read(unit, 35182, 3)
             level = await self._get(37007, 1)
-            soc = u16(level) if level else None
+            if power[2] not in {0, 0xFFFF}:  # else it is gone, not empty
+                battery = flip(kw(s32(power)))
+                soc = u16(level) if level else None
         load = None
         if None not in {pv, grid} and (
             battery is not None or not (self.found.has_battery or self.battery_silent)

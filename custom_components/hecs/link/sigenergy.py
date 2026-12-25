@@ -114,6 +114,8 @@ class SigenergyLink(ModbusLink):
         metered = u16(regs, 0) != 0
         grid = kw(s32(regs, 1)) if metered else None
         battery = kw(s32(regs, 33))
+        if known and level == 0 and u32(await self._get(30083, 2)) == 0:
+            known, battery = False, None  # it has no size any more: silent, not empty
         other = kw(await self._maybe(30194))
         load = kw(await self._maybe(30284))
         pv = self.whole("pv", solar, other)

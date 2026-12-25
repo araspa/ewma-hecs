@@ -13,11 +13,11 @@ Where the facts come from:
 
 Registers used:
 - holding 0x0000 serial number and 0x0007 name of the maker, 7 registers each.
-- input 0x02 power at the inverter, 0x0A and 0x0B solar, 0x16 battery (positive is
-  charging), 0x1C charge level, 0x24 to 0x27 battery limits and size, 0x3A installed
-  size, 0x46 meter (positive is selling), 0x54 lock, 0x6C 0x70 0x74 power per phase,
-  0x124 third solar input, 0x129 second battery, 0x12D charge level of the second
-  battery, 0x12E charge level of both.
+- input 0x02 power at the inverter, 0x0A and 0x0B solar, 0x14 battery voltage, 0x16
+  battery (positive is charging), 0x1C charge level, 0x24 to 0x27 battery limits and
+  size, 0x3A installed size, 0x46 meter (positive is selling), 0x54 lock, 0x6C 0x70
+  0x74 power per phase, 0x124 third solar input, 0x129 second battery, 0x12D charge
+  level of the second battery, 0x12E charge level of both.
 - holding 0x7C to 0x8A one order, always written in one go.
 """
 
@@ -107,15 +107,14 @@ class SolaxLink(ModbusLink):
         if kind is None and not await self._made_by_solax():
             return None
         regs = await self.client.read(unit, 0x00, 0x28, INPUT)
-        volts = s16(regs, 0x14)
-        soc = u16(regs, 0x1C)
         if kind is None:
+            volts, soc = s16(regs, 0x14), u16(regs, 0x1C)
             # The solar-only models keep other things at these addresses.
             if not volts or not 400 <= volts <= 10000 or soc is None or soc > 100:
                 return None
             kind = UNKNOWN
         self.kind = kind
-        has_battery = bool(volts and volts > 0) or bool(soc)
+        has_battery = self._battery_there(regs)
         capacity = None
         limits: tuple[float | None, float | None] = (None, None)
         if has_battery:
@@ -137,6 +136,12 @@ class SolaxLink(ModbusLink):
             else (),
             note=self._note(serial),
         )
+
+    @staticmethod
+    def _battery_there(regs: list[int]) -> bool:
+        """Whether a battery answers: it has a voltage or a charge level."""
+        volts = s16(regs, 0x14)
+        return bool(volts and volts > 0) or bool(u16(regs, 0x1C))
 
     def _note(self, serial: str) -> str:
         if self.kind is UNKNOWN:
@@ -214,7 +219,7 @@ class SolaxLink(ModbusLink):
         grid = flip(kw(s32(regs, 0x46, low_first=True)))
         if kind is UNKNOWN:
             inverter = None  # where this series keeps it is not known
-        known = self.found.has_battery
+        known = self.found.has_battery and self._battery_there(regs)
         return Reading(
             pv=pv if kind.solar else None,
             grid=grid,

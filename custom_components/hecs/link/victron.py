@@ -8,8 +8,8 @@ Where the facts come from:
 
 Registers used, all on unit 100:
 - 800 serial number, 808 to 816 solar on the AC side, 817 to 819 house, 820 to 822 grid
-  (positive is buying), 842 battery (positive is charging), 843 charge level, 850 solar
-  on the DC side.
+  (positive is buying), 840 battery voltage, 842 battery (positive is charging), 843
+  charge level, 850 solar on the DC side.
 - 2700 what the grid meter should show, 2702 most discharge in percent, 2704 most
   power the inverter may give to the house, 2902 kind of energy management.
 
@@ -98,6 +98,8 @@ class VictronLink(ModbusLink):
         """Read the values."""
         regs = await self.client.read(self.config.unit, 808, 15)
         battery = await self._get(840, 4)
+        if battery and battery[0] == 0 and battery[3] == 0:
+            battery = None  # no volts and no level: it is silent, not empty
         direct = await self._get(850, 1)
         return Reading(
             pv=self.whole(

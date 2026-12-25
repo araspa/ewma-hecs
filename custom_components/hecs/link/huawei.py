@@ -210,6 +210,8 @@ class HuaweiLink(ModbusLink):
             level = u16(regs, 0)
             soc = None if level is None else level / 10
             battery = kw(s32(regs, 5))
+            if level == 0 and await self._one(37000) == 0:
+                battery = soc = None  # it is offline, not empty
         if await self._one(37100) == 1:
             grid = flip(kw(s32(await self.client.read(unit, 37113, 2))))
         return Reading(

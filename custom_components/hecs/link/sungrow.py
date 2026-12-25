@@ -130,6 +130,8 @@ class SungrowLink(ModbusLink):
                     battery = kw(abs(power) * way)
                 elif abs(power) <= REST_W:
                     battery = 0.0  # more than this without a direction is unknown
+            if level == 0 and await self._input(5638) == 0:
+                battery = soc = None  # it has no size any more: silent, not empty
         return Reading(
             pv=pv,
             grid=flip(kw(s32(regs, 9, low_first=True))),

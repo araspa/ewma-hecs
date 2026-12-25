@@ -223,6 +223,8 @@ class SunspecLink(ModbusLink):
             regs = await self.client.read(self.config.unit, 0xE174, 18)
             battery = kw(f32(regs, 0, low_first=True))
             soc = f32(regs, 16, low_first=True)
+            if soc == 0 and not (await self._battery_facts())[0]:
+                battery = soc = None  # it has no size any more: silent, not empty
             pv = None if direct is None or battery is None else direct + battery
         elif self.found.has_battery:
             pv, battery = await self._strings()
