@@ -214,6 +214,7 @@ NO_AMBER_PRICE = (
 )
 NO_SELL_PRICE = "There is no live price to sell"
 NO_LIVE_SALE = "There is no live price to sell, so HECS does not sell from the battery"
+NO_LIVE_BUY = "There is no live price to buy, so HECS does not sell from the battery"
 DEMAND_UNKNOWN = (
     "Amber does not say whether the demand window is on, "
     "so HECS does not charge from the grid"
@@ -2789,7 +2790,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if old_level and self.allow_export:
             reason = f"{reason}. {no_sale}"
         elif self._no_sale and self.allow_export:
-            reason = f"{reason}. {NO_LIVE_SALE}"
+            # What is sold has to be bought back, so either price can stop a sale.
+            no_buy = amber_price_missing(
+                self.hass, self.options.get(CONF_PLAN) or {}, self.tariff, local(now)
+            )
+            reason = f"{reason}. {NO_LIVE_BUY if no_buy else NO_LIVE_SALE}"
         if self.override and self.override_over(now, m):
             self.override = None
             self._replan = True

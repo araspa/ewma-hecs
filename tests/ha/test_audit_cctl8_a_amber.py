@@ -8,12 +8,14 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.hecs.coordinator import NO_LIVE_SALE
 from custom_components.hecs.price_feed import amber_demand_window
 
 from .common import CHARGING, HOLDING, NORMAL, House
+from .test_audit_amber_a import BUY, BUY_NOW, SELL, SELL_NOW
 from .test_audit_amber_a import DEMAND as WINDOW
 from .test_audit_amber_c import modes, night_charge
-from .test_audit_cctl4_a_amber import away, written
+from .test_audit_cctl4_a_amber import amber_night, away, written
 from .test_audit_cctl6_a import EVENING, amber_day, health
 from .test_prices import DEMAND, PRICE, amber
 from .test_storm_watch import WARNINGS
@@ -152,3 +154,29 @@ async def test_lead_297_what_the_owner_asked_for_is_still_held(
         await house.call("hecs.set_event", price=0.0, hours=1)
     await house.tick(8, 120)
     assert modes(house) == [HOLDING]
+
+
+# ------------------------------------- lead-286: which price is the missing one
+
+
+@pytest.mark.parametrize(
+    ("gone", "missing"),
+    [
+        ((BUY, BUY_NOW), "There is no live price to buy"),
+        pytest.param((SELL, SELL_NOW), NO_LIVE_SALE, id="control-sell"),
+    ],
+)
+async def test_lead_286_the_reason_names_the_price_that_is_missing(
+    hass: HomeAssistant, house: House, sky: Any, gone: tuple[str, ...], missing: str
+) -> None:
+    """What is sold has to be bought back, so either price can stop a sale."""
+    sky.peak, house.soc = 100, 100
+    await amber_night(hass, house, "2026-06-10T18:00", 0.30, 0.07)
+    await house.call("switch.turn_on", house.entity("switch", "battery_export"))
+    away(hass, *gone)
+    await house.tick(15, 120)
+    why = house.state("sensor", "why")
+    assert missing in why
+    assert ("There is no live price to sell" in why) == (SELL in gone)
+    assert "HECS does not sell from the battery" in why
+    assert written(house) == []
