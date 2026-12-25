@@ -370,10 +370,16 @@ _ALL_TOWNS = re.compile(
     r"(?:\s+and\s+(?:suburbs|towns))?(?:\s+(?:today|tonight|now))?\W*$",
     re.IGNORECASE,
 )
-# "The city" is "Example City", but not "Testville and Example City".
+# "The city" is "Example City" or "the City of Example", but not "Testville and Example
+# City".
+_NAME = r"(?:(?!(?:and|or|of|as|near|plus|to|with)\b)(?-i:[A-Z])[\w'-]*)"
+_TOWN = (
+    r"(city|town|village|shire|island|county|valley|hills?|coast|ranges?|plains?"
+    r"|catchment)"
+)
 _SAME_TOWN = re.compile(
-    r"(?:(?-i:[A-Z])[\w'-]*\s+)+(city|town|village|shire|island|county|valley)\W*"
-    r"\n(?:the|your|our)\s+(?:whole\s+)?\1\W*",
+    rf"(?:the\s+)?(?:(?:{_NAME}\s+)+{_TOWN}|{_TOWN}\s+of(?:\s+{_NAME})+)\W*"
+    r"\n(?:the|your|our)\s+(?:whole\s+)?(?:\1|\2)\W*",
     re.IGNORECASE,
 )
 _WIDE = re.compile(
@@ -387,7 +393,16 @@ _PLACE_WORDS = (  # nothing but a place: "the north of Sample State"
     r"(?:\s+|\W*$))+$"
 )
 # "In Sample State" after "Example City" says where that city lies.
-_LIES_IN = re.compile(rf"\s+(?i:(?:with)?in)\s+{_PLACE_WORDS}")
+_LIES_IN = re.compile(
+    rf"(?<!\b(?i:and))(?<!\b(?i:or))\s+(?i:(?:with)?in)\s+{_PLACE_WORDS}"
+)
+# "Heavy Rain in Example City": these are no part of a place, also in a title.
+_CAUSES = re.compile(
+    r"\b(?:(?:heavy|intense|strong|flash)\s+)?(?:flood(?:s|ing)?|rain(?:fall)?|snow(?:fall)?"
+    r"|winds?)\b",
+    re.IGNORECASE,
+)
+_TWO = re.compile(r",|\b(?:and|or|as|plus|with)\b", re.IGNORECASE)
 _FIRST_WORD = re.compile(
     r"(?m:^)\W*[A-Z]\w*\b(?!\s+(?:is|are|was|were|has|have|and|[A-Z]\w*)\b)"
 )
@@ -639,23 +654,42 @@ def _storm_told(parts: list[str], but: int) -> list[str]:
     ]
 
 
+def _one_place(named: str) -> str:
+    """The one place these words name, or nothing when they name more than one.
+
+    What it is warned of and the state it lies in are left out.
+    """
+    while (cut := _NEXT_PLACE.search(named)) and not _districts(
+        [_CAUSES.sub(" ", named[: cut.start()])]
+    ):
+        named = named[cut.end() :]
+    if lies := _LIES_IN.search(named):
+        named = named[: lies.start()]
+    places = [part for part in _NEXT_PLACE.split(named) if _districts([part])]
+    return places[0].strip() if len(places) == 1 else ""
+
+
 def _is_all_of_it(text: str, was_for: str, ended: str) -> bool:
     """True when a text is about one place, and the warning ended for all of it."""
-    place = was_for
-    if (lies := _LIES_IN.search(was_for)) and _districts([was_for[: lies.start()]]):
-        place = was_for[: lies.start()]
-    if len(words := _districts(_NEXT_PLACE.split(place))) != 1:
+    if not (place := _one_place(was_for)):
         return False
+    cause = was_for[: was_for.index(place)].lower()
     if _ALL_TOWNS.match(ended):
         text = text.replace(ended, " ")
-        place = _NEXT_PLACE.split(place)[-1].strip()
         if _WIDE.search(place) or not re.match(_PLACE_WORDS, place):
             return False
-    elif not (
-        words[0] <= set(re.findall(r"[\w']+", ended.lower()))
-        or _SAME_TOWN.fullmatch(f"{place}\n{ended}")
-    ):
-        return False
+    elif ended.strip(" .,").lower() != _NEXT_PLACE.split(cause)[
+        0
+    ].strip() or _TWO.search(place):
+        # An end for the rain says nothing about the wind, so the cause is the same.
+        end = ended[len(cause) :] if ended.lower().startswith(cause) else ended
+        town = _LIES_IN.sub("", end)
+        if not (
+            _districts([place])[0]
+            <= set(re.findall(r"[\w']+", (town if cause else end).lower()))
+            or _SAME_TOWN.fullmatch(f"{place}\n{town}")
+        ):
+            return False
     # Any other place in the text may be one that still has its warning.
     known = "|".join(re.findall(r"[\w']+", was_for))
     left = _WARNING.sub(" ", _FIRST_WORD.sub(" ", text))

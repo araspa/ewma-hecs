@@ -10,6 +10,82 @@ from custom_components.hecs.core.storm import storm_in
 STORM = "Severe Thunderstorm Warning for the city."
 TWO = "Severe Thunderstorm Warning for the city and the hills."
 
+# ------------------------------------ lead-330: a short name of the only warned place
+
+
+@pytest.mark.parametrize(
+    ("place", "short"),
+    [
+        pytest.param("Example City", "the city", id="control"),
+        ("the Sample Valley", "the valley"),
+        ("the Example Hills", "the hills"),
+        ("the City of Example", "the city"),
+        ("the City of Example in Sample State", "the whole city"),
+        ("the Shire of Testville", "the shire"),
+        ("heavy rain in Example City", "the city"),
+        ("heavy rain and strong winds across the Sample Valley", "the valley"),
+        ("heavy rain in the City of Example", "heavy rain in the city"),
+        ("heavy rain in Example City in Sample State", "Example City"),
+        ("Heavy Rain in Example City", "Example City"),
+        ("Heavy Rain and Strong Winds in Example City", "the city"),
+        ("people in Example City", "the city"),
+        ("Heavy Rain in Example City", "Heavy Rain"),
+    ],
+)
+@pytest.mark.parametrize(
+    "end",
+    [
+        "The warning for {} has been cancelled.",
+        "The warning has been cancelled for {}.",
+        "The warning is no longer in force for {}.",
+    ],
+)
+def test_lead_330_a_short_name_of_the_only_place_ends_it(
+    place: str, short: str, end: str
+) -> None:
+    """The text names one place, and the warning ended for all of it."""
+    text = f"Severe Weather Warning for {place}. {end.format(short)}"
+    assert storm_in([text]) is None
+
+
+@pytest.mark.parametrize(
+    ("place", "ended"),
+    [
+        ("the Sample Valley and the Example Hills", "the valley"),
+        ("the City of Example and Testville", "the city"),
+        ("the City of Example or Testville", "the city"),
+        ("the City of Example, the Shire of Testville", "the shire"),
+        ("the City of Example as well as Testville", "the city"),
+        ("Testville And Example City", "the city"),
+        ("the hills and in Example City", "the hills"),
+        ("heavy rain in Example City and Testville", "the city"),
+        ("heavy rain in Testville and strong winds in Example City", "the city"),
+        ("Heavy Rain in Testville and Strong Winds in Example City", "Testville"),
+        ("the north of the Sample Valley", "the valley"),
+        ("the Sample Valley", "the north of the valley"),
+        ("the Sample Valley", "the hills"),
+        ("the City of Example", "the city centre"),
+        ("Snow Creek in Example City", "the city"),
+        # The wind is left, or it is not the same warning.
+        ("heavy rain and strong winds in Example City", "heavy rain in the city"),
+        ("Heavy Rain and Strong Winds in Example City", "Heavy Rain"),
+        ("Heavy Rain and Strong Winds in Example City", "Heavy Rain in Example City"),
+        ("Example City", "heavy rain in the city"),
+        ("Heavy Rain in Testville and Strong Winds in Example City", "Heavy Rain"),
+    ],
+)
+@pytest.mark.parametrize(
+    "end",
+    ["The warning for {} has been cancelled.", "The warning is cancelled for {}."],
+)
+def test_lead_330_what_is_left_keeps_its_warning(
+    place: str, ended: str, end: str
+) -> None:
+    """Control: another place, or another danger, may still have its warning."""
+    text = f"Severe Weather Warning for {place}. {end.format(ended)}"
+    assert storm_in([text]) == text[:120]
+
+
 # ---------------------------------------- lead-331: an all clear at any time of the day
 
 
