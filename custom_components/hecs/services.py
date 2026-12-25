@@ -32,7 +32,7 @@ from . import report
 from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
-from .core.savings import what_if
+from .core.savings import StoppedError, what_if
 from .dashboard import VISUAL, build, build_cars, control_card, power_flow_card, visual
 
 if TYPE_CHECKING:
@@ -202,9 +202,13 @@ async def _what_if(call: ServiceCall) -> ServiceResponse:
             local,
             solar_scale=call.data["solar_scale"],
             special=special,
+            stopped=lambda: hub._closing,
         )
 
-    self_use, simulated = await hub.hass.async_add_executor_job(work)
+    try:
+        self_use, simulated = await hub.hass.async_add_executor_job(work)
+    except StoppedError as err:
+        raise ServiceValidationError("HECS is stopping") from err
     days = len(rows) / 24
     return {
         "days": round(days, 1),
