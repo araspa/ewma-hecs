@@ -138,3 +138,17 @@ def test_requests_power_plans_say_what_is_counted() -> None:
     )
 
 
+# ==== 8
+def test_requests_chargers_say_what_a_power_sensor_and_a_plug_do() -> None:
+    """The car guide states the two minutes, the status words and the size rule."""
+    _program("readings.py", '"preparing"', '"paused"', '"finishing"', '"completed"')
+    _quotes(
+        "docs/chargers.md",
+        "With a charging power sensor, HECS measures it afterwards",
+        "Without one the size you typed stays in use",
+        "The same two minutes cover a plug sensor that stops reporting",
+        "you pull the cable out",
+        "Preparing, Paused, Finishing and Completed",
+    )
+
+

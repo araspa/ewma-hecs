@@ -25,14 +25,14 @@ Check each one.
 | **Name** | Yes | Shown on the dashboard and in messages |
 | **Charging switch** | Yes, or use actions | For control, also confirm location and plug state |
 | **Actions to start** and **Actions to stop** | Instead of the switch | For chargers that need an action, not a switch |
-| **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. |
+| **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. Words such as Preparing, Paused, Finishing and Completed count as plugged in. |
 | **Charging current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
 | **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. The history HECS reads on first start cannot show what a car without this sensor took, so that charging is learned as house use at first. |
 | **Charge level of the car** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
 | **Where the car is** | Required for control | Use the vehicle tracker or a separate binary sensor that identifies this car at home. |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |
 | **Voltage**, **Phases**, **Lowest current** and **Highest current** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
-| **Battery size of the car** | Yes | To know how long a charge takes. Default 60 kWh. HECS measures it afterwards. |
+| **Battery size of the car** | Yes | To know how long a charge takes. Default 60 kWh. With a charging power sensor, HECS measures it afterwards. |
 | **Let the home battery charge this car** | Optional, off at first | See [below](#from-the-home-battery) |
 
 Without a switch or both actions, HECS cannot directly start or stop the car.
@@ -81,7 +81,9 @@ changing any setting. HECS does not treat a missing reading as zero energy.
   Two timer fields cannot be changed atomically. A partial update can require
   manual inspection if permission or location is lost between writes.
 - **Loss of location.** HECS sends no command while the car is away or unverified.
-  For up to two minutes it can recognise a continuing session after a brief gap.
+  For up to two minutes it can recognise a continuing session after a brief gap. The same two
+  minutes cover a plug sensor that stops reporting. If the car is at home and you pull the cable
+  out, HECS turns off the charger switch it turned on, so the next car does not start by itself.
   If the session cannot be tied to the original request, check the charger
   directly. A local charger deadline can still operate while Home Assistant
   is offline.
