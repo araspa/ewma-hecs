@@ -434,21 +434,13 @@ class Care:
             self._tell_not_back()
 
     def _owes_current(self, car: Car) -> bool:
-        """Whether the charger may still be set to a current that HECS chose."""
-        own = car.original_amps
-        ours = {car.applied_amps, *car.ordered_amps} - {None, own}
-        shown = readings.number(self.hass, car.data.get(CONF_CURRENT))
-        return (
-            car.reset_pending
-            and own is not None
-            and bool(ours)
-            and (shown is None or shown in ours)
-        )
+        """Whether HECS stopped the car and now puts the owner's current back."""
+        return car.reset_pending and car.owes_current
 
     def _current_left(self, car: Car) -> bool:
         """Whether that current stays, because no write of the owner's is on its way."""
         waits = car.reset_tries and car.problem is None
-        return self._owes_current(car) and not waits
+        return car.owes_current and not waits
 
     async def _own_current(self, now: float, car: Car) -> None:
         """Give the charger the owner's current back, as soon as the car stopped.
@@ -795,6 +787,10 @@ class Care:
                 if not done or self._current_left(car):
                     left.append(car.name)
                 car.control.ours = False
+            elif car.owes_current and (
+                sub is None or sub.data.get(CONF_CURRENT) != car.data[CONF_CURRENT]
+            ):
+                left.append(car.name)  # unplugged before it could be put back
         for load in self.hub.loads.values():
             sub = subs.get(load.key)
             if sub and sub.data.get(CONF_ENTITY) == load.data.get(CONF_ENTITY):

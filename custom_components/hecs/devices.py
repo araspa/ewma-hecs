@@ -778,8 +778,8 @@ class Car:
             self.tries = self.stopping = self.reset_tries = 0
             self.reset_pending = False
             if not self.control.ours:
-                self.original_amps = self.kept = None
-                self.ordered_amps.clear()
+                self._forget_original()
+                self.kept = None
                 self.asked, self.refused, self.slips = False, 0, 0
                 self.again_at = float("-inf")
             self.problem = None
@@ -790,15 +790,18 @@ class Car:
         charging = self.state.charging
         if command.on is None:
             self.tries = 0
+            control = self.control
+            if not (control.ours or control.outside_stops or self.reset_pending):
+                self._forget_original()
             if charging is False:
                 self.stopping = 0
                 if (
-                    self.control.outside_stops
-                    and not self.control.ours
+                    not control.ours
                     and self.original_amps is not None
                     and not self._left_on()
                 ):
-                    self.reset_pending = True  # stopped, but not by HECS
+                    # Stopped, but not by HECS, or unplugged before it was back.
+                    self.reset_pending = True
                 if self.reset_pending and self._stop_confirmed():
                     await self._reset_current(ts, context)
             elif charging and self.stopping and ts - self.sent_at >= RESEND_S / 2:
@@ -1058,6 +1061,20 @@ class Car:
             readings.on(self.hass, source) is False
             or readings.is_charging(self.hass, source) is False
         )
+
+    @property
+    def owes_current(self) -> bool:
+        """Whether the charger may still be set to a current that HECS chose."""
+        own = self.original_amps
+        ours = {self.applied_amps, *self.ordered_amps} - {None, own}
+        shown = readings.number(self.hass, self.data.get(CONF_CURRENT))
+        return own is not None and bool(ours) and (shown is None or shown in ours)
+
+    def _forget_original(self) -> None:
+        """Forget the owner's own current, unless the charger still lacks it."""
+        if not self.owes_current:
+            self.original_amps = None
+            self.ordered_amps.clear()
 
     async def _reset_current(self, ts: float, context: Context | None) -> None:
         """Put the owner's own current back after a verified stop, until it is there."""
