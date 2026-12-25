@@ -268,6 +268,17 @@ class LoadModel:
         self.day_error.load(data.get("day_error"))
 
 
+def _score_both(one: Ewma, error: float, other: Ewma, other_error: float) -> None:
+    """Count a day for both averages or for neither, so both cover the same days.
+
+    An error over the limit counts as the limit when the other one is within it.
+    A day that is over it for both is too odd to tell the two apart.
+    """
+    if error <= one.high or other_error <= other.high:
+        one.update(min(error, one.high))
+        other.update(min(other_error, other.high))
+
+
 @dataclass
 class InDay:
     """Scales the rest of today by how the house has run so far.
@@ -324,8 +335,12 @@ class InDay:
         if plain < 0.5:
             return False
         scaled = sum(predicted[h] * self.fade(ratio, h - SPLIT_HOUR) for h in later)
-        self.plain.update(abs(truth - plain) / plain)
-        self.scaled.update(abs(truth - scaled) / plain)
+        _score_both(
+            self.plain,
+            abs(truth - plain) / plain,
+            self.scaled,
+            abs(truth - scaled) / plain,
+        )
         return True
 
     def dump(self) -> dict[str, Any]:
@@ -386,8 +401,12 @@ class Skill:
 
     def _judge(self, actual: float, predicted: float, guess: float) -> None:
         if actual > 0.5:
-            self.model.update(abs(actual - predicted) / actual)
-            self.simple.update(abs(actual - guess) / actual)
+            _score_both(
+                self.model,
+                abs(actual - predicted) / actual,
+                self.simple,
+                abs(actual - guess) / actual,
+            )
 
     @property
     def value(self) -> float | None:
