@@ -18,6 +18,7 @@ import json
 import re
 import sys
 import time
+from calendar import monthrange
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from math import isfinite
@@ -238,6 +239,24 @@ class Smoke:
         path.write_text(json.dumps(stored, indent=2))
         await self.boot()
         return before
+
+    async def seed_half_hour(self, start: datetime, kw: float) -> None:
+        """Start again with one measured half hour of demand in HECS's store.
+
+        Measuring one takes half an hour. HECS reads the saved half hour back as it
+        does after any restart, and counts it.
+        """
+        assert self.process is not None
+        await stop(self.process)
+        path = self.config / ".storage" / f"hecs.{ENTRY}"
+        stored = json.loads(path.read_text())
+        stored["data"]["foresight"]["demand"] = {
+            "peak": 0.0,
+            "month": f"{start:%Y-%m}",
+            "block": {"start": start.isoformat(), "used": kw / 2, "measured": 1800},
+        }
+        path.write_text(json.dumps(stored))
+        await self.boot()
 
     def car(self) -> str:
         """The key HECS gives the car, as in `<car>_car_mode`."""
@@ -704,8 +723,31 @@ async def check_demand_guard(s: Smoke) -> None:
     }
     await s.reconfigure(plan=window)
     try:
+        # Unknown, never 0, until a half hour inside the window has been measured.
         for key in ("demand_peak", "demand_cost"):
-            assert await s.state(key) not in ("unknown", "unavailable"), key
+            said = await s.state(key)
+            assert said == "unknown", (
+                f"{key} says {said} before a half hour is measured"
+            )
+        assert await s.attr("demand_peak", "limit_kw") == window["demand_keep_under"]
+        shown = await s.attr("demand_peak", "window")
+        assert shown == f"{window['demand_start']} to {window['demand_end']}", shown
+
+        # The window's first half hour with 0.2 kWh bought in it: a peak of 0.4 kW.
+        first = (await s.local_now()).replace(
+            hour=max(hour - 1, 0), minute=0, second=0, microsecond=0
+        )
+        await s.seed_half_hour(first, 0.4)
+
+        async def counted() -> bool:
+            return await s.state("demand_peak") != "unknown"
+
+        await s.until("the saved half hour is counted", counted, 2)
+        peak = await s.number("demand_peak")
+        assert peak == 0.4, f"a peak of {peak} kW for a half hour of 0.4 kW"
+        due = window["demand_rate"] * 0.4 * monthrange(first.year, first.month)[1]
+        cost = await s.number("demand_cost")
+        assert abs(cost - due) < 0.01, f"demand cost {cost}, but {due:.2f} is due"
         car = s.car()
         mode = await s.state(f"{car}_car_mode")
         await s.sim(cloud=1, dark=True, soc=85, car_soc=40, plugged=True)
