@@ -234,13 +234,14 @@ _WHERE = (  # the place itself, up to a verb, a time or a new thought
     r"[\w'./&-]+,?(?:\s+|(?=\W|$)))+)"
 )
 _ANY_PLACE = re.compile(rf"\b(?={_WHERE})", re.IGNORECASE)
+_NEXT_PLACE = re.compile(rf"(?<!\band )(?<!\bor )(?<!, )\b{_IN}", re.IGNORECASE)
 _ITS_PLACE = re.compile(  # "the warning for the south"
     rf"\b(?=(?:{_NOUN}|{_STORM_WORDS}\b)\)?\s+(?:(?:issued|current|in force)\s+)?"
     rf"{_WHERE})",
     re.IGNORECASE,
 )
 _END_PLACE = re.compile(  # "cancelled this morning for the south"
-    r"(?:cancell?ed|no longer|expired|all clear)(?:,?\s+(?:except|but not))?"
+    r"(?:cancell?ed|no longer|expired|all clear)"
     rf"(?:\s+(?!{_IN}|{_NOUN}|(?:and|but|to|of)\b)[\w:-]+){{0,4}}\s+{_WHERE}",
     re.IGNORECASE,
 )
@@ -252,8 +253,17 @@ _DISTRICT = re.compile(
     r"|\b(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:The|This|Now|Force|Effect"
     r"|Morning|Afternoon|Evening|Tonight)\b)[A-Z][a-z]"
 )
+# "All districts", but not "all districts in the north".
 _WHOLE = re.compile(
-    r"\b(?:all|whole|entire|every)\b|^(?:the|your|our)\s+(?:area|region|district)s?\W*$",
+    r"\b(?:all|whole|entire|every|^the|^your|^our)\s+(?:of\s+)?(?:the\s+)?(?:affected\s+)?"
+    r"(?:area|region|district|zone|part|count(?:y|ie))s?\b",
+    re.IGNORECASE,
+)
+# "Cancelled except for the hills" leaves the hills. An exception for another warning
+# ("~") leaves no storm.
+_EXCEPT = re.compile(
+    r"\b(?:except\w*|excluding|apart from|aside from|other than|but not"
+    r"|all\s+(?:\w+\s+)?(?:but|outside)(?=\s+(?:for|in|the)))\b(?!\s+(?:for\s+)?(?:the\s+)?~)",
     re.IGNORECASE,
 )
 _ONE_OF = re.compile(r"\b(?:this|these|those|parts?|some|most)\b", re.IGNORECASE)
@@ -440,8 +450,7 @@ def _districts(places: Iterable[str]) -> list[set[str]]:
     return [
         set(re.findall(r"[\w']+", place.lower())) - _SMALL_WORDS
         for place in places
-        if _DISTRICT.search(place)
-        and not (_WHOLE.search(place) or _STORM.search(place))
+        if _DISTRICT.search(_WHOLE.sub("", place)) and not _STORM.search(place)
     ]
 
 
@@ -463,6 +472,8 @@ def _storm_told(parts: list[str], but: int) -> list[str]:
 
 def _is_partial(rest: str, others: list[str]) -> bool:
     """True when the last end in this sentence may be that of one district only."""
+    if _EXCEPT.search(_OTHER.sub("~", rest)):
+        return True
     *before, end = _OVER.finditer(rest)
     its = _ITS_PLACE.findall(rest, before[-1].end() if before else 0)
     after = _END_PLACE.match(rest, end.start())
@@ -474,7 +485,9 @@ def _is_partial(rest: str, others: list[str]) -> bool:
     if not (after or others):
         return False  # the only warning in this text, wherever it was for
     # What the warning was for: the first sentence says so, or this one does.
-    was_for = _districts(_ANY_PLACE.findall(others[0]) if others else its)
+    # In "for heavy rain for people in the hills" only the hills are a place.
+    named = _ANY_PLACE.findall(others[0]) if others else its
+    was_for = _districts(part for place in named for part in _NEXT_PLACE.split(place))
     return not was_for or not all(place <= set().union(*ended) for place in was_for)
 
 
