@@ -76,3 +76,22 @@ def test_requests_troubleshooting_quotes_the_program() -> None:
     assert "tiers, demand charges" not in _flat("docs/troubleshooting.md")
 
 
+# ==== 4
+def test_requests_safety_states_the_program_figures() -> None:
+    """The waits and tries in the safety guide are the ones in the program."""
+    assert loads.STOP_TRIES == 5
+    assert battery_control.RENEW_EVERY_S == 600
+    _program("core/curtail.py", "ZERO_SHARE = 0.05")
+    _quotes(
+        "docs/safety.md",
+        "HECS does not sell from the battery on an old battery level",
+        "the battery level has reported in the last six hours",
+        "for up to 12 hours",
+        "half an hour",
+        "every ten minutes. After three tries it tells you",
+        "5 % or less of your own value: HECS takes it for its own 0",
+        "puts your value back in the old one",
+        "asks five times, a minute apart, and then every ten minutes",
+    )
+
+
