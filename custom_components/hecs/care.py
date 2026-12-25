@@ -27,7 +27,11 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.core import Context, HomeAssistant, State, callback
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
@@ -79,6 +83,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 WRITE_WITHIN_S = 30.0
+STOP_SHOWN_S = 30.0  # HECS that goes waits this long to see that a car stopped
 POOL_REPEAT = timedelta(hours=6)  # v2 W: a pool's minutes are told this often at most
 ON_SUN = ("Running on spare sun", "Riding through a cloud")
 THERMOSTATS = ("water_heater", "climate")
@@ -419,7 +424,69 @@ class Care:
                     f"boost {load.key}", self._boost(now, load, allowed)
                 )
         if stopping:
+            # All at once, because each may have to wait for its meter.
+            await asyncio.gather(
+                *(
+                    self._guarded(f"current {car.key}", self._own_current(now, car))
+                    for car in self.hub.cars.values()
+                )
+            )
             self._tell_not_back()
+
+    def _owes_current(self, car: Car) -> bool:
+        """Whether the charger may still be set to a current that HECS chose."""
+        own = car.original_amps
+        ours = {car.applied_amps, *car.ordered_amps} - {None, own, car.kept}
+        shown = readings.number(self.hass, car.data.get(CONF_CURRENT))
+        return (
+            car.reset_pending
+            and own is not None
+            and bool(ours)
+            and (shown is None or shown in ours)
+        )
+
+    def _current_left(self, car: Car) -> bool:
+        """Whether that current stays, because no write of the owner's is on its way."""
+        waits = car.reset_tries and car.problem is None
+        return self._owes_current(car) and not waits
+
+    async def _own_current(self, now: float, car: Car) -> None:
+        """Give the charger the owner's current back, as soon as the car stopped.
+
+        HECS is about to go, so no later update does this. The current never goes up
+        before the meter shows the stop: the car may still be drawing power.
+        """
+        if car.problem is not None or not self._owes_current(car):
+            return  # the stop did not even arrive, or there is nothing to put back
+        fields = (CONF_POWER, CONF_SWITCH, CONF_PLUGGED, CONF_CURRENT)
+        entities = {str(car.data[field]) for field in fields if car.data.get(field)}
+        news = asyncio.Event()
+
+        @callback
+        def heard(_event: Any) -> None:
+            news.set()
+
+        stops = [
+            async_track_state_change_event(self.hass, entities, heard),
+            async_track_state_report_event(self.hass, entities, heard),
+        ]
+        until = asyncio.get_running_loop().time() + STOP_SHOWN_S
+        try:
+            # After one write, the setting itself may only show it a little later.
+            while self._owes_current(car) and not car.reset_tries:
+                news.clear()
+                car.read()
+                car.command = ev.CarCommand(None, 0, "Stopped")
+                async with asyncio.timeout(WRITE_WITHIN_S):
+                    await car.apply(now, Context())
+                if self._owes_current(car) and not car.reset_tries:
+                    async with asyncio.timeout_at(until):
+                        await news.wait()
+        except TimeoutError:
+            pass  # not seen to stop in time, so the owner is told
+        finally:
+            for stop in stops:
+                stop()
 
     def _tell_not_back(self) -> None:
         """Tell the owner which settings HECS changed and could not put back."""
@@ -433,6 +500,9 @@ class Care:
             shown = readings.number(self.hass, car.limit_entity)
             if car.limit_entity and self._not_back(car.limit, what, shown):
                 names.append(f"{what} ({car.limit.saved:g}%)")
+            if self._current_left(car):
+                own = f"{car.original_amps:g} A"
+                names.append(f"the charger current of {car.name} ({own})")
         for load in self.hub.loads.values():
             what = f"the set temperature of {load.name}"
             state = self.hass.states.get(str(load.data.get(CONF_ENTITY)))
@@ -687,7 +757,7 @@ class Care:
                 self.hass,
                 f"You deleted or changed {', '.join(names)} in HECS, but HECS could "
                 "not undo what it had started there. Please check that it is off, "
-                "and that its temperature is set as you want it.",
+                "and that its temperature or charging current is set as you want it.",
                 title="Check what was left on",
                 notification_id=LEFT_ON,
             )
@@ -708,7 +778,9 @@ class Care:
                 sub.data.get(field) == car.data.get(field) for field in _CHARGER
             )
             if car.control.ours and not same:
-                if not await self._let_go(car.name, self._stop_car(now, car)):
+                done = await self._let_go(car.name, self._stop_car(now, car))
+                await self._guarded(f"current {car.key}", self._own_current(now, car))
+                if not done or self._current_left(car):
                     left.append(car.name)
                 car.control.ours = False
         for load in self.hub.loads.values():

@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from custom_components.hecs import coordinator
+from custom_components.hecs import care, coordinator
 from custom_components.hecs.inverters import InverterError
 
 from .common import BATTERY, CHARGING, GRID, MODE, NORMAL, House, at
@@ -37,8 +37,9 @@ from .test_safety_net import running_pump
 
 @pytest.fixture(autouse=True)
 def _no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The tries of a hand back follow each other at once."""
+    """HECS waits for nothing here, because the clock of a test stands still."""
     monkeypatch.setattr(coordinator, "RELEASE_PAUSE_S", 0)
+    monkeypatch.setattr(care, "STOP_SHOWN_S", 0.0)
 
 
 # ----------------------------------------------------------------- lead-62
