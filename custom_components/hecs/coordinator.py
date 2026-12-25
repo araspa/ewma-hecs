@@ -1059,31 +1059,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._morning_active = None
         care = self.care
 
-        def restarted(device: Car | Load, entity_id: str | None, asked: float) -> bool:
-            """Whether somebody switched it on after HECS last switched it.
-
-            One that was only away for a moment has a new time of change too. So it was
-            seen off since HECS asked for that, or a person stands behind the change.
-            """
-            state = self.hass.states.get(entity_id) if entity_id else None
-            off = self._seen_off.get(entity_id or "", 0.0)
-            return (
-                state is not None
-                and readings.on(self.hass, entity_id) is True
-                and device.problem is None
-                and state.last_changed.timestamp() > asked
-                and (off >= max(asked, 1.0) or state.context.user_id is not None)
-            )
-
         # Deleted some time after it was disabled: a start since then is not HECS's.
         for car in self.cars.values():
-            if restarted(car, car.data.get(CONF_SWITCH), car.sent_at):
+            if self._restarted(car):
                 car.stopping = 0
         for load in self.loads.values():
-            asked = load.control.switched_at
-            if load.command.on is False and restarted(
-                load, load.data.get(CONF_ENTITY), asked
-            ):
+            if load.command.on is False and self._restarted(load):
                 load.control.ours = False
         # Noted first: a car that was told to stop does not count as ours any more.
         started = {
@@ -2615,6 +2596,26 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             unfollow = async_track_state_change_event(self.hass, entity_id, look)
         if readings.on(self.hass, entity_id) is False:
             self._seen_off[entity_id] = dt_util.utcnow().timestamp()
+
+    def _restarted(self, device: Car | Load) -> bool:
+        """Whether somebody else switched it on after HECS last switched it.
+
+        One that was only away for a moment has a new time of change too. So it was
+        seen off since HECS asked for that, or a person stands behind the change. What
+        became of the order itself says nothing about who started it after that.
+        """
+        if isinstance(device, Car):
+            entity_id, asked = device.data.get(CONF_SWITCH), device.sent_at
+        else:
+            entity_id, asked = device.data.get(CONF_ENTITY), device.control.switched_at
+        state = self.hass.states.get(entity_id) if entity_id else None
+        off = self._seen_off.get(entity_id or "", 0.0)
+        return (
+            state is not None
+            and readings.on(self.hass, entity_id) is True
+            and state.last_changed.timestamp() > asked
+            and (off >= max(asked, 1.0) or state.context.user_id is not None)
+        )
 
     def _replaced(self) -> bool:
         """Whether HECS was loaded again or deleted, so this one has nothing to do."""
