@@ -223,7 +223,8 @@ for manual installation and updates.
    asks for a restart first, restart.
 3. **Answer the questions.** The set-up fills in what it can from your Energy dashboard. For
    your prices, have a bill near you. In Australia you can pick your plan from a list
-   instead, except in the Northern Territory (see [Find my plan](#save-money)).
+   instead, except in the Northern Territory (see [Find my plan](#save-money)). In parts of
+   regional Western Australia another company sells the power: type the prices from your bill.
 
 Once setup is complete, open Home Assistant as an administrator and refresh.
 A notification gives the [location of the HECS tab](docs/dashboard.md).

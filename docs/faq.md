@@ -167,7 +167,8 @@ Not yet. It treats each kWh at its own price.
 In Australia, yes, except in the NT. **Find my plan** reads the plans that retailers publish
 for everyone. Your postcode stays in Home Assistant. In WA, on Perth time, it shows the three
 Synergy plans instead, and HECS compares them by itself. In the NT, type the prices from your
-bill. See [power plans](power-plans.md#find-your-plan-australia).
+bill. In parts of regional WA another company sells the power, so type the prices from your bill
+there too. See [power plans](power-plans.md#find-your-plan-australia).
 
 **Can it start my dishwasher?**
 It can tell you the best time, and an [automation](automations.md#examples) can do the rest.

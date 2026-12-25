@@ -31,3 +31,12 @@ def test_lead_292_watched_use_is_taken_off_the_always_on_figure() -> None:
     assert "power meter" in part
 
 
+def test_lead_293_setup_step_and_faq_name_regional_western_australia() -> None:
+    """Where another company sells the power in WA, the owner types the prices."""
+    step = _part("README.md", "3. **Answer the questions.**", "Once setup is complete")
+    answer = _part("docs/faq.md", "**Can it find my plan for me?**", "**Can it start")
+    for text in (step, answer):
+        # Control: both still name the Northern Territory.
+        assert re.search(r"Northern Territory|\bNT\b", text)
+        assert re.search(r"regional (Western Australia|WA)\b", text)
+        assert "another" in text
