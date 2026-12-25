@@ -405,6 +405,12 @@ class Insight:
             has_battery=hub.has_battery,
             battery_kwh=spec.capacity,
             days=INSIGHT_DAYS,
+            charges=[
+                charge
+                for car in self._watched_cars()
+                if car.data.get(CONF_POWER)  # without a meter it is a guess
+                for charge in car.sessions.closed
+            ],
         )
         self._busy = True
         try:

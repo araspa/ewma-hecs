@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Audit: the yearly cost at rest and a battery behind a selling limit."""
+"""Audit: the yearly cost at rest, a battery behind a selling limit, a watched car."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.hecs.core.ledger import HourRow
+from custom_components.hecs.core.session import Session
 
 from .common import FLAT, TOU, House, at
-from .insight_helpers import nights, restart_with, saved_day
+from .insight_helpers import nights, restart_with, saved_day, saved_days
+from .test_audit_base_a import CAR, WATCHED_CAR
 from .test_audit_money_a import LIVE, PRICE
 from .test_curtail import limits, prices, sunny
 
@@ -211,3 +213,78 @@ async def test_lead_226_only_a_battery_that_covers_the_house_rules_the_limit_out
         grid_out=sold,
     )
     assert house.hub._throttled(meters) is held
+
+
+# ------------------------------------------ lead-227: a watched car on dear power
+
+CAR_TITLE = "The car charged at dearer times"
+PEAK_TITLE = "Power bought at the dearest rate"
+
+
+def evenings(ev: float = 0.0) -> list[HourRow]:
+    """Eight days of 0.5 kW at rest, and a car that takes 7 kWh from 18:00 to 19:00.
+
+    A car that HECS only watches is not in `ev`.
+    """
+    rows = saved_days(DAY, 8, load=0.5, grid_in=0.5)
+    for row in rows[18::24]:
+        row.load = row.grid_in = 7.5
+        row.ev = ev
+    return rows
+
+
+def charges(rows: list[HourRow]) -> list[Session]:
+    """What HECS keeps of each of those charges, at the peak price of 0.60."""
+    return [
+        Session(row.ts, row.ts + 3600.0, kwh=7.0, grid_kwh=7.0, cost=4.20)
+        for row in reversed(rows[18::24])
+    ]
+
+
+async def look(
+    house: House, storage: dict[str, Any], rows: list[HourRow], car: Any = WATCHED_CAR
+) -> dict[str, float]:
+    """The findings after eight such days, and what each is worth in a year."""
+    await restart_with(house, storage, rows=rows, parts=[car])
+    house.hub.cars["car"].sessions.closed = charges(rows)
+    await house.hub.insight._look()
+    assert house.written() == []  # HECS only watches this car
+    return {f["title"]: f["yearly"] for f in house.hub.insight.listed()}
+
+
+async def test_lead_227_a_watched_car_on_dear_power_is_a_finding(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """An owner learns that the car charges at the dear time, also in Watch only."""
+    found = await look(house, hass_storage, evenings())
+    # Each day 7 kWh x (0.60 - 0.08) = 3.64. In a year 3.64 x 365 = 1328.60.
+    assert found.get(CAR_TITLE) == pytest.approx(1328.60, abs=0.01)
+
+
+async def test_lead_227_the_dearest_rate_does_not_count_the_watched_car(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """The finding for the house says that it leaves the car out, so it does."""
+    found = await look(house, hass_storage, evenings())
+    # The peak has six hours of 0.5 kWh: 3 x 0.52 = 1.56 a day, 569.40 in a year.
+    assert found[PEAK_TITLE] == pytest.approx(569.40, abs=0.01)
+
+
+async def test_lead_227_control_a_charge_that_the_rows_hold_counts_once(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """Hours of 2.1.10 have the watched car in them. It is not counted again."""
+    found = await look(house, hass_storage, evenings(ev=7.0))
+    assert found[CAR_TITLE] == pytest.approx(1328.60, abs=0.01)
+    assert found[PEAK_TITLE] == pytest.approx(569.40, abs=0.01)
+
+
+async def test_lead_227_control_a_car_without_a_meter_says_nothing(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """Without a power meter the charge is only a guess, and a guess is no finding."""
+    guess = {**CAR}
+    del guess["power"]
+    car = {**WATCHED_CAR, "data": guess}
+    found = await look(house, hass_storage, evenings(), car)
+    assert CAR_TITLE not in found

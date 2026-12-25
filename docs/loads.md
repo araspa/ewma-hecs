@@ -113,6 +113,8 @@ What HECS does with these devices:
 - It leaves what they use out of [**Always-on use**](how-it-learns.md#always-on-use).
 - It keeps what they use in the expected use of the house, by hour of the day, so the plan counts
   on it.
+- For a car with a **Charging power** sensor, it looks at the price of each finished charge.
+  **Top saving** can then tell you that the car charges at dear times.
 
 HECS learns when such a device runs, not why. If your own automation runs a load on spare sun
 only, HECS expects that load at its usual hours on a dull day too. The plan can then keep or buy
