@@ -7,6 +7,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
+from math import isfinite
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -14,6 +15,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from . import readings
 from .devices import NO_ANSWER, REFUSED
 from .prices import Table, moment, parse_table
 
@@ -175,11 +177,8 @@ class PriceFeed:
         """
         found = amber_entity(self.hass, entry, f"{site}-current-{channel}")
         state = self.hass.states.get(found) if found else None
-        if state is None:
-            return None
-        try:
-            price = float(state.state)
-        except ValueError:
+        price = readings.number(self.hass, found)
+        if state is None or price is None:
             return None
         start = moment(state.attributes.get("start_time"))
         end = moment(state.attributes.get("end_time"))
@@ -187,7 +186,12 @@ class PriceFeed:
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    """Whether this is a real number. "nan" and "inf" are no price."""
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and isfinite(value)
+    )
 
 
 def amber_site(entry: er.RegistryEntry) -> tuple[str, str]:

@@ -286,3 +286,49 @@ async def test_lead_122_other_price_sensors_stay_as_they_are(
     ]
     assert house.hub.tariff.dynamic_import == expected
     assert house.hub.tariff.dynamic_export == expected
+
+
+# ------------------------------------------------- a price that is no number
+
+
+@pytest.mark.parametrize("odd", ["nan", "inf", "-inf"])
+async def test_haeo_ha_m1_a_price_now_that_is_no_number(
+    hass: HomeAssistant, house: House, odd: str
+) -> None:
+    """The price now is unknown when Amber's sensor does not show a real number."""
+    start = at("2026-06-10T01:00")
+    amber_home(hass, rows(start + timedelta(minutes=5), (5, 5, 0.12), (4, 30, 0.45)))
+    # The forecast sensor would give a price for now by itself, so it is away.
+    hass.states.async_set(BUY, "unavailable")
+    price_now(hass, BUY_NOW, row(start, 5, odd))
+    await house.start({"plan": PLAN})
+    assert house.hub.data.price == BASE
+    assert house.hub.data.problems["price"] == (
+        "There is no live price, so the fallback is used"
+    )
+    assert buy(house, start + timedelta(minutes=7)) == 0.12
+    # The control: a real number in the same sensor is the price now.
+    price_now(hass, BUY_NOW, row(start, 5, 0.21))
+    await house.minutes(2)
+    assert house.hub.data.price == 0.21
+    assert "price" not in house.hub.data.problems
+
+
+@pytest.mark.parametrize("odd", [float("nan"), float("inf"), float("-inf")])
+async def test_haeo_ha_m1_a_forecast_that_is_no_number(
+    hass: HomeAssistant, house: House, odd: float
+) -> None:
+    """A coming price that is not a real number is left out, not planned with."""
+    start = at("2026-06-10T01:00")
+    coming = [
+        row(start, 30, 0.12),
+        row(start + timedelta(minutes=30), 30, odd),
+        # Amber's own better guess is odd here, but the plain price is not.
+        row(start + timedelta(minutes=60), 30, 0.45, advanced_price_predicted=odd),
+        row(start + timedelta(minutes=90), 30, 0.90, advanced_price_predicted=0.16),
+    ]
+    amber_home(hass, coming)
+    await house.start({"plan": PLAN})
+    seen = [buy(house, start + timedelta(minutes=m)) for m in (10, 40, 70, 100)]
+    assert seen == [0.12, BASE, 0.45, 0.16]
+    assert not house.hub.tariff.is_known(start + timedelta(minutes=40))
