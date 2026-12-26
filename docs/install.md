@@ -84,6 +84,11 @@ By hand: replace the `hecs` folder with the new one and restart.
 
 Your settings and everything HECS learned are kept.
 
+You can update in the middle of a **Watch only** comparison. The days already compared stay.
+The daily test run needs a whole day from midnight, so the day you restart is left out of it
+and counting goes on the next day. The five-minute comparison skips only the minutes around
+the restart.
+
 ## Remove
 
 1. Go to **Settings > Devices & services > EWMA + HECS**.

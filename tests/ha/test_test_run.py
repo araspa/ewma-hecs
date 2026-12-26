@@ -4,16 +4,18 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 from homeassistant.const import STATE_UNKNOWN
 from homeassistant.util import dt as dt_util
 
+from custom_components.hecs.const import DOMAIN
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.planner import CHARGE
 from custom_components.hecs.core.shadow import ShadowDay
 
-from .common import House
+from .common import House, at
 from .insight_helpers import reload
 
 KEY = "test_run_saving"
@@ -68,6 +70,71 @@ async def test_days_show_and_survive_a_restart(house: House) -> None:
     await reload(house)
     assert [d.day for d in house.hub.shadow.days] == ["2026-06-07", "2026-06-08"]
     assert float(house.state("sensor", KEY)) == -0.25
+
+
+async def test_an_update_keeps_the_days_of_the_version_before(
+    house: House, hass_storage: dict[str, Any]
+) -> None:
+    """Days saved by 2.1.13 stay in both comparisons. The open day is left out.
+
+    The words and numbers below are the format 2.1.13 saved. When this fails, people
+    who update lose the days they waited for.
+    """
+    await house.start({"watch_only": True})
+    entry = house.entry
+    assert entry
+    assert await house.hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]
+    saved["shadow"] = {
+        "comparison_version": 2,
+        "ended": False,
+        "capacity": 10.0,
+        "round_trip": 0.9,
+        "day": "2026-06-10",
+        "energy": 5.0,
+        "paid": 0.4,
+        "hecs": 0.3,
+        "hours": 1,
+        "cheapest": 0.3,
+        "real_end": 5.0,
+        "days": [["2026-06-07", 3.1, 2.4, 24], ["2026-06-08", 2.0, 2.25, 24]],
+        "legacy_days": [],
+    }
+    first = int(at("2026-06-09T00:00:00").timestamp())
+    saved["field_trial"] = {
+        "version": 1,
+        "days": {
+            "2026-06-09": {
+                "matched": 288,
+                "rejected": 0,
+                "paid": 2.0,
+                "simulated": 1.5,
+                "credit": 0.1,
+                "wear": 0.0,
+                "balance_error": 0.0,
+                "independent": 0,
+                "battery_error": 0.0,
+                "bought": 6.0,
+                "sold": 1.0,
+                "model_import": 5.0,
+                "model_export": 1.0,
+                "lost_solar": 0.0,
+                "overlap": 0.0,
+                "first": first,
+                "last": first + 86400,
+            }
+        },
+    }
+    assert await house.hass.config_entries.async_setup(entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    await house.tick()
+    assert [day.day for day in house.hub.shadow.days] == ["2026-06-07", "2026-06-08"]
+    assert house.hub.shadow.hours == 0
+    assert float(house.state("sensor", KEY)) == -0.25
+    five = house.attributes("sensor", "field_comparison")
+    assert five["matched_intervals"] == 288
+    assert float(house.state("sensor", "field_comparison")) == 0.6
+    assert not house.sent()
 
 
 async def test_partly_missing_live_prices_never_score_as_real(house: House) -> None:
