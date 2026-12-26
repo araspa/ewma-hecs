@@ -2,6 +2,41 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.12
+
+### A private support report
+
+Open the HECS tab as an administrator. Expand **Help and diagnostics**, then
+choose **Prepare support report**. Review the preview and use **Download JSON**
+or copy the text. The report stays on your device unless you share it.
+
+- Match recent HECS warnings to a module and source line. Check decision
+  changes, meter availability, units, relative ages, the next plan slots and
+  coverage for the last 24 finished hours.
+- HECS leaves names, locations, credentials and raw messages out of the
+  support file. Energy use and rates can still be sensitive. Keep the file
+  out of public issues. The recent log resets on reload.
+
+### Charging and cards
+
+- With a cable sensor but no power meter, HECS needs a reliable charging
+  status or on/off switch reading before starting. An unknown or restored
+  switch alone cannot authorise a start.
+- Watch only respects the car target and grid limit in its suggestions.
+  The power flow waits for confirmation before attributing a changed car
+  reading to the home.
+- The cards fall back to a standard style element when the browser cannot
+  apply a shared style sheet. Refresh open dashboards after updating.
+
+### Energy and time
+
+- One-off price events use elapsed time even when clocks change. Recurring
+  tariff windows keep their local wall-clock schedule.
+- Corrected how events line up with the hourly ledger in fractional-hour
+  time zones. Invalid saved readings and events no longer count as evidence.
+
+[How to report a problem privately](https://github.com/araspa/ewma-hecs/blob/v2.1.12/docs/troubleshooting.md#report-a-problem)
+
 ## 2.1.11
 
 ### Read this before you update

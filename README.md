@@ -625,6 +625,12 @@ Please read [safety](docs/safety.md) before you turn control on.
 
 ## Helping
 
+For a private review, open **HECS → Help and diagnostics → Prepare support report**
+as an administrator. Check the preview and download the JSON file. It includes
+recent decisions, warning locations and meter history. Keep it off public
+issue trackers. [How to read the report](docs/troubleshooting.md#report-a-problem)
+
+
 If HECS helps you make better use of your energy, star the project on GitHub
 to help other Home Assistant users find it.
 

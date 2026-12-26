@@ -8,6 +8,7 @@ hour. Gaps are left as gaps: a missing reading is never treated as zero.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, fields
+from math import isfinite, nan
 from typing import Any
 
 from .ewma import saved_number
@@ -97,9 +98,18 @@ class HourRow:
             optional = name in ("t_out", "soc", "price_in", "price_out")
             if value is None and optional:
                 continue
-            if isinstance(value, bool) or not isinstance(value, int | float):
+            if not isfinite(saved_number(value, nan)):
                 return None
-        return cls(**dict(zip(names, data, strict=False)))
+        row = cls(**dict(zip(names, data, strict=False)))
+        # Reject a damaged row before it can become a key, a complete day or
+        # a non-finite bill. Money, prices and temperatures may be negative.
+        if (
+            not -62_135_596_800 <= row.ts < 253_402_300_800
+            or not 0 <= row.seconds <= 3600
+            or (row.soc is not None and not 0 <= row.soc <= 100)
+        ):
+            return None
+        return row
 
 
 def dump_rows(rows: list[HourRow]) -> list[list[float | None]]:

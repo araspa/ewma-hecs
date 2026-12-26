@@ -128,12 +128,17 @@ def _when(value: datetime) -> datetime:
 
 async def _set_event(call: ServiceCall) -> None:
     hub = _hub(call.hass)
-    start = _when(call.data["start"]) if "start" in call.data else dt_util.now()
+    # A free hour lasts sixty minutes even when the local clock moves.
+    start = (
+        dt_util.as_utc(_when(call.data["start"]))
+        if "start" in call.data
+        else dt_util.utcnow()
+    )
     if "end" in call.data:
-        end = _when(call.data["end"])
+        end = dt_util.as_utc(_when(call.data["end"]))
     else:
         end = start + timedelta(hours=call.data.get("hours", 1))
-    if end <= start or end <= dt_util.now():
+    if end <= start or end <= dt_util.utcnow():
         raise ServiceValidationError("The end has to be after the start and after now")
     hub.set_event(start, end, call.data["price"])
 

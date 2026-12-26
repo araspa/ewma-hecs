@@ -22,6 +22,7 @@ from .const import (
     CONF_STOP,
 )
 from .coordinator import HecsConfigEntry
+from .support import LOG
 
 # Names people chose, direct connections, and actions that can contain anything.
 SECRET = {
@@ -215,4 +216,7 @@ async def async_get_config_entry_diagnostics(
         "history_hours": len(hub.ledger.rows),
         "readings_refused": hub.guard.refused(),
     }
-    return {key: mask.clean(value) for key, value in raw.items()}
+    result = {key: mask.clean(value) for key, value in raw.items()}
+    if journal := hass.data.get(LOG):
+        result["hecs_log"] = journal.snapshot()
+    return result

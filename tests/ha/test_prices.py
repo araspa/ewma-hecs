@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -408,7 +408,9 @@ async def test_a_free_hour_is_billed_as_free(house: House) -> None:
 
 def remember(house: House, days: int, price: float | None) -> None:
     """Give the house some history: 1 kWh from the grid every hour."""
-    now = int(house.freezer().timestamp()) // 3600 * 3600
+    # The freezer's bare datetime is naive UTC. Converting it with timestamp()
+    # would shift the records by the test machine's own UTC offset.
+    now = int(datetime.now(UTC).timestamp()) // 3600 * 3600
     for back in range(1, days * 24 + 1):
         house.hub.ledger.rows[now - back * 3600] = HourRow(
             ts=now - back * 3600,

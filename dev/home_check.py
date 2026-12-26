@@ -716,6 +716,89 @@ async def older_safari(browser: Browser) -> None:
     print("Every HECS card works on an older Safari")
 
 
+async def support_download(browser: Browser) -> None:
+    """Exercise report download and discard stale results without any live APIs."""
+    page = await browser.new_page(
+        viewport={"width": 320, "height": 850}, offline=True, service_workers="block"
+    )
+    page.set_default_timeout(6000)
+    try:
+        await prepare(page)
+        card = page.locator("hecs-home")
+        summary = card.locator(".support summary")
+        await expect(summary).to_be_hidden()
+        await page.evaluate("update({user:{...ha.user,is_admin:true}})")
+        await summary.click()
+        button = card.get_by_role("button", name="Prepare support report")
+        await expect(button).to_be_visible()
+        await page.evaluate("""() => {
+          window.reportData={schema:"hecs-support/1",log:{warnings:[]},note:"<img src=bad>"};
+          window.sent=[];
+          update({callWS:m=>{sent.push(m);return Promise.resolve(reportData);}});
+        }""")
+        await button.focus()
+        await page.keyboard.press("Enter")
+        link = card.get_by_role("link", name="Download JSON")
+        await expect(link).to_be_visible()
+        await expect(card.locator(".support img")).to_have_count(0)
+        preview = card.locator(".support textarea")
+        require(
+            json.loads(await preview.input_value())["schema"] == "hecs-support/1",
+            "Missing preview",
+        )
+        require(
+            await page.evaluate(
+                "sent.length===1 && sent[0].type==='hecs/support' && !operations.length"
+            ),
+            "Unexpected service calls",
+        )
+        require(
+            await card.evaluate(
+                "el=>el.shadowRoot.querySelector('.support').scrollWidth<=el.clientWidth+1"
+            ),
+            "Narrow support report overflow",
+        )
+        async with page.expect_download() as download:
+            await link.click()
+        file = await download.value
+        require(file.suggested_filename == "hecs-support.json", "Unexpected filename")
+        path = await file.path()
+        require(
+            path
+            and json.loads(path.read_text(encoding="utf-8"))
+            == await page.evaluate("reportData"),
+            "Download differs",
+        )
+        await file.delete()
+        await summary.click()
+        await expect(preview).to_have_value("")
+        await summary.click()
+        await page.evaluate(
+            "update({callWS:()=>Promise.reject(new Error('private detail'))})"
+        )
+        await button.click()
+        await expect(card.locator(".support [role=status]")).to_contain_text(
+            "try again"
+        )
+        await expect(link).to_be_hidden()
+        await page.evaluate("update({callWS:()=>new Promise(done=>window.reply=done)})")
+        await button.click()
+        await page.evaluate(
+            "() => {update({user:{...ha.user,is_admin:false}});reply(reportData);}"
+        )
+        await expect(summary).to_be_hidden()
+        await expect(preview).to_have_value("")
+        require(
+            not await card.locator(".support a").get_attribute("href"),
+            "Stale download retained",
+        )
+        print(
+            "Admin JSON, preview, mobile layout, retry and discarded late response passed"
+        )
+    finally:
+        await page.close()
+
+
 async def main() -> None:
     """Run without HA or network access."""
     async with async_playwright() as pw:
@@ -735,6 +818,7 @@ async def main() -> None:
             await restart(page)
             await options(page)
             require(not errors, f"Browser errors: {errors}")
+            await support_download(browser)
             await older_safari(browser)
             await half_loaded(browser)
             await slow_start(browser)

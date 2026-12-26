@@ -96,7 +96,9 @@ a summary with equipment types, counts, battery size ranges and performance
 metrics. These details can identify an installation even without a name.
 Use synthetic examples when reporting a problem.
 
-**Download diagnostics** applies some redactions.
+The [HECS support report](troubleshooting.md#report-a-problem) is generated on demand for administrators. It includes power, charging activity, battery settings, prices and a day of hourly readings. The HECS log holds only bounded warning locations and decision samples in memory. Reloading the entry clears that log. The report omits entity IDs, names, locations, keys, raw messages, calendar events and AI text. It can still reveal household routines. Review it before any private sharing.
+
+Home Assistant's separate **Download diagnostics** applies some redactions.
 
 - Entity names are replaced with numbers.
 - Of what your entities show, only numbers and plain words such as on or off are kept.
