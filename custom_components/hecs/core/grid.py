@@ -55,7 +55,7 @@ class GridWatch:
         if said in self.states:
             self.off, self._on_since = True, None
         elif self.off:
-            if self._on_since is None:
+            if self._on_since is None or now < self._on_since:
                 self._on_since = now
             if now - self._on_since >= BACK_AFTER_S:
                 self.off, self._on_since = False, None

@@ -8,10 +8,12 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.hecs import support
+
 from . import test_car_limit as car_limit
 from .common import FLAT, House, at, part
 from .test_car_limit import LIMIT, LimitCharger
-from .test_cars import CAR, SWITCH, Charger, choose
+from .test_cars import CAR, POWER, SWITCH, Charger, choose
 from .test_cars import begin as car_begin
 from .test_config_flow import settings
 from .test_loads import PUMP, add_pump, device, pump, set_mode
@@ -284,6 +286,9 @@ async def test_a_car_limit_is_not_raised_in_an_outage(house: House) -> None:
     await grid(house, "on")
     await house.minutes(8)
     assert car_limit.writes(house) == [95.0]
+    await grid(house, "off")
+    await house.minutes(5)
+    assert car_limit.writes(house)[-1] == 80.0  # the owner's own limit again
 
 
 async def test_the_sensor_is_chosen_in_the_settings(
@@ -333,3 +338,114 @@ async def test_a_load_hecs_cannot_switch_says_the_grid_is_off(house: House) -> N
     await begin(house, [pump(entity=None, power=meter)], state="off")
     await house.tick()
     assert "the grid is off" in pump_status(house).lower()
+
+
+def moving_car(house: House) -> list[str]:
+    """Let a test say where the car is."""
+    where = ["home"]
+    report = house.report
+
+    def told(seconds: float = 0.0) -> None:
+        report(seconds)
+        house.hass.states.async_set(CAR["tracker"], where[0])
+
+    house.report = told  # type: ignore[method-assign]
+    return where
+
+
+@pytest.mark.parametrize("plugs_in", [True, False])
+async def test_our_switch_left_on_is_turned_off_in_an_outage(
+    house: House, car: Charger, plugs_in: bool
+) -> None:
+    where = moving_car(house)
+    house.pv = 5.0
+    await begin(house, [the_car()])
+    await house.minutes(6)
+    assert car.on
+    where[0], car.plugged = "not_home", False  # drives off, the switch stays on
+    await house.minutes(5)
+    await grid(house, "off")
+    where[0], car.plugged = "home", plugs_in
+    await house.minutes(10)
+    assert not car.on
+
+
+async def test_a_charger_slow_to_stop_is_still_ours(house: House, car: Charger) -> None:
+    house.pv = 5.0
+    await begin(house, [the_car()])
+    await house.minutes(6)
+    car.stuck_on = True  # goes on drawing after it is told to stop
+    await grid(house, "off")
+    for _ in range(8):
+        await house.tick()
+        assert car_status(house) == WHY
+
+
+async def test_an_outage_does_not_hide_a_charger_fault(
+    house: House, car: Charger
+) -> None:
+    house.pv = 5.0
+    await begin(house, [the_car()])
+    await house.minutes(6)
+    report = house.report
+
+    def quiet_meter(seconds: float = 0.0) -> None:
+        report(seconds)
+        house.hass.states.async_set(POWER, "unavailable")
+
+    house.report = quiet_meter  # type: ignore[method-assign]
+    await house.tick(2)
+    assert house.hub.cars["car"].control.power_fault
+    await grid(house, "off")
+    await house.tick(5)
+    assert car_status(house) == "Check charger power and reconnect the car"
+
+
+async def test_a_silent_sensor_in_an_outage_says_hecs_still_waits(
+    house: House, car: Charger
+) -> None:
+    await begin(house, [the_car()], state="off")
+    await grid(house, "unavailable")
+    await house.minutes(17)
+    assert "still waits" in house.hub.data.problems["grid_sensor"]
+    told = support.report(house.hub, "0")
+    assert "grid_sensor" in str(told)
+    assert GRID_SENSOR not in str(told)
+
+
+async def test_the_settings_refuse_no_answer_and_can_be_emptied(
+    hass: HomeAssistant, house: House
+) -> None:
+    hass.states.async_set(GRID_SENSOR, "on")
+    await house.start({"plan": FLAT, **OPTIONS})
+    entry = house.entry
+    assert entry
+    walk = await (await settings(hass, entry)).choose("init", "house")
+    await walk.answer(
+        "house", grid_sensor="sensor.test_grid_word", grid_off_state="unavailable"
+    )
+    assert walk.errors == {"grid_off_state": "grid_state_needed"}
+    await walk.answer("house", grid_sensor=None, grid_off_state=None)
+    assert walk.done
+    assert "grid_sensor" not in entry.options
+    assert "grid_off_state" not in entry.options
+
+
+async def test_without_meters_somebody_elses_charge_keeps_its_words(
+    house: House, car: Charger
+) -> None:
+    await begin(house, [the_car()])
+    await choose(house, "off")
+    await house.call("input_boolean.turn_on", SWITCH)
+    await choose(house, "solar")
+    report = house.report
+
+    def blind(seconds: float = 0.0) -> None:
+        report(seconds)
+        house.hass.states.async_set("sensor.test_grid_power", "unavailable")
+
+    house.report = blind  # type: ignore[method-assign]
+    await grid(house, "off")
+    await house.tick(3)
+    assert car.on
+    assert "else" in car_status(house).lower()

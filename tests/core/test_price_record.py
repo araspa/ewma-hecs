@@ -126,3 +126,17 @@ def test_a_restart_keeps_the_record_and_refuses_damage() -> None:
         fresh.load(damaged)
         assert fresh.figures() == {}
         assert not fresh.sides["buy"].pending
+
+
+def test_another_added_cost_drops_forecasts_still_waiting() -> None:
+    old = Side("sensor.price", 0.0)
+    old.pending = {1800: {1: 0.3}}
+    new = Side("sensor.price", 0.05)
+    new.load(old.dump())
+    assert new.pending == {}
+
+
+def test_a_damaged_running_total_is_dropped() -> None:
+    side = Side("sensor.price")
+    side.load({"source": "sensor.price", "now": [1800, 1e300, 900.0, 2000.0]})
+    assert (side.slot, side.sum, side.seconds) == (0, 0.0, 0.0)

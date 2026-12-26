@@ -58,6 +58,7 @@ from .const import (
     CONF_INVERTER_ACTIONS,
     CONF_INVERTER_ROLES,
     CONF_LIVE_EXPORT,
+    CONF_LIVE_EXTRA,
     CONF_LIVE_IMPORT,
     CONF_LOAD_POWER,
     CONF_MAX_CHARGE,
@@ -185,7 +186,7 @@ from .price_feed import (
     amber_entity,
     amber_site,
 )
-from .prices import amber_price_missing, build_tariff, refresh_live
+from .prices import amber_price_missing, build_tariff, live_table, refresh_live
 from .providers import NOT_ASKED, OPEN_METEO, SLOT_S, Forecasts
 from .push import Push  # v2 N
 
@@ -504,7 +505,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.foresight = Foresight(self)
         plan = self.options.get(CONF_PLAN) or {}
         self.price_record = (  # to show how far forecasts were out, nothing more
-            PriceRecord(plan.get(CONF_LIVE_IMPORT), plan.get(CONF_LIVE_EXPORT))
+            PriceRecord(
+                plan.get(CONF_LIVE_IMPORT),
+                plan.get(CONF_LIVE_EXPORT),
+                saved_number(plan.get(CONF_LIVE_EXTRA), 0.0),
+            )
             if plan.get(CONF_PLAN_TYPE) == PLAN_LIVE
             else None
         )
@@ -1572,11 +1577,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             ("sell", self.tariff.dynamic_export, self.guard.sell_old),
         ):
             side = self.price_record.sides[name]
-            state = self.hass.states.get(side.source) if side.source else None
-            away = state is None or state.state in ("unknown", "unavailable")
+            # An entity that gives no price now leaves the last table in place.
+            # That is a forecast, and must not count as the price that applied.
             known = (
                 []
-                if old or away
+                if old or not live_table(self.hass, side.source)
                 else [(s.timestamp(), e.timestamp(), p) for s, e, p in rows]
             )
             now = next((p for s, e, p in known if s <= ts < e), None)
@@ -2803,8 +2808,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     if stop
                     else car.control.decide(ev.OFF, car.state, site, 0.0)
                 )
-                if stop and car.state.location_ok and car.state.plugged is True:
-                    car.command = replace(car.command, reason=GRID_OFF)
+                if stop and (why := self._grid_words(car)):
+                    car.command = replace(car.command, reason=why)
                 if self._morning_active == car.key and not car.control.ours:
                     self._morning_active = None
                 await self._send(car, car.apply(now, Context()))
@@ -3518,7 +3523,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return f"{WATCHING_ONLY}: the grid is off"
         if not self.control or not (car.controllable or car.has_timer):
             return None
-        return ev.OTHERS if state.charging and not car.control.ours else GRID_OFF
+        if car.control.power_fault:
+            return None  # that warning matters more
+        # A charger still drawing while HECS stops it is not somebody else's.
+        ours = car.control.ours or car.command.on is False
+        ours = ours or bool(car.stopping) or car.reset_pending
+        return ev.OTHERS if state.charging and not ours else GRID_OFF
 
     def _sun_share(self, car: Car) -> float:
         """The car's share of spare sun. Full sun while the battery level is unknown."""
@@ -3922,8 +3932,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             problems.pop(key, None)
         if self.grid.silent(dt_util.utcnow().timestamp()):
             problems["grid_sensor"] = (
-                "The grid sensor gives no answer, so HECS cannot tell whether the "
-                "grid is off"
+                "The grid sensor gives no answer. It last said the grid is off, so "
+                "HECS still waits"
+                if self.grid.off
+                else "The grid sensor gives no answer, so HECS cannot tell whether "
+                "the grid is off"
             )
         limit_sensor = self.options.get(CONF_EXPORT_LIMIT_ENTITY)
         unit = self._export_limit_unit()

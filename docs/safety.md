@@ -235,8 +235,10 @@ While the sensor says the grid is off:
 - HECS starts no car and no appliance, books no time for them, and **Charge now** waits.
 - It stops a car charge that it started itself.
 - An appliance that HECS started finishes its shortest run and then stops.
+- A run you asked for keeps its end time. A long outage can use all of it up.
 - A charge or an appliance that somebody else started is left alone.
-- HECS does not raise a car's own charge limit.
+- HECS does not raise a car's own charge limit. A limit or a set temperature that it had raised
+  goes back to yours.
 - The status of each car and appliance, and the home page, say **Waiting: the grid is off**.
 
 Off counts at once. On counts again after the sensor has said so for 5 minutes. A sensor that

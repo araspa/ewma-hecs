@@ -156,3 +156,14 @@ async def test_watching_the_forecast_can_be_taken_away(
     assert house.hub.price_record.figures() == {}
     assert [s.buy for s in house.hub.slots[2:6]] == [0.30] * 4
     assert house.hub.data.price == 0.20
+
+
+async def test_a_price_that_is_not_a_number_is_not_compared(house: House) -> None:
+    await begin(house)
+    await half_hours(house, 6, price=0.20, coming=0.30)
+    assert house.hub.price_record
+    counted = house.hub.price_record.figures()["buy"]["1h"]["half_hours"]
+    house.hass.states.async_set(PRICE, "error")  # HECS keeps the old table
+    await house.tick(40, 180)
+    after = house.hub.price_record.figures()["buy"]["1h"]["half_hours"]
+    assert after <= counted + 1

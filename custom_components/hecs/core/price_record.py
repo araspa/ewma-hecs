@@ -82,9 +82,9 @@ class LeadError:
 class Side:
     """Buying or selling: what was forecast, what applied, and the errors."""
 
-    def __init__(self, source: str | None) -> None:
-        """For one price entity."""
-        self.source = source
+    def __init__(self, source: str | None, extra: float = 0.0) -> None:
+        """For one price entity, and what is added to its prices."""
+        self.source, self.extra = source, extra
         self.errors = {lead: LeadError() for lead in LEADS_H}
         self.pending: dict[int, dict[int, float]] = {}  # half hour, lead, forecast
         self.slot = 0
@@ -132,6 +132,7 @@ class Side:
         """State worth keeping across a restart."""
         return {
             "source": self.source,
+            "extra": self.extra,
             "errors": {str(k): v.dump() for k, v in self.errors.items() if v.count},
             "pending": [
                 [slot, lead, forecast]
@@ -149,6 +150,8 @@ class Side:
         if isinstance(errors, dict):
             for lead, record in self.errors.items():
                 record.load(errors.get(str(lead)))
+        if saved.get("extra", self.extra) != self.extra:
+            return  # forecasts noted with another added cost cannot be compared
         pending = saved.get("pending")
         for row in pending if isinstance(pending, list) else []:
             if not isinstance(row, list) or len(row) != 3 or row[1] not in LEADS_H:
@@ -160,17 +163,21 @@ class Side:
         now = saved.get("now")
         if isinstance(now, list) and len(now) == 4:
             slot_saved, _, seconds, last = (saved_number(v, -1.0) for v in now)
-            if slot_saved >= 0 and 0 <= seconds <= SLOT_S and last >= 0:
+            total = saved_number(now[1], float("inf"))
+            sound = 0 <= seconds <= SLOT_S and abs(total) <= BIGGEST * seconds
+            if slot_saved >= 0 and last >= 0 and sound:
                 self.slot, self.last = int(slot_saved), last
-                self.sum, self.seconds = saved_number(now[1], 0.0), seconds
+                self.sum, self.seconds = total, seconds
 
 
 class PriceRecord:
     """The record for the price to buy and, where there is one, the price to sell."""
 
-    def __init__(self, buying: str | None, selling: str | None) -> None:
-        """For the entities the live plan reads."""
-        self.sides = {"buy": Side(buying), "sell": Side(selling)}
+    def __init__(
+        self, buying: str | None, selling: str | None, extra: float = 0.0
+    ) -> None:
+        """For the entities the live plan reads. extra is added to buying only."""
+        self.sides = {"buy": Side(buying, extra), "sell": Side(selling)}
 
     def shown(self, side: str, lead: int) -> float | None:
         """The typical error, once enough half hours have been compared."""

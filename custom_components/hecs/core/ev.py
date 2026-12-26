@@ -643,9 +643,15 @@ class CarController:
         """Stop the charge HECS started, and start nothing. Others are left alone."""
         ours = self.ours
         command = self.decide(OFF, car, site, 0.0)
-        idle = car.charging is False and car.location_ok and car.plugged is True
-        if ours and command.on is None and idle and not self.gap(car, site.ts):
-            return self._stop(site, reason)  # our switch must not stay on
+        if command.on is not None or not car.location_ok or self.gap(car, site.ts):
+            return command
+        if car.plugged is False and car.left_on:
+            return CarCommand(False, 0, reason)  # or it starts the next charge
+        # Our switch must not stay on. It also starts a charge by itself when the
+        # car comes home to it, and that charge is ours to stop.
+        idle = car.charging is False and (ours or car.left_on)
+        if car.plugged is True and (idle or (self.left_behind and car.left_on)):
+            return self._stop(site, reason)
         return command
 
     def _release(self, charging: bool, site: SiteState, reason: str) -> CarCommand:

@@ -66,6 +66,7 @@ _PROBLEMS = frozenset(
         "forecast",
         "solar",
         "grid",
+        "grid_sensor",
         "load",
         "readings",
     }

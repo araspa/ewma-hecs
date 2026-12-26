@@ -106,3 +106,12 @@ def test_the_reason_is_added_once_and_taken_away_again() -> None:
     assert with_reason(said, off=False) == "Sun charges the battery"
     assert with_reason("", off=True) == GRID_OFF
     assert with_reason(GRID_OFF, off=False) == ""
+
+
+def test_a_clock_set_back_does_not_hold_the_outage_for_hours() -> None:
+    watch = GridWatch("binary_sensor.grid", "off")
+    watch.observe(10_000.0, "off")
+    watch.observe(10_010.0, "on")
+    watch.observe(5_000.0, "on")  # the clock was put right
+    watch.observe(5_300.0, "on")
+    assert not watch.off
