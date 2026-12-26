@@ -906,7 +906,13 @@ class Care:
             return  # a charge started by hand owns the limit too
         current = readings.number(self.hass, entity_id)
         wanted = None
-        if allowed and car.controllable and car.mode != ev.OFF and car.can_start:
+        if (
+            allowed
+            and not self.hub.grid.off
+            and car.controllable
+            and car.mode != ev.OFF
+            and car.can_start
+        ):
             # v2: while plugged in, not only while charging: a passing cloud
             # would otherwise write the car's limit twice, waking the car.
             wanted = _fit(car.target_soc, state)

@@ -99,6 +99,8 @@ from .const import (
     SUB_LOAD,
     SUB_PLAN,
     TICK_S,
+    CONF_GRID_OFF,
+    CONF_GRID_SENSOR,
 )
 from .core import ev, loads, opinion
 from .core.ai_usage import AIUsage
@@ -108,6 +110,7 @@ from .core.battery_control import MIN_DWELL_S, BatteryControl
 from .core.ewma import Ewma, clamp, saved_number
 from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
+from .core.grid import GRID_OFF, GridWatch, with_reason
 from .core.health import (
     LEARNING,
     StringWatch,
@@ -494,6 +497,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._seen_off: dict[str, float] = {}
         self.guard = Guard(self)
         # v2 X2: smarter planning (taper, goals, demand charge, solar caution)
+        self.grid = GridWatch(
+            self.options.get(CONF_GRID_SENSOR), self.options.get(CONF_GRID_OFF)
+        )
         self.foresight = Foresight(self)
 
     # ---------------------------------------------------------------- set-up
@@ -597,6 +603,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.review = saved["review"]
         self._restore_settings(saved.get("settings"))
         self.foresight.load(saved.get("foresight"))  # v2 X2
+        self.grid.load(saved.get("grid"))
         self._restore_events(saved.get("events"))
         since = saved.get("since")
         self.since = float(since) if isinstance(since, int | float) else None
@@ -846,6 +853,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "push": self.push.dump(),  # v2 N
             STORE_INSIGHT: self.insight.dump(),  # v2 Y2
             "foresight": self.foresight.dump(),  # v2 X2
+            "grid": self.grid.dump(),
             "charge_asked": self.override.target_soc if self.override else None,
         }
 
@@ -1335,6 +1343,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._replan = True
         self._remember_morning(here)
 
+        self._read_grid()
         meters = read_meters(self.hass, self.options, await self.links.async_read())
         meters = self.guard.clean(now, meters)
         data = self.data
@@ -1394,6 +1403,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 await self.guard.async_act(now, here, data)
                 await self.care.act(now, here)
                 await self._keep_started()
+        data.why = with_reason(data.why, off=self.grid.off)
         self._shadow_decide(now, data)
         try:
             self.phase_monitor.observe(dt_util.utcnow().timestamp())
@@ -1437,6 +1447,30 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 await self.async_save()
             self._saved_at = now
         return data
+
+    def _read_grid(self) -> None:
+        """What the owner's grid sensor says now, when one was chosen."""
+        if not self.grid.entity:
+            return
+        state = self.hass.states.get(self.grid.entity)
+        now = dt_util.utcnow().timestamp()
+        if self.grid.observe(now, state.state if state else None):
+            self._replan = True
+            self.save_soon()
+
+    def watch_grid(self) -> CALLBACK_TYPE | None:
+        """Hear of an outage at once, however short."""
+        if not (entity := self.grid.entity):
+            return None
+
+        @callback
+        def look(_event: Event[EventStateChangedData]) -> None:
+            was = self.grid.off
+            self._read_grid()
+            if self.grid.off != was:
+                self.replan()
+
+        return async_track_state_change_event(self.hass, entity, look)
 
     @callback
     def replan(self) -> None:
@@ -2210,7 +2244,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # Together, so that a question asked meanwhile never reads new slots
         # against the old plan.
         self.slots = slots
-        self.bookings = {b.key: b for b in bookings}
+        # Nothing is booked while the grid is off. The battery plan stays as it is.
+        self.bookings = {} if self.grid.off else {b.key: b for b in bookings}
         data.plan = plan
         data.peak_target = target
         data.weather_risk = (
@@ -2716,14 +2751,25 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     async def _act_blind(self, now: float, let_go: bool) -> None:
         """No meters: finish what people asked for, and stop the rest after a while."""
         site = ev.SiteState(now, 0.0, 0.0)
+        dark = self.grid.off and self.control
         for car in self.cars.values():
-            if (let_go or self._morning_active == car.key) and (
-                car.mode != ev.NOW
-                or not car.can_start  # its own readings are missing too
-                or not self.control
-                or self._closing
+            stop = dark and car.controllable and car.mode != ev.OFF
+            if stop or (
+                (let_go or self._morning_active == car.key)
+                and (
+                    car.mode != ev.NOW
+                    or not car.can_start  # its own readings are missing too
+                    or not self.control
+                    or self._closing
+                )
             ):
-                car.command = car.control.decide(ev.OFF, car.state, site, 0.0)
+                car.command = (
+                    car.control.stand_down(car.state, site, GRID_OFF)
+                    if stop
+                    else car.control.decide(ev.OFF, car.state, site, 0.0)
+                )
+                if stop and car.state.location_ok and car.state.plugged is True:
+                    car.command = replace(car.command, reason=GRID_OFF)
                 if self._morning_active == car.key and not car.control.ours:
                     self._morning_active = None
                 await self._send(car, car.apply(now, Context()))
@@ -2732,6 +2778,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if alarm and load.kind == KIND_AC and load.controllable:
                 load.command = load.control.stop(now, load.is_on, ALARM)
                 await self._send(load, load.apply(Context()))
+            elif dark and not let_go and load.controllable:
+                if load.mode != loads.OFF or load.control.run_until is not None:
+                    load.command = load.control.wait_out(now, load.is_on, GRID_OFF)
+                    await self._send(load, load.apply(Context()))
             elif let_go or load.control.run_until is not None:
                 load.command = load.control.decide(
                     loads.OFF, now, load.is_on, 0.0, room_kw=0.0
@@ -3320,11 +3370,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         paused = self.foresight.car_pauses(car, mode)
         if mode == ev.NOW:
             site = replace(site, import_limit_kw=self.import_limit)
+        dark = self.grid.off and mode != ev.OFF  # no charge starts in an outage
+        paused = paused and not dark
         previous_top_up = self._morning_active
         advice = self._morning_request(now, car, site)
         evening = self._evening_window(local(now), car)
         top_up = (
-            advice.kw if advice and mode in (ev.SOLAR, ev.CHEAP) and not paused else 0.0
+            advice.kw if advice and mode in (ev.SOLAR, ev.CHEAP) and not (paused or dark) else 0.0
         )
         ended = self._morning_active == car.key and not top_up
         if ended:
@@ -3350,7 +3402,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             battery_budget_kw=top_up or None,
             running_kw=running_kw,
             sun_share=1.0 if advice else self._sun_share(car),
-        )
+        ) if not dark else car.control.stand_down(car.state, site, GRID_OFF)
         if car.command.reason == ev.FED:
             if top_up:
                 self._morning_active = car.key
@@ -3401,6 +3453,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             )
         if paused:  # v2 X2
             car.command = replace(car.command, reason=PAUSED)
+        if self.grid.off and (why := self._grid_words(car)):
+            car.command = replace(car.command, reason=why)
         # A short break in location or plug is not evidence of a new session. Keep
         # the deadline only while the charger still proves continuity.
         gap = car.gap or car.state.home is None or car.state.plugged is None
@@ -3413,6 +3467,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         sent = car.command.amps if car.command.on else 0
         spare -= car.control.spec.kw(max(sent, car.command.claim_amps))
         return spare, feed
+
+    def _grid_words(self, car: Car) -> str | None:
+        """Why this car waits in an outage. None keeps the words it has."""
+        state = car.state
+        if not state.location_ok or state.plugged is not True or car.mode == ev.OFF:
+            return None
+        if self.watch_only:
+            return f"{WATCHING_ONLY}: the grid is off"
+        if not self.control or not (car.controllable or car.has_timer):
+            return None
+        return ev.OTHERS if state.charging and not car.control.ours else GRID_OFF
 
     def _sun_share(self, car: Car) -> float:
         """The car's share of spare sun. Full sun while the battery level is unknown."""
@@ -3530,6 +3595,16 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             )
             await self._send(load, load.apply(Context()))
             return spare
+        asked = load.control.run_until is not None
+        wanted = load.mode != loads.OFF or asked
+        if self.grid.off and self.control and load.controllable and wanted:
+            load.command = load.control.wait_out(now, load.is_on, GRID_OFF)
+            await self._send(load, load.apply(Context()))
+            if load.command.on is False:
+                self.save_soon()
+            if load.is_on and load.control.ours:
+                spare -= max(load.kw, load.control.spec.kw)
+            return spare
         booking = self.bookings.get(load.key)
         booked = bool(booking and 0 in booking.slots)
         satisfied = load.done
@@ -3540,7 +3615,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             if load.kind == KIND_AC:
                 self._advise(load, spare, data)
             not_now = ""
-            if satisfied:
+            if self.grid.off:
+                not_now = GRID_OFF
+            elif satisfied:
                 not_now = loads.DONE
             elif self._house_blocks(load):
                 not_now = "Not needed while the house is empty"
@@ -3601,6 +3678,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 data.cheap and load.kind != KIND_AC,
                 wanted=allowed and not satisfied,
             )
+            if self.grid.off and load.mode != loads.OFF:
+                word = f"{WATCHING_ONLY}: the grid is off"
             load.command = replace(load.command, reason=word)
         elif not self.control and load.mode != loads.OFF and load.command.on is None:
             load.command = replace(load.command, reason="Learning: control is off")
@@ -3797,8 +3876,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "house_meter",
             "alarm",
             "export_limit",
+            "grid_sensor",
         ):
             problems.pop(key, None)
+        if self.grid.silent(dt_util.utcnow().timestamp()):
+            problems["grid_sensor"] = (
+                "The grid sensor gives no answer, so HECS cannot tell whether the "
+                "grid is off"
+            )
         limit_sensor = self.options.get(CONF_EXPORT_LIMIT_ENTITY)
         unit = self._export_limit_unit()
         instead = "so the fixed export limit is used instead"
