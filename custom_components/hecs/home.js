@@ -183,6 +183,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       const privacy = element("p",
         "Create a private file for troubleshooting. It includes recent HECS warnings, " +
         "decisions, meter values, rates and 24 hours of energy readings. " +
+        "It also holds the hours ahead: expected use, sun, prices and battery level. " +
         "It can reveal routines. Review before sharing privately. Nothing is uploaded.");
       this.createReport = element("button", "Prepare support report");
       this.createReport.type = "button";

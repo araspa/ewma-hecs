@@ -97,7 +97,7 @@ a summary with equipment types, counts, battery size ranges and performance
 metrics. These details can identify an installation even without a name.
 Use synthetic examples when reporting a problem.
 
-The [HECS support report](troubleshooting.md#report-a-problem) is generated on demand for administrators. It includes power, charging activity, battery settings, prices and a day of hourly readings. If phase monitoring is enabled it includes a numerical snapshot of grid currents, voltage, signed power, meter status, line assignments and charging estimates. The HECS log holds only bounded warning locations and decision samples in memory. Reloading the entry clears that log. The report omits entity IDs, names, locations, keys, raw messages, calendar events and AI text. It can still reveal household routines. Review it before any private sharing.
+The [HECS support report](troubleshooting.md#report-a-problem) is generated on demand for administrators. It includes power, charging activity, battery settings, prices and a day of hourly readings. If phase monitoring is enabled it includes a numerical snapshot of grid currents, voltage, signed power, meter status, line assignments and charging estimates. The HECS log holds only bounded warning locations and decision samples in memory. Reloading the entry clears that log. The report omits entity IDs, names, locations, keys, raw messages, calendar events and AI text. It also holds the hours ahead: expected use, sun, prices and battery level, with what each car and load still needs, so that the plan can be run again elsewhere. The dates in that part are made up and the clock times are real. It can still reveal household routines. Review it before any private sharing.
 
 Home Assistant's separate **Download diagnostics** applies some redactions.
 
@@ -110,7 +110,7 @@ Home Assistant's separate **Download diagnostics** applies some redactions.
   number, user name and password.
 
 It does have your meter readings, prices, battery size, the plan and what HECS learned about your
-house.
+house. It also holds the hours ahead: expected use, sun, prices and battery level.
 
 Logs and screenshots are not automatically redacted. Avoid uploading them.
 

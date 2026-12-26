@@ -317,7 +317,7 @@ answer. See [House physics](physics.md).
 1. As a Home Assistant administrator, open the **HECS** tab. At the end of the page, expand **Help and diagnostics**. This also works in Watch only.
 2. Choose **Prepare support report** soon after the problem. If it is safe to leave the system as it is, collect this **before** reloading HECS. There is no need to start a device or repeat an unsafe action.
 3. Review the preview. Choose **Download JSON** for `hecs-support.json`, or select and copy the text if the app cannot download files. The report is a snapshot. Prepare a new one to update it.
-4. For a private review, describe the symptom, what you expected, the affected tab or setting and approximately how many minutes before the export it happened. Mention any manual overrides. **Keep the file private.** It contains energy use, rates and charging activity that can reveal a routine.
+4. For a private review, describe the symptom, what you expected, the affected tab or setting and approximately how many minutes before the export it happened. Mention any manual overrides. **Keep the file private.** It contains energy use, rates and charging activity that can reveal a routine. It also holds the hours ahead: expected use, sun, prices and battery level.
 
 HECS never uploads the report. Closing the section clears the preview. You remain responsible for any file you save or text you copy.
 
@@ -330,8 +330,25 @@ HECS never uploads the report. Closing the section clears the preview. You remai
 | `log` | Up to 100 HECS warning or error locations and 60 decision samples since setup. Times are seconds before export. A change of decision can add a sample between the regular five-minute samples. Omission counts identify older entries that rolled out. |
 | `hours` | The previous 24 closed UTC hours, oldest first. An age of 1 means the last closed hour. Incomplete hours show coverage without presenting missing energy as zero. |
 | `cars`, `forecast` and `plan` | Numbered vehicle evidence, tomorrow's estimates and up to 12 upcoming planning intervals. A proposed action does not establish a physical result. |
+| `planner_replay` | Everything the last plan was made from, and the whole plan: expected use and sun, prices, battery level and size, and what each car and load still needs, for up to two days ahead. Cars and loads are numbers and the dates are made up. Clock times are real. |
+| `battery_test` | The inverter connection and how the battery test went. This part alone is meant for a public page. |
 
 The support log uses severity, module, line and an exception flag. Match the line to the integration version in the file. No raw log text or traceback is included. A blank log can mean there were no warnings since a reload. It says nothing about older events or errors reported only by a different integration.
+
+### Help to reproduce a wrong plan
+
+If the plan looks wrong, the support file lets somebody else run the same plan on their own
+computer, with no Home Assistant and no equipment.
+
+1. Prepare the report while the plan still looks wrong. It holds the last plan only.
+2. Never put the file in a public issue, a discussion or a chat. It shows your household's
+   day. Send it privately, through the
+   [private report form](https://github.com/araspa/ewma-hecs/security/advisories/new). Say in
+   the first line that it is a planning problem, not a security problem.
+3. In a public issue, only describe the problem.
+
+Whoever has the file runs
+[`dev/replay_diagnostics.py`](../dev/README.md#replay-a-plan-from-a-support-file) on it.
 
 ### If the HECS tab will not open
 

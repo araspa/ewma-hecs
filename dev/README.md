@@ -44,6 +44,34 @@ Delete a `dev/.demo` without the mark yourself.
 
 The set-up that `--ready` uses is in `hecs_settings.json`.
 
+## Replay a plan from a support file
+
+The private support report and the diagnostics download hold what the last plan was made
+from. This plans it again with the code in your copy. It needs Python and nothing else: no
+Home Assistant and no equipment.
+
+```bash
+python dev/replay_diagnostics.py hecs-support.json
+```
+
+It prints the plan, then `same` or the first place where your copy plans something else.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The same plan as in the file |
+| 1 | A different plan |
+| 2 | The file cannot be read |
+
+Try a change with `--soc 60`, `--reserve 30`, `--capacity 10` or `--no-export`. The cars and
+loads ask for what they asked for in the file.
+
+The script reads the file as data only. Keep the file private and delete it when you are done:
+it shows somebody's household. Do not copy its numbers into a test or an issue. Make up your
+own that show the same fault.
+
+For a new field in a plan's inputs, nothing is needed here. A new type of field needs an entry
+in `_READ` in `custom_components/hecs/core/replay_file.py`.
+
 ## Bend reality
 
 The simulated house has an action, `sim_house.set`. Call it under **Developer tools >

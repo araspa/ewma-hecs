@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from homeassistant.setup import async_setup_component
@@ -15,9 +18,12 @@ from custom_components.hecs import support
 from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.diagnostics import async_get_config_entry_diagnostics
 
-from .common import GRID, House, part
+from .common import FRONIUS, GRID, House, part
 from .test_cars import CAR
 from .test_home import request
+
+if TYPE_CHECKING:
+    from custom_components.hecs.links import Links
 
 
 async def test_only_admin_gets_minimal_report(
@@ -160,3 +166,55 @@ async def test_hours_keep_gaps_zero_and_bad_numbers_distinct(house: House) -> No
     assert last[-1]["pv_kwh"] == 0
     assert last[-1]["load_kwh"] is None
     json.dumps(doc, allow_nan=False)
+
+
+async def test_the_battery_test_can_be_posted(house: House) -> None:
+    await house.start(FRONIUS)
+    hub = house.hub
+    doc = support.report(hub, "9.9.9")
+    assert doc["battery_test"] == {
+        "integration_version": "9.9.9",
+        "connection": "fronius_modbus",
+        "drivers": [],
+        "makers": [],
+        "result": "not_run",
+        "steps": [],
+    }
+    hub.guard.selftest.load(
+        {
+            "results": [
+                {"mode": "charge", "result": "passed", "note": "Secret note"},
+                {"mode": "hold", "result": "failed", "note": "Secret note"},
+            ]
+        }
+    )
+    hub.inverter.preset = hub.inverter.preset and replace(
+        hub.inverter.preset, key="direct"
+    )
+    hub.inverter.links = cast(
+        "Links",
+        SimpleNamespace(
+            saved=[
+                {
+                    "driver": "sunspec",
+                    "model": "Fronius Secret 10.0",
+                    "serial": "Secret serial",
+                    "host": "203.0.113.9",
+                    "modes": ["hold"],
+                },
+                {"driver": "Secret driver", "model": "Secret", "modes": ["hold"]},
+            ]
+        ),
+    )
+    found = support.battery_test(hub, "9.9.9")
+    assert found == {
+        "integration_version": "9.9.9",
+        "connection": "direct",
+        "drivers": ["sunspec"],
+        "makers": ["Fronius"],
+        "result": "failed",
+        "steps": [
+            {"mode": "charge", "result": "passed"},
+            {"mode": "hold", "result": "failed"},
+        ],
+    }
