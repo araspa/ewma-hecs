@@ -362,6 +362,7 @@ _NUMBERED = re.compile(
 )
 _RANGE = re.compile(r"(\d+)\s*(?:[-\u2013]|to|through)\s*(\d+)", re.IGNORECASE)
 _WIDEST_RANGE = 50  # zones; a wider one is not a list of places
+_MOST_SPELLED = 250  # letters more; the search gets slow in a much longer text
 _LETTERS = str.maketrans("0123456789", "abcdefghij")
 _TIME_LAST = re.compile(rf"{_AT_TIME}\W*$", re.IGNORECASE)  # "the city this morning"
 # "The Example City area" is Example City. A region is more than its city.
@@ -763,8 +764,9 @@ def _is_partial(rest: str, others: list[str], text: str) -> bool:
 def _spell_numbers(area: re.Match[str]) -> str:
     """Zones 4 and 7 as "Zone Noe and Zone Noh", so that each one is a name."""
     kind = area[1].capitalize()
-    numbers = re.findall(r"\d+", _RANGE.sub(_every_number, area[2]))
-    return " and ".join(f"{kind} No{str(int(n)).translate(_LETTERS)}" for n in numbers)
+    numbers = map(int, re.findall(r"\d+", _RANGE.sub(_every_number, area[2])))
+    names = (f"{kind} No{str(n).translate(_LETTERS)}" for n in dict.fromkeys(numbers))
+    return " and ".join(names)
 
 
 def _every_number(ends: re.Match[str]) -> str:
@@ -783,7 +785,9 @@ def _is_ended(text: str) -> bool:
     """
     ended, in_force, ended_now = False, "", False
     text = _IN_FULL.sub(lambda m: m[1] + ("m" if m[2] else "m."), text)
-    text = _NUMBERED.sub(_spell_numbers, text)
+    spelled = _NUMBERED.sub(_spell_numbers, text)
+    if len(spelled) <= len(text) + _MOST_SPELLED:
+        text = spelled
     parts = [_own_ends(part) for part in _SENTENCES.split(text)]
     for at, part in enumerate(parts):
         carries_on = ended_now and _CARRIES_ON.match(part) is not None

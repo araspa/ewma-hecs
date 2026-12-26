@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import itertools
+import time
 
 import pytest
 
@@ -92,3 +93,20 @@ def test_lead_337_a_warning_that_still_holds_stays(text: str) -> None:
 def test_lead_337_a_warning_that_is_over_ends(text: str) -> None:
     """A time or a date behind the place is no number, and the end came last."""
     assert storm_in([text]) is None
+
+
+@pytest.mark.parametrize(
+    "zones",
+    [
+        ",".join(["1-50"] * 8),
+        ",".join(f"{n}-{n + 50}" for n in range(1, 400, 51)),
+        ". Zones ".join(f"{n}-{n + 50}" for n in range(1, 600, 51)),
+        "1-31",
+    ],
+)
+def test_lead_337_many_wide_ranges_take_no_time(zones: str) -> None:
+    """Each range became up to 51 names: eight of them took over 8 seconds."""
+    text = f"Severe Thunderstorm Warning. The warning was cancelled for Zones {zones}."
+    started = time.process_time()
+    storm_in([f"{text} All clear."])
+    assert time.process_time() - started < 0.5
