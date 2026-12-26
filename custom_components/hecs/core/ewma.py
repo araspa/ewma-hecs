@@ -3,7 +3,8 @@
 
 The learners use the following rules.
 
-* the first few samples count as a plain average, so one odd day cannot set it;
+* the first few samples count for more than later ones, so a new house learns fast;
+  a cap on one step holds then too, so an odd first day takes days to wear off;
 * every sample is bounded, so a meter glitch cannot teach nonsense;
 * a step in the costly direction can be capped;
 * error is scored against the value held BEFORE the update, so it is honest.

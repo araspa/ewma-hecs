@@ -25,6 +25,7 @@ CONF_GRID_LAYOUT: Final = "grid_layout"
 CONF_GRID_POWER: Final = "grid_power"
 CONF_GRID_IMPORT: Final = "grid_import"
 CONF_GRID_EXPORT: Final = "grid_export"
+CONF_NO_EXPORT: Final = "no_export"
 CONF_GRID_FLIP: Final = "grid_flip"
 CONF_LOAD_POWER: Final = "load_power"
 CONF_SOLAR_POWER: Final = "solar_power"
@@ -96,6 +97,8 @@ CONF_WATCH_ONLY: Final = "watch_only"
 CONF_IMPORT_LIMIT: Final = "import_limit"
 CONF_EXPORT_LIMIT: Final = "export_limit"
 CONF_EXPORT_LIMIT_ENTITY: Final = "export_limit_entity"
+CONF_ALWAYS_ON_FROM: Final = "always_on_from"
+CONF_ALWAYS_ON_UNTIL: Final = "always_on_until"
 
 # Who gets the spare sun
 CONF_SPARE_ORDER: Final = "spare_order"
@@ -185,9 +188,6 @@ KIND_AC: Final = "ac"
 KIND_OTHER: Final = "other"
 KINDS: Final = (KIND_POOL, KIND_HOT_WATER, KIND_AC, KIND_OTHER)
 
-CONF_KWH: Final = "kwh"
-CONF_MINUTES: Final = "minutes"
-
 HOUSE_NORMAL: Final = "normal"
 HOUSE_AWAY: Final = "away"
 HOUSE_GUESTS: Final = "guests"
@@ -269,10 +269,6 @@ PUSH_STEPPED_ASIDE: Final = "stepped_aside"
 PUSH_SELF_TEST: Final = "self_test"
 PUSH_STORM_WATCH: Final = "storm_watch"
 PUSH_NEGATIVE_PRICE: Final = "negative_price"
-PUSH_BOUGHT_DEAR: Final = "bought_dear"
-PUSH_DEMAND_PEAK: Final = "demand_peak"
-PUSH_GOAL_AT_RISK: Final = "goal_at_risk"
-PUSH_SLOW_CHARGE: Final = "slow_charge"
 PUSH_CHARGER_NO_POWER: Final = "charger_no_power"
 PUSH_CAR_LIMIT_BACK: Final = "car_limit_back"
 PUSH_CAR_LIMIT_FAILED: Final = "car_limit_failed"
@@ -283,7 +279,6 @@ PUSH_SOURCE_SILENT: Final = "source_silent"
 PUSH_SUN_LOST: Final = "sun_lost"
 PUSH_ALWAYS_ON: Final = "always_on"
 PUSH_REPLAY: Final = "replay"
-PUSH_LOW_WHILE_CAR: Final = "low_while_car"
 # v2 W: a storm seen while HECS does not steer the battery, so nothing is kept
 PUSH_STORM_SEEN: Final = "storm_seen"
 # v2 Y2
@@ -339,7 +334,6 @@ ALERT_SUN_LOST: Final = "sun_lost"  # opt-in, not in ALERTS or DEFAULT_ALERTS
 GOAL_BY: Final = "17:00"  # default time for the daily battery goal
 GOAL_STEP: Final = 5  # percent
 SUN_LOST_SAY_KWH: Final = 2.0  # say so at this much lost sun today
-SUN_LOST_CLEAR_KWH: Final = 1.0  # and clear the alert under this
 SUN_LOST_AHEAD_S: Final = 3600  # only while the first losing slot is this far off
 BUSY_AFTER_START_S: Final = 120  # a car or load start upsets the taper readings
 SLOW_SHARE: Final = 0.9  # "slows" means under this share of the rated charge

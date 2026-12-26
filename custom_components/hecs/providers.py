@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -23,6 +25,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from .const import (
     CONF_ARRAYS,
     CONF_FORECAST_ENTRIES,
+    CONF_HAS_SOLAR,
     CONF_OPEN_METEO,
     CONF_SOLAR_LIMIT,
     CONF_WEATHER,
@@ -52,17 +55,33 @@ CLOUD_BY_CONDITION = {
 
 OPEN_METEO = "open_meteo"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+NOT_ASKED = (
+    "nothing is sent until you say so, so there is no built-in forecast of the sun "
+    "or the temperature. Turn on Use the built-in forecast in Configure, under Your "
+    "house, or fill in Weather there for the temperature"
+)
 SLOT_S = 1800
 RETRY_S = 900
 BLOCKED_S = 3 * 3600
 ANSWER_WITHIN_S = 60
 TIMEOUT = aiohttp.ClientTimeout(total=20)
+MAX_BYTES = 1024 * 1024  # one answer; four days of weather are a few kilobytes
 
 Slots = dict[int, float]
 
 
 class ForecastError(HomeAssistantError):
     """A forecast could not be fetched."""
+
+
+class MissingForecastError(ForecastError):
+    """Some forecasters gave nothing. One that needs a rest has a rest of its own."""
+
+
+def _reason(err: Exception) -> str:
+    """Why it failed, never with the address asked: that holds the home's location."""
+    text = re.sub(r"\S*://\S*", "address left out", str(err))
+    return text or type(err).__name__
 
 
 def slots_from_wh(table: Mapping[str, float | int]) -> Slots:
@@ -145,15 +164,29 @@ class Forecasts:
         self.fetched_at = 0.0
         self.good_at = 0.0
         self._next: dict[str, float] = {}
-        self._open_meteo = bool(options.get(CONF_OPEN_METEO, True))
+        # The request holds the home's location, so no answer means no.
+        self._open_meteo = bool(options.get(CONF_OPEN_METEO, False))
         self._arrays = [SolarArray(**a) for a in options.get(CONF_ARRAYS) or ()]
-        self._entries = list(options.get(CONF_FORECAST_ENTRIES) or ())
+        # A forecast that was saved twice is added once.
+        self._entries = list(dict.fromkeys(options.get(CONF_FORECAST_ENTRIES) or ()))
         self._weather_entity = options.get(CONF_WEATHER)
+        # Never asked, and no weather entity to stand in.
+        self._unasked = (
+            options.get(CONF_OPEN_METEO) is None and not self._weather_entity
+        )
         self._limit = float(options.get(CONF_SOLAR_LIMIT) or 0)
+        # With panels, only a new forecast of the sun counts as a new forecast.
+        self._wants_sun = bool(options.get(CONF_HAS_SOLAR)) and bool(
+            self._entries or (self._open_meteo and self._arrays)
+        )
         self._key = repr((self._arrays, sorted(self._entries), self._limit))
 
     def due(self, now: float) -> bool:
         """Whether it is time to refresh."""
+        self.good_at = min(self.good_at, now)
+        if self.fetched_at > now:
+            # Fetched while the clock was ahead, so nobody knows how old it is.
+            return True
         return now - self.fetched_at >= FORECAST_EVERY_S or (
             bool(self.problems) and now - self.fetched_at >= RETRY_S
         )
@@ -161,9 +194,13 @@ class Forecasts:
     async def async_refresh(self, now: float) -> None:
         """Refresh every source. One failing source never stops the others."""
         self.fetched_at = now
+        if not self.good_at:  # new, so nobody has waited for a forecast yet
+            self.good_at = now
         self.problems.clear()
         if self._open_meteo:
             await self._guard(OPEN_METEO, now, self._refresh_open_meteo)
+        elif self._unasked:
+            self.problems[OPEN_METEO] = NOT_ASKED
         elif not self._entries:
             self.good_at = now  # nothing to wait for
         if self._entries:
@@ -179,17 +216,19 @@ class Forecasts:
             self.solar[name] = {k: v for k, v in table.items() if k >= oldest}
 
     async def _guard(self, name: str, now: float, job: Any) -> None:
-        if now < self._next.get(name, 0):
+        # A longer wait than this was set while the clock was ahead.
+        if 0 < self._next.get(name, 0) - now <= BLOCKED_S:
             self.problems[name] = "waiting before asking again"
             return
         try:
             async with asyncio.timeout(ANSWER_WITHIN_S):
                 await job()
-            self.good_at = now
+            if not self._wants_sun:
+                self.good_at = now
         except (HomeAssistantError, aiohttp.ClientError, TimeoutError) as err:
-            self.problems[name] = str(err) or type(err).__name__
-            _LOGGER.debug("Forecast %s failed: %s", name, err)
-            if "429" in str(err):
+            self.problems[name] = _reason(err)
+            _LOGGER.debug("Forecast %s failed: %s", name, self.problems[name])
+            if "429" in str(err) and not isinstance(err, MissingForecastError):
                 self._next[name] = now + BLOCKED_S
         except Exception as err:  # a forecast must never stop the house
             self.problems[name] = f"unexpected answer ({type(err).__name__})"
@@ -205,12 +244,18 @@ class Forecasts:
             params = open_meteo_params(
                 array, self.hass.config.latitude, self.hass.config.longitude
             )
+            # No redirects: the location goes to Open-Meteo and nobody else.
             async with session.get(
-                OPEN_METEO_URL, params=params, timeout=TIMEOUT
+                OPEN_METEO_URL, params=params, timeout=TIMEOUT, allow_redirects=False
             ) as response:
                 if response.status != HTTPStatus.OK:
                     raise ForecastError(f"Open-Meteo answered {response.status}")
-                solar, weather = parse_open_meteo(array, await response.json())
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    body += chunk
+                    if len(body) > MAX_BYTES:  # read no further than this
+                        raise ForecastError("Open-Meteo sent too much")
+            solar, weather = parse_open_meteo(array, json.loads(body))
             if not weather:
                 raise ForecastError("Open-Meteo sent no data")
             for slot, kwh in solar.items():
@@ -218,6 +263,7 @@ class Forecasts:
         self.weather.update(weather)
         if self._arrays:
             self._store(OPEN_METEO, total)
+            self.good_at = self.fetched_at
 
     async def _refresh_platforms(self) -> None:
         """Forecasts from Solcast, Forecast.Solar and others, via the Energy panel."""
@@ -229,23 +275,52 @@ class Forecasts:
         platforms = await async_get_energy_platforms(self.hass)
         totals: dict[str, Slots] = {}
         missing = []
+        short: set[str | None] = set()  # an entry is missing; None fits any domain
         for entry_id in self._entries:
             entry = self.hass.config_entries.async_get_entry(entry_id)
             if entry is None or entry.domain not in platforms:
                 missing.append(entry.title if entry else "a removed forecast")
+                short.add(entry.domain if entry else None)
                 continue
-            answer = await platforms[entry.domain](self.hass, entry_id)
-            if not answer or not answer.get("wh_hours"):
-                missing.append(entry.title)
+            slots, why = await self._ask_platform(platforms[entry.domain], entry_id)
+            if not slots:
+                missing.append(f"{entry.title} ({why})" if why else entry.title)
+                short.add(entry.domain)
                 continue
             # Two entries of one integration are two roofs, so they add up.
             table = totals.setdefault(entry.domain, {})
-            for slot, kwh in slots_from_wh(answer["wh_hours"]).items():
+            for slot, kwh in slots.items():
                 table[slot] = table.get(slot, 0.0) + kwh
         for domain, table in totals.items():
+            if domain in short:
+                continue  # half a roof is not the roof, so the last whole one stays
             self._store(domain, table)
+            # One forecaster that knows the whole roof is enough.
+            if None not in short:
+                self.good_at = self.fetched_at
         if missing:
-            raise ForecastError(f"No forecast from {', '.join(missing)}")
+            raise MissingForecastError(f"No forecast from {', '.join(missing)}")
+
+    async def _ask_platform(self, ask: Any, entry_id: str) -> tuple[Slots, str]:
+        """(What one forecaster says, why it says nothing). It never raises.
+
+        An error here would throw away the answers of the other forecasters.
+        """
+        if 0 < self._next.get(entry_id, 0) - self.fetched_at <= BLOCKED_S:
+            return {}, "waiting before asking again"
+        try:
+            # One that hangs leaves time for the ones after it.
+            async with asyncio.timeout(ANSWER_WITHIN_S / len(self._entries)):
+                answer = await ask(self.hass, entry_id)
+            return slots_from_wh((answer or {}).get("wh_hours") or {}), ""
+        except (HomeAssistantError, aiohttp.ClientError, TimeoutError) as err:
+            why = _reason(err)
+            if "429" in str(err):  # only this one asked for a rest
+                self._next[entry_id] = self.fetched_at + BLOCKED_S
+        except Exception as err:  # a forecast must never stop the house
+            why = f"unexpected answer ({type(err).__name__})"
+        _LOGGER.debug("Forecast %s failed: %s", entry_id, why)
+        return {}, why
 
     async def _refresh_weather(self) -> None:
         answer = await self.hass.services.async_call(

@@ -56,13 +56,17 @@ a power setting could empty the battery by surprise.
 
 ## Notes for each brand
 
+With a hybrid inverter and no house power sensor, HECS works out the house use from solar, grid
+and battery. What is lost in the inverter and the battery can then count as house use, so the
+house can look a little hungrier than it is.
+
 ### What happens if Home Assistant stops in the middle
 
 When HECS or Home Assistant stops in the normal way, HECS gives the battery back first. A
 power cut or a crash gives it no chance. What happens then depends on the brand:
 
 - **Goes back by itself:** Huawei charge and export orders last 30 minutes. SolaX orders are
-  sent with a repeat time of 30 minutes. HECS renews orders about every ten minutes.
+  sent with a repeat time of 30 minutes. HECS renews orders about every ten minutes. A battery level that the inverter already reports is not written again.
 - **Stays where it was:** the others keep the last setting until something changes it. When
   Home Assistant is back, HECS remembers what it ordered and carries on or lets go.
 
@@ -184,6 +188,9 @@ mode, in the same editor as any automation.
 - **Self-use is required.** HECS will not take the battery if it cannot give it back.
 - Fill in only the modes you want. HECS plans with those.
 - HECS sends an order again about every ten minutes, so it must be safe to repeat.
+- **Your actions must reach the end.** If a condition is not met, a wait runs out or a stop
+  reports an error, HECS counts the order as failed and tries again. To skip a step on purpose,
+  put it inside an *if* block.
 
 You can use these values in your actions:
 
@@ -370,7 +377,7 @@ entity uses, and reads it back to check.
 | Sungrow SHx Modbus package | Yes |
 | GoodWe (built in) | Yes |
 | SolarEdge Modbus (HACS) | Yes, as the site limit, with power control turned on |
-| Fronius (built in) | No. It cannot write to the inverter |
+| Fronius (built in) | No. It has no export limit |
 | Tesla Powerwall | No. Export is a choice of three, not a number |
 | Enphase Envoy | No |
 | Huawei Solar (HACS) | Not as a plain number. Use an `input_number` and your own automation |
@@ -409,7 +416,7 @@ at no more than 1 kW. Run it after dark. See [The battery test](safety.md#the-ba
 
 - **Size (kWh).** The usable size from the data sheet. HECS uses it until it has measured the
   real one.
-- **Fastest charge and discharge (kW).** The lower of what the battery and the inverter can do.
+- **Fastest charge** and **Fastest discharge** (kW). The lower of what the battery and the inverter can do.
 - **Lowest level (%).** The level at which your inverter stops discharging. Use the same number
   as in the inverter's app.
 

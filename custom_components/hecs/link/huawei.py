@@ -35,6 +35,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import (
@@ -57,6 +58,9 @@ LOGIN_PORT = 6607
 LOGIN = 0x41
 ASK_CHALLENGE = 0x24
 ANSWER_CHALLENGE = 0x25
+# One byte gives the length of our answer: a challenge (16), a proof (32), the length of
+# the name, the length of the proof, and the name itself.
+LONGEST_NAME = 0xFF - 16 - 32 - 2
 
 MOST_DISCHARGE = 47077
 MINUTES = 47083
@@ -77,13 +81,15 @@ def digest(password: str, challenge: bytes) -> bytes:
 
 async def log_in(client: ModbusClient, unit: int, user: str, password: str) -> None:
     """Log in. Both sides prove that they know the password."""
+    name = user.encode()
+    if len(name) > LONGEST_NAME:
+        raise LinkAuthError("This name is too long for the inverter")
     try:
         asked = await client.request(unit, LOGIN, bytes([ASK_CHALLENGE, 1, 0]))
         if len(asked) < 18 or asked[0] != ASK_CHALLENGE:
             raise LinkError("The inverter did not offer a login")
         theirs = asked[2:18]
         ours = secrets.token_bytes(16)
-        name = user.encode()
         proof = digest(password, theirs)
         body = ours + bytes([len(name)]) + name + bytes([len(proof)]) + proof
         answer = await client.request(
@@ -93,7 +99,8 @@ async def log_in(client: ModbusClient, unit: int, user: str, password: str) -> N
         raise LinkAuthError("The inverter refused this name and password") from err
     if len(answer) < 3 or answer[0] != ANSWER_CHALLENGE or answer[2] != 0:
         raise LinkAuthError("The inverter refused this name and password")
-    if not hmac.compare_digest(answer[4 : 4 + answer[3]], digest(password, ours)):
+    theirs = answer[4 : 4 + answer[3]] if len(answer) > 3 else b""
+    if not hmac.compare_digest(theirs, digest(password, ours)):
         raise LinkAuthError("The inverter could not prove that it knows the password")
 
 
@@ -101,6 +108,7 @@ class HuaweiLink(ModbusLink):
     """One Huawei or iStore inverter."""
 
     settle = 1.5  # it ignores what is sent sooner
+    keeps = ("_before",)
 
     _logged_in = False
     _before: int | None = None  # the discharge limit to go back to
@@ -179,6 +187,12 @@ class HuaweiLink(ModbusLink):
         except RefusedError:
             return None
 
+    async def limits(self) -> tuple[float | None, float | None]:
+        """Ask again: a cold, full or sleeping battery allows less for a while."""
+        charge = some(_div(await self._two(37046)))
+        discharge = some(_div(await self._two(37048)))
+        return charge or self.found.max_charge, discharge or self.found.max_discharge
+
     async def take(self) -> Reading:
         """Read the values."""
         unit = self.config.unit
@@ -196,6 +210,8 @@ class HuaweiLink(ModbusLink):
             level = u16(regs, 0)
             soc = None if level is None else level / 10
             battery = kw(s32(regs, 5))
+            if level == 0 and await self._one(37000) == 0:
+                battery = soc = None  # it is offline, not empty
         if await self._one(37100) == 1:
             grid = flip(kw(s32(await self.client.read(unit, 37113, 2))))
         return Reading(
@@ -224,9 +240,15 @@ class HuaweiLink(ModbusLink):
 
     async def _order(self, mode: str, watts: int, minutes: float) -> None:
         unit, client = self.config.unit, self.client
-        if mode in {SELF_USE, HOLD}:
+        if mode == SELF_USE:
+            await self.release(
+                partial(client.write, unit, FORCE, STOP),
+                partial(self._limit, hold=False),
+            )
+            return
+        if mode == HOLD:
             await client.write(unit, FORCE, STOP)
-            await self._limit(hold=mode == HOLD)
+            await self._limit(hold=True)
             return
         await self._limit(hold=False)
         charging = mode == CHARGE
@@ -249,7 +271,7 @@ class HuaweiLink(ModbusLink):
                 self._before = now
                 await self.client.write_many(self.config.unit, MOST_DISCHARGE, [0, 0])
         elif now == 0:
-            back = self._before or await self._two(37048)
+            back = self._before or await self._usual()
             if not back:
                 raise LinkError(
                     "The inverter does not say how fast its battery may discharge. Set "
@@ -258,6 +280,16 @@ class HuaweiLink(ModbusLink):
             await self.client.write_many(
                 self.config.unit, MOST_DISCHARGE, split32(back)
             )
+
+    async def _usual(self) -> int | None:
+        """Say in watts what the battery could do at set-up, or more if it can now.
+
+        What it allows now is not used on its own. A cold battery allows less for a
+        while, and as a saved setting that would stay when it is warm again.
+        """
+        if not self.set_up_kw:
+            return None
+        return round(max(self.set_up_kw, (await self.limits())[1] or 0) * 1000)
 
 
 def _div(value: int | None) -> float | None:

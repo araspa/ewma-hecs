@@ -16,7 +16,16 @@ from dataclasses import replace
 from ipaddress import IPv4Address, IPv4Network
 
 from . import goodwe, huawei, sigenergy, solax, sungrow, sunspec, victron
-from .base import Driver, Found, Link, LinkAuthError, LinkConfig, LinkError, ModbusLink
+from .base import (
+    ANOTHER,
+    Driver,
+    Found,
+    Link,
+    LinkAuthError,
+    LinkConfig,
+    LinkError,
+    ModbusLink,
+)
 from .modbus import LostError, ModbusClient, SilentError
 
 AUTO = "auto"
@@ -144,10 +153,7 @@ async def open_link(config: LinkConfig) -> Link:
     link = await _find(config)
     if config.serial and link.config.serial not in {"", config.serial}:
         await link.close()
-        raise LinkError(
-            "Another inverter answered at this address. Give each one a fixed address "
-            "in your router and set it up again"
-        )
+        raise LinkError(ANOTHER)
     return link
 
 

@@ -129,7 +129,7 @@ async def _get(
             data = json.loads(body)
     except TimeoutError as err:
         raise PlanLookupError("no answer in time") from err
-    except (aiohttp.ClientError, ValueError) as err:
+    except (aiohttp.ClientError, ValueError, RecursionError) as err:
         raise PlanLookupError(type(err).__name__) from err
     if not isinstance(data, Mapping):
         raise PlanLookupError("the answer was not plan data")

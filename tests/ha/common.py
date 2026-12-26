@@ -167,7 +167,11 @@ class House:
         self.calls.append((name, dict(event.data["service_data"])))
 
     def sent(self, *names: str) -> list[tuple[str, dict[str, Any]]]:
-        """Calls to the house's own devices (everything but notifications)."""
+        """Calls to the house's own devices (everything but notifications).
+
+        Without names it sees four helper actions only. To say that nothing at all
+        was written, use `written`.
+        """
         wanted = names or (
             "input_select.select_option",
             "input_number.set_value",
@@ -175,6 +179,30 @@ class House:
             "input_boolean.turn_off",
         )
         return [c for c in self.calls if c[0] in wanted]
+
+    def written(self) -> list[tuple[str, dict[str, Any]]]:
+        """Every call that could change the house, whatever the action.
+
+        Left out: notifications, the weather forecast (it only reads), HECS actions
+        and calls whose targets are all HECS's own entities. Orders over a direct
+        inverter link are not calls and are not seen here.
+        """
+        registry = er.async_get(self.hass)
+
+        def ours(data: dict[str, Any]) -> bool:
+            ids = data.get("entity_id")
+            ids = [ids] if isinstance(ids, str) else ids or []
+            found = [registry.async_get(entity_id) for entity_id in ids]
+            return bool(found) and all(e and e.platform == DOMAIN for e in found)
+
+        quiet = ("persistent_notification.", "notify.", f"{DOMAIN}.")
+        return [
+            (name, data)
+            for name, data in self.calls
+            if not name.startswith(quiet)
+            and name != "weather.get_forecasts"
+            and not ours(data)
+        ]
 
     @property
     def hub(self) -> HecsCoordinator:

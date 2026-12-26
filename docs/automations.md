@@ -1,12 +1,15 @@
 # Actions and automations
 
-HECS has twelve actions. Try them under **Developer tools > Actions**.
+HECS has thirteen actions. Try them under **Developer tools > Actions**.
 
 > **Entity names in the examples may differ from yours.** Type `hecs` in the entity picker to see
 > the real ones. Where you see `YOUR_..._DEVICE`, use the visual editor and pick the device. It
 > fills in the code.
 
 ## The actions
+
+Actions that change something need a person who may control HECS. Somebody who may only look gets
+an error. Automations are not affected.
 
 ### `hecs.best_time`
 
@@ -19,8 +22,8 @@ nothing.
 | `power` | Yes | How much it uses, in kW |
 | `before` | | It must be finished by this time |
 
-The answer has `start`, `end`, `cost` and `cost_if_started_now`. The plan looks 36 hours ahead and
-works in half hours. Both costs count spare sun at what you would have sold it for.
+The answer has `start`, `end`, `cost` and `cost_if_started_now`. The plan looks 36 hours ahead,
+sometimes 48, and works in half hours. Both costs count spare sun at what you would have sold it for.
 
 ### `hecs.set_event`
 
@@ -54,9 +57,12 @@ with.
 
 **With `by`, nothing charges now.** HECS sets a goal instead: the battery is to be at least at
 `target` by that time. The plan buys power for it only if it has to. The goal shows in **Battery goal status**. It clears when the time passes or on
-`hecs.back_to_auto`. A goal may buy power even with **Charge from the grid** off. The action
+`hecs.back_to_auto`. A goal may buy power even with **Charge from the grid** off. It then buys no more than the goal needs. The action
 gives an error when there is no battery or the time is not after now. A time with no time zone is
 local time.
+
+A restart of Home Assistant or a reload of HECS ends the charge. HECS leaves a notification that
+says so and does not start again by itself.
 
 For a goal every day, use **Battery goal** and **Battery goal by** on the HECS device instead.
 
@@ -67,7 +73,7 @@ Charges a car now at full speed. Needs **Control** on and the car plugged in.
 | Field | Needed | Meaning |
 | --- | --- | --- |
 | `device_id` | Yes | The car's device in HECS |
-| `target` | | Stop at this level, 20 to 100 percent |
+| `target` | | Stop at this level, 20 to 100 percent. It also becomes the car's **Charge up to** level. Leave it out to keep the level it has |
 
 ### `hecs.run_load`
 
@@ -89,8 +95,10 @@ back to its plan. No fields.
 
 Prices your real use on each plan you added. `days` is 7 to 365, and 30 if you leave it out. The
 answer has `days` and `plans`, a list with `plan`, `cost` and `comparable`, cheapest first. A plan with
-live prices has `comparable: false` and no `cost` when HECS did not record its real prices. Each
-row also has `battery_retimed_best_case` and `added_by_hecs`. See
+live prices has `comparable: false` and no `cost` when HECS did not record its real prices. Your
+own plan has no `cost` either when its demand charge is not known for all of these days. Its row
+then has a `note` that says so. Each row also has `battery_retimed_best_case` and
+`added_by_hecs`. See
 [power plans](power-plans.md#would-another-plan-be-cheaper).
 
 ### `hecs.what_if`
@@ -126,6 +134,12 @@ Gives you the [dashboard](dashboard.md) as text in `yaml`.
 
 Gives you the [control card](dashboard.md#the-control-card) as text in `yaml`: one card with the
 mode, the reason, the switches and where the power is going.
+
+### `hecs.get_power_flow_card`
+
+Gives you the [power flow card](dashboard.md#power-flow-card) as text in `yaml`: a read-only card
+that shows live power flows. Paste it into a **Manual** card. Keep it private, because it includes
+device names and entity IDs.
 
 ### `hecs.get_report`
 
@@ -434,19 +448,22 @@ alerts settings. See [the wizard](wizard.md#12-alerts).
   week.
 - **Quiet hours.** Messages in the quiet hours wait. When the quiet hours end they arrive as one
   message.
-- **Urgent ones do not wait.** HECS stepping aside, a storm watch, a demand peak, a charger with
-  no power and a car limit that could not be put back come at once. On a phone they are marked
+- **Urgent ones do not wait.** HECS stepping aside, a storm watch, a charger with no power
+  and a car limit that could not be put back come at once. On a phone they are marked
   time-sensitive and use the *HECS urgent* channel.
 - **Over is over.** When the thing a message was about is over, HECS takes the message away.
+  The messages about weak panels and about a car that will be short can stay until you swipe them
+  away. In a house where nobody ever chose topics, HECS cannot take a message away, so you have
+  to do it yourself.
 - **Test.** **Send a test alert** works in **Watch only** too. It ignores topics and quiet hours.
-  With no phone chosen, it shows in the notifications panel.
+  With no phone chosen, it shows in the notifications panel. If a chosen phone cannot be reached, a message in Home Assistant names it.
 
 A house set up before topics existed keeps its old list of alerts, and its messages look as they
 did before.
 
 ## Good to know
 
-- The **What is happening and why** sensor has the whole plan in its attributes: `plan` is a list
+- The **Plan and reason** sensor has the whole plan in its attributes: `plan` is a list
   with the time, the action, the battery level, solar, house, cars and loads, grid and price for
   each half hour. Use it for your own cards.
 - Do not write an automation that moves the battery while **Control** is on. Ask HECS with

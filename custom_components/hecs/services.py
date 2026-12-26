@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -23,6 +23,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.service import verify_domain_control
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 from homeassistant.util import yaml as yaml_util
@@ -31,7 +32,7 @@ from . import report
 from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
-from .core.savings import what_if
+from .core.savings import StoppedError, what_if
 from .dashboard import VISUAL, build, build_cars, control_card, power_flow_card, visual
 
 if TYPE_CHECKING:
@@ -185,13 +186,37 @@ async def _what_if(call: ServiceCall) -> ServiceResponse:
         )
     limits = replace(hub.limits(), storm_soc=0.0)
     tariff = replace(hub.tariff, events=[], dynamic_import=[], dynamic_export=[])
+    # On a fixed plan only a special price is kept, and never as a live one. These
+    # hours keep the price that was paid, as they do when plans are compared.
+    kept, live = hub.ledger.kept_s, hub.ledger.live_s
+    special = {
+        r.ts
+        for r in rows
+        if not tariff.live
+        and r.ts in kept
+        and not live.get(r.ts)
+        and r.ts >= hub.live_until
+    }
+
+    sales_stop = hub.foresight.selling_stops(dt_util.utcnow().timestamp())
 
     def work() -> tuple[float, float]:
         return what_if(
-            rows, tariff, spec, limits, local, solar_scale=call.data["solar_scale"]
+            rows,
+            tariff,
+            spec,
+            limits,
+            local,
+            solar_scale=call.data["solar_scale"],
+            special=special,
+            sales_stop=sales_stop,
+            stopped=lambda: hub._closing,
         )
 
-    self_use, simulated = await hub.hass.async_add_executor_job(work)
+    try:
+        self_use, simulated = await hub.hass.async_add_executor_job(work)
+    except StoppedError as err:
+        raise ServiceValidationError("HECS is stopping") from err
     days = len(rows) / 24
     return {
         "days": round(days, 1),
@@ -242,6 +267,16 @@ async def _back_to_auto(call: ServiceCall) -> None:
     await _hub(call.hass).async_back_to_auto()
 
 
+def _own_note(hub: HecsCoordinator) -> dict[str, str]:
+    """Why the house's own plan has no cost, when a demand charge is the reason."""
+    foresight = hub.foresight
+    if not (foresight.demand_problem or (foresight.demand and not hub.tariff.live)):
+        return {}  # with live prices, a missing price can be the reason too
+    return {
+        "note": "The demand charge of your own plan is not known for all of these days"
+    }
+
+
 async def _compare(call: ServiceCall) -> ServiceResponse:
     hub = _hub(call.hass)
     days, plans, best = await hub.hass.async_add_executor_job(
@@ -250,6 +285,7 @@ async def _compare(call: ServiceCall) -> ServiceResponse:
     if not days:
         raise ServiceValidationError("There is no full day of history yet")
     added = {p.name for p in hub.company_plans}
+    note = _own_note(hub)
     return {
         "days": days,
         "plans": [
@@ -261,6 +297,7 @@ async def _compare(call: ServiceCall) -> ServiceResponse:
                 if (found := best.get(name)) is None
                 else round(found, 2),
                 "added_by_hecs": name in added,
+                **(note if cost is None and name == hub.tariff.name else {}),
             }
             for name, cost in plans
         ],
@@ -295,19 +332,36 @@ async def _report(call: ServiceCall) -> ServiceResponse:
     return report.build(_hub(call.hass), str(version or "unknown"))
 
 
+def _order(
+    handler: Callable[[ServiceCall], Awaitable[None]],
+) -> Callable[[ServiceCall], Coroutine[Any, Any, None]]:
+    """Refuse an order from a person who may look at HECS but not control it.
+
+    Home Assistant checks this for buttons and switches, but not for actions like
+    these. An automation has no person behind it, and is let through.
+    """
+    allowed = verify_domain_control(DOMAIN)(handler)
+
+    async def run(call: ServiceCall) -> None:
+        _hub(call.hass)  # with HECS removed, say that and not that it is forbidden
+        await allowed(call)
+
+    return run
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    """Register every action."""
+    """Register every action. The ones that change something are orders."""
     only = SupportsResponse.ONLY
     add = hass.services.async_register
-    add(DOMAIN, "set_event", _set_event, SET_EVENT)
-    add(DOMAIN, "clear_events", _clear_events, EMPTY)
+    add(DOMAIN, "set_event", _order(_set_event), SET_EVENT)
+    add(DOMAIN, "clear_events", _order(_clear_events), EMPTY)
     add(DOMAIN, "best_time", _best_time, BEST_TIME, supports_response=only)
     add(DOMAIN, "what_if", _what_if, WHAT_IF, supports_response=only)
-    add(DOMAIN, "run_load", _run_load, RUN_LOAD)
-    add(DOMAIN, "charge_car", _charge_car, CHARGE_CAR)
-    add(DOMAIN, "charge_battery", _charge_battery, CHARGE_BATTERY)
-    add(DOMAIN, "back_to_auto", _back_to_auto, EMPTY)
+    add(DOMAIN, "run_load", _order(_run_load), RUN_LOAD)
+    add(DOMAIN, "charge_car", _order(_charge_car), CHARGE_CAR)
+    add(DOMAIN, "charge_battery", _order(_charge_battery), CHARGE_BATTERY)
+    add(DOMAIN, "back_to_auto", _order(_back_to_auto), EMPTY)
     add(DOMAIN, "compare_plans", _compare, COMPARE, supports_response=only)
     add(DOMAIN, "get_dashboard", _dashboard, DASHBOARD, supports_response=only)
     add(

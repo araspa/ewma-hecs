@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Answers for a voice assistant: why the battery does what it does.
 
-Two doors lead to the same answers. Home Assistant's own Assist finds them as
-intents, so an assistant that already uses Assist can answer straight away. An
-assistant that should see nothing else of the house can be given the "HECS
-energy" tools on their own.
+Two doors lead to the same answers. Each is registered as a Home Assistant intent
+and as a tool. A language model is not offered them through plain Assist: the
+owner has to pick the "HECS energy" tools for it. Those can also be all it sees
+of the house.
 
 Every answer only reads. Nothing here can change a setting or reach the inverter.
 """
@@ -53,11 +53,21 @@ def _clock(when: datetime) -> str:
     return f"{day}{here:%H:%M}"
 
 
+def _plain(value: float, places: int) -> float:
+    """Round. A rounding rest below zero is nothing, not minus nothing."""
+    return round(value, places) + 0.0
+
+
 def _round(value: float | None, places: int = 1) -> float | None:
-    return None if value is None else round(value, places)
+    return None if value is None else _plain(value, places)
 
 
 # ----------------------------------------------------------------- answers
+
+
+def _per_kwh(hub: HecsCoordinator) -> str:
+    """What a price is in, so it is not said as a bare number."""
+    return f"{hub.hass.config.currency}/kWh"
 
 
 def right_now(hub: HecsCoordinator) -> dict[str, Any]:
@@ -68,6 +78,7 @@ def right_now(hub: HecsCoordinator) -> dict[str, Any]:
         "reason": data.why,
         "price_to_buy": _round(data.price, 4),
         "price_to_sell": _round(data.sell, 4),
+        "price_unit": _per_kwh(hub),
         "price_period": data.period,
         "solar_kw": _round(data.meters.pv, 2),
         "house_kw": _round(data.load_kw, 2),
@@ -118,8 +129,11 @@ def coming_up(hub: HecsCoordinator) -> dict[str, Any]:
             {
                 "from": _clock(slot.start),
                 "planned_battery_action": DOING.get(slot.action, slot.action),
-                "price_to_buy": round(slot.buy, 4),
-                "battery_percent_at_slot_end": round(slot.soc),
+                "price_to_buy": _plain(slot.buy, 4),
+                # A plan made without a level started from a guess of it.
+                "battery_percent_at_slot_end": None
+                if hub._planned_blind
+                else round(slot.soc),
                 "slot_end": _clock(_end(slot.start, slot.hours)),
             }
         )
@@ -130,11 +144,12 @@ def coming_up(hub: HecsCoordinator) -> dict[str, Any]:
         "house_use_tomorrow_kwh": _round(hub.data.load_tomorrow),
     }
     if slots:
-        low = min(slots, key=lambda s: s.soc)
-        answer["battery_lowest"] = {
-            "percent": round(low.soc),
-            "at": _clock(_end(low.start, low.hours)),
-        }
+        if not hub._planned_blind:
+            low = min(slots, key=lambda s: s.soc)
+            answer["battery_lowest"] = {
+                "percent": round(low.soc),
+                "at": _clock(_end(low.start, low.hours)),
+            }
         answer["note"] = "This is a forecast, not a record of what the battery did."
         if (
             not hub.control
@@ -166,8 +181,14 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
         end = min(stop, slot.start.timestamp() + slot.hours * 3600)
         if end <= start:
             continue
-        sun = slot.grid_out > 0.05 and slot.pv > slot.load + slot.flex
-        spans.append((start, end, slot.sell if sun else slot.buy, sun))
+        # Spare sun is sold, or lost to the selling limit or a stop of the selling.
+        # More use takes the lost sun first, and that costs nothing.
+        spare = slot.grid_out + slot.lost
+        sun = spare > 0.05 and slot.pv > slot.load + slot.flex
+        rate = slot.buy
+        if sun:
+            rate = 0.0 if slot.lost > 0.05 else slot.sell
+        spans.append((start, end, rate, sun))
         starts.update((start, end - duration))
     best: tuple[float, float, bool] | None = None
     for start in sorted(starts):
@@ -193,10 +214,11 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
     result: dict[str, Any] = {
         "start_at": _clock(datetime.fromtimestamp(start, UTC)),
         "for_hours": hours,
-        "price_then": round(price, 4),
+        "price_then": _plain(price, 4),
         "price_now": _round(hub.data.price, 4),
+        "price_unit": _per_kwh(hub),
         "on_spare_sun": sunny,
-        "basis": "Estimated price per extra kWh. Exported sun is valued at the sale price. Appliance power is unknown.",
+        "basis": "Estimated price per extra kWh. Spare sun is valued at what selling it would earn, and sun that would be lost is free. Appliance power is unknown.",
     }
     if "price" in hub.data.problems:
         result["price_warning"] = hub.data.problems["price"]
@@ -214,9 +236,10 @@ def yesterday(hub: HecsCoordinator) -> dict[str, Any]:
     review = hub.review if hub.review.get("day") == look.day else {}
     return {
         "day": look.day,
-        "paid_for_energy": round(look.paid, 2),
-        "best_possible": round(look.perfect, 2),
-        "with_no_planning": round(look.simple, 2),
+        "currency": hub.hass.config.currency,
+        "paid_for_energy": _plain(look.paid, 2),
+        "best_possible": _plain(look.perfect, 2),
+        "with_no_planning": _plain(look.simple, 2),
         "missed_saving": round(look.lost, 2),
         "score_percent": _round(look.score, 0),
         "main_reason": review.get("text"),
@@ -239,7 +262,7 @@ def cars(hub: HecsCoordinator) -> dict[str, Any]:
                 "mode": car.mode,
                 "battery_percent": _round(car.state.soc, 0),
                 "charge_to_percent": round(car.target_soc),
-                "ready_by": f"{car.ready_by:%H:%M}",
+                "ready_by": car.ready_by_used(dt_util.now()),
                 "plugged_in": car.state.plugged,
                 "at_home": car.state.home,
                 "charging_kw": round(car.state.home_kw, 1) if car.location_ok else None,

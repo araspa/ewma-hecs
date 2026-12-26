@@ -103,6 +103,7 @@ class House:
     volts: float = 230.0
     car_kwh: float = 60.0
     car_limit: float = 80.0
+    export_kw: float | None = None  # the most the inverter may sell, if limited
 
     @property
     def pv(self) -> float:
@@ -158,7 +159,9 @@ class House:
         self.car = min(max(s.car_amps, 6), 32) * self.volts / 1000 if on else 0.0
         self.car_soc += self.car * 0.9 * hours / self.car_kwh * 100
         self.pool = 1.1 if s.pool else 0.0
-        self.water = 2.4 if s.hot_water and self.tank > 0 else 0.0
+        # Full power while there is water to heat, then only the 0.25 kW it loses.
+        heat = min(2.4, self.tank * 5 / (hours or 1 / 3600) + 0.25)
+        self.water = heat if s.hot_water else 0.0
         self.tank = min(max(self.tank + (0.25 - self.water) * hours / 5, 0.0), 1.0)
         minute = when.hour * 60 + when.minute
         self.dishes = 1.1 if 13 * 60 <= minute < 13 * 60 + 50 else 0.0
@@ -173,6 +176,18 @@ class House:
         )
         self._battery(hours)
         self.grid = self.load + self.battery - self.pv
+        self._keep_to_export_limit()
+
+    def _keep_to_export_limit(self) -> None:
+        """Turn the panels down, as an inverter at its export limit does."""
+        if self.export_kw is None:
+            return
+        cut = min(-self.grid - self.export_kw, self.pv)
+        if cut > 0:
+            keep = 1 - cut / self.pv
+            self.north *= keep
+            self.west *= keep
+            self.grid += cut
 
     def _climate(self, hours: float) -> None:
         s = self.switches
@@ -195,10 +210,11 @@ class House:
         else:
             wanted = spare
         wanted = min(max(wanted, -self.limit), self.limit)
-        if hours:
-            room = (100 - self.soc) / 100 * self.capacity / self.one_way / hours
-            left = (self.soc - self.floor) / 100 * self.capacity * self.one_way / hours
-            wanted = min(max(wanted, -max(left, 0.0)), max(room, 0.0))
+        # A step that takes no time (the first one) still has a full or empty battery.
+        span = hours or 1 / 3600
+        room = (100 - self.soc) / 100 * self.capacity / self.one_way / span
+        left = (self.soc - self.floor) / 100 * self.capacity * self.one_way / span
+        wanted = min(max(wanted, -max(left, 0.0)), max(room, 0.0))
         self.battery = wanted
         stored = wanted * self.one_way if wanted > 0 else wanted / self.one_way
         self.soc += stored * hours / self.capacity * 100
@@ -211,7 +227,8 @@ def habits(house: House, when: datetime, seconds: float) -> None:
     s.hot_water = 17 <= when.hour < 20
     s.plugged = when.hour >= 18 or when.hour < 7
     if when.hour == 12:
-        house.car_soc = max(house.car_soc - 14 * seconds / 3600, 20)  # driving
+        used = 14 * seconds / 3600  # driving, which stops at 20 percent
+        house.car_soc = max(house.car_soc - used, min(house.car_soc, 20))
     s.car_on, s.car_amps = s.plugged, 32
     if house.indoor > 26.5:
         s.ac = "cool"

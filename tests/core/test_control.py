@@ -613,7 +613,8 @@ def test_bills_and_plans():
     assert result.saved_battery == pytest.approx(0)
     assert result.saved_total == pytest.approx(7.2)
     assert cost_gap(data, flat, clock) == pytest.approx(0)
-    assert cost_gap(data, cheap_days, clock) == pytest.approx(24 * 0.2)
+    # These hours were bought at 0.3 all day. A plan typed in later was not on offer.
+    assert cost_gap(data, cheap_days, clock) == pytest.approx(0)
     ranked = compare_plans(data, [cheap_days, flat], clock)
     assert ranked[0][1] < ranked[1][1]
 

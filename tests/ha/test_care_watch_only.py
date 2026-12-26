@@ -86,6 +86,7 @@ async def test_watch_only_writes_nothing(hass: HomeAssistant, house: House) -> N
     house.calls.clear()
     await house.minutes(40)
     assert house.sent(*WRITES) == []
+    assert house.written() == []  # any action at all, such as a plain switch
     assert not house.hub.cars["car"].limit.held
     assert not house.hub.loads["tank"].boosted.held
 
@@ -113,3 +114,9 @@ async def test_watch_only_puts_back_only_what_hecs_raised(
     await house.minutes(10)
     assert writes(house) == [80.0]
     assert house.sent("input_boolean.turn_on", "input_button.press") == []
+    # HECS had also started this charge, so it stops it and resets the current.
+    assert house.written() == [
+        ("input_boolean.turn_off", {"entity_id": CAR["switch"]}),
+        ("input_number.set_value", {"entity_id": LIMIT, "value": 80.0}),
+        ("input_number.set_value", {"entity_id": CAR["current"], "value": 32.0}),
+    ]

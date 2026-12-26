@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from math import ceil, isfinite
 from statistics import median
 
@@ -54,6 +54,62 @@ def required_energy(
         else:
             need = max(0.0, need - min(-kwh, spec.max_charge * hours) * spec.one_way)
     return need
+
+
+def _change(
+    slots: Sequence[Slot], i: int, before: float, after: float
+) -> datetime | None:
+    """The whole local hour inside slot i at which the price went to `after`.
+
+    In a time zone 45 minutes off a whole hour a price changes in the middle of a
+    slot, which then has the average of the two prices. None when that does not fit.
+    """
+    s = slots[i]
+    if s.start.minute == 0:
+        return None
+    change = s.start + timedelta(minutes=60 - s.start.minute)
+    first = (change.timestamp() - s.start.timestamp()) / HOUR
+    if not 0 < first < s.hours or i + 1 >= len(slots):
+        return None
+    average = (before * first + after * (s.hours - first)) / s.hours
+    return change if abs(s.buy - average) < 1e-6 else None
+
+
+def _measured_hour(
+    rows: Mapping[int, HourRow],
+    start: int,
+    now: float,
+    exclude_flexible: bool,
+    exclude_cars: bool,
+) -> list[tuple[float, float]] | None:
+    """(house use minus sun in kWh, hours) of one past hour, None when not known.
+
+    An hour that starts between two hours of the ledger takes its share of both.
+    """
+    into = start % HOUR
+    net = []
+    for t, seconds in ((start - into, HOUR - into), (start - into + HOUR, into)):
+        if not seconds:
+            continue
+        r = rows.get(t)
+        if (
+            t + HOUR > now
+            or r is None
+            or r.ts != t
+            or not r.complete
+            or r.seconds > HOUR + 1
+            or r.unusual_s
+            or not all(
+                isfinite(v) and v >= 0 for v in (r.pv, r.load, r.ev, r.flex, r.seconds)
+            )
+        ):
+            return None
+        load = (
+            r.load - (r.flex if exclude_flexible else 0) - (r.ev if exclude_cars else 0)
+        )
+        share = seconds / HOUR
+        net.append(((max(load, 0.0) - r.pv) * share, share))
+    return net
 
 
 def peak_target(
@@ -105,9 +161,20 @@ def peak_target(
     if not edge or cheap < 0 or not isfinite(cheap):
         return None
     peak = slots[edge].buy
+    opened = closed = None
+    if edge + 1 < len(slots):
+        opened = _change(slots, edge, cheap, slots[edge + 1].buy)
+        if opened:
+            peak = slots[edge + 1].buy
     end = next((i for i in range(edge + 1, len(slots)) if slots[i].buy != peak), None)
     if not end or not isfinite(peak) or peak <= cheap or peak <= limits.wear:
         return None
+    start, finish = opened or slots[edge].start, slots[end].start
+    if end + 1 < len(slots):
+        closed = _change(slots, end, peak, slots[end + 1].buy)
+        if closed:
+            finish = closed
+            end += 1
     now = slots[0].start.timestamp()
     if any(
         s.goal_soc or s.peak_kw or s.sell != 0 or s.buy > peak or not isfinite(s.buy)
@@ -115,7 +182,6 @@ def peak_target(
         if s.start.timestamp() < now + 24 * HOUR
     ):
         return None
-    start, finish = slots[edge].start, slots[end].start
     if (
         start.tzinfo is None
         or finish.tzinfo is None
@@ -127,10 +193,14 @@ def peak_target(
         or start.timestamp() - now > 12 * HOUR
     ):
         return None
-    if any(int(x.timestamp()) % HOUR or x.microsecond for x in (start, finish)):
+    # On a whole hour of the ledger, or of the local clock in a zone between hours.
+    if any(
+        (int(x.timestamp()) % HOUR and (x.minute or x.second)) or x.microsecond
+        for x in (start, finish)
+    ):
         return None
-    duration = int(finish.timestamp() - start.timestamp()) // HOUR
-    if not 1 <= duration <= 12:
+    duration, rest = divmod(int(finish.timestamp() - start.timestamp()), HOUR)
+    if rest or not 1 <= duration <= 12:
         return None
     for i, s in enumerate(slots[:end]):
         if (
@@ -158,42 +228,30 @@ def peak_target(
     samples = []
     yesterday: list[float] = []
     nights: list[Night] = []
-    rates, until = rates_until_cheap(slots, edge, end)
+    rates: list[float] = []
+    until = None
+    if not opened and not closed:  # it reads one price for each slot
+        rates, until = rates_until_cheap(slots, edge, end)
     hours = duration + max(0, len(rates) - 1)
     for days in range(1, (2 if rates else 1) * LOOKBACK_DAYS + 1):
         previous = start - timedelta(days=days)
         stamp = int(previous.timestamp())
-        if stamp % HOUR or stamp + duration * HOUR > now:
+        if stamp + duration * HOUR > now:
             continue
         if (
             previous + timedelta(hours=duration)
         ).timestamp() != stamp + duration * HOUR:
             continue
-        net = []
+        net: list[tuple[float, float]] = []
         needs = []
-        for t in range(stamp, stamp + hours * HOUR, HOUR):
-            if t + HOUR > now:
-                break
-            r = rows.get(t)
-            if (
-                r is None
-                or r.ts != t
-                or not r.complete
-                or r.seconds > HOUR + 1
-                or r.unusual_s
-                or not all(
-                    isfinite(v) and v >= 0
-                    for v in (r.pv, r.load, r.ev, r.flex, r.seconds)
-                )
-            ):
-                break
-            load = (
-                r.load
-                - (r.flex if exclude_flexible else 0)
-                - (r.ev if exclude_cars else 0)
+        for hour in range(hours):
+            measured = _measured_hour(
+                rows, stamp + hour * HOUR, now, exclude_flexible, exclude_cars
             )
-            net.append((max(load, 0.0) - r.pv, 1.0))
-            if len(net) >= duration:
+            if measured is None:
+                break
+            net += measured
+            if hour + 1 >= duration:
                 needs.append(required_energy(net, spec, limits.reserve_soc))
         if needs and days <= LOOKBACK_DAYS:
             samples.append(needs[0])
@@ -201,7 +259,7 @@ def peak_target(
                 yesterday = needs
         if (
             rates
-            and len(net) == hours
+            and len(needs) == hours - duration + 1
             and (previous + timedelta(hours=hours)).timestamp() == stamp + hours * HOUR
         ):
             nights.append(Night(days, tuple(needs)))
@@ -210,9 +268,14 @@ def peak_target(
         return None
     rank = min(n, ceil((n + 1) * percentile))
     risk = sorted(samples)[rank - 1]
-    forecast = required_energy(
-        [(s.load - s.pv, s.hours) for s in slots[edge:end]], spec, limits.reserve_soc
-    )
+    ahead = [(s.load - s.pv, s.hours) for s in slots[edge:end]]
+    if opened:  # only the part of the slot after the price went up
+        dear = (slots[edge + 1].start.timestamp() - start.timestamp()) / HOUR
+        ahead[0] = (ahead[0][0] * dear / ahead[0][1], dear)
+    if closed:  # and the part of the last slot before it went down
+        dear = (finish.timestamp() - slots[end - 1].start.timestamp()) / HOUR
+        ahead[-1] = (ahead[-1][0] * dear / ahead[-1][1], dear)
+    forecast = required_energy(ahead, spec, limits.reserve_soc)
     floor = max(spec.min_soc, limits.reserve_soc)
     base = max(risk, forecast)
     if floor >= spec.max_soc or base <= 0:

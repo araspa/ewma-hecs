@@ -206,7 +206,7 @@ async def test_last_month_is_kept(house: House) -> None:
     await house.jump(at("2026-07-01T09:00"))
     attrs = house.attributes("sensor", "demand_peak")
     assert attrs["last_month_kw"] == pytest.approx(3.0, abs=0.1)
-    assert float(house.state("sensor", "demand_peak")) == 0
+    assert house.state("sensor", "demand_peak") == "unknown"
     assert house.hub.foresight.last_month["cost"] == pytest.approx(45, abs=2)
 
 
@@ -217,7 +217,7 @@ async def test_unknown_grid_readings_are_not_guessed(house: House) -> None:
     house.silent = True
     house.hass.states.async_set(GRID, "unavailable")
     await house.minutes(34)
-    assert float(house.state("sensor", "demand_peak")) == 0
+    assert house.state("sensor", "demand_peak") == "unknown"
     assert not house.hub.foresight.guard
 
 

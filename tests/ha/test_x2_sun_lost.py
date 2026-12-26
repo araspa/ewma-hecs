@@ -74,7 +74,7 @@ async def test_the_message_once_a_day(house: House, phone: Phone) -> None:
     (text,) = phone.got
     attrs = house.attributes("sensor", "sun_lost_today")
     assert text.startswith("About ")
-    assert "kWh of sun will be thrown away today because of the selling limit" in text
+    assert "kWh of sun will be thrown away today because selling is limited" in text
     assert text.endswith(f"Run something between {attrs['from']} and {attrs['until']}.")
     await house.minutes(60)
     assert len(phone.got) == 1

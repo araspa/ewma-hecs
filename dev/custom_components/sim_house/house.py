@@ -19,6 +19,8 @@ from .model import House
 
 DOMAIN = "sim_house"
 LEVELS = ("soc", "car_soc", "indoor", "tank")
+# The owner's export limit is a Home Assistant helper, but it is the house's too.
+EXPORT_LIMIT = "input_number.demo_export_limit"
 
 
 class SimHouse:
@@ -54,11 +56,22 @@ class SimHouse:
     def _tick(self, now: datetime) -> None:
         self.tick(dt_util.as_local(now))
 
+    def _export_kw(self) -> float | None:
+        """The export limit set on the house, if there is one to read."""
+        state = self.hass.states.get(EXPORT_LIMIT)
+        if state is None:
+            return None
+        try:
+            return float(state.state) / 1000
+        except ValueError:
+            return None  # unknown or unavailable
+
     @callback
     def tick(self, now: datetime) -> None:
         """Catch up to now and tell everyone."""
         gap = (now - self.last).total_seconds() if self.last else 0.0
         self.last = now
+        self.model.export_kw = self._export_kw()
         self.model.step(now, min(max(gap, 0.0), 300.0))
         self.store.async_delay_save(self._dump, 2)
         for listener in self.listeners:

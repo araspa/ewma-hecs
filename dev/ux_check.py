@@ -21,6 +21,7 @@ to verify those behaviours on the current revision.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -115,6 +116,102 @@ def _source(root: Path, name: str) -> str:
     return (root / "custom_components/hecs" / name).read_text(encoding="utf-8")
 
 
+# The calls in alerts.py that send a message, and where each takes its key.
+SENDS = {"self._say": 1, "self._tell": 0, "self.push.say": 1, "self.push.tell": 0}
+
+
+def _key(node: ast.expr, named: dict[str, str]) -> str:
+    """The fixed start of a message key, without the part that differs per car."""
+    if isinstance(node, ast.JoinedStr) and node.values:
+        node = node.values[0]
+    if isinstance(node, ast.FormattedValue):
+        node = node.value
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.strip("_")
+    return named.get(node.id, "") if isinstance(node, ast.Name) else ""
+
+
+def _alerts(root: Path) -> set[str]:
+    """The key of every message alerts.py sends. One it cannot read is an error."""
+    # Keys kept in const.py, such as PUSH_REPORT = "night", count the same.
+    const = dict(
+        re.findall(
+            r'^(PUSH_[A-Z_]+): Final = "([a-z_]+)"', _source(root, "const.py"), re.M
+        )
+    )
+    found: set[str] = set()
+    for function in ast.walk(ast.parse(_source(root, "alerts.py"))):
+        # _say and _tell only pass on the key their caller gave.
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if function.name in ("_say", "_tell"):
+            continue
+        named = dict(const)
+        for node in ast.walk(function):
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                named[node.targets[0].id] = _key(node.value, const)
+        for call in ast.walk(function):
+            if not isinstance(call, ast.Call):
+                continue
+            at = SENDS.get(ast.unparse(call.func))
+            if at is None:
+                continue
+            key = _key(call.args[at], named) if len(call.args) > at else ""
+            if not key:
+                raise ValueError(
+                    f"alerts.py line {call.lineno}: cannot name the message"
+                )
+            found.add(key)
+    return found
+
+
+def _phone(root: Path) -> set[str]:
+    """The key of every message push.py words that HECS can send.
+
+    push.py's own (the weekly tip and the test), and each one another module
+    names. Words that no module names yet reach nobody, so they are not listed.
+    """
+    const = dict(
+        re.findall(
+            r'^(PUSH_[A-Z_]+): Final = "([a-z_]+)"', _source(root, "const.py"), re.M
+        )
+    )
+    worded: set[str] = set()
+    for node in ast.parse(_source(root, "push.py")).body:
+        if (
+            isinstance(node, ast.AnnAssign)
+            and ast.unparse(node.target) == "MESSAGES"
+            and isinstance(node.value, ast.Dict)
+        ):
+            worded = {_key(key, const) for key in node.value.keys if key}
+    if not worded or "" in worded:
+        raise ValueError("push.py: cannot name the messages")
+    found: set[str] = set()
+    for path in (root / "custom_components/hecs").glob("*.py"):
+        if path.name == "const.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        named = {
+            const[node.id]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and node.id in const
+        }
+        if path.name == "push.py":
+            found |= named - worded
+            continue
+        found |= named
+        # A key written out in the call counts the same.
+        found |= {
+            call.args[0].value
+            for call in ast.walk(tree)
+            if isinstance(call, ast.Call)
+            and ast.unparse(call.func).endswith(("push.news", "push.tell"))
+            and call.args
+            and isinstance(call.args[0], ast.Constant)
+        }
+    return found
+
+
 def discover(root: Path) -> dict[str, dict[str, str]]:
     """Every part a person can meet, by kind, then id to where it was found."""
     s = _strings(root)
@@ -191,20 +288,9 @@ def discover(root: Path) -> dict[str, dict[str, str]]:
     for key in re.findall(r'^    "([a-z_]+)": \(', assist, re.MULTILINE):
         add("voice", f"voice:{key}", "assist.py ANSWERS")
 
-    alerts = _source(root, "alerts.py")
-    for key in re.findall(r'_say\(\s*(?:now|dt_util\.now\(\)),\s*f?"([a-z_]+)', alerts):
-        add("alert", f"alert:{key.strip('_')}", "alerts.py")
-    # Keys kept in const.py, such as PUSH_REPORT = "night", count the same.
-    const = dict(
-        re.findall(
-            r'^(PUSH_[A-Z_]+): Final = "([a-z_]+)"', _source(root, "const.py"), re.M
-        )
-    )
-    for name in re.findall(
-        r'_say\(\s*(?:now|dt_util\.now\(\)),\s*f?"?\{?(PUSH_[A-Z_]+)', alerts
-    ):
-        if name in const:
-            add("alert", f"alert:{const[name]}", "alerts.py")
+    alerts = _alerts(root)
+    for key in sorted(alerts | _phone(root)):
+        add("alert", f"alert:{key}", "alerts.py" if key in alerts else "push.py")
 
     for page in sorted((root / "docs").glob("*.md")):
         add("doc", f"doc:{page.stem}", f"docs/{page.name}")
@@ -224,12 +310,81 @@ def _anchor(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
 
 
+SKIPS = {"skip", "skipif", "skipIf", "skipUnless", "xfail"}
+
+
+def _named(body: list[ast.stmt]) -> dict[str, ast.expr]:
+    """The names a module or class gives to values, pytestmark among them."""
+    found: dict[str, ast.expr] = {}
+    for node in body:
+        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found |= {t.id: node.value for t in targets if isinstance(t, ast.Name)}
+    return found
+
+
+def _skips(mark: ast.expr, named: dict[str, ast.expr]) -> bool:
+    """A mark, a list of marks or a name for one, that can keep a test from running."""
+    if isinstance(mark, ast.Name) and mark.id in named:
+        rest = {key: value for key, value in named.items() if key != mark.id}
+        return _skips(named[mark.id], rest)
+    if isinstance(mark, ast.List | ast.Tuple):
+        return any(_skips(item, named) for item in mark.elts)
+    if isinstance(mark, ast.Call):
+        mark = mark.func
+    return ast.unparse(mark).rsplit(".", 1)[-1] in SKIPS
+
+
+def _gives_up(body: list[ast.stmt]) -> bool:
+    """A call of pytest.skip or pytest.xfail that is always reached."""
+    return any(
+        isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Call)
+        and ast.unparse(node.value.func) in ("pytest.skip", "pytest.xfail")
+        for node in body
+    )
+
+
+def _is_test(root: Path, path: str, name: str) -> bool:
+    """A test pytest runs: in tests/test_*.py, at the top or in a Test class."""
+    file = root / path
+    if (
+        Path(path).parts[:1] != ("tests",)
+        or not file.match("test_*.py")
+        or not name.startswith("test_")
+        or not file.is_file()
+    ):
+        return False
+    try:
+        module = ast.parse(file.read_text(encoding="utf-8")).body
+    except SyntaxError:
+        return False
+    if _gives_up(module):
+        return False
+    named = _named(module)
+    # Where a test may stand, each with the marks that cover all of it.
+    places: list[tuple[list[ast.expr], list[ast.stmt]]] = [([], module)]
+    for node in module:
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            own = _named(node.body).get("pytestmark")
+            marks = node.decorator_list + ([own] if own else [])
+            places.append((marks, node.body))
+    every = [named["pytestmark"]] if "pytestmark" in named else []
+    return any(
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.name == name
+        and not _gives_up(node.body)
+        and not any(_skips(m, named) for m in every + marks + node.decorator_list)
+        for marks, body in places
+        for node in body
+    )
+
+
 def _evidence_exists(root: Path, ref: str) -> bool:
     """A file in the repo, a heading in a guide, or a test that exists."""
     if "::" in ref:
         path, _, test = ref.partition("::")
-        file = root / path
-        return file.is_file() and f"def {test}(" in file.read_text(encoding="utf-8")
+        return _is_test(root, path, test)
     path, _, part = ref.partition("#")
     file = root / path
     if not file.is_file() or not file.stat().st_size:

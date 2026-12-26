@@ -7,9 +7,10 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
+from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from ..core.planner import SELF_USE
+from ..core.planner import CHARGE, EXPORT, SELF_USE
 
 if TYPE_CHECKING:
     from .modbus import ModbusClient
@@ -17,6 +18,14 @@ if TYPE_CHECKING:
 # No home has more than this. A bigger number is a misread value.
 MOST_KW = 200.0
 MOST_KWH = 2000.0
+
+ASK_AGAIN_S = 60.0  # how often to look for a battery that did not answer
+
+ANOTHER = (
+    "Another inverter answered at this address. Give each one a fixed address "
+    "in your router and set it up again"
+)
+CANNOT = "This inverter can not be told to do this"
 
 
 class LinkError(Exception):
@@ -95,6 +104,9 @@ class Link(ABC):
 
     config: LinkConfig
     found: Found
+    set_up_kw: float | None = None  # the most the battery could give at set-up
+    had_battery = False  # whether there was a battery at set-up
+    had_modes = False  # whether it could be controlled at set-up
 
     @abstractmethod
     async def read(self) -> Reading:
@@ -110,6 +122,13 @@ class Link(ABC):
     ) -> None:
         """Give an order. It runs out by itself where the inverter allows that."""
 
+    def kept(self) -> dict[str, int]:
+        """Say what an order changed, for the way back after a restart."""
+        return {}
+
+    def restore(self, kept: Mapping[str, Any]) -> None:  # noqa: B027 - may do nothing
+        """Take over what an earlier connection kept."""
+
     @abstractmethod
     async def close(self) -> None:
         """Let go."""
@@ -119,13 +138,31 @@ class ModbusLink(Link):
     """A connection that comes back by itself when it was lost."""
 
     settle: ClassVar[float] = 0.0  # what the maker needs after connecting
+    keeps: ClassVar[tuple[str, ...]] = ()  # what the way back to normal needs
 
     def __init__(self, client: ModbusClient, config: LinkConfig) -> None:
         """Nothing is sent yet."""
         self.client = client
         self.config = config
         self.found = Found(config, "")
+        self._seen: dict[str, set[int]] = {}  # which parts of a sum ever had a value
         self._busy = asyncio.Lock()
+        self._asked = monotonic()  # when it last said what it is
+
+    def kept(self) -> dict[str, int]:
+        """Say what differs from a fresh start. A zero is a value, so it stays in."""
+        now = {name: getattr(self, name) for name in self.keeps}
+        return {
+            name: value
+            for name, value in now.items()
+            if value is not False and value != getattr(type(self), name)
+        }
+
+    def restore(self, kept: Mapping[str, Any]) -> None:
+        """Take over what an earlier connection kept."""
+        for name in self.keeps:
+            if isinstance(value := kept.get(name), int):
+                setattr(self, name, value)
 
     async def start(self) -> None:
         """Connect, and log in where that is needed."""
@@ -145,29 +182,109 @@ class ModbusLink(Link):
     async def take(self) -> Reading:
         """Read the values."""
 
+    def whole(self, name: str, *parts: float | None) -> float | None:
+        """Add the parts this inverter has, such as its strings or phases.
+
+        A part that never had a value is not there. One that had a value before and is
+        silent now is not zero, so then the sum is not known.
+        """
+        known = {i for i, part in enumerate(parts) if part is not None}
+        seen = self._seen.setdefault(name, set())
+        seen |= known
+        return total(*parts) if seen == known else None
+
+    @property
+    def battery_silent(self) -> bool:
+        """Whether the battery of the set-up did not answer yet on this connection."""
+        return self.had_battery and not self.found.has_battery
+
+    def _lacks(self) -> bool:
+        """Whether something is missing that was there at set-up."""
+        return self.battery_silent or (self.had_modes and not self.found.modes)
+
+    def _learn(self, found: Found) -> None:
+        """Take over what was missing. What is known already stays as it is."""
+        if self._lacks():
+            self.found = replace(found, config=self.config)
+
+    async def _look_again(self, after: float = 0.0) -> None:
+        """Ask once more what it is when the battery was silent at the last look."""
+        # Imported late: the client needs the errors of this module.
+        from .modbus import LostError  # noqa: PLC0415
+
+        if not self._lacks() or monotonic() < self._asked + after:
+            return
+        self._asked = monotonic()
+        try:
+            found = await self.identify()
+        except LostError:
+            raise
+        except LinkError:
+            return  # the rest of the inverter can still be read
+        if found is not None:
+            self._learn(found)
+
+    async def limits(self) -> tuple[float | None, float | None]:
+        """Say how fast the battery may charge and discharge, in kW.
+
+        Most makers give one size that stays the same. A driver whose inverter gives the
+        limit of the moment asks again.
+        """
+        return self.found.max_charge, self.found.max_discharge
+
     async def order(
         self, mode: str, watts: int, soc_target: float, soc_min: float, minutes: float
     ) -> None:
         """Carry out one order. Drivers that can only read leave this alone."""
         raise LinkError("This inverter can be read but not controlled")
 
+    async def release(self, *steps: Callable[[], Awaitable[None]]) -> None:
+        """Take every step back to normal, also when one of them is refused.
+
+        The first fault is told at the end. When the connection is lost it ends at once,
+        and all steps are taken again on a new one.
+        """
+        # Imported late: the client needs the errors of this module.
+        from .modbus import LostError, SilentError  # noqa: PLC0415
+
+        problem: LinkError | None = None
+        for step in steps:
+            try:
+                await step()
+            except (LostError, SilentError):
+                raise
+            except LinkError as err:
+                problem = problem or err
+        if problem is not None:
+            raise problem
+
     async def read(self) -> Reading:
         """One reading."""
-        return tidy(await self._twice(self.take))
+
+        async def work() -> Reading:
+            await self._look_again(ASK_AGAIN_S)
+            return await self.take()
+
+        return tidy(await self._twice(work))
 
     async def send(
         self, mode: str, kw: float, soc_target: float, soc_min: float, minutes: float
     ) -> None:
         """Give an order."""
-        if not self.can(mode):
-            raise LinkError("This inverter can not be told to do this")
-        most = {"charge": self.found.max_charge, "export": self.found.max_discharge}
-        kw = min(max(kw, 0.0), most.get(mode) or MOST_KW)
+        if not self.can(mode) and not self._lacks():
+            raise LinkError(CANNOT)
         if mode != SELF_USE and minutes <= 0:
             raise LinkError("An order needs a time it lasts")
 
         async def work() -> None:
-            await self.order(mode, round(kw * 1000), soc_target, soc_min, minutes)
+            await self._look_again()
+            if not self.can(mode):
+                raise LinkError(CANNOT)
+            most = None
+            if mode in {CHARGE, EXPORT}:
+                most = (await self.limits())[mode == EXPORT]
+            watts = round(min(max(kw, 0.0), most or MOST_KW) * 1000)
+            await self.order(mode, watts, soc_target, soc_min, minutes)
 
         await self._twice(work)
 
@@ -180,7 +297,7 @@ class ModbusLink(Link):
             for last in (False, True):
                 try:
                     if not self.client.connected:
-                        await self.start()
+                        await self._again()
                     return await work()
                 except (LostError, SilentError):
                     self.client.drop()
@@ -190,6 +307,29 @@ class ModbusLink(Link):
                     self.client.drop()
                     raise
         raise AssertionError  # pragma: no cover - the last round returns or raises
+
+    async def _again(self) -> None:
+        """Connect again, and make sure that it is still the same inverter.
+
+        A router may have given the address to another one while the connection was lost.
+        """
+        same = False
+        try:
+            await self.start()
+            found = await self.identify()
+            if found is None:
+                raise LinkError("The inverter at this address does not say what it is")
+            if self.config.serial and found.config.serial not in {
+                "",
+                self.config.serial,
+            }:
+                raise LinkError(ANOTHER)
+            same = True
+            self._asked = monotonic()
+            self._learn(found)
+        finally:
+            if not same:
+                self.client.drop()
 
     async def close(self) -> None:
         """Let go."""

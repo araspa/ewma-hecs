@@ -20,7 +20,12 @@ def teach(house: House, first: date, count: int, **row: Any) -> None:
     hub = house.hub
     for ahead in range(count):
         day = first + timedelta(days=ahead)
-        hub.morning = {"day": day.isoformat(), "fair": True, "total": 20.0}
+        hub.morning = {
+            "day": day.isoformat(),
+            "fair": True,
+            "total": 20.0,
+            "tables": {},
+        }
         hub.foresight.end_of_day(day, saved_day(day, **row))
 
 
@@ -60,16 +65,16 @@ async def test_days_that_say_nothing(house: House) -> None:
     hub = house.hub
     teach(house, date(2026, 6, 1), 3, pv=0.5, throttled_s=60.0)
     day = date(2026, 6, 5)
-    hub.morning = {"day": day.isoformat(), "fair": True, "total": 20.0}
+    hub.morning = {"day": day.isoformat(), "fair": True, "total": 20.0, "tables": {}}
     hub.foresight.end_of_day(day, saved_day(day, pv=0.5)[:10])
-    hub.morning = {"day": day.isoformat(), "fair": False, "total": 20.0}
+    hub.morning = {"day": day.isoformat(), "fair": False, "total": 20.0, "tables": {}}
     hub.foresight.end_of_day(day, saved_day(day, pv=0.5))
-    hub.morning = {"day": day.isoformat(), "fair": True, "total": None}
+    hub.morning = {"day": day.isoformat(), "fair": True, "total": None, "tables": {}}
     hub.foresight.end_of_day(day, saved_day(day, pv=0.5))
     hub.morning = {}
     hub.foresight.end_of_day(day, saved_day(day, pv=0.5))
     partial = [HourRow(ts=r.ts, seconds=600.0, pv=0.5) for r in saved_day(day)]
-    hub.morning = {"day": day.isoformat(), "fair": True, "total": 20.0}
+    hub.morning = {"day": day.isoformat(), "fair": True, "total": 20.0, "tables": {}}
     hub.foresight.end_of_day(day, partial)
     assert hub.foresight.caution.days == 0
 
@@ -142,7 +147,7 @@ async def test_a_day_missing_sun_hours_is_not_counted(house: House) -> None:
     day = date(2026, 6, 5)
     rows = saved_day(day, pv=0.5)
     gap = [*rows[:11], *rows[13:]]  # two midday hours never recorded
-    hub.morning = {"day": day.isoformat(), "fair": True, "total": 20.0}
+    hub.morning = {"day": day.isoformat(), "fair": True, "total": 20.0, "tables": {}}
     hub.foresight.end_of_day(day, gap)
     short = [*rows[:11], HourRow(ts=rows[11].ts, seconds=600.0, pv=0.1), *rows[12:]]
     hub.foresight.end_of_day(day, short)

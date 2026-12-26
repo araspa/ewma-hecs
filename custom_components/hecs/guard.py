@@ -19,10 +19,19 @@ from datetime import datetime, timedelta
 from math import isfinite
 from typing import TYPE_CHECKING, Any
 
-import probatio as vol
 from homeassistant.components import persistent_notification
-from homeassistant.core import Context
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    CoreState,
+    Event,
+    EventStateChangedData,
+    State,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import readings
@@ -78,9 +87,11 @@ from .core.ewma import saved_number
 from .core.hygiene import JumpGuard, SpikeFilter, Stale
 from .core.outside import OutsideWatch
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
-from .core.selftest import Reading, SelfTest
+from .core.selftest import STOPPED, Reading, SelfTest
 from .core.storm import StormWatch, gust_ahead, storm_in, warning_texts
-from .meters import Meters
+from .devices import NO_ANSWER, REFUSED
+from .inverters import Step, match_option
+from .meters import Meters, no_export
 from .prices import END_KEYS, START_KEYS, moment
 from .text import clock, money
 
@@ -91,6 +102,7 @@ _LOGGER = logging.getLogger(__name__)
 
 WRITE_WITHIN_S = 60.0  # the same patience as a battery order
 FORECAST_WITHIN_S = 30.0  # the plan must not wait for a slow weather service
+STORM_UNREAD_S = 12 * 3600.0  # a silent source's last storm counts this long
 TEST_KW = 1.0
 TEST_SETTLE_S = 300.0  # readings after a test step are not the battery's own
 
@@ -108,12 +120,12 @@ FORECAST = "forecast"
 NO_INVERTER = "No inverter is set up, so there is nothing to test."
 NO_INVERTER_TRIAL = "No inverter is set up, so HECS cannot take control."
 WATCH_ONLY = (
-    "HECS is set to watch only. Turn Watch only off under Settings, "
-    "Your house, to let it take control."
+    "HECS is set to watch only. Turn Watch only off under Configure, "
+    "Your house and Watch only, to let it take control."
 )
 WATCH_ONLY_TEST = (
     "HECS is set to watch only, so it does not test the battery. "
-    "Turn Watch only off under Settings, Your house, first."
+    "Turn Watch only off under Configure, Your house and Watch only, first."
 )
 CONTROL_ON = "Control is already on."
 TRIAL_RUNNING = "A trial is already running."
@@ -223,6 +235,15 @@ def _pick(attributes: Mapping[str, Any], keys: Iterable[str]) -> Any:
     return next((lowered[k] for k in keys if lowered.get(k) is not None), None)
 
 
+def _saved_sign(raw: Any, other: tuple[float, str]) -> tuple[float, str]:
+    """When a source told of a storm, and its words. `other` when unreadable."""
+    if isinstance(raw, list | tuple) and len(raw) == 2:
+        at, text = saved_number(raw[0], float("nan")), raw[1]
+        if isfinite(at) and isinstance(text, str) and text:
+            return min(at, other[0]), text
+    return other
+
+
 def _sentence(text: str) -> str:
     """A sentence ends with a full stop. Nothing stays nothing."""
     text = text.strip()
@@ -245,6 +266,7 @@ class Guard:
         self.selftest = SelfTest()
         self.outside = OutsideWatch()
         self.curtail = Curtail()
+        self.limit_id: str | None = None  # the export limit HECS last wrote to
         self.storm_watch = StormWatch()
         self.storm_source: str | None = None
         self.trial_until: float | None = None
@@ -252,6 +274,9 @@ class Guard:
         self.trial_orders = 0
         self.trial_misses = 0
         self.released = False  # the one order that gave the battery back when aside
+        self._modes_seen: dict[str, str] = {}  # the last mode each entity showed
+        self._mode_changed: set[str] = set()  # those with another one since the order
+        self._unfollow: CALLBACK_TYPE | None = None
         # Updated from a version without the test, with control already on: the
         # missing test is a note, not a problem, until the owner turns control on.
         self.quiet = False
@@ -267,12 +292,16 @@ class Guard:
         self.sell_old = False
         self._forecast: str | None = None
         self._forecast_due = 0.0
+        self._signs: dict[
+            str, tuple[float, str]
+        ] = {}  # the last storm each one told of
         self._was_testing = False
         self._logged: set[str] = set()
         # v2 W: what the phone has been told, so each alert goes once per event
         self.silent: set[str] = set()  # levels and temperatures told as stopped
         self.negative = False  # a price below zero has been told
         self.stopped = False  # the owner stopped the test: no result to tell
+        self._put_back = False  # a test ended blind, and its last order may stand
         self.storm_told: str | None = None  # v2 W: the storm message on the phone
         self.tested_for: str | None = None  # the settings the passed test proved
 
@@ -283,8 +312,11 @@ class Guard:
         return {
             "selftest": self.selftest.dump(),
             "outside": self.outside.dump(),
-            "curtail": self.curtail.dump(),
-            "storm": self.storm_watch.dump(),
+            "curtail": {**self.curtail.dump(), "entity": self.limit_id},
+            "storm": {
+                **self.storm_watch.dump(),
+                "signs": {key: list(sign) for key, sign in self._signs.items()},
+            },
             "storm_source": self.storm_source,
             "trial": {
                 "until": self.trial_until,
@@ -295,6 +327,10 @@ class Guard:
             "released": self.released,
             "quiet": self.quiet,
             "tested_for": self.tested_for,
+            "modes": {
+                "seen": dict(self._modes_seen),
+                "changed": sorted(self._mode_changed),
+            },
         }
 
     def load(self, data: Any) -> None:
@@ -322,10 +358,29 @@ class Guard:
         self.selftest.load(data.get("selftest"))
         self._was_testing = self.selftest.active
         self.outside.load(data.get("outside"))
-        self.curtail.load(data.get("curtail"))
+        held = data.get("curtail")
+        self.curtail.load(held)
+        limit = held.get("entity") if isinstance(held, dict) else None
+        self.limit_id = limit if isinstance(limit, str) else None
         self.storm_watch.load(data.get("storm"))
         source = data.get("storm_source")
         self.storm_source = source if source in (WARNING, FORECAST) else None
+        # A source that is away after the restart did not take its storm back.
+        sign = (self.storm_watch.found_at or 0.0, self.storm_watch.text or "")
+        keys = _ids(self.hub.options.get(CONF_WARNING_ENTITIES))
+        storm = data.get("storm")
+        told = storm.get("signs") if isinstance(storm, dict) else None
+        if isinstance(told, dict):
+            # Also after a long power cut: _storm_sign knows how old each one is.
+            self._signs = {
+                key: _saved_sign(told[key], sign)
+                for key in (*keys, FORECAST)
+                if key in told
+            }
+        elif self.storm_on():  # saved by a version that did not keep them
+            self._signs = dict.fromkeys(
+                keys if self.storm_source == WARNING else [FORECAST], sign
+            )
         raw = data.get("trial")
         trial: dict[str, Any] = raw if isinstance(raw, dict) else {}
         until = saved_number(trial.get("until"), float("nan"))
@@ -342,6 +397,7 @@ class Guard:
         self.quiet = data.get("quiet") is True
         saved = data.get("tested_for")
         self.tested_for = saved if isinstance(saved, str) else None
+        self._load_modes(data.get("modes"))
         if self.selftest.passed is not True:
             return
         if self.tested_for is None:
@@ -422,10 +478,18 @@ class Guard:
                 missing.append(name)
         changes["missing"] = tuple(missing)
         self._slow(now)
-        return replace(m, **changes)
+        m = replace(m, **changes)
+        hub.battery.look(
+            batt_in=m.batt_in,
+            batt_out=m.batt_out,
+            grid_in=m.grid_in,
+            grid_out=m.grid_out,
+            pv=m.pv,
+        )
+        return m
 
     def _slow(self, now: float) -> None:
-        """Levels and temperatures only get an alert: their value is still used."""
+        """Levels and temperatures get an alert. An old battery level also ends sales."""
         hub = self.hub
         sources = {
             "soc": _ids(hub.options.get(CONF_BATTERY_SOC)) if hub.has_battery else [],
@@ -514,22 +578,49 @@ class Guard:
     async def async_storm(self, now: float) -> None:
         """Read the warnings, and the wind forecast now and then."""
         hub = self.hub
-        texts: list[str] = []
+        found, source = None, WARNING
         for entity_id in _ids(hub.options.get(CONF_WARNING_ENTITIES)):
             state = hub.hass.states.get(entity_id)
-            if state is not None:
-                texts += warning_texts(state.domain, state.state, state.attributes)
+            said: str | None = None
+            if state and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                texts = warning_texts(state.domain, state.state, state.attributes)
+                said = storm_in(texts) or ""
+            sign = self._storm_sign(now, entity_id, said)
+            found = found or sign
         weather = hub.options.get(CONF_GUST_WEATHER)
-        if isinstance(weather, str) and weather and now >= self._forecast_due:
-            self._forecast_due = now + GUST_EVERY_S
-            self._forecast = await self._gusts(weather)
-        found, source = storm_in(texts), WARNING
-        if found is None and isinstance(weather, str) and weather:
-            found, source = self._forecast, FORECAST
+        if isinstance(weather, str) and weather:
+            wait = self._forecast_due - now
+            due = wait <= 0 or wait > GUST_EVERY_S  # or the clock was ahead
+            if due and hub.hass.state is CoreState.running:
+                self._forecast_due = now + GUST_EVERY_S
+                self._forecast = await self._gusts(weather)
+            sign = self._storm_sign(now, FORECAST, self._forecast)
+            if found is None:
+                found, source = sign, FORECAST
         if found is not None:
             self.storm_source = source
         self.storm_watch.update(now, found)
         self._storm_news(now)
+
+    def _storm_sign(self, now: float, key: str, said: str | None) -> str | None:
+        """The storm one source tells of. `said` is "" for none, None for no answer.
+
+        A storm is also what takes a source away. No answer is not good news, so the
+        last sign then counts for a while longer, but not for ever.
+        """
+        if said:
+            self._signs[key] = (now, said)
+        elif said is None and key in self._signs:
+            at, last = self._signs[key]
+            at = min(at, now)  # noted while the clock was ahead
+            self._signs[key] = (at, last)
+            if now - at >= STORM_UNREAD_S:
+                del self._signs[key]
+        else:
+            self._signs.pop(key, None)
+        if said is None and self.hub.hass.state is not CoreState.running:
+            return None  # it may still be loading, and nothing is sent before that
+        return self._signs[key][1] if key in self._signs else None
 
     # v2 W
     def _storm_news(self, now: float) -> None:
@@ -562,7 +653,7 @@ class Guard:
         )
 
     async def _gusts(self, entity_id: str) -> str | None:
-        """A sentence about strong wind in the hourly forecast. None on any failure."""
+        """Strong wind in the hourly forecast. "" for none, None for no forecast."""
         hass = self.hub.hass
         try:
             async with asyncio.timeout(FORECAST_WITHIN_S):
@@ -590,17 +681,15 @@ class Guard:
                 points.append(
                     (when, speed, condition if isinstance(condition, str) else None)
                 )
-            return gust_ahead(points, dt_util.utcnow())
-        except (
-            HomeAssistantError,
-            TimeoutError,
-            vol.Invalid,
-            ValueError,
-            TypeError,
-            AttributeError,
-        ) as err:
+            if not points:
+                return None
+            return gust_ahead(points, dt_util.utcnow()) or ""
+        except (*REFUSED, *NO_ANSWER, AttributeError) as err:
             _LOGGER.debug("No wind forecast from %s: %s", entity_id, err)
-            return None
+        except Exception:
+            # The weather integration may raise anything, and HECS must go on.
+            self._fault_once("gusts", "Reading the wind forecast went wrong")
+        return None
 
     def storm_on(self) -> bool:
         """Whether the storm watch keeps the storm reserve now."""
@@ -654,10 +743,10 @@ class Guard:
             self.released = False
 
     def give_back(self) -> bool:
-        """Whether the one order that gives the battery back is still to be sent.
+        """Whether HECS has only now stepped aside and still has to give the battery back.
 
-        Stepping aside sends that order once and then nothing at all: a second
-        controller is steering, and every later write would fight it.
+        The order goes out once. The battery step repeats it only while it has not
+        arrived: a second controller is steering, and any other write would fight it.
         """
         if self.released:
             return False
@@ -671,11 +760,103 @@ class Guard:
             return None
         return self.outside.reason(now)
 
+    def _load_modes(self, data: Any) -> None:
+        """What the inverter showed since the release that was the last order.
+
+        Any other order, or one that never arrived, is still for HECS to end.
+        """
+        battery = self.hub.battery
+        if battery.mode != SELF_USE or battery.unsent or not isinstance(data, dict):
+            return
+        seen, changed = data.get("seen"), data.get("changed")
+        if isinstance(seen, dict) and isinstance(changed, list):
+            self._modes_seen = {
+                key: mode for key, mode in seen.items() if isinstance(mode, str)
+            }
+            self._mode_changed = {key for key in self._modes_seen if key in changed}
+
+    def taken_over(self) -> bool:
+        """Whether the inverter got another mode after HECS gave the battery back.
+
+        HECS then leaves it alone. Only a mode that an entity shows can tell. While the
+        entity is away its last mode counts, so the same mode after that is no other one.
+        """
+        if self.hub.battery.mode != SELF_USE:
+            return False
+        entities = self._mode_entities()
+        if self._unfollow is None and self._changed_while_away(entities):
+            return True
+        return any(
+            entity_id in self._mode_changed
+            and match_option([self._modes_seen[entity_id]], normal) is None
+            for entity_id, normal in entities.items()
+        )
+
+    def _changed_while_away(self, entities: dict[str, tuple[str, ...]]) -> bool:
+        """Compare with the modes from before a restart, until HECS sends an order.
+
+        True while a mode that was normal cannot be read yet. The release had worked,
+        so a charge on the meters may be the owner's. HECS waits for the entity.
+        """
+        waiting = False
+        for entity_id, normal in entities.items():
+            seen = self._modes_seen.get(entity_id)
+            if seen is None:
+                continue  # never read, so nobody can tell what is different
+            state = self.hub.hass.states.get(entity_id)
+            self._note_mode(state)
+            if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                waiting |= match_option([seen], normal) is not None
+        return waiting and not self.hub._closing
+
+    def _mode_entities(self) -> dict[str, tuple[str, ...]]:
+        """The entities that show the inverter's mode, each with its names for normal."""
+        preset = self.hub.inverter.preset
+        return {
+            entity_id: step.value
+            for step in (preset.modes.get(SELF_USE, ()) if preset else ())
+            if isinstance(step, Step) and isinstance(step.value, tuple)
+            for entity_id in _ids(self.hub.inverter.roles.get(step.role))
+        }
+
+    def _follow_modes(self) -> None:
+        """From this order on, note each mode that really changes."""
+        entities = self._mode_entities()
+        if entities and self._unfollow is None:
+            self._unfollow = async_track_state_change_event(
+                self.hub.hass, entities, self._mode_shown
+            )
+        for entity_id in entities:
+            self._note_mode(self.hub.hass.states.get(entity_id))
+        self._mode_changed.clear()
+
+    @callback
+    def _mode_shown(self, event: Event[EventStateChangedData]) -> None:
+        before = len(self._mode_changed)
+        self._note_mode(event.data["new_state"])
+        if len(self._mode_changed) > before and self.hub.battery.mode == SELF_USE:
+            self.hub.save_soon()  # the next start has to know that the release worked
+
+    def _note_mode(self, state: State | None) -> None:
+        """Remember what an entity shows. While it is away the last mode still counts."""
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return
+        if self._modes_seen.get(state.entity_id) != state.state:
+            self._modes_seen[state.entity_id] = state.state
+            self._mode_changed.add(state.entity_id)
+
     def test_order(self, now: float, m: Meters) -> tuple[str, float, float, str] | None:
         """The battery order of a running test: mode, kW, target and reason."""
         test = self.selftest
         if not test.active:
             self._was_testing = False
+            if self._put_back:
+                # The end of a test does not wait for the plan's next change.
+                self._put_back = False
+                battery = self.hub.battery
+                ours = battery.owned and battery.mode != SELF_USE
+                if ours and not self.hub.watch_only:
+                    return SELF_USE, 0.0, 100.0, STOPPED
             return None
         hub = self.hub
         if hub.inverter.preset is None or hub.watch_only:
@@ -699,7 +880,7 @@ class Guard:
             and (
                 self.jump.doubted
                 or order.kw > hub.battery_room(order.mode, m)
-                or (order.mode == EXPORT and not hub.allow_export)
+                or (order.mode == EXPORT and not self._may_sell())
             )
         ):
             test.cancel(now)
@@ -746,20 +927,34 @@ class Guard:
         """The meters went away: a running test cannot judge anything."""
         if self.selftest.active:
             self.selftest.cancel(now)
+            # The coordinator puts the battery back itself when this lasts. When
+            # the meters are back sooner, test_order does it.
+            self.selftest.tick(now, Reading(None, None, None))
+            self._finished()
+            self._put_back = True
 
     def sent(self) -> None:
         """A battery order went out. Counted for the trial's report."""
         if self.trial_until is not None:
             self.trial_orders += 1
+        self._follow_modes()
 
     # -------------------------------------------------------------- buttons
+
+    def _may_sell(self) -> bool:
+        """Whether the battery test may sell: allowed, and the level is not old."""
+        return (
+            self.hub.allow_export
+            and not no_export(self.hub.options)
+            and "soc" not in self.stale_slow
+        )
 
     def _modes(self) -> list[str]:
         hub = self.hub
         return [
             mode
             for mode in (HOLD, CHARGE, EXPORT)
-            if hub.inverter.can(mode) and (mode != EXPORT or hub.allow_export)
+            if hub.inverter.can(mode) and (mode != EXPORT or self._may_sell())
         ]
 
     def _start_test(self, now: float) -> None:
@@ -876,7 +1071,11 @@ class Guard:
 
     def expire_trial(self, now: float) -> None:
         """Revoke trial control before any commands are issued."""
-        if self.trial_until is not None and now >= self.trial_until:
+        if self.trial_until is None:
+            return
+        # Begun while the clock was ahead: a day from now at the latest.
+        self.trial_until = min(self.trial_until, now + TRIAL_S)
+        if now >= self.trial_until:
             self._end_trial()
 
     async def async_act(self, now: float, here: datetime, data: Data) -> None:
@@ -884,18 +1083,19 @@ class Guard:
         try:
             await self._curtail(now, here, data)
         except Exception:
-            self._log_once("curtail", "Stopping sales went wrong")
+            self._fault_once("curtail", "Stopping sales went wrong")
         try:
             self._negative_price(here, data)
         except Exception:
-            self._log_once("negative", "Telling of a price below zero went wrong")
+            self._fault_once("negative", "Telling of a price below zero went wrong")
 
     # v2 W
     def _negative_price(self, here: datetime, data: Data) -> None:
         """Tell once when buying power starts to cost less than nothing."""
         push, price = self.hub.push, data.price
-        if price is None:
-            return  # an unread price is neither above nor below zero
+        if price is None or "price" in data.problems:
+            # Nobody knows the price now. The fallback is neither above nor below zero.
+            return
         if price < 0:
             if not self.negative:
                 push.news(
@@ -915,26 +1115,48 @@ class Guard:
         when: datetime | None = here
         for _ in range(48):
             when = tariff.next_change(when) if when else None
-            if when is None:
-                break
+            if when is None or not tariff.is_known(when):
+                break  # what a fallback says is no price, so no time can be named
             if tariff.import_rate(when) >= 0:
                 return clock(when)
         return "the price changes"
 
+    def _limit(self) -> tuple[str | None, bool]:
+        """The export limit to look at, and whether it is the one picked now.
+
+        What HECS took from one setting goes back to that setting, also after the
+        owner picked another one or none. Only a setting that no longer exists, as
+        after a new name, leaves it to the one picked now.
+        """
+        hass, old = self.hub.hass, self.limit_id
+        raw = self.hub.options.get(CONF_EXPORT_CONTROL)
+        chosen = raw if isinstance(raw, str) and raw else None
+        owed = self.curtail.saved is not None or self.curtail.pending is not None
+        if not owed or old is None or old == chosen:
+            return chosen, True
+        # While Home Assistant starts, the old setting may only be late.
+        if hass.state is CoreState.running and hass.states.get(old) is None:
+            return chosen, True
+        return old, False
+
     async def _curtail(self, now: float, here: datetime, data: Data) -> None:
         hub = self.hub
-        entity_id = hub.options.get(CONF_EXPORT_CONTROL)
-        if not isinstance(entity_id, str) or not entity_id:
+        entity_id, chosen = self._limit()
+        if entity_id is None:
             return
         # Off, Watch only, aside or testing: the module only ever puts back the
         # owner's value, and keeps at it until the setting reads it back.
         enabled = (
-            bool(hub.options.get(CONF_CURTAIL))
+            chosen
+            and bool(hub.options.get(CONF_CURTAIL))
             and hub.control
             and hub.inverter.preset is not None
             and self.aside(now) is None
             and not self.selftest.active
         )
+        # It may not be the setting that is picked now, so a message names it.
+        state = hub.hass.states.get(entity_id)
+        self.curtail.name = state.name if state else entity_id
         write = self.curtail.decide(
             now,
             enabled=enabled,
@@ -944,6 +1166,7 @@ class Guard:
         )
         if write is None:
             return
+        self.limit_id = entity_id
         hub.save_soon()
         await self._write(entity_id, write.value)
 
@@ -959,7 +1182,9 @@ class Guard:
                     blocking=True,
                     context=Context(),
                 )
-        except (HomeAssistantError, TimeoutError, vol.Invalid, ValueError) as err:
+        except Exception as err:
+            # The inverter's own integration may raise anything. When HECS stops, the
+            # links must still be closed and the value owed must still be saved.
             self._log_once("write", "Could not set the export limit: %s", err)
             return
         self._logged.discard("write")
@@ -970,6 +1195,13 @@ class Guard:
         self._logged.add(key)
         _LOGGER.warning(text, *args)
 
+    def _fault_once(self, key: str, text: str) -> None:
+        """A mistake in HECS itself: an error in the log, with where it happened."""
+        if key in self._logged:
+            return
+        self._logged.add(key)
+        _LOGGER.exception(text)
+
     def new_day(self) -> None:
         """Local midnight: a failed stop of sales may be tried again."""
         self.curtail.new_day()
@@ -977,22 +1209,26 @@ class Guard:
     async def async_close(self) -> None:
         """Put the export limit back when HECS stops.
 
+        First, a car or load that was just deleted or given another switch is
+        stopped. That needs the same moment: no update runs, nothing is saved yet.
         The value stays owed in the saved state, so the next start reads the
-        setting and writes it again if it did not take.
+        setting and writes it again if it did not take. A value the owner set in
+        the meantime is left alone.
         """
-        entity_id = self.hub.options.get(CONF_EXPORT_CONTROL)
-        if not isinstance(entity_id, str) or not entity_id:
+        if self._unfollow is not None:
+            self._unfollow()
+            self._unfollow = None
+        self._mode_changed.clear()  # a hand back is an order too
+        await self.hub.care.async_close()
+        entity_id, _chosen = self._limit()
+        if entity_id is None:
             return
-        write = self.curtail.decide(
-            dt_util.utcnow().timestamp(),
-            enabled=False,
-            sell=None,
-            grid_out=None,
-            current=None,
+        write = self.curtail.close(
+            dt_util.utcnow().timestamp(), readings.number(self.hub.hass, entity_id)
         )
-        value = write.value if write is not None else self.curtail.pending
-        if value is not None:
-            await self._write(entity_id, value)
+        if write is not None:
+            self.limit_id = entity_id
+            await self._write(entity_id, write.value)
 
     # -------------------------------------------------------------- health
 

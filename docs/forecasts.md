@@ -15,6 +15,10 @@ keeps using the last good forecast.
 It is free for private use. Your position is rounded to about one kilometre before it is sent. See
 [privacy](privacy.md).
 
+Nothing is sent until you have agreed. With solar, you choose **Use the built-in forecast** on the
+**Sun forecast** page, where it is already on when the page opens. Without solar, turn it on under
+**Your house**.
+
 ### Getting it close on day one
 
 | Setting | Tip |
@@ -33,7 +37,7 @@ HECS. Two common ones:
 - **Solcast PV Forecast**, through HACS. Very good, and free for home use with an account.
 - **Forecast.Solar**, built into Home Assistant.
 
-Install it, then go to **Configure > Forecast** and tick it. If you have one entry for each group
+Install it, then go to **Configure > Panels and solar forecast** and tick it. If you have one entry for each group
 of panels, tick them all. HECS adds entries of the same integration together and treats them as
 one forecast.
 
@@ -59,8 +63,10 @@ mix has been.
 
 ### How much to trust the sun
 
-A forecast gives a middle figure and a poor-day figure. HECS does not plan on either one alone.
-It plans on a blend, tuned each night so that the real sun beats it on about four days in five.
+A forecast gives a middle figure and a poor-day figure. HECS plans for a poor, an expected and a good day at once. It also keeps one
+careful figure between the middle and the poor one, tuned each night so that the real sun beats it
+on about four days in five. When that figure moves, the sun in all three days moves by the same
+share.
 **Solar forecast hit rate** shows how often that happened over the last 30 days. See
 [How it learns](how-it-learns.md#how-careful-to-be-with-the-sun).
 
@@ -70,13 +76,18 @@ If your grid connection has a selling limit, a sunny day can make more than the 
 battery and the grid can take. The rest is lost. The plan knows this, so it keeps room in the
 battery for that sun and counts it as free.
 
-**Sun lost to the selling limit today** shows the kWh the plan expects to lose today. Its
+**Forecast solar curtailment remaining today** shows the kWh the plan expects to lose today. Its
 attributes give tomorrow's figure and the hours when it happens. It needs solar and a battery.
+
+Hours in which HECS stops selling because it would cost you money count too: that sun is not made.
 
 ## If there is no forecast
 
 If every forecast fails or is turned off, HECS uses what your panels made at each hour over the
 last week. That is worse, and it tells you about it.
+
+If the sun forecast ends before the plan does, the reason of the plan says so. HECS does not guess
+the missing hours: the plan counts no sun there.
 
 ## Temperature
 

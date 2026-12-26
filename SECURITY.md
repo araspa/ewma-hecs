@@ -24,8 +24,13 @@ the old text stays in its history. Then report it privately so the issue can be 
 - It sends your location, rounded to about a kilometre, to
   [Open-Meteo](https://open-meteo.com) for the weather. You can turn that off.
 - It sends nothing to the authors. There is no tracking.
-- If you choose an AI assistant for a second opinion, that assistant receives your energy
-  totals. Its answer is only shown and scored. It never controls anything.
+- If you choose an AI Task for a second opinion, it receives your energy totals and forecasts. It
+  also receives each finished day hour by hour if you turn reviews on, tomorrow's event names and
+  times if you pick a calendar, and the price lines of a bill if you paste one. Its forecast can
+  move the HECS forecast only if you turn that on, by at most a fifth. It never controls anything
+  itself. [Privacy](docs/privacy.md) lists all that is sent.
+- If you pick **Find my plan** (Australia), it reads plan lists from the public Consumer Data Right
+  servers. Your postcode is not sent.
 
 A battery that charges or stops at the wrong time costs money and can leave you without
 backup. It is a safety matter when a limit you set, such as the main breaker limit, is

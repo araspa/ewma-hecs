@@ -16,7 +16,7 @@ body:
   - type: textarea
     id: why
     attributes:
-      label: What did the "What is happening and why" sensor say at that time?
+      label: What did the "Plan and reason" sensor say at that time?
       description: You find it on the HECS device. Its history shows older answers.
   - type: input
     id: version

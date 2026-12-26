@@ -71,6 +71,11 @@ def _zero(value: float, owner: float) -> bool:
     return value <= max(ZERO_SHARE * abs(owner), CLOSE_ABS)
 
 
+def _other(value: float | None, owner: float) -> bool:
+    """True for a value that is neither the zero nor the owner's saved value."""
+    return value is not None and not _zero(value, owner) and not _close(value, owner)
+
+
 def _number(value: float | None) -> float | None:
     return value if value is not None and isfinite(value) else None
 
@@ -94,6 +99,7 @@ class Curtail:
     restores: int = 0
     blocked: bool = False
     message: str | None = None
+    name: str | None = None  # what the owner calls the setting, for the message
     below_since: float | None = None
     above_since: float | None = None
     unknown_since: float | None = None
@@ -101,6 +107,7 @@ class Curtail:
     written_at: float = float("-inf")
     last_write: float = float("-inf")
     quiet: int = 0
+    unread_since: float | None = None  # the meter is away during the check
 
     @property
     def active(self) -> bool:
@@ -154,12 +161,33 @@ class Curtail:
     def _let_go(self, ts: float, current: float | None) -> Write | None:
         """Switched off or only watching: put back what HECS holds, until it reads back."""
         self.below_since = self.above_since = self.unknown_since = None
-        self.odd_since = None
         if self.active and self.saved is not None:
+            if _other(current, self.saved):
+                if ts - self.last_write >= SETTLE_S:
+                    self._hand_change(ts)
+                return None
             return self._give_back(ts, OFF, BACK_REASON, None)
+        self.odd_since = None
         if self._state != FAILED:
             self._state = OFF
         return self._restore(ts, current)
+
+    def close(self, ts: float, current: float | None) -> Write | None:
+        """HECS stops now: what to write back, as nobody is there to look again.
+
+        A value the owner may have set is left alone, and what HECS holds stays
+        saved, so the next start can find out whose it is.
+        """
+        current = _number(current)
+        if self.active and self.saved is not None:
+            if _other(current, self.saved) and ts - self.last_write >= SETTLE_S:
+                return None
+            return self._give_back(ts, OFF, BACK_REASON, None)
+        if self.pending is None:
+            return None
+        if current is not None and not _zero(current, self.pending):
+            return None  # already back, or the owner's own value
+        return Write(self.pending, BACK_REASON)
 
     def _watch_price(self, ts: float, sell: float | None) -> None:
         if sell is None:
@@ -191,6 +219,7 @@ class Curtail:
     def _write_zero(self, ts: float) -> Write:
         self.written_at = self.last_write = ts
         self.quiet = 0
+        self.unread_since = None
         return Write(0.0, START_REASON)
 
     def _hold(
@@ -204,21 +233,17 @@ class Curtail:
         if saved is None:  # cannot happen while active; never hold without a way back
             self._state = OFF
             return None
-        if current is not None:
-            if _zero(current, saved) or _close(current, saved):
-                self.odd_since = None
-            elif ts - self.last_write < SETTLE_S:
-                current = None  # just after a write the inverter may be on its way
-            else:
-                # Neither zero nor the owner's value, and it is not on its way: a
-                # value that stays is the owner's own change. Nothing is written
-                # while that is being found out, so their value is never undone.
-                if self.odd_since is None:
-                    self.odd_since = ts
-                if ts - self.odd_since >= HAND_S:
-                    self._hands_off()
+        moving = _other(current, saved)
+        if moving:
+            if ts - self.last_write >= SETTLE_S:
+                self._hand_change(ts)
                 return None
+            current = None  # just after a write the inverter may be on its way
+        elif current is not None:
+            self.odd_since = None
         if self._ended(ts, sell):
+            if moving:
+                return None  # or it is the owner's own value: wait until that is clear
             return self._give_back(ts, OFF, END_REASON, None)
         if current is not None and _close(current, saved):
             return self._stuck(ts)
@@ -226,7 +251,16 @@ class Curtail:
             return self._test(ts, grid_out)
         return None
 
-    def _hands_off(self) -> None:
+    def _hand_change(self, ts: float) -> None:
+        """Neither zero nor the saved value, and it is not on its way.
+
+        A value that stays is the owner's own change. Nothing is written while that
+        is being found out, so their value is never undone.
+        """
+        if self.odd_since is None:
+            self.odd_since = ts
+        if ts - self.odd_since < HAND_S:
+            return
         self.saved = None
         self.odd_since = None
         self.below_since = self.above_since = self.unknown_since = None
@@ -261,12 +295,25 @@ class Curtail:
         return self._write_zero(ts)
 
     def _test(self, ts: float, grid_out: float | None) -> Write | None:
-        if grid_out is not None and grid_out <= STOPPED_KW:
+        if grid_out is None:
+            # Nobody can tell now, so this time does not count for the two minutes.
+            self.quiet = 0
+            if self.unread_since is None:
+                self.unread_since = ts
+            return None
+        if self.unread_since is not None:
+            self.written_at += ts - self.unread_since
+            self.unread_since = None
+        if grid_out <= STOPPED_KW:
             self.quiet += 1
         else:
             self.quiet = 0
         if self.quiet >= STOPPED_READS:
             self._state = ON
+            return None
+        if not isfinite(self.written_at):
+            # A restart broke off the check. The two minutes start again.
+            self.written_at = ts
             return None
         if ts - self.written_at >= TEST_S:
             return self._give_back(ts, FAILED, BACK_REASON, FAILED_NOTE)
@@ -297,7 +344,10 @@ class Curtail:
                 if told:
                     self.message = None
                 return None
-            if not _zero(current, pending) and ts - self.last_write >= SETTLE_S:
+            if _other(current, pending):
+                # On its way back, or somebody's own value: never written over.
+                if ts - self.last_write < SETTLE_S:
+                    return None
                 # Somebody set a value of their own: theirs wins.
                 self.pending = None
                 if told:
@@ -309,8 +359,9 @@ class Curtail:
             # The quick tries are used up. Say so, and keep trying slowly: a limit
             # left at zero would throw the owner's selling away for good.
             self.restores = MAX_RESTORES + 1
+            which = f" ({self.name})" if self.name else ""
             self.message = (
-                f"The export limit could not be put back to {pending:g} yet. "
+                f"The export limit{which} could not be put back to {pending:g} yet. "
                 "HECS keeps trying. You can also set it by hand."
             )
         else:
@@ -331,7 +382,7 @@ class Curtail:
         }
 
     def load(self, data: Any) -> None:
-        """Restore. A hold that was running carries on as on, so it is ended well."""
+        """Restore. A hold carries on, and a check that was broken off starts again."""
         if not isinstance(data, dict):
             return
         saved = saved_number(data.get("saved"), float("nan"))
@@ -341,7 +392,7 @@ class Curtail:
         self.pending = pending if pending > 0 else None
         lost = state in (TESTING, ON) and self.saved is None
         if state in (TESTING, ON):
-            self._state = ON if self.saved is not None else OFF
+            self._state = state if self.saved is not None else OFF
         elif state == FAILED:
             self._state = FAILED
         else:

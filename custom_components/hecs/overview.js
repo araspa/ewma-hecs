@@ -5,8 +5,7 @@
 // final registry so a cold load works just as it does after opening a dashboard.
 function install() {
   if (customElements.get("hecs-overview")) return;
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
+  const css = `
 :host {
   container-type:inline-size;display:block;min-width:0;
   color:var(--primary-text-color);font:400 1rem/1.48 var(--primary-font-family,Roboto,sans-serif);
@@ -151,7 +150,43 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
 @container(max-width:290px){.readings,.totals,nav{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none;animation:none}}
 @media(forced-colors:active){nav [aria-pressed=true],.track,.warn{outline:2px solid CanvasText}.fill,.tick{background:Highlight;forced-color-adjust:none}}
-`);
+`;
+  // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
+  let shared = null;
+  try {
+    shared = new CSSStyleSheet();
+    shared.replaceSync(css);
+  } catch {
+    shared = null;
+  }
+  // What an older Safari does not know: sizes and layouts that follow the card, and
+  // mixed colours. The screen's width and the nearest plain colour stand in for them.
+  function plain(text) {
+    if (!CSS.supports("container-type", "inline-size")) {
+      text = text
+        .replace(/@container ?\(max-width:860px\)/g, "@media (max-width:1200px)")
+        .replace(/@container/g, "@media")
+        .replace(/clamp\(([^,]+),[^,]*cq[iw],[^)]*\)/g, "$1");
+    }
+    if (!CSS.supports("color", "color-mix(in srgb,red,blue)")) {
+      text = text.replace(
+        /color-mix\(in srgb,(.+?) (\d+)%,(var\([^)]*\)|transparent)\)/g,
+        (_, first, share, second) => {
+          if (Number(share) > 50) return first;
+          // The empty part of a bar must differ from the paper behind it.
+          const grey = second === "transparent" || first === "var(--ink)";
+          return grey ? "#8886" : second;
+        },
+      );
+    }
+    return text;
+  }
+  function styles() {
+    if (shared) return [];
+    const element = document.createElement("style");
+    element.textContent = plain(css);
+    return [element];
+  }
 
   // Avoid interpreting entity names, translations or sensor values as markup.
   function el(tag, cls = "", text) {
@@ -195,7 +230,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
   class HecsOverview extends HTMLElement {
     constructor() {
       super();
-      this.attachShadow({ mode: "open" }).adoptedStyleSheets = [style];
+      this.attachShadow({ mode: "open" });
+      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
     }
     setConfig(config) {
       if (!config.entities || !config.groups?.length)
@@ -215,7 +251,9 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         !this.mounted ||
         old?.user?.id !== hass.user?.id ||
         old?.config?.time_zone !== hass.config?.time_zone ||
-        old?.locale?.language !== hass.locale?.language
+        ["language", "time_format", "number_format"].some(
+          (k) => old?.locale?.[k] !== hass.locale?.[k],
+        )
       ) {
         this.mount();
       } else {
@@ -254,6 +292,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     attr(key) {
       return this.state(key)?.attributes || {};
     }
+    updated(key) {
+      if (key !== "plan") return this.state(key)?.last_updated;
+      // Home Assistant gives a picture a new token every five minutes, which
+      // moves last_updated. Its state is the time it was drawn.
+      return this.known(key) ? this.raw(key) : null;
+    }
     value(key) {
       const s = this.state(key);
       if (missing(s?.state)) return "Unavailable";
@@ -263,14 +307,38 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     }
     fmt(v, precision = 2) {
       if (number(v) === null) return "Unavailable";
-      return new Intl.NumberFormat(this.ha.locale?.language, {
-        maximumFractionDigits: precision,
-      }).format(v);
+      // The number style of the profile, with the same examples Home Assistant uses.
+      const { language, number_format: style } = this.ha.locale || {};
+      const like = {
+        comma_decimal: "en-US",
+        decimal_comma: "de",
+        space_comma: "fr",
+        quote_decimal: "de-CH",
+        none: "en-US",
+      };
+      const numbers = new Intl.NumberFormat(
+        style === "system" ? undefined : like[style] || language,
+        {
+          maximumFractionDigits: precision,
+          useGrouping: style === "none" ? false : undefined,
+        },
+      );
+      // What rounds to zero is zero, with no minus sign.
+      const zero = numbers.format(0);
+      return numbers.format(Math.abs(v)) === zero ? zero : numbers.format(v);
     }
     time(stamp, day = false) {
       if (!stamp || !Number.isFinite(Date.parse(stamp))) return "Unavailable";
-      return new Intl.DateTimeFormat(this.ha.locale?.language, {
+      // Without a clock style in the profile the language decides.
+      const { language, time_format: style } = this.ha.locale || {};
+      return new Intl.DateTimeFormat(language, {
         timeZone: this.ha.config.time_zone,
+        hourCycle:
+          style === "system"
+            ? new Intl.DateTimeFormat(undefined, {
+                hour: "numeric",
+              }).resolvedOptions().hourCycle
+            : { 12: "h12", 24: "h23" }[style],
         hour: "2-digit",
         minute: "2-digit",
         ...(day ? { weekday: "short", day: "numeric", month: "short" } : {}),
@@ -296,7 +364,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       const b = button(cls, text, () => this.open(key));
       this.onData(() => {
         b.disabled = !this.state(key);
-        const stamp = this.state(key)?.last_updated;
+        const stamp = this.updated(key);
         b.title = stamp
           ? this.ids[key] + " · Updated " + this.time(stamp, true)
           : "Entity unavailable. Check the integration or regenerate this card.";
@@ -325,7 +393,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       this.onData(() => {
         b.hidden = !this.visible(when);
         name.textContent =
-          label ||
+          (typeof label === "function" ? label() : label) ||
           {
             grid_charging: "Allow grid charging",
             battery_export: "Allow battery exports",
@@ -459,8 +527,15 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const paused = this.raw("stepped_aside") === "on";
         const warning = this.attr("health").problems;
         const problem = Array.isArray(warning) ? warning.join(" ") : "";
-        const stamp =
-          this.state("why")?.last_reported || this.state("why")?.last_updated;
+        // An entity the owner turned off has no state. It is no fault while
+        // another one still reports, and the picture then dates the plan.
+        const beat = ["stage", "health", "why"].find((k) => this.state(k));
+        const silent = !beat || !this.known(beat);
+        const reason = this.state("why");
+        // A reason that was lost holds the time of the loss, not of the plan.
+        const stamp = this.known("why")
+          ? reason.last_reported || reason.last_updated
+          : this.updated("plan");
         const remaining = Date.parse(stamp) + 15 * 60000 - Date.now();
         clearTimeout(this.expiry);
         if (this.isConnected && remaining > 0)
@@ -468,8 +543,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         message.textContent = [
           off && "Disconnected. Showing last known readings.",
           remaining <= 0 &&
-            "Plan data is over 15 minutes old. Check HECS before acting.",
-          !this.known("stage") &&
+            "Plan data looks over 15 minutes old. Check HECS and the clock on this device before acting.",
+          silent &&
             "HECS is not reporting. Check the integration.",
           problem ||
             (this.raw("problem") === "on" ? "HECS needs your attention." : ""),
@@ -512,7 +587,10 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               ? "Watch only"
               : this.known("stage")
                 ? this.value("stage")
-                : "Mode unavailable";
+                : this.ids.stage
+                  ? "Mode unavailable"
+                  : "";
+        mode.hidden = !mode.textContent;
         why.disabled = !this.state("why") && !test && !paused;
         why.textContent = test
           ? "The test can send battery commands even with Control off."
@@ -520,7 +598,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
             ? "HECS has stepped aside from battery control."
             : this.known("why")
               ? this.raw("why")
-              : "Waiting for a plan";
+              : !this.ids.why
+                ? ""
+                : this.state("why") || silent
+                  ? "Waiting for a plan"
+                  : "Plan and reason unavailable. It may be turned off in Home Assistant.";
+        why.hidden = !why.textContent;
         const help = test
           ? this.attr("control_test").pending_trial
             ? "Stop the test to cancel the pending 24-hour trial."
@@ -548,7 +631,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           .filter(Boolean)
           .join(" ");
         lead.hidden =
-          page === "cars" && !test && !paused && state !== "watching";
+          (page === "cars" && !test && !paused && state !== "watching") ||
+          (why.hidden && !detail.textContent);
       };
       const headerJobs = this.jobs.slice();
       const select = (tab) => {
@@ -574,7 +658,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         this.refresh();
       };
       main.append(heading, fault, lead, body);
-      this.shadowRoot.replaceChildren(main);
+      this.shadowRoot.replaceChildren(...styles(), main);
       select(current);
     }
     category(group) {
@@ -768,6 +852,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         source: key.split("_")[1],
         target: key.split("_")[2],
       }));
+      // A flow this home has but the card lacks was turned off. No total holds it.
+      const absent = Object.keys(flowNames).filter(
+        (k) =>
+          !this.ids[k] &&
+          ["solar", "battery"].every((part) => !k.includes(part) || this.cfg[part]),
+      );
       const hint = el("small", "hint");
       this.onData(() => {
         const readings = keys.map((k) => {
@@ -777,8 +867,15 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
             ];
           return v !== null && factor ? v * factor : null;
         });
-        hint.textContent = readings.includes(null)
-          ? "Partial data. Check all flow readings."
+        const unread = readings.includes(null);
+        hint.textContent = unread || absent.length
+          ? "Partial data." +
+            (unread ? " Check all flow readings." : "") +
+            (absent.length
+              ? " Not counted, perhaps turned off: " +
+                absent.map((k) => flowNames[k]).join(", ") +
+                "."
+              : "")
           : readings.some((v) => v > 0.05)
             ? "Flows above 50 W. Select a destination for its history."
             : "No flow above 50 W.";
@@ -827,7 +924,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         ),
       );
       const right = panel(
-        "The next 36 hours",
+        "",
         div(
           "totals",
           this.total("price", "Buy price now"),
@@ -835,6 +932,19 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         ),
         this.plan(),
       );
+      // The plan covers 36 hours, or 48 with peak protection.
+      const heading = right.querySelector("h2");
+      this.onData(() => {
+        const rows = this.attr("why").plan;
+        const hours = Array.isArray(rows)
+          ? Math.floor(
+              (Date.parse(rows.at(-1)?.end) - Date.parse(rows[0]?.start)) /
+                3600000,
+            )
+          : 0;
+        heading.textContent =
+          hours > 1 ? "The next " + hours + " hours" : "The plan ahead";
+      });
       return div("columns", left, right);
     }
     intervals() {
@@ -968,6 +1078,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         if (region.open) read();
       });
       this.onData(() => {
+        region.hidden = !this.state("why");
         if (region.open) read();
       });
       return region;
@@ -1024,25 +1135,53 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     plan() {
       const pic = this.source("plan", "picture");
       const img = el("img");
-      img.alt = "Open the forecast chart. Exact intervals follow.";
       pic.append(img);
       this.onData(() => {
         const url = this.attr("plan").entity_picture;
+        const why = !!this.state("why");
+        img.alt =
+          "Open the forecast chart." + (why ? " Exact intervals follow." : "");
         pic.hidden =
           this.ha.connected === false ||
-          !this.known("why") ||
+          (why && !this.known("why")) ||
           !this.known("plan") ||
           !url;
         if (!pic.hidden && url !== img.getAttribute("src"))
           img.setAttribute("src", url);
       });
+      // Without a reading of the level the planner starts from a guess.
+      const guess = el(
+        "small",
+        "hint",
+        "Battery level not known. The battery part of this plan is only a guess until HECS can read the level.",
+      );
+      this.onData(() => {
+        const rows = this.known("why") ? this.attr("why").plan : null;
+        guess.hidden =
+          !this.cfg.battery ||
+          !Array.isArray(rows) ||
+          !rows.length ||
+          rows.some((s) => number(s?.battery) !== null);
+      });
       return div(
         "",
         pic,
+        guess,
         this.intervals(),
         this.peakProtection(),
         this.row("battery_goal_status", "Battery goal"),
-        this.row("plan_cost", "Estimated plan cost"),
+        // The sensor adds the wear allowance to the money for the grid.
+        this.row("plan_cost", () => {
+          const wear = number(this.attr("why").wear_cost);
+          return (
+            "Estimated plan cost" +
+            (wear > 0
+              ? ", with battery wear"
+              : wear === null && this.cfg.battery
+                ? ", with any battery wear"
+                : "")
+          );
+        }),
         fold(
           "Plan details and assumptions",
           this.row("why", "Plan source"),
@@ -1153,7 +1292,9 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           const v = number(a[field]);
           bar.show(v, max, this.fmt(v, 2) + " kWh");
         }
-        allowance.textContent = usage.calls + " of " + usage.call_limit + " scheduled requests this month. " +
+        allowance.textContent = (Number.isFinite(usage.calls)
+          ? usage.calls + " of " + usage.call_limit + " scheduled requests this month. "
+          : "The number of requests this month is not known. ") +
           (Number.isFinite(usage.estimated_cost)
             ? "Estimated cost " + amount(usage.estimated_cost) + "."
             : "Provider fees unknown.") +
@@ -1196,7 +1337,9 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           this.raw(key) === "unavailable"
             ? "Comparison unavailable. Check meter health."
             : (a.matched_intervals ?? "No") +
-              " matched intervals · " +
+              (a.matched_intervals === 1
+                ? " matched interval · "
+                : " matched intervals · ") +
               (a.rejected_intervals ?? "No") +
               " rejected. Fixed charges excluded.";
         const raw = a.raw_modelled_cost;
@@ -1209,7 +1352,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           valid && status && status.replace(/[.]?$/, "."),
           valid &&
             Number.isFinite(a.hours) &&
-            this.fmt(a.hours) + " matched hours.",
+            this.fmt(a.hours) +
+              (a.hours === 1 ? " matched hour." : " matched hours."),
           valid &&
             a.independent_intervals < a.matched_intervals &&
             "Some intervals lack an independent home meter check.",
@@ -1246,7 +1390,21 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       const contents = groups.map((g) => {
         const items = g.items.filter((i) => i.type);
         if (g.icon === "mdi:scale-balance") return this.comparison(g);
-        if (g.icon === "mdi:piggy-bank")
+        if (g.icon === "mdi:piggy-bank") {
+          // Speak only of what is on this tab.
+          const saves = !this.cfg.battery
+            ? "Solar"
+            : this.cfg.solar
+              ? "Solar and battery"
+              : "Battery";
+          const hint = [
+            (this.ids.saved_today || this.ids.saved_month) &&
+              saves + " savings compare with buying all home use from the grid.",
+            this.ids.field_comparison &&
+              "The metered comparison tests HECS decisions separately.",
+          ]
+            .filter(Boolean)
+            .join(" ");
           return panel(
             "Energy costs",
             div(
@@ -1254,17 +1412,16 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               this.total("cost_today", "Today"),
               this.total("cost_month", "This month"),
             ),
-            el(
-              "small",
-              "hint",
-              "Solar and battery savings compare with buying all home use from the grid. The metered comparison tests HECS decisions separately.",
-            ),
+            this.missingNote(),
+            hint && el("small", "hint", hint),
             ...this.rows(g, [
               "cost_today",
               "cost_month",
               "test_run_saving",
               "replay_saving",
             ]),
+            // The page has this row only while there are other plans to compare.
+            g.items.some((i) => i.key === "cheapest_plan") && this.planNote(),
             items.length &&
               fold(
                 "Test run and replay",
@@ -1278,6 +1435,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
                 this.native(items),
               ),
           );
+        }
         if (g.icon === "mdi:tune") {
           const control = this.group("home-lightning-bolt")?.items.find(
             (i) => i.key === "control",
@@ -1285,13 +1443,19 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
           return panel(
             g.title,
             control && this.row("control", "Automatic control", control.when),
-            this.row("battery_action", "Battery command", [
-              {
-                condition: "state",
-                entity: this.ids.stage,
-                state: ["learning", "ready", "control"],
-              },
-            ]),
+            this.row(
+              "battery_action",
+              "Battery command",
+              this.ids.stage
+                ? [
+                    {
+                      condition: "state",
+                      entity: this.ids.stage,
+                      state: ["learning", "ready", "control"],
+                    },
+                  ]
+                : [],
+            ),
             ...this.rows(g),
           );
         }
@@ -1337,7 +1501,65 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         );
       return div("columns twins", ...contents);
     }
-    sessionNote(key) {
+    // The costs leave out the hours without readings.
+    missingNote() {
+      const note = el("small", "hint");
+      this.onData(() => {
+        const gaps = [
+          ["cost_today", "today"],
+          ["cost_month", "this month"],
+        ].flatMap(([key, when]) => {
+          const hours = number(this.attr(key).hours_missing);
+          return hours > 0
+            ? `${this.fmt(hours, 1)} ${hours === 1 ? "hour" : "hours"} ${when}`
+            : [];
+        });
+        note.hidden = !gaps.length;
+        note.textContent = gaps.length
+          ? `No readings for ${gaps.join(" and ")}. Energy used or sold in that time is not counted here.`
+          : "";
+      });
+      return note;
+    }
+    // What the costs of the plans rest on, or why there are none yet.
+    planNote() {
+      const note = el("small", "hint");
+      this.onData(() => {
+        const a = this.attr("cheapest_plan");
+        const days = number(a.days_compared);
+        const less = number(a.switch_would_save);
+        note.textContent = a.waiting_note
+          ? a.waiting_note + "."
+          : [
+              days > 0 &&
+                `Plan costs are an estimate from your use over the last ${this.fmt(days)} full ${days === 1 ? "day" : "days"}, not a promise of your next bill.`,
+              a.own_plan_note && a.own_plan_note + ".",
+              days > 0 &&
+                less > 0 &&
+                `The cheapest other plan would have cost ${this.fmt(less)} ${this.ha.config.currency} less.`,
+              // The sensor names another plan only when it saves enough.
+              days > 0 &&
+                less > 0 &&
+                !a.switch_note &&
+                "That is too little to switch for, so HECS still names your own plan.",
+              // The sensor gives this one only beside a plan to switch to.
+              a.switch_note && a.switch_note + ".",
+            ]
+              .filter(Boolean)
+              .join(" ");
+        note.hidden = !note.textContent;
+      });
+      return note;
+    }
+    // HECS starts a charge only while Control is on. An unknown mode is not control.
+    inControl() {
+      if (this.raw("stage") === "watching") return false;
+      return this.known("control")
+        ? this.raw("control") === "on"
+        : this.raw("stage") === "control";
+    }
+    sessionNote(car, startable) {
+      const key = car + "_car_status";
       const note = el("small", "hint");
       this.onData(() => {
         const a = this.attr(key);
@@ -1357,7 +1579,11 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
               : "plug unknown";
         const detail =
           a.vehicle_location !== "home"
-            ? "Home charging blocked"
+            ? startable &&
+              this.inControl() &&
+              this.raw(car + "_car_mode") !== "off"
+              ? "Home charging blocked"
+              : ""
             : a.readings_valid === false
               ? "Waiting for fresh readings"
               : a.session === "external"
@@ -1369,15 +1595,30 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       });
       return note;
     }
-    chargingNote() {
+    chargingNote(car, scheduled) {
       const copy = el("small", "hint");
       this.onData(() => {
+        // Only the mode Ready by a set time uses the deadline, and only at home.
+        const deadline =
+          this.ids[car + "_ready_by"] && this.raw(car + "_car_mode") === "smart"
+            ? "Ready by sets a deadline."
+            : "";
+        const place = this.attr(car + "_car_status").vehicle_location;
         copy.textContent =
           this.raw("stage") === "watching"
             ? "Watch only. Saved targets guide the plan."
-            : this.raw("control") === "off"
-              ? "No automatic start while Control is off. Ready by sets a deadline."
-              : "Ready by sets a deadline. Charging may start earlier.";
+            : !scheduled
+              ? ""
+              : this.inControl()
+                ? deadline && (!place || place === "home")
+                  ? deadline + " Charging may start earlier."
+                  : ""
+                : this.known("control") || this.known("stage")
+                  ? ["No automatic start while Control is off.", deadline]
+                      .filter(Boolean)
+                      .join(" ")
+                  : deadline;
+        copy.hidden = !copy.textContent;
       });
       return copy;
     }
@@ -1394,13 +1635,16 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const history = g.items.filter((i) => i.type === "history-graph");
         const help = g.items.filter((i) => i.type === "markdown");
         const status = k + "_car_status";
+        // The builder puts a note only in the group of a car HECS cannot start.
+        // Such a car has a deadline only when HECS can set the car's own timer.
+        const startable = !help.length;
         const primary = panel(
           g.title,
           shortcut,
-          this.sessionNote(status),
+          this.sessionNote(k, startable),
           this.row(status, "Status"),
           this.row(k + "_power", "Charging power"),
-          this.chargingNote(),
+          this.chargingNote(k, startable || !!this.ids[k + "_ready_by"]),
           this.native(help),
           this.native(controls),
           this.row(
@@ -1458,14 +1702,13 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
 
   customElements.define("hecs-overview", HecsOverview);
 }
-// Resource modules can execute before the HA scoped registry polyfill.
+// Resource modules can execute before the HA scoped registry polyfill, however
+// late that is. Register after a while without it, and once more when it has started.
 function ready(attempt = 0) {
-  if (
-    document.querySelector("home-assistant")?.hass ||
-    window.loadCardHelpers ||
-    attempt >= 80
-  )
-    install();
-  else setTimeout(() => ready(attempt + 1), Math.min(500, 25 * (attempt + 1)));
+  const started =
+    document.querySelector("home-assistant")?.hass || window.loadCardHelpers;
+  if (started || attempt >= 80) install();
+  if (!started)
+    setTimeout(() => ready(attempt + 1), Math.min(500, 25 * (attempt + 1)));
 }
 ready();

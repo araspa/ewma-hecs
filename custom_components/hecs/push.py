@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -33,20 +34,15 @@ from .const import (
     LEGACY_TOPICS,
     PUSH_ADVICE,
     PUSH_ALWAYS_ON,
-    PUSH_BOUGHT_DEAR,
     PUSH_CAR_LIMIT_BACK,
     PUSH_CAR_LIMIT_FAILED,
     PUSH_CAR_READY,
     PUSH_CHARGER_NO_POWER,
-    PUSH_DEMAND_PEAK,
-    PUSH_GOAL_AT_RISK,
     PUSH_HOT_WATER,
-    PUSH_LOW_WHILE_CAR,
     PUSH_NEGATIVE_PRICE,
     PUSH_POOL,
     PUSH_REPLAY,
     PUSH_SELF_TEST,
-    PUSH_SLOW_CHARGE,
     PUSH_SOURCE_SILENT,
     PUSH_STEPPED_ASIDE,
     PUSH_STORM_SEEN,
@@ -74,6 +70,7 @@ _LOGGER = logging.getLogger(__name__)
 
 TITLE = "Home energy"
 URGENT_CHANNEL = "HECS urgent"
+HELD = "held"  # the key of several held messages sent as one
 INTEGRATION_PAGE = f"/config/integrations/integration/{DOMAIN}"
 WEEK = timedelta(days=7)
 DAY_S = 86400.0
@@ -138,36 +135,8 @@ MESSAGES: dict[str, Kind] = {
         "Buying power costs {price} per kWh until {until}. "
         "A good time to run big things.",
     ),
-    PUSH_BOUGHT_DEAR: Kind(
-        TOPIC_MONEY,
-        "Bought at a dear time",
-        "Yesterday {kwh} kWh was bought at a dear time. "
-        "Buying it at the cheapest time would have saved {saving}.",
-    ),
-    PUSH_DEMAND_PEAK: Kind(
-        TOPIC_MONEY,
-        "Close to a demand peak",
-        "This half hour is heading for a new high of {kw} kW. "
-        "Cars and flexible loads are paused.",
-        critical=True,
-    ),
     PUSH_SUN_LOST: Kind(TOPIC_MONEY, "Sun will be thrown away", "{text}"),
     PUSH_ALWAYS_ON: Kind(TOPIC_MONEY, "More is left on", "{text}"),
-    PUSH_GOAL_AT_RISK: Kind(
-        TOPIC_BATTERY,
-        "Battery goal at risk",
-        "The battery may only reach about {level} by {by}. The goal is {goal}.",
-    ),
-    PUSH_SLOW_CHARGE: Kind(
-        TOPIC_BATTERY,
-        "Battery filling slowly",
-        "The battery is filling from the grid at {kw} kW. The plan expected {planned} kW.",
-    ),
-    PUSH_LOW_WHILE_CAR: Kind(
-        TOPIC_BATTERY,
-        "Battery low while a car charged",
-        "The battery fell to {level} while {name} was charging.",
-    ),
     PUSH_CHARGER_NO_POWER: Kind(
         TOPIC_CARS,
         "Charger has no power",
@@ -241,9 +210,11 @@ class Push:
         self.sent: dict[str, datetime] = {}
         self.waiting: list[Note] = []
         self.shown: set[str] = set()  # tags on screen, so a clear has something to do
+        self.carried: set[str] = set()  # keys in the combined message still true
         self.offers: dict[str, Tip] = {}  # advice offered by other parts of HECS
         self.told: set[str] = set()  # advice already given, never given again
         self.advised_at: datetime | None = None
+        self.advised_key = ""  # the tip in the last advice message
 
     # ---------------------------------------------------------------- choosing
 
@@ -338,7 +309,8 @@ class Push:
             self._deliver(held[0])
             return
         text = "\n".join(note.text for note in held)
-        self._deliver(Note(held[0].topic, "held", TITLE, text))
+        self.carried = {note.key for note in held}
+        self._deliver(Note(held[0].topic, HELD, TITLE, text))
 
     def clear(
         self, key: str, *, part: str | None = None, keep_wait: bool = False
@@ -348,11 +320,21 @@ class Push:
         A cleared message may be told again at once, because a new car charge
         or a new storm is news. `keep_wait` is for a reading that can swing
         back and forth, like a price near zero: the repeat wait still applies.
+        It never applies to a message that still waited for the quiet hours to
+        end: nobody received it, so it may not hold back the next one.
         """
         key = tag(key, part)  # v2 W: the same tag `tell` gave it
-        if not keep_wait:
+        if not keep_wait or any(note.key == key for note in self.waiting):
             self.sent.pop(key, None)
         self.waiting = [note for note in self.waiting if note.key != key]
+        self._take_down(key)
+        # The combined message goes when the last thing it says is over.
+        if key in self.carried:
+            self.carried.discard(key)
+            if not self.carried:
+                self._take_down(HELD)
+
+    def _take_down(self, key: str) -> None:
         if key not in self.shown:
             return
         self.shown.discard(key)
@@ -401,6 +383,7 @@ class Push:
         ):
             return False
         self.told.add(tip.key)
+        self.advised_key = tip.key
         self.advised_at = now
         return True
 
@@ -451,10 +434,16 @@ class Push:
                 )
             )
         night = [
-            r.load * 3600 / r.seconds
+            r.base_load * 3600 / r.seconds
             for r in rows
             if dt_util.as_local(_when(r)).hour < 5 and r.seconds >= 1800
         ]
+        # Cars and loads that HECS only watches are still in there, not in this figure.
+        rest = self.hub.insight.baseload.watts
+        if rest is not None:
+            night.append(rest / 1000)
+        elif self.hub.insight.watches():
+            night = []  # nobody knows what the house used without them
         if night and min(night) >= NIGHT_KW:
             low = min(night)
             tips.append(
@@ -477,13 +466,22 @@ class Push:
         told again, and its message can still be taken off the phone.
         """
         since = dt_util.now() - SENT_KEPT
+        # A message still waiting for the quiet hours to end is lost by a restart,
+        # so it is not saved as sent, nor its tip as given.
+        held = {note.key for note in self.waiting}
+        told, advised_at = self.told, self.advised_at
+        if PUSH_ADVICE in held:
+            told, advised_at = told - {self.advised_key}, None
         return {
-            "told": sorted(self.told),
-            "advised_at": self.advised_at.isoformat() if self.advised_at else None,
+            "told": sorted(told),
+            "advised_at": advised_at.isoformat() if advised_at else None,
             "sent": {
-                key: at.isoformat() for key, at in self.sent.items() if at >= since
+                key: at.isoformat()
+                for key, at in self.sent.items()
+                if at >= since and key not in held
             },
             "shown": sorted(self.shown),
+            "carried": sorted(self.carried),
         }
 
     def load(self, data: Any) -> None:
@@ -505,6 +503,9 @@ class Push:
         shown = data.get("shown")
         if isinstance(shown, list):
             self.shown = {s for s in shown if isinstance(s, str)}
+        carried = data.get("carried")
+        if isinstance(carried, list):
+            self.carried = {s for s in carried if isinstance(s, str)}
 
     # ---------------------------------------------------------------- sending
 
@@ -563,6 +564,7 @@ class Push:
 
     async def _send(self, note: Note) -> None:
         reached = 0
+        missed: list[str] = []
         for target in self.targets:
             name = target.removeprefix("notify.")
             data = self.payload(target, note)
@@ -572,6 +574,8 @@ class Push:
                         "notify", name, data, blocking=True
                     )
                 else:
+                    # An entity that is gone or away is skipped without an error.
+                    state = self.hass.states.get(target)
                     await self.hass.services.async_call(
                         "notify",
                         "send_message",
@@ -582,13 +586,33 @@ class Push:
                         },
                         blocking=True,
                     )
+                    if state is None or state.state == STATE_UNAVAILABLE:
+                        _LOGGER.warning("Could not notify %s: it is not there", target)
+                        missed.append(target)
+                        continue
                 reached += 1
             except Exception as err:  # one broken target must not stop the rest
                 _LOGGER.warning("Could not notify %s: %s", target, err or type(err))
+                missed.append(target)
+        if note.key == PUSH_TEST:
+            self._test_result(missed)
         if reached:
             self.shown.add(note.key)
         elif note.key != PUSH_TEST:
             self._note(note)  # every phone failed: keep it in Home Assistant
+
+    def _test_result(self, missed: list[str]) -> None:
+        """Say on screen who did not get the test: a phone that fails is silent."""
+        if not missed:
+            persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{PUSH_TEST}")
+            return
+        persistent_notification.async_create(
+            self.hass,
+            f"The test alert could not reach: {', '.join(missed)}. Check Who to "
+            "tell in the Phone alerts settings of HECS.",
+            "HECS test alert",
+            f"{DOMAIN}_{PUSH_TEST}",
+        )
 
     async def _clear_phones(self, phones: list[str], key: str) -> None:
         for target in phones:

@@ -3,8 +3,7 @@
 // HA supplies the current user's layout. Only the visible cards receive state.
 function installHecsHome() {
   if (customElements.get("hecs-home")) return;
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
+  const css = `
 :host{display:block;min-width:0;container-type:inline-size;color:var(--primary-text-color,#172334);
   font:400 1rem/1.45 var(--primary-font-family,Roboto,sans-serif);
   --sea:#006b64;--focus:#265ea9}
@@ -27,13 +26,49 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
 }
 @container(max-width:400px){nav,.overview,.notice{padding-inline:4px}}
 @media(forced-colors:active){button[aria-selected=true]{border-color:Highlight}}
-`);
+`;
+  // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
+  let shared = null;
+  try {
+    shared = new CSSStyleSheet();
+    shared.replaceSync(css);
+  } catch {
+    shared = null;
+  }
+  // What an older Safari does not know: sizes and layouts that follow the card, and
+  // mixed colours. The screen's width and the nearest plain colour stand in for them.
+  function plain(text) {
+    if (!CSS.supports("container-type", "inline-size")) {
+      text = text
+        .replace(/@container ?\(max-width:860px\)/g, "@media (max-width:1200px)")
+        .replace(/@container/g, "@media")
+        .replace(/clamp\(([^,]+),[^,]*cq[iw],[^)]*\)/g, "$1");
+    }
+    if (!CSS.supports("color", "color-mix(in srgb,red,blue)")) {
+      text = text.replace(
+        /color-mix\(in srgb,(.+?) (\d+)%,(var\([^)]*\)|transparent)\)/g,
+        (_, first, share, second) => {
+          if (Number(share) > 50) return first;
+          return second === "transparent" ? "#8886" : second;
+        },
+      );
+    }
+    return text;
+  }
+  function styles() {
+    if (shared) return [];
+    const element = document.createElement("style");
+    element.textContent = plain(css);
+    return [element];
+  }
 
   function element(tag, text) {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
     return node;
   }
+
+  const defined = (name) => !!customElements.get(name);
 
   function withExtras(power, extras) {
     const devices = [...(power.devices || [])];
@@ -59,10 +94,12 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
   class HecsHome extends HTMLElement {
     constructor() {
       super();
-      this.attachShadow({ mode: "open" }).adoptedStyleSheets = [style];
+      this.attachShadow({ mode: "open" });
+      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
       this.active = "overview";
       this.cards = [];
       this.request = 0;
+      this.away = 0;
       this.nav = element("nav");
       this.nav.setAttribute("role", "tablist");
       this.nav.setAttribute("aria-label", "HECS views");
@@ -104,10 +141,13 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.message.setAttribute("role", "status");
       this.retry = element("button", "Try again");
       this.retry.type = "button";
-      this.retry.addEventListener("click", () => this.load());
+      this.retry.addEventListener("click", () =>
+        this.partial ? location.reload() : this.load(),
+      );
       this.notice.append(this.message, this.retry);
       this.status("Waiting for Home Assistant…");
       this.shadowRoot.append(
+        ...styles(),
         this.notice,
         this.nav,
         ...Object.values(this.panels),
@@ -121,7 +161,9 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
     }
     status(message, retry = false) {
       this.notice.hidden = !message;
-      this.message.textContent = message;
+      // A screen reader reads out every change, even to the same words.
+      if (this.message.textContent !== message)
+        this.message.textContent = message;
       this.retry.hidden = !retry;
     }
     setConfig(config) {
@@ -153,8 +195,23 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       for (const card of this.cards) card.hass = ha;
       if (!ha.connected) {
         this.cancel();
+        this.wait = 0;
         this.status(this.layout ? "" : "Waiting for Home Assistant…");
       } else if (reconnect || (!this.layout && !this.failed)) this.load();
+      else if (this.layout) this.follow();
+    }
+    // HECS stops and starts again when its options change, and then the page can
+    // be another one. Home Assistant marks the entities of a stopped integration
+    // "restored". Ask again shortly after the last of them has returned.
+    follow() {
+      const away = Object.values(this.layout.compact.entities || {}).filter(
+        (id) => this.ha.states[id]?.attributes?.restored,
+      ).length;
+      if (away < this.away && !this.pending) {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => this.load(true), 2000);
+      }
+      this.away = away;
     }
     cancel() {
       ++this.request;
@@ -169,16 +226,28 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.failed = false;
       this.nav.hidden = true;
     }
-    fail() {
+    fail(late = false) {
       this.cancel();
       this.clear();
       this.failed = true;
+      // The page fetches each HECS file once. When one is missing, only a
+      // refresh fetches it again, and asking the integration would not help.
+      this.partial =
+        late && !["hecs-power-flow", "hecs-overview"].every(defined);
+      this.retry.textContent = this.partial ? "Refresh" : "Try again";
       this.status(
-        "HECS could not load. Check the integration and try again.",
+        this.partial
+          ? "HECS could not load all its parts. Refresh this page. " +
+              "In the phone app, close the app and open it again."
+          : "HECS could not load. Check the integration and try again.",
         true,
       );
+      // After a restart HECS starts later than the connection. Ask again after
+      // 5 seconds, then less often, up to once a minute.
+      this.wait = Math.min(60000, this.wait ? this.wait * 2 : 5000);
+      this.timer = setTimeout(() => this.load(true), this.wait);
     }
-    async load() {
+    async load(quiet = false) {
       if (
         !this.isConnected ||
         !this.ha?.connected ||
@@ -189,8 +258,9 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       const request = ++this.request;
       this.pending = true;
       this.failed = false;
-      this.status(this.layout ? "" : "Loading HECS…");
-      this.timer = setTimeout(() => this.fail(), 15000);
+      if (!quiet) this.status(this.layout ? "" : "Loading HECS…");
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.fail(true), 15000);
       try {
         const [layout] = await Promise.all([
           this.ha.callWS({ type: "hecs/home" }),
@@ -201,6 +271,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         if (!layout?.power || !layout.compact || !layout.energy)
           throw Error("Incomplete HECS layout");
         this.cancel();
+        this.away = 0;
         this.status("");
         if (JSON.stringify(layout) === JSON.stringify(this.layout)) return;
         this.layout = layout;
@@ -209,6 +280,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
           this.active === "cars" && !layout.cars ? "overview" : this.active,
           true,
         );
+        if (this.layout) this.wait = 0;
       } catch {
         if (request === this.request) this.fail();
       }
@@ -248,15 +320,13 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
   customElements.define("hecs-home", HecsHome);
 }
 
-// The frontend can replace the native registry during startup.
+// The frontend can replace the native registry during startup, however late that
+// is. Register after a while without it, and once more when it has started.
 function startHecsHome(attempt = 0) {
-  if (
-    document.querySelector("home-assistant")?.hass ||
-    window.loadCardHelpers ||
-    attempt >= 80
-  )
-    installHecsHome();
-  else
+  const started =
+    document.querySelector("home-assistant")?.hass || window.loadCardHelpers;
+  if (started || attempt >= 80) installHecsHome();
+  if (!started)
     setTimeout(
       () => startHecsHome(attempt + 1),
       Math.min(500, 25 * (attempt + 1)),

@@ -26,6 +26,7 @@ from .const import (
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
     CONF_LOAD_POWER,
+    CONF_NO_EXPORT,
     CONF_SOLAR_POWER,
     LAYOUT_SPLIT,
     STALE_AFTER_S,
@@ -53,6 +54,22 @@ class Meters:
         return not self.missing
 
 
+def makes_power(options: Mapping[str, Any]) -> bool:
+    """Whether the home has solar or a battery, so that it can send power out."""
+    return bool(options.get(CONF_HAS_SOLAR) or options.get(CONF_HAS_BATTERY))
+
+
+def no_export(options: Mapping[str, Any]) -> bool:
+    """Whether the owner said that no power goes out, and no sensor measures it."""
+    return bool(
+        options.get(CONF_NO_EXPORT)
+        and options.get(CONF_GRID_LAYOUT) == LAYOUT_SPLIT
+        # Without this sensor an inverter link measures the grid, both ways.
+        and options.get(CONF_GRID_IMPORT)
+        and not options.get(CONF_GRID_EXPORT)
+    )
+
+
 def read_meters(
     hass: HomeAssistant, options: Mapping[str, Any], link: Reading | None = None
 ) -> Meters:
@@ -68,12 +85,23 @@ def read_meters(
     ) -> tuple[float | None, float | None]:
         direct = getattr(link, name, None)
         if direct is not None and not o.get(net) and not o.get(first):
-            return max(direct, 0.0), max(-direct, 0.0)
+            if o.get(layout) != LAYOUT_SPLIT or not o.get(second):
+                return max(direct, 0.0), max(-direct, 0.0)
+            # The sensor the owner picked says its own direction, the link the other.
+            own = readings.power(hass, o.get(second))
+            if own is None:
+                missing.append(name)
+                return None, None
+            return max(direct, 0.0), abs(own)
         if o.get(layout) == LAYOUT_SPLIT:
             a = readings.power(hass, o.get(first))
             b = readings.power(hass, o.get(second))
-            if b is None and not o.get(second):
-                b = 0.0
+            if a is not None and not o.get(second):
+                if not makes_power(o) or (name == "grid" and no_export(o)):
+                    return abs(a), 0.0
+                # As zero, every kW that goes out would count as used in the house.
+                missing.append(second.replace("_", " "))
+                return abs(a), None
             if a is None or b is None:
                 missing.append(name)
                 return None, None
@@ -124,6 +152,9 @@ def read_meters(
             soc = None
             missing.append("battery charge level")
     load = readings.power(hass, o.get(CONF_LOAD_POWER))
+    quiet = readings.age(hass, o.get(CONF_LOAD_POWER), oldest=True)
+    if quiet is not None and quiet > STALE_AFTER_S:
+        load = None  # a sensor that fell silent: the other meters say more
     if link and not o.get(CONF_LOAD_POWER):
         load = link.load
     independent_load = load is not None and bool(o.get(CONF_LOAD_POWER))

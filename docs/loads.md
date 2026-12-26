@@ -10,17 +10,17 @@ name and say what it is: pool pump, hot water, air conditioning or something els
 
 | Question | Notes |
 | --- | --- |
-| **What switches it** (optional) | A switch, or a helper. Lights, fans and water heaters work too. For air conditioning, a climate entity is best. Leave it empty if you only have an energy meter. |
-| **Power** | What it uses when it runs, in kW. On the label or from a smart plug. |
+| **What to switch** (optional) | A switch, or a helper. Lights, fans and water heaters work too. For air conditioning, a climate entity is best. Leave it empty if you only have an energy meter. |
+| **Power it uses** | What it uses when it runs, in kW. On the label or from a smart plug. |
 | **Power sensor** (optional) | If it has one. Then HECS knows what it really uses. You need this, the switch, or both. |
-| **Minutes a day** | How long it must run each day. 0 means only when power is free. |
-| **From** and **to** | The hours it may run. The same time twice means all day. |
+| **Needed every day** | How many minutes it must run each day. 0 means only when power is free. |
+| **Not before** and **Not after** | The hours it may run. The same time twice means all day. |
 | **Shortest run** and **shortest rest** | Protects motors and compressors from being switched on and off all the time |
-| **Done sensor** (optional) | A yes/no sensor that says there is nothing left to do, such as *water is hot* |
+| **Finished** (optional) | A yes/no sensor that says there is nothing left to do, such as *water is hot* |
 
 What the form suggests:
 
-| | Power | Minutes a day | Shortest run | Shortest rest |
+| | Power it uses | Needed every day (minutes) | Shortest run | Shortest rest |
 | --- | --- | --- | --- | --- |
 | Pool pump | 1 kW | 240 | 30 min | 10 min |
 | Hot water | 3 kW | 120 | 15 min | 10 min |
@@ -46,7 +46,12 @@ none. **Control** must be on.
 - It starts when spare sun has covered all of its power for two minutes, and rides through a cloud
   for about five.
 - **If you switch it off by hand while HECS runs it, it stays off for the rest of the day.**
+- HECS cannot see who switched it off while Home Assistant was down. A load that HECS was running
+  and that is off after a restart or a power cut also stays off for the rest of the day. Press
+  **Run now** or **Back to automatic** to let it run again.
 - **If you switch it on by hand, HECS does not switch it off.**
+- The switch has to show that it is on within two minutes. If it is slower, HECS takes it as
+  switched on by hand and leaves it on.
 - It waits its turn. The usual order is the home battery, then cars, then loads. You can change
   it: see [Who gets the spare sun](wizard.md#who-gets-the-spare-sun).
 - **On a demand charge**, a load HECS started is paused while a half hour in the demand window is
@@ -58,8 +63,8 @@ none. **Control** must be on.
 ### Extra heat on spare sun
 
 A hot water system or a thermostat can store more sun if it is set a little hotter while the sun
-is spare. Under **Configure**, open the load and set **Extra heat on spare sun**, for example
-5 °C. While HECS runs the load on spare sun, it raises the set temperature by that much. When the
+is spare. On the HECS integration page, choose **Change spare sun load** for the load and set
+**Extra heat on spare sun**, for example 5 °C. While HECS runs the load on spare sun, it raises the set temperature by that much. When the
 sun is gone it puts your own setting back.
 
 - It needs a `water_heater` or `climate` entity as the switch. A plain switch has no temperature
@@ -73,20 +78,57 @@ sun is gone it puts your own setting back.
 
 A power meter is enough to monitor a load without a controllable switch.
 
-Add the load, leave **What switches it** empty and pick the **power sensor**. HECS then:
+Add the load, leave **What to switch** empty and pick the **power sensor**. HECS then:
 
 - knows when it runs, from the meter, and counts its minutes today
 - keeps it in what it learns about the house, because it cannot move it
-- says in its **Status** when it is a good time: *Spare sun can run it for free now*, *Power is
-  cheap now* or *Off. No spare sun or cheap power right now*
+- says in its **Status** when it is a good time: *There is enough spare solar
+  power to run it now*, *Power is cheap now* or *Off. No spare sun or cheap power right now*.
+  Outside the hours you set, once its finished sensor is on, or for hot water and air conditioning
+  while the house is **Away**, it says that instead
 - for air conditioning, gives the same [advice](physics.md#the-advice) as for a unit it can
   drive: *Worth switching on now*, with the reason
 
 There is no mode and no **Run now** button for it, because HECS cannot switch it. You do that, by
 hand or on its own timer. A notification when the status changes is a three-line automation.
 
-Put a smart switch or a relay on it later, open the load under **Configure**, pick the switch, and
-HECS can run it for you.
+Put a smart switch or a relay on it later, choose **Change spare sun load** for the load on the
+integration page, pick the switch, and HECS can run it for you.
+
+## A home that keeps its own automations
+
+Do your own automations already run the hot water, the car or other loads? You can keep them, and
+let HECS show and learn. Choose one of these:
+
+- Turn on **Watch only** under *Your house*. HECS then
+  [sends nothing at all](how-it-learns.md#watch-only-monitoring-mode).
+- Let HECS control the battery only. Set up the inverter, tell HECS about your cars and loads as
+  below, and turn on **Control**. Your own automations must then leave the battery alone: two
+  programs that steer the same battery
+  [will fight](safety.md#when-something-else-steers-the-battery).
+
+Tell HECS about each device that has its own power meter:
+
+- **A load.** Pick its **Power sensor** and leave **What to switch** empty.
+- **A car.** Pick **Charging power**, **Plugged in** and **Where the car is**. Leave **Charging
+  switch**, both lists of actions and both timer fields empty. Without **Plugged in** and **Where
+  the car is**, HECS takes it that the car charges at home.
+
+What HECS does with these devices:
+
+- It never switches them, in **Watch only** or with **Control** on.
+- It leaves what they use out of [**Always-on use**](how-it-learns.md#always-on-use).
+- It keeps what they use in the expected use of the house, by hour of the day, so the plan counts
+  on it.
+- For a car with a **Charging power** sensor, it looks at the price of each finished charge.
+  **Top saving** can then tell you that the car charges at dear times.
+
+HECS learns when such a device runs, not why. If your own automation runs a load on spare sun
+only, HECS expects that load at its usual hours on a dull day too. The plan can then keep or buy
+more energy for the battery than that day needs.
+
+A device you do not tell HECS about counts as use of the house. If it runs at night, it raises
+**Always-on use**.
 
 ## Pool pump
 
@@ -140,13 +182,13 @@ This one is different. HECS asks for comfort limits instead of minutes:
 
 | Question | Suggested | Meaning |
 | --- | --- | --- |
-| **Cool to** | 22 °C | How cool to make it when it runs early |
+| **Cool down to** | 22 °C | How cool to make it when it runs early |
 | **Too hot** | 26 °C | Where you stop being comfortable |
-| **Heat to** | 21 °C | How warm to make it when it runs early |
+| **Warm up to** | 21 °C | How warm to make it when it runs early |
 | **Too cold** | 18 °C | Where you stop being comfortable |
 
-The wider the gap between *cool to* and *too hot*, the more heat the house can store, and the more
-you can save.
+The wider the gap between *cool down to* and *too hot*, the more heat the house can store, and the
+more you can save.
 
 | Mode | What it does with the advice |
 | --- | --- |

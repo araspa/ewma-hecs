@@ -26,19 +26,34 @@ PERSONAL = re.compile(
     r"\bcard\b|\bbsb\b|biller|direct debit|due date|payment|\bpaid\b|balance|"
     r"amount due|\btotal\b|\bname\b|issued|statement|premises|property|occupier|"
     r"resident|attention|\battn\b|\bmiss\b|po box|post ?code|\bzip\b|"
-    r"www\.|https?:",
+    r"www\.|https?:|\bacct|\bacc\b|\ba/c\W{0,3}(?:no|num|\d{5})|\bbirth|\bdob\b|"
+    # What a discount says about the health or age of the people who live there.
+    r"concession|medical|life.support|pension",
     re.IGNORECASE,
 )
 # A house number, a name and a street word: an address, even beside a price.
 STREET = re.compile(
     r"\b\d+[a-z]?[,\s]+(?:[a-z'-]+\s+){1,3}"
     r"(?:street|st|road|rd|avenue|ave|drive|court|place|crescent|cres|terrace|tce|"
-    r"lane|highway|hwy|parade|pde|boulevard|blvd|close|way|grove|gardens)\b",
+    r"lane|ln|highway|hwy|parade|pde|boulevarde?|blvd|close|way|grove|gardens|gdns|"
+    r"esplanade|mews|quay|parkway|pkwy|promenade|cct)\b",
+    re.IGNORECASE,
+)
+# Street words that a price line can use too, as in "Tariff 33 economy circuit" or
+# "from 1 July price rise". They count only with no month or price word before them.
+MAYBE_STREET = re.compile(
+    r"(?<!tariff )\b\d+[a-z]?[,\s]+(?:(?!(?:prices?|rates?|tariffs?|loads?|controlled|"
+    r"dedicated|separate|off|kwh|c|cents?|hours?|days?|weeks?|months?|per|to|from|"
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b)[a-z'-]+\s+){1,3}"
+    r"(?:circuit|circle|loop|rise|view|vista|walk|row|ridge|heights|retreat|square|"
+    r"chase|cove|glade|dr)\b",
     re.IGNORECASE,
 )
 # A state or county code with a postcode, as Australia, Britain and America write it.
+# "Act 1234" in small letters is a meter reading (actual), so ACT stays in capitals.
 POSTCODE = re.compile(
-    r"\b(?:NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\s+\d{4}\b"
+    r"\b(?:(?i:NSW|VIC|QLD|WA|SA|TAS|NT)|ACT)\s+\d{4}\b"
     r"|\b[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}\b"
     r"|\b[A-Z]{2}\s+\d{5}\b"
 )
@@ -57,7 +72,7 @@ CLOCK = re.compile(r"^\s*(\d{1,2})[:.](\d{2})\s*$")
 
 
 def rate_lines(text: str) -> str:
-    """The lines of a bill that say what power costs, and nothing personal."""
+    """The lines of a bill that say what power costs; a name can get through."""
     kept = []
     for raw in text.splitlines():
         line = " ".join(raw.split())
@@ -65,7 +80,7 @@ def rate_lines(text: str) -> str:
             continue
         if PERSONAL.search(line) or LONG_NUMBER.search(line) or PHONE.search(line):
             continue
-        if STREET.search(line) or POSTCODE.search(line):
+        if STREET.search(line) or MAYBE_STREET.search(line) or POSTCODE.search(line):
             continue
         if PRICE.search(line):
             kept.append(line)
@@ -139,7 +154,9 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
         # An export price is put in whole units below, once the import side is known.
         rate = _money(item.get("rate"), None if export else rate_most)
         start, end = _clock(item.get("start")), _clock(item.get("end"))
-        if rate is None or start is None or end is None or start == end:
+        if rate is None or start is None or end is None:
+            continue
+        if start == end != "00:00":  # midnight to midnight is all day
             continue
         days = item.get("days")
         if not export:
@@ -155,14 +172,17 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
                 "direction": "export" if export else "import",
             }
         )
+    # The first period that fits sets the price, so one for every hour goes last.
+    windows.sort(key=lambda w: w["days"] == "all" and w["start"] == w["end"])
     bought = [w["rate"] for w in windows if w["direction"] == "import"]
     if not base or base < 0:
         if not bought:
             return None
         base = max(bought)
-    # Power is never sold for more than it is bought. So an export price above the
-    # dearest import price, or given when every import price was in cents, is in
-    # cents too, however small: 1.5 for selling is 1.5 cents.
+    # Nobody pays a whole unit or more for one kWh. So an export price that high and
+    # above the dearest import price, or given when every import price was in cents,
+    # is in cents too: 1.5 for selling is 1.5 cents. Some plans do pay more than they
+    # charge, so 0.45 for selling stays 0.45 when buying costs 0.30.
     known = [g for g in given if g]
     most = rate_most or 0.0
     in_cents = bool(known) and all(abs(g) > most for g in known)
@@ -173,7 +193,7 @@ def read_plan(answer: Mapping[str, Any], cents: bool = True) -> dict[str, Any] |
         if (
             number is not None
             and rate_most is not None
-            and (in_cents or abs(number) > dearest)
+            and (in_cents or (abs(number) > dearest and abs(number) >= 1))
         ):
             number = round(number / 100, 6)
         return number

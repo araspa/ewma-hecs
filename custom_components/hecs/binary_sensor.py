@@ -40,12 +40,20 @@ class HecsBinary(BinarySensorEntityDescription):
     attrs: Callable[[HecsCoordinator], Mapping[str, Any]] | None = None
 
 
+def _runs_low(hub: HecsCoordinator) -> bool | None:
+    """Unknown without a plan or the battery level: that is not a 'no'."""
+    data = hub.data
+    if not data.plan.slots or data.meters.soc is None:
+        return None
+    return data.runs_low_at is not None
+
+
 BINARY: tuple[HecsBinary, ...] = (
     HecsBinary(key="cheap_power", value=lambda h: h.data.cheap),
     HecsBinary(
         key="battery_runs_low",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        value=lambda h: h.data.runs_low_at is not None,
+        value=_runs_low,
         when=lambda h: h.has_battery,
     ),
     HecsBinary(
@@ -137,6 +145,8 @@ class Running(HecsEntity, BinarySensorEntity):
         self.tracker = hub.appliances[part][2]
 
     @property
-    def is_on(self) -> bool:
-        """Running now."""
+    def is_on(self) -> bool | None:
+        """Running now. Unknown while the plug gives no reading."""
+        if self.tracker.last is None:
+            return None
         return self.tracker.running_since is not None

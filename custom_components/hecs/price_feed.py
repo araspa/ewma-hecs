@@ -7,16 +7,18 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
+from math import inf, isfinite
 from typing import Any
 
-import aiohttp
-import probatio as vol
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
+from . import readings
+from .const import DOMAIN
+from .devices import NO_ANSWER, REFUSED
 from .prices import Table, moment, parse_table
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,12 +27,19 @@ EVERY_S = 3600
 # Amber's own integration asks Amber every minute. Reading its answer costs nothing.
 AMBER_EVERY_S = 60
 AMBER_FRESH_S = 900  # older than this, the sensor's own list is trusted again
+AMBER_GONE_S = 900  # without a price for this long, the old ones are dropped
 AMBER_CHANNELS = ("general", "controlled_load", "feed_in")
 RETRY_S = 600
 WAIT_S = 60  # the other integration may still be starting
 TIMEOUT_S = 30  # the battery must not wait for a slow price service
 NORDPOOL_ZONE = "Europe/Oslo"  # its price day, wherever the house is
 SELLING_WORDS = ("export", "feed", "earn", "sell")
+# What each demand window sensor of Amber last said, and when. None is a sensor that
+# never said yes or no, with the time HECS first looked. In memory only: it outlives a
+# reload of HECS, not a restart of Home Assistant.
+DEMAND_ANSWERS: HassKey[dict[str, tuple[bool | None, float]]] = HassKey(
+    f"{DOMAIN}_amber_demand"
+)
 
 
 @dataclass
@@ -39,9 +48,12 @@ class PriceFeed:
 
     hass: HomeAssistant
     entity_id: str | None
-    table: Table = field(default_factory=list)
+    # None when what was known is too old to use. Empty when nothing was fetched.
+    table: Table | None = field(default_factory=list)
     _due: float = 0.0
     _lead_until: float = 0.0
+    _priced_at: float | None = None  # when Amber's sensors last gave a price
+    _told: bool = False  # an error nobody expects is logged once, until it works again
 
     def leads(self, now: float) -> bool:
         """Whether this table beats the price list on the sensor itself.
@@ -53,9 +65,16 @@ class PriceFeed:
 
     async def async_refresh(self, now: float) -> None:
         """Ask again when it is time. Old prices stay when there is no answer."""
-        if not self.entity_id or now < self._due:
+        if not self.entity_id:
             return
         entry = er.async_get(self.hass).async_get(self.entity_id)
+        if entry is not None and entry.platform == "amberelectric":
+            # Read on every update, so that the last answer is known when it stops.
+            amber_demand_window(self.hass, self.entity_id)
+            if not self._watch_amber(entry, now):
+                return
+        if now < self._due:
+            return
         ask = {
             "nordpool": self._nordpool,
             "tibber": self._tibber,
@@ -67,18 +86,18 @@ class PriceFeed:
         try:
             async with asyncio.timeout(TIMEOUT_S):
                 found = await ask(entry)
-        except (
-            HomeAssistantError,
-            aiohttp.ClientError,
-            TimeoutError,
-            vol.Invalid,
-            ValueError,
-            TypeError,
-            AttributeError,
-        ) as err:
+        except (*REFUSED, *NO_ANSWER, AttributeError) as err:
             _LOGGER.debug("No coming prices from %s: %s", entry.platform, err)
             self._due = now + RETRY_S
             return
+        except Exception:
+            # The other integration may raise anything, and HECS must go on.
+            if not self._told:
+                self._told = True
+                _LOGGER.exception("Asking %s for prices went wrong", entry.platform)
+            self._due = now + RETRY_S
+            return
+        self._told = False
         if found is None:
             self._due = now + WAIT_S
             return
@@ -112,15 +131,18 @@ class PriceFeed:
                         "areas": [area],
                     },
                 )
-            except HomeAssistantError:
+            except (*REFUSED, *NO_ANSWER):
                 if not table:
                     raise
-                # Today is still right. Keep what is already known of tomorrow.
-                end = max(row[1] for row in table)
-                table += [row for row in self.table if row[0] >= end]
-                break
+                return self.table
             # The action answers for each MWh, the sensor for each kWh.
             table += parse_table(answer, 0.001)
+            if day == today and table:
+                # Today is right, whatever goes wrong with tomorrow. Keep what is
+                # already known of tomorrow.
+                end = max(row[1] for row in table)
+                known = [row for row in self.table or () if row[0] >= end]
+                self.table = sorted(table + known)
         return sorted(table)
 
     async def _tibber(self, entry: er.RegistryEntry) -> Table | None:
@@ -141,6 +163,35 @@ class PriceFeed:
             device = devices.async_get(entry.device_id) if entry.device_id else None
             homes = {k: v for k, v in homes.items() if device and k == device.name}
         return parse_table(homes)
+
+    def _watch_amber(self, entry: er.RegistryEntry, now: float) -> bool:
+        """Whether to ask Amber. Drops its prices after 15 minutes without a new one.
+
+        Amber's list is a forecast that changes all the time. Its action answers from
+        memory, also when Amber itself is away, so an answer does not show that the
+        prices are new. The sensors do. While they are away, the action could only
+        give the same old rows again, without the price now.
+        """
+        site, channel = amber_site(entry)
+        sensors = (
+            entry.entity_id,
+            amber_entity(self.hass, entry, f"{site}-current-{channel}"),
+        )
+        if any(readings.number(self.hass, sensor) is not None for sensor in sensors):
+            self._priced_at = now
+            if self.table is None:
+                self.table, self._due = [], now  # back again, so ask at once
+            return True
+        if self._priced_at is None:
+            # HECS has just started. The sensors tell when they stopped.
+            states = [self.hass.states.get(sensor) for sensor in sensors if sensor]
+            self._priced_at = max(
+                (state.last_changed.timestamp() for state in states if state),
+                default=0.0,
+            )
+        if now - self._priced_at >= AMBER_GONE_S:
+            self.table, self._lead_until = None, 0.0
+        return self.table == []  # nothing is known yet, as after a restart
 
     async def _amber(self, entry: er.RegistryEntry) -> Table | None:
         if not self.hass.services.has_service("amberelectric", "get_forecasts"):
@@ -176,11 +227,8 @@ class PriceFeed:
         """
         found = amber_entity(self.hass, entry, f"{site}-current-{channel}")
         state = self.hass.states.get(found) if found else None
-        if state is None:
-            return None
-        try:
-            price = float(state.state)
-        except ValueError:
+        price = readings.number(self.hass, found)
+        if state is None or price is None:
             return None
         start = moment(state.attributes.get("start_time"))
         end = moment(state.attributes.get("end_time"))
@@ -188,7 +236,12 @@ class PriceFeed:
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    """Whether this is a real number. "nan" and "inf" are no price."""
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and isfinite(value)
+    )
 
 
 def amber_site(entry: er.RegistryEntry) -> tuple[str, str]:
@@ -259,12 +312,36 @@ def _first(items: Any) -> str | None:
     return next(iter(items), None)
 
 
-def amber_demand_window(hass: HomeAssistant, price_entity: str | None) -> bool:
-    """Whether Amber says the network's demand window is on now."""
-    entry = er.async_get(hass).async_get(price_entity) if price_entity else None
+def amber_demand_window(hass: HomeAssistant, price_entity: str | None) -> bool | None:
+    """Whether Amber says the network's demand window is on now. None is unknown.
+
+    When the sensor stops answering, its last answer holds for 15 minutes. One that is
+    away since the start gets the same 15 minutes, and then nobody knows. The sensor
+    shows "unknown" from the start when the plan has no demand window, so there the
+    answer is no, as it is for a home without Amber or without that sensor.
+    """
+    registry = er.async_get(hass)
+    entry = registry.async_get(price_entity) if price_entity else None
     if entry is None or entry.platform != "amberelectric":
         return False
     site, _ = amber_site(entry)
     found = amber_entity(hass, entry, f"{site}-demand_window")
-    state = hass.states.get(found) if found else None
-    return state is not None and state.state == "on"
+    sensor = registry.async_get(found) if found else None
+    if sensor is None:
+        return False
+    answers = hass.data.setdefault(DEMAND_ANSWERS, {})
+    if sensor.disabled:
+        answers.pop(sensor.entity_id, None)
+        return False
+    now = dt_util.utcnow().timestamp()
+    state = hass.states.get(sensor.entity_id)
+    if state is not None and state.state in ("on", "off"):
+        answers[sensor.entity_id] = (state.state == "on", now)
+    elif (
+        answers.setdefault(sensor.entity_id, (None, now))[0] is None
+        and state is not None
+        and state.state == "unknown"
+    ):
+        answers[sensor.entity_id] = (None, inf)  # no window, for good
+    answer, said_at = answers[sensor.entity_id]
+    return answer is True if now - said_at < AMBER_GONE_S else None

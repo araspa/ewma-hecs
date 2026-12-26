@@ -67,6 +67,7 @@ REVIEW = vol.Schema(
 MOST_EVENTS = 12
 CALENDAR_WAIT_S = 20
 PROVIDER_WAIT_S = 45
+HELD_BACK_S = 1800
 
 
 def build_review(hub: HecsCoordinator) -> str | None:
@@ -77,9 +78,24 @@ def build_review(hub: HecsCoordinator) -> str | None:
         return None
     day = dt_util.start_of_local_day(dt_util.parse_date(look.day))
     rows = hub.ledger.between(day.timestamp(), (day + timedelta(days=1)).timestamp())
+
+    # HECS counts a car it can neither start nor time as house use.
+    watched = any(not c.controllable and not c.has_timer for c in hub.cars.values())
+    # The energy of loads HECS can switch is no part of its house figure.
+    switched = any(r.flex > 0 for r in rows)
+
+    def used(r: HourRow) -> str:
+        if not hub.use_known(r):
+            return f"house and any car or load together {r.load:.1f}"
+        loads = f", loads HECS can switch {r.flex:.1f}" if switched else ""
+        if watched:
+            together = f"house and any watched car together {r.base_load:.1f}"
+            return f"{together}, other cars {r.ev:.1f}{loads}"
+        return f"house {r.base_load:.1f}, car {r.ev:.1f}{loads}"
+
     hours = [
         f"{dt_util.as_local(dt_util.utc_from_timestamp(r.ts)):%H}: sun {r.pv:.1f}, "
-        f"house {r.base_load:.1f}, car {r.ev:.1f}, bought {r.grid_in:.1f}"
+        f"{used(r)}, bought {r.grid_in:.1f}"
         + (f" at {r.price_in:.2f}" if r.price_in is not None else "")
         + f", sold {r.grid_out:.1f}"
         + (f", battery {r.soc:.0f}%" if r.soc is not None else "")
@@ -99,7 +115,14 @@ def build_review(hub: HecsCoordinator) -> str | None:
         f"Of the gap, {look.short:.2f} came from running short at a dear price "
         f"and {look.spare:.2f} from buying or keeping more than needed.\n"
         f"{miss(review.get('sun_miss'), 'sun')} {miss(review.get('use_miss'), 'use')}\n"
-        "Each hour, in kWh and price per kWh:\n" + "\n".join(hours) + "\n"
+        + (
+            "House use holds air conditioning and any load HECS only watches.\n"
+            if switched
+            else ""
+        )
+        + "Each hour, in kWh and price per kWh:\n"
+        + "\n".join(hours)
+        + "\n"
         "Say in one or two plain sentences why the day went the way it did. "
         "Then give one tip the people in the house could act on, such as moving a "
         "load to another hour. Do not suggest buying anything. Leave the tip empty "
@@ -243,8 +266,17 @@ def _full_day(ledger: Ledger, day: date) -> list[HourRow]:
     return rows
 
 
+def _held_back(rows: list[HourRow]) -> bool:
+    """Whether the panels were held back too long for the day's sun to be known.
+
+    What the meter shows is then only a minimum. The local forecast learns by the
+    same half hour.
+    """
+    return sum(r.throttled_s for r in rows) > HELD_BACK_S
+
+
 def build_question(hub: HecsCoordinator) -> str:
-    """Only send numbers. Without weather or history, skip the request."""
+    """Ask with energy figures. Without weather or history, skip the request."""
     now = dt_util.now()
     lines = []
     for back in range(7, 0, -1):
@@ -256,9 +288,13 @@ def build_question(hub: HecsCoordinator) -> str:
             r.t_out for r in good if r.t_out is not None and -150 <= r.t_out <= 150
         ]
         warm = f", warmest hour {max(temps):.0f} C" if temps else ""
+        least = "at least " if _held_back(good) else ""
+        use = "use not known"
+        if all(hub.use_known(r) for r in good):
+            use = f"{sum(r.base_load for r in good):.1f} kWh"
         lines.append(
-            f"{day:%A}: solar {sum(r.pv for r in good):.1f} kWh, "
-            f"house {sum(r.base_load for r in good):.1f} kWh{warm}"
+            f"{day:%A}: solar {least}{sum(r.pv for r in good):.1f} kWh, "
+            f"house {use}{warm}"
         )
     hours = _day_hours(now.date() + timedelta(days=1))
     ahead = [o for ts in hours if (o := hub.forecasts.outlook(ts))]
@@ -285,13 +321,31 @@ def build_question(hub: HecsCoordinator) -> str:
     )
 
 
+def task_ready(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether the chosen AI task is there, switched on and able to give data."""
+    state = hass.states.get(entity_id)
+    if (
+        state is None
+        or state.state == STATE_UNAVAILABLE
+        or state.attributes.get("restored")
+    ):
+        return False
+    flags = state.attributes.get(ATTR_SUPPORTED_FEATURES)
+    row = er.async_get(hass).async_get(entity_id)
+    return (
+        isinstance(flags, int)
+        and not isinstance(flags, bool)
+        and bool(flags & AITaskEntityFeature.GENERATE_DATA)
+        and not (row and row.disabled)
+    )
+
+
 class SecondOpinion:
     """Asks, remembers and scores."""
 
     def __init__(self, hub: HecsCoordinator, entity_id: str) -> None:
         """Set up for one AI Task entity."""
         self.hub, self.entity_id = hub, entity_id
-        self._source = hub.comparison.source
         self.asking = False
         self._closed = False
 
@@ -301,6 +355,9 @@ class SecondOpinion:
         self.hub.config_entry.async_on_unload(self._stop)
         self.hub.day_listeners.append(self.score)
         self.hub.day_listeners.append(self.look_back)
+        # The saved requests are known only now. A fresh comparison starts after them.
+        if not self.hub.comparison.restored:
+            self.hub.comparison.earlier = self.hub.ai_usage.latest()
         # Recover a pending comparison if HA was stopped at local midnight.
         self.score()
 
@@ -308,12 +365,16 @@ class SecondOpinion:
     def _stop(self) -> None:
         self._closed = True
 
-    def _enabled(self, job: Job) -> bool:
-        """Recheck sharing permissions after every await, including reloads."""
+    def _enabled(self, job: Job, source: str | None = None) -> bool:
+        """Recheck sharing permissions after every await, including reloads.
+
+        A request that has begun gives its `source`, so an answer that crossed a
+        change of model is dropped. The next request goes to the new model.
+        """
         from .ai_comparison import model_id  # noqa: PLC0415
 
         hub = self.hub
-        if not (
+        return (
             not self._closed
             and not hub._closing
             and not hub.hass.is_stopping
@@ -323,24 +384,18 @@ class SecondOpinion:
             and valid_entity_id(self.entity_id)
             and self.entity_id.startswith("ai_task.")
             and (job == "forecast" or hub.options.get(CONF_AI_REVIEW) is True)
-        ):
-            return False
-        state = hub.hass.states.get(self.entity_id)
-        if (
-            state is None
-            or state.state == STATE_UNAVAILABLE
-            or state.attributes.get("restored")
-        ):
-            return False
-        flags = state.attributes.get(ATTR_SUPPORTED_FEATURES)
-        row = er.async_get(hub.hass).async_get(self.entity_id)
-        return (
-            isinstance(flags, int)
-            and not isinstance(flags, bool)
-            and bool(flags & AITaskEntityFeature.GENERATE_DATA)
-            and not (row and row.disabled)
-            and self._source == model_id(hub)
+            and task_ready(hub.hass, self.entity_id)
+            and source in (None, model_id(hub))
         )
+
+    def _begin(self) -> str:
+        """Name the model of a new request. A changed one starts a fresh comparison."""
+        from .ai_comparison import model_id  # noqa: PLC0415
+
+        source = model_id(self.hub)
+        if self.hub.comparison.source != source:
+            self.hub.reset_ai_evidence()
+        return source
 
     def _baseline_ready(self) -> bool:
         """Never spend on a withdrawn plan, missing meters or invented totals."""
@@ -358,7 +413,7 @@ class SecondOpinion:
             )
         )
 
-    async def _persist(self, today: date, job: Job) -> bool:
+    async def _persist(self, today: date, job: Job, source: str) -> bool:
         """A lost reply, a crash or a reload must never trigger a second charge."""
         try:
             await self.hub.async_save_ai_usage()
@@ -367,7 +422,7 @@ class SecondOpinion:
                 "Could not save AI usage. Skipping request (%s)", type(err).__name__
             )
             return False
-        return dt_util.now().date() == today and self._enabled(job)
+        return dt_util.now().date() == today and self._enabled(job, source)
 
     @callback
     def look_back(self) -> None:
@@ -391,8 +446,12 @@ class SecondOpinion:
         if (
             not self._enabled("review")
             or day != (today - timedelta(days=1)).isoformat()
-            or not hub.ai_usage.reserve(today, "review", hub.options)
-            or not await self._persist(today, "review")
+        ):
+            return
+        source = self._begin()
+        if (
+            not hub.ai_usage.reserve(today, "review", hub.options)
+            or not await self._persist(today, "review", source)
             or hub.review.get("day") != day
         ):
             return
@@ -410,7 +469,11 @@ class SecondOpinion:
         except Exception as err:
             _LOGGER.warning("The AI gave no review of the day (%s)", type(err).__name__)
             return
-        if hub.review.get("day") != day or not note or not self._enabled("review"):
+        if (
+            hub.review.get("day") != day
+            or not note
+            or not self._enabled("review", source)
+        ):
             return
         hub.review = {**hub.review, "ai_note": note, "ai_tip": tip or None}
         hub.save_soon()
@@ -444,10 +507,11 @@ class SecondOpinion:
         # answer cannot count as an advance prediction of a day already begun.
         own_load = hub.data.load_tomorrow
         own_solar = hub.data.solar_tomorrow or 0.0
+        source: str | None = None
 
         def timely() -> bool:
             return (
-                self._enabled("forecast")
+                self._enabled("forecast", source)
                 and (dt_util.now().date() + timedelta(days=1)).isoformat() == tomorrow
             )
 
@@ -461,10 +525,16 @@ class SecondOpinion:
             ):
                 return
             question = build_question(hub)
-            if not question or not hub.ai_usage.reserve(today, "forecast", hub.options):
+            if not question:
+                return
+            source = self._begin()
+            if not hub.ai_usage.reserve(today, "forecast", hub.options):
                 return
             hub.record_ai_baseline(tomorrow)
-            if not await self._persist(today, "forecast") or not self._baseline_ready():
+            if (
+                not await self._persist(today, "forecast", source)
+                or not self._baseline_ready()
+            ):
                 return
             if hub.ai_calendar:
                 try:
@@ -512,7 +582,10 @@ class SecondOpinion:
             return
         hub.save_soon()
         rows = _full_day(hub.ledger, yesterday)
-        if not rows:
+        if not rows or _held_back(rows):
+            return
+        # A car that nobody could see would pass for house use, and choose the winner.
+        if not all(hub.use_known(r) for r in rows):
             return
         pv, used = sum(r.pv for r in rows), sum(r.base_load for r in rows)
         scale = max(pv + used, 1.0)

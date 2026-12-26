@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import (
@@ -45,6 +46,7 @@ from .modbus import RefusedError, SilentError, f32, s16, text, u16
 MARK = [0x5375, 0x6E53]  # "SunS"
 STARTS = (40000, 50000, 0)
 MOST_MODELS = 60
+LAST_HEAD = 0xFFFE  # the last address where the two registers before a model fit
 METER_UNITS = (200, 240)
 STRINGS = 160  # as long as there are direct current inputs
 
@@ -66,11 +68,13 @@ def scaled(value: int | None, scale: int | None) -> float | None:
 class SunspecLink(ModbusLink):
     """One inverter that follows the standard."""
 
+    keeps = ("_opened",)
     _models: Models
     _meter_unit: int | None = None
     _meter: Models
     _make: str = ""
     _revert: bool = True
+    _opened: bool = False  # whether an order of ours allowed charging from the grid
 
     async def _walk(self, unit: int) -> Models | None:
         """List the models a unit has. None when it does not follow the standard."""
@@ -85,6 +89,8 @@ class SunspecLink(ModbusLink):
                         break
                     models.setdefault(number, (at, length))
                     at += length + 2
+                    if at > LAST_HEAD:
+                        break  # the lengths are nonsense: there are no more registers
             except RefusedError:
                 continue
             return models
@@ -113,9 +119,9 @@ class SunspecLink(ModbusLink):
         models = await self._walk(self.config.unit)
         if not models or 1 not in models:
             return None
-        self._models = models
         if self._first(models, (101, 102, 103, 111, 112, 113)) is None:
             return None  # a meter or a battery on its own
+        self._models = models
         regs = await self._model(1, 66)
         self._make = text(regs[2:18])
         model = text(regs[18:34])
@@ -158,7 +164,8 @@ class SunspecLink(ModbusLink):
 
     async def _find_meter(self) -> None:
         meters = (201, 202, 203, 204, 211, 212, 213, 214)
-        self._meter, self._meter_unit = {}, None
+        if self._meter_unit is None:  # one that was found before is only silent now
+            self._meter = {}
         if self._first(self._models, meters):
             self._meter, self._meter_unit = self._models, self.config.unit
             return
@@ -198,8 +205,9 @@ class SunspecLink(ModbusLink):
         regs = await self._model(124, 26)
         most = kw(scaled(u16(regs, WCHAMAX), s16(regs, 18)))
         level = scaled(u16(regs, CHASTATE), s16(regs, 22))
-        self._revert = u16(regs, REVERT) is not None
         there = bool(most) and level is not None
+        if there:  # a silent battery does not say whether orders have a time limit
+            self._revert = u16(regs, REVERT) is not None
         size = None
         if there and 120 in self._models:
             rating = await self._model(120, 28)
@@ -210,18 +218,27 @@ class SunspecLink(ModbusLink):
         """Read the values."""
         output, direct = await self._inverter()
         grid = await self._grid()
-        pv, battery, soc = direct, None, None
+        pv, battery, soc = output if direct is None else direct, None, None
         if self._is("solaredge") and self.found.has_battery:
             regs = await self.client.read(self.config.unit, 0xE174, 18)
             battery = kw(f32(regs, 0, low_first=True))
             soc = f32(regs, 16, low_first=True)
-            pv = total(direct, battery) if battery is not None else None
+            if soc == 0 and not (await self._battery_facts())[0]:
+                battery = soc = None  # it has no size any more: silent, not empty
+            pv = None if direct is None or battery is None else direct + battery
         elif self.found.has_battery:
             pv, battery = await self._strings()
             regs = await self._model(124, 26)
             soc = scaled(u16(regs, CHASTATE), s16(regs, 22))
-        if pv is None and not self.found.has_battery:
-            pv = output
+            if not scaled(u16(regs, WCHAMAX), s16(regs, 18)):
+                battery = soc = None  # no greatest power any more: silent, not empty
+        elif self.battery_silent and self._is("solaredge"):
+            pv = None  # its solar value is what the battery left over
+        elif self.battery_silent or (self._is("fronius") and 124 in self._models):
+            # The direct current also holds what a battery gives without a word.
+            solar, flow = await self._strings()
+            if self.battery_silent or flow:
+                pv = solar
         return Reading(
             pv=pv,
             grid=grid,
@@ -261,19 +278,18 @@ class SunspecLink(ModbusLink):
         regs = await self._model(STRINGS, 110)
         scale = s16(regs, 4)
         solar: list[float | None] = []
-        charge = discharge = None
+        flows: list[float | None] = []  # of the battery, positive when charging
         for at in range(10, len(regs) - 19, 20):
             name = text(regs[at + 1 : at + 9]).lower()
             power = kw(scaled(u16(regs, at + 11), scale))
             if "stcha" in name:
-                charge = power
+                flows.append(power)
             elif "stdis" in name:
-                discharge = power
+                flows.append(flip(power))
             else:
                 solar.append(power)
-        if charge is None and discharge is None:
-            return total(*solar), None
-        return total(*solar), (charge or 0.0) - (discharge or 0.0)
+        battery = None if None in flows else total(*flows)
+        return self.whole("pv", *solar), battery
 
     async def order(
         self, mode: str, watts: int, soc_target: float, soc_min: float, minutes: float
@@ -285,14 +301,31 @@ class SunspecLink(ModbusLink):
         most = scaled(u16(regs, WCHAMAX), s16(regs, 18))
         # A rate is one signed 16 bit register, so 100 percent must fit in 32767. With a
         # scale below -2 it would not, and the write would wrap into a wrong rate.
-        if scale is None or not -2 <= scale <= 0 or not most:
+        full = 100 * 10**-scale if scale is not None and -2 <= scale <= 0 else None
+        if u16(regs, GRID_OK) == 0:
+            self._opened = mode == CHARGE  # only this order opens it, just below
+        if mode == SELF_USE:
+            # The switch alone ends both limits, so an unknown rate or a refused one must
+            # not keep the battery from being given back.
+            back = [(STORCTL, 0)]
+            if full is not None:
+                back = [(IN_RATE, full), (OUT_RATE, full), *back]
+            if self._opened:
+                back.append((GRID_OK, 0))
+            await self.release(
+                *(
+                    partial(self.client.write, self.config.unit, at + p, v)
+                    for p, v in back
+                )
+            )
+            self._opened = False
+            return
+        if full is None or not most:
             raise LinkError("The inverter does not say how fast its battery may go")
-        full = 100 * 10**-scale
         part = round(min(watts / most, 1) * full)
         # Rates are in percent of the most the battery can do. A limit below nothing
         # on one direction forces the other one.
         rate_in, rate_out, control = {
-            SELF_USE: (full, full, 0),
             HOLD: (full, 0, LIMIT_DISCHARGE),
             CHARGE: (full, -part, LIMIT_DISCHARGE),
             EXPORT: (-part, full, LIMIT_CHARGE),
@@ -302,7 +335,7 @@ class SunspecLink(ModbusLink):
             steps.reverse()
         if mode == CHARGE:
             steps.insert(0, (GRID_OK, 1))
-        if self._revert and mode != SELF_USE:
+        if self._revert:
             steps.append((REVERT, min(max(round(minutes * 60), 60), 0xFFFE)))
         for place, value in [*steps, (STORCTL, control)]:
             await self.client.write(self.config.unit, at + place, value)

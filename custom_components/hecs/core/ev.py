@@ -38,9 +38,13 @@ CHEAP_WORD = "Charging on cheap power"
 BOOKED_WORD = "Charging in its booked cheap time"
 # A car charging on bought power. The home battery must not run it.
 BOUGHT = (NOW_WORD, CHEAP_WORD, BOOKED_WORD)
+OTHERS = "Somebody else started this charge"
+NOT_SURE = "Running since before HECS restarted. Not sure it is ours, so leaving it"
 PART_SUN = "Charging with partial solar cover. Grid power is allowed"
 LOW_SUN = "Spare solar is low. Charging will pause if the shortage continues"
+NEAR_LIMIT = "Waiting: the house is near its power limit"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
+LATE_LEVEL_S = 1200.0  # the last level of a charge may come this late
 
 # Who gets the spare sun. The home battery's place in the order has this name.
 BATTERY = "battery"
@@ -94,6 +98,8 @@ class CarState:
     tracked: bool = False
     ready: bool = True  # configured level and power readings are trustworthy
     continuing: bool = True  # no evidence of a plug or charger change
+    left_on: bool = False  # the switch is still on, only because HECS turned it on
+    current_known: bool = True  # the current of the charger can be read, if it has one
 
     @property
     def location_ok(self) -> bool:
@@ -353,18 +359,58 @@ class CarController:
     last_home_ts: float | None = None
     interrupted: bool = False
     power_fault: bool = False
+    unsure: bool = False  # ours before a restart, and not known since
+    left_behind: bool = False  # our switch stayed on while the car was away
+    home_idle_since: float | None = None  # and it is back, but does not charge
 
-    def _continuous(self, car: CarState, ts: float) -> bool:
-        """Only a short location dropout can be bridged, never a departure."""
+    def _same_charge(self, car: CarState, ts: float) -> bool:
+        """Whether nothing speaks against our own charge, a short while on."""
         return (
             self.ours
             and self.amps > 0
             and self.last_home_ts is not None
             and 0 <= ts - self.last_home_ts <= OUTSIDE_STOP_S
             and car.plugged is True
-            and car.charging is True
+            # A charge that was only just asked for may still have to begin.
+            and (car.charging is not False or not self.seen_charging)
             and car.continuing
+        )
+
+    def _continuous(self, car: CarState, ts: float) -> bool:
+        """Only a short dropout can be bridged, never a departure."""
+        return (
+            self._same_charge(car, ts)
+            and (car.charging is True or not self.seen_charging)
             and car.ready
+        )
+
+    @property
+    def went_quiet(self) -> bool:
+        """Whether our charge has just ended, and nobody knows yet for how long."""
+        return self.ours and self.seen_charging and self.quiet_since is not None
+
+    def asked_again(self) -> None:
+        """A person wants a charge now, so earlier stops no longer count."""
+        self.outside_stops = 0
+        self.seen_charging, self.quiet_since = False, None
+
+    def gap(self, car: CarState, ts: float) -> bool:
+        """Whether the plug or the location went missing only a moment ago.
+
+        That is no unplugged car, so the charge keeps its owner. After two
+        minutes it could be another car or another charge. The other readings
+        may come back a little later than the plug, and are waited for too.
+        """
+        if car.plugged is not None:
+            if self.interrupted and self._same_charge(car, ts):
+                late = not car.ready or not car.current_known
+                return car.home is None or (car.home is True and late)
+            return car.home is None and self._continuous(car, ts)
+        return (
+            car.home is not False
+            and self.last_home_ts is not None
+            and 0 <= ts - self.last_home_ts <= OUTSIDE_STOP_S
+            and (car.continuing or not self.ours)
         )
 
     @staticmethod
@@ -413,30 +459,56 @@ class CarController:
         to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
         on half and the grid gives the rest.
         """
+        # A charge of its own that HECS sees running ends that claim.
+        behind = self.left_behind and not (self.ours and car.charging)
+        self.left_behind = car.left_on and (behind or car.home is False)
+        if car.home is False or car.charging:
+            self.home_idle_since = None
         # Even releasing control can issue a stop. Never stop a charge elsewhere.
         if not car.location_ok:
-            if car.home is None and self._continuous(car, site.ts):
+            if self.gap(car, site.ts):
                 # No writes here. Keep a pending deadline only while the same
                 # confirmed home session keeps drawing its expected current.
-                self.interrupted = True
+                self.interrupted = self.ours
             else:
                 self._reset()
             reason = "Car is away" if car.home is False else "Car location is unknown"
             return CarCommand(None, 0, reason)
+        if self.gap(car, site.ts):
+            # No writes here either, and nothing to forget: it was not unplugged.
+            if car.plugged is None:
+                self.interrupted = self.ours
+                return CarCommand(None, 0, "Plug status is unknown")
+            if car.current_known:
+                # Our own charge again. Power and level get until the next update.
+                self.interrupted, self.last_home_ts = False, site.ts
+            return CarCommand(None, 0, "Waiting for fresh car readings")
         if self.interrupted and not self._continuous(car, site.ts):
             self._reset()
         self.interrupted = False
         self.last_home_ts = site.ts
         if car.plugged is not True:
-            if car.plugged is False:
+            out = car.plugged is False
+            if out:
                 self.power_fault = False
+            # Left on, our switch would start the next car at any price and hour.
+            # Watching only, HECS lets go of its own charge and does nothing more.
+            stop = out and car.left_on and (self.ours or mode != OFF)
             self._reset()
             return CarCommand(
-                None,
+                False if stop else None,
                 0,
-                "Not plugged in" if car.plugged is False else "Plug status is unknown",
+                "Not plugged in" if out else "Plug status is unknown",
             )
         charging = bool(car.charging)
+        if self.left_behind and car.charging is False:
+            if self.home_idle_since is None:
+                self.home_idle_since = site.ts
+            elif site.ts - self.home_idle_since >= OUTSIDE_STOP_S:
+                # Our switch did not start it, so a later charge is a person's.
+                self.left_behind = False
+        if self.ours or car.charging is False:
+            self.unsure = False
         if self.power_fault:
             return CarCommand(None, 0, "Check charger power and reconnect the car")
         if car.charging is None and not car.ready and self.ours:
@@ -458,9 +530,14 @@ class CarController:
             return self._release(charging, site, "Charging control is off")
         if not car.ready:
             return self._release(charging, site, "Waiting for fresh car readings")
+        if charging and self.left_behind and not self.ours:
+            # Our own switch started this charge as the car came home, so it is
+            # ours to end. Nobody chose it, so it gets no wait for more sun.
+            self.ours, self.left_behind = True, False
+            self.short_since = site.ts - IMPORT_STOP_S
         self._watch(mode, car, site.ts)
         if charging and not self.ours and mode != NOW:
-            return CarCommand(None, 0, "Somebody else started this charge")
+            return CarCommand(None, 0, NOT_SURE if self.unsure else OTHERS)
         grid_ok = True
         if car.soc is not None:
             self.full_at = self._reached(car.soc, car.target_soc, self.full_at)
@@ -515,13 +592,19 @@ class CarController:
             share,
             bounded=bounded,
         )
+        least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
+        need = self.spec.kw(least) * share
+        if (
+            command.on is None
+            and self.spec.amps(room) < least
+            and max(spare_kw, fed) >= need + 0.1
+        ):
+            command = replace(command, reason=NEAR_LIMIT)  # it is not the sun
         if running_kw > 0:
             # Keep the priority claim separate from the charge current. A
             # pump may need longer to stop than the car needs to start, and
             # one step of the current ramp may be smaller than the pump.
-            least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
             ready = not charging and site.ts - self.stopped_at >= RESTART_WAIT_S
-            need = self.spec.kw(least) * share
             if (command.on or ready) and priority >= need + 0.1 and ceiling >= least:
                 claim = max(least, min(self.spec.amps(priority), ceiling))
                 command = replace(command, claim_amps=claim)
@@ -547,7 +630,7 @@ class CarController:
         self.amps = 0
         self.full_at = self.grid_full_at = None
         self.last_home_ts = None
-        self.interrupted = False
+        self.interrupted = self.unsure = False
 
     def _stop(self, site: SiteState, reason: str) -> CarCommand:
         self.stopped_at = site.ts
@@ -570,7 +653,7 @@ class CarController:
         if ceiling < self.spec.min_amps or wanted > ceiling:
             if car.charging and self.ours:
                 return self._stop(site, "Paused: the house is near its power limit")
-            return CarCommand(None, 0, "Waiting: the house is near its power limit")
+            return CarCommand(None, 0, NEAR_LIMIT)
         # Going down protects the breaker, so it is instant. Going up is gentle.
         settled = site.ts - self.changed_at >= CHANGE_WAIT_S
         if not self.amps or wanted < self.amps or (settled and wanted != self.amps):
@@ -676,34 +759,77 @@ class PackLearner:
 
     The size typed in at set-up is often the size on the brochure. A car that has
     lost some of its battery, or one whose size was a guess, is measured here.
+    A car may show its last level only a while after the charge. So a charge is
+    counted when it ends, and counted anew with each level that still comes in.
     """
 
     size: Ewma = field(default_factory=lambda: Ewma(alpha=0.2, low=5.0, high=300.0))
     start_soc: float | None = None
     energy: float = 0.0
     last_ts: float | None = None
+    before: Ewma = field(default_factory=Ewma)  # the size without this charge
+    ended_at: float | None = None  # None: no level is waited for
+    end_soc: float = 0.0  # the level shown as it ended
+    used_soc: float = 0.0  # the level it was last counted with
+    last_soc: float | None = None  # the level of the update before
+    left_soc: float | None = None  # a start level given up for a lower one
 
     def update(
         self, ts: float, soc: float | None, kw: float, charging: bool, loss: float = 0.1
     ) -> bool:
         """Feed one reading. Returns True when a charge was counted."""
         previous, self.last_ts = self.last_ts, ts
+        shown, self.last_soc = self.last_soc, soc
         if soc is None or previous is None or not 0 < ts - previous <= 600:
-            self.start_soc = None
+            self.start_soc = self.ended_at = None
             return False
+        if self.ended_at is not None and (
+            ts - self.ended_at > LATE_LEVEL_S or (charging and soc < self.end_soc)
+        ):
+            self.settle()  # a car that starts again from a lower level has driven
+        jumped = (
+            self.start_soc is not None
+            and shown is not None
+            and self.left_soc is not None
+            and shown < self.left_soc <= soc
+            and soc - shown > shown - self.start_soc
+        )
+        if jumped:
+            # The lower level was wrong: it jumps back in one step, where a charge
+            # climbs. So it counts from here, with the energy from now on.
+            self.start_soc, self.energy, self.left_soc = soc, 0.0, None
         if charging:
             if self.start_soc is None:
-                self.start_soc, self.energy = soc, 0.0
-            else:
+                self.start_soc, self.energy, self.left_soc = soc, 0.0, None
+                self.before = replace(self.size)
+            elif self.ended_at is None and not jumped:
                 self.energy += kw * (1 - loss) * (ts - previous) / 3600
+                if shown is not None and max(shown, soc) < self.start_soc:
+                    # The first level was from before the drive. Two in a row are
+                    # lower, so it is no odd reading, and it counts from here.
+                    self.left_soc = self.start_soc
+                    self.start_soc, self.energy = soc, 0.0
+            self.ended_at = None  # after a short pause the same charge goes on
             return False
         if self.start_soc is None:
             return False
-        rise, energy, self.start_soc = soc - self.start_soc, self.energy, None
-        # A small rise is mostly rounding, and the top few points charge slowly.
-        if rise < 15 or energy <= 0:
+        if self.ended_at is None:
+            self.ended_at = ts
+            self.end_soc = self.used_soc = soc
+        elif max(soc, self.end_soc) == self.used_soc:
             return False
-        return self.size.update(100 * energy / rise)
+        self.used_soc = max(soc, self.end_soc)
+        self.size = replace(self.before)
+        rise = self.used_soc - self.start_soc
+        # A small rise is mostly rounding, and the top few points charge slowly.
+        if rise < 15 or self.energy <= 0:
+            return False
+        return self.size.update(100 * self.energy / rise)
+
+    def settle(self) -> None:
+        """Wait no longer for a level. What was counted stays."""
+        if self.ended_at is not None:
+            self.start_soc = self.ended_at = None
 
     def estimate(self, typed: float) -> tuple[float, bool]:
         """(kWh, confirmed). Unconfirmed means keep using the size that was typed."""

@@ -26,7 +26,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_POWER, KIND_AC, KIND_POOL
-from .coordinator import Data, HecsConfigEntry, HecsCoordinator, local
+from .coordinator import Data, HecsConfigEntry, HecsCoordinator, days_of_use, local
 from .core.flows import Flows
 from .core.health import LEARN_DAYS, STAGES, WATCH_DAYS
 from .core.hindsight import HECS_RAN, OTHERS_RAN, Hindsight, by_runner, totals
@@ -104,13 +104,26 @@ def _spare(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     }
 
 
+def _compared_days(hub: HecsCoordinator) -> int:
+    """Days of use behind the plan costs, counted as the compare action counts them."""
+    at = hub._plans_at  # when the costs were worked out, and 0 before that
+    first, last = at - 30 * 86400, at - 3600
+    rows = [r for r in hub.priced_rows(31) if first <= r.ts <= last]
+    if len(rows) < 24:  # too few live prices: the other plans use every hour
+        rows = [r for r in hub.ledger.between(first, last + 1) if r.complete]
+    return days_of_use(rows)
+
+
 def _switch_saving(hub: HecsCoordinator, data: Data) -> float | None:
     """What the cheapest other plan would have saved over the house's own plan."""
-    costs = {n: c for n, c in data.plans if c is not None}
-    own = costs.pop(hub.tariff.name, None)
-    if own is None or not costs:
+    name = hub.tariff.name
+    own = [c for n, c in data.plans if n == name]
+    others = [c for n, c in data.plans if n != name and c is not None]
+    # Plan names are unique. Without one cost under the house's own name there
+    # is nothing to compare with.
+    if len(own) != 1 or own[0] is None or not others:
         return None
-    return max(own - min(costs.values()), 0.0)
+    return max(own[0] - min(others), 0.0)
 
 
 def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
@@ -118,13 +131,58 @@ def _cheapest_plan(hub: HecsCoordinator, data: Data) -> str | None:
     priced = [n for n, c in data.plans if c is not None]
     if len(priced) < 2:
         return None  # with only one plan that can be priced, nothing to compare
-    own = dict(data.plans).get(hub.tariff.name)
+    if not _compared_days(hub):
+        return None  # use that was not recorded is unknown, it did not cost nothing
     saving = _switch_saving(hub, data)
-    if own is None or saving is None:
-        return priced[0]
+    if saving is None:
+        return None  # without the house's own cost, nothing is known to be cheaper
+    own = dict(data.plans)[hub.tariff.name] or 0.0
     if saving > SWITCH_SHARE * abs(own) and saving > SWITCH_LEAST:
         return priced[0]
     return hub.tariff.name
+
+
+def _own_plan_note(hub: HecsCoordinator, data: Data) -> str | None:
+    """Why the house's own plan has no cost, when a demand charge is the reason."""
+    name = hub.tariff.name
+    if [c for n, c in data.plans if n == name] != [None]:
+        return None
+    foresight = hub.foresight
+    if not (foresight.demand_problem or (foresight.demand and not hub.tariff.live)):
+        return None  # with live prices, a missing price can be the reason too
+    return "The demand charge of your own plan is not known for all of these days"
+
+
+def _switch_note(hub: HecsCoordinator, data: Data) -> str | None:
+    """A plan is not open to every home, so a switch starts with a question."""
+    if _cheapest_plan(hub, data) in (None, hub.tariff.name):
+        return None
+    return "Ask the power company whether your home can have this plan"
+
+
+def _plan_costs(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    """What each plan would have cost, and the days of use this rests on."""
+    days = _compared_days(hub)
+    saving = _switch_saving(hub, data) if days else None
+    plans = data.plans if days else []
+    retimed = data.plans_retimed if days else {}
+    return {
+        "switch_would_save": None if saving is None else _plain(saving, 2),
+        "last_30_days": {
+            n: "not comparable" if c is None else _plain(c, 2) for n, c in plans
+        },
+        "days_compared": days,
+        "waiting_note": None
+        if days
+        else "HECS needs one full day of recorded use before it can compare plans",
+        "own_plan_note": _own_plan_note(hub, data),
+        "switch_note": _switch_note(hub, data),
+        "battery_retimed_best_case": {
+            n: _plain(c, 2) for n, c in retimed.items() if c is not None
+        },
+        "added_by_hecs": data.plans_added,
+        "complete_periods": hub.seasons,
+    }
 
 
 def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
@@ -137,15 +195,23 @@ def _control_test(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     }
 
 
-def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+def _plain(value: float, digits: int) -> float:
+    """Round. A rounding rest below zero is nothing, not minus nothing."""
+    return round(value, digits) + 0.0
+
+
+def _plan(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+    # A plan made without a battery level started from a guess: its levels and
+    # the money that follows from them are not known.
+    blind = hub._planned_blind
     return {
         "action": data.action,
         "planned_action": data.plan.action,
         "weather_risk": data.weather_risk,
-        "energy_cost": round(data.plan.energy_cost, 4),
-        "wear_cost": round(data.plan.wear_cost, 4),
-        "discharged_kwh": round(data.plan.discharged_kwh, 3),
-        "target_soc": data.plan.target_soc,
+        "energy_cost": None if blind else _plain(data.plan.energy_cost, 4),
+        "wear_cost": None if blind else round(data.plan.wear_cost, 4),
+        "discharged_kwh": None if blind else round(data.plan.discharged_kwh, 3),
+        "target_soc": None if blind else data.plan.target_soc,
         "peak_protection": (
             {
                 "target_soc": round(target.target_soc, 1),
@@ -177,13 +243,13 @@ def _plan(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
                     timespec="minutes"
                 ),
                 "action": s.action,
-                "battery": round(s.soc),
-                "solar": round(s.pv / s.hours, 2),
-                "house": round(s.load / s.hours, 2),
-                "cars_and_loads": round(s.flex / s.hours, 2),
-                "grid_in": round(s.grid_in / s.hours, 2),
-                "grid_out": round(s.grid_out / s.hours, 2),
-                "price": round(s.buy, 4),
+                "battery": None if blind else round(s.soc),
+                "solar": _plain(s.pv / s.hours, 2),
+                "house": _plain(s.load / s.hours, 2),
+                "cars_and_loads": _plain(s.flex / s.hours, 2),
+                "grid_in": _plain(s.grid_in / s.hours, 2),
+                "grid_out": _plain(s.grid_out / s.hours, 2),
+                "price": _plain(s.buy, 4),
             }
             for s in data.plan.slots
         ],
@@ -251,9 +317,9 @@ def _missed(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     lost, _ = totals(hub.hindsight)
     return {
         "day": look.day,
-        "paid": round(look.paid, 2),
-        "best_possible": round(look.perfect, 2),
-        "without_planning": round(look.simple, 2),
+        "paid": _plain(look.paid, 2),
+        "best_possible": _plain(look.perfect, 2),
+        "without_planning": _plain(look.simple, 2),
         "from_running_short": round(look.short, 2),
         "from_buying_too_much": round(look.spare, 2),
         "from_other_causes": round(max(look.lost - look.short - look.spare, 0.0), 2),
@@ -376,13 +442,13 @@ def _field(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     r = trial.total()
     spec = hub.battery_spec()
     return {
-        "measured_cost": round(r.paid, 4) if r.matched else None,
-        "modelled_cost": round(r.simulated - r.credit + r.wear, 4)
+        "measured_cost": _plain(r.paid, 4) if r.matched else None,
+        "modelled_cost": _plain(r.simulated - r.credit + r.wear, 4)
         if r.matched
         else None,
-        "raw_modelled_cost": round(r.simulated, 4) if r.matched else None,
-        "stock_credit": round(r.credit, 4) if r.matched else None,
-        "wear_difference": round(r.wear, 4) if r.matched else None,
+        "raw_modelled_cost": _plain(r.simulated, 4) if r.matched else None,
+        "stock_credit": _plain(r.credit, 4) if r.matched else None,
+        "wear_difference": _plain(r.wear, 4) if r.matched else None,
         "matched_intervals": r.matched,
         "rejected_intervals": r.rejected,
         "hours": round(r.matched / 12, 2),
@@ -444,12 +510,12 @@ def _test_run(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     return {
         "day": last.day,
         "hours": last.hours,
-        "paid": round(last.paid, 2),
-        "hecs_would_have_paid": round(last.hecs, 2),
+        "paid": _plain(last.paid, 2),
+        "hecs_would_have_paid": _plain(last.hecs, 2),
         "days_compared": total.days,
-        "paid_in_those_days": total.paid,
-        "hecs_in_those_days": total.hecs,
-        "saved_in_those_days": round(total.saved, 2),
+        "paid_in_those_days": _plain(total.paid, 2),
+        "hecs_in_those_days": _plain(total.hecs, 2),
+        "saved_in_those_days": _plain(total.saved, 2),
         "days_hecs_cheaper": total.hecs_cheaper,
     }
 
@@ -460,10 +526,10 @@ def _replay(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     best = done.best_day if done else None
     return {
         "days": done.days if done else None,
-        "actual": round(done.actual, 2) if done else None,
-        "planned": round(done.planned, 2) if done else None,
+        "actual": _plain(done.actual, 2) if done else None,
+        "planned": _plain(done.planned, 2) if done else None,
         "best_day": best[0].isoformat() if best else None,
-        "best_day_saving": round(best[1], 2) if best else None,
+        "best_day_saving": _plain(best[1], 2) if best else None,
         "note": done.note if done else None,
     }
 
@@ -502,7 +568,9 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="plan_cost",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.plan.cost if d.plan.slots else None,
+        value=lambda h, d: (
+            d.plan.cost if d.plan.slots and not h._planned_blind else None
+        ),
     ),
     HecsSensor(
         key="price",
@@ -579,58 +647,62 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="cost_today",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.today.actual if d.today else None,
-        attrs=lambda _h, d: {"supply_charge": d.today.supply} if d.today else {},
+        # A bill with no day has no measured hour: its zeros are not a cost.
+        value=lambda _h, d: d.today.actual if d.today and d.today.days else None,
+        attrs=lambda _h, d: (
+            {
+                "supply_charge": d.today.supply,
+                "hours_missing": round(d.today.missing_hours, 1),
+            }
+            if d.today and d.today.days
+            else {}
+        ),
     ),
     HecsSensor(
         key="saved_today",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.today.saved_total if d.today else None,
+        value=lambda _h, d: d.today.saved_total if d.today and d.today.days else None,
         attrs=lambda _h, d: (
-            {"by_battery": round(d.today.saved_battery, 2)} if d.today else {}
+            {"by_battery": _plain(d.today.saved_battery, 2)}
+            if d.today and d.today.days
+            else {}
         ),
         when=_saves,
     ),
     HecsSensor(
         key="cost_month",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.month.actual if d.month else None,
+        value=lambda _h, d: d.month.actual if d.month and d.month.days else None,
         attrs=lambda _h, d: (
-            {"supply_charge": round(d.month.supply, 2), "days": d.month.days}
-            if d.month
+            {
+                "supply_charge": round(d.month.supply, 2),
+                "days": d.month.days,
+                "hours_missing": round(d.month.missing_hours, 1),
+            }
+            if d.month and d.month.days
             else {}
         ),
     ),
     HecsSensor(
         key="saved_month",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.month.saved_total if d.month else None,
+        value=lambda _h, d: d.month.saved_total if d.month and d.month.days else None,
         attrs=lambda _h, d: (
-            {"by_battery": round(d.month.saved_battery, 2)} if d.month else {}
+            {"by_battery": _plain(d.month.saved_battery, 2)}
+            if d.month and d.month.days
+            else {}
         ),
         when=_saves,
     ),
     HecsSensor(
         key="cost_gap",
         native_unit_of_measurement=MONEY,
-        value=lambda _h, d: d.gap_month,
+        value=lambda _h, d: d.gap_month if d.month and d.month.days else None,
     ),
     HecsSensor(
         key="cheapest_plan",
         value=_cheapest_plan,
-        attrs=lambda h, d: {
-            "switch_would_save": (
-                None if (s := _switch_saving(h, d)) is None else round(s, 2)
-            ),
-            "last_30_days": {
-                n: "not comparable" if c is None else round(c, 2) for n, c in d.plans
-            },
-            "battery_retimed_best_case": {
-                n: round(c, 2) for n, c in d.plans_retimed.items() if c is not None
-            },
-            "added_by_hecs": d.plans_added,
-            "complete_periods": h.seasons,
-        },
+        attrs=_plan_costs,
         when=lambda h: bool(h.other_plans or h.company_plans),
     ),
     HecsSensor(
@@ -817,8 +889,11 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="test_run_saving",
         native_unit_of_measurement=MONEY,
+        # A saving is the difference of the two costs as they are shown.
         value=lambda h, _d: (
-            round(h.shadow.days[-1].saved, 2) if h.shadow.days else None
+            _plain(round(last.paid, 2) - round(last.hecs, 2), 2)
+            if (last := h.shadow.days[-1] if h.shadow.days else None)
+            else None
         ),
         attrs=_test_run,
         when=_battery,
@@ -826,7 +901,11 @@ SENSORS: tuple[HecsSensor, ...] = (
     HecsSensor(
         key="replay_saving",
         native_unit_of_measurement=MONEY,
-        value=lambda h, _d: round(r.saved, 2) if (r := h.insight.replayed) else None,
+        value=lambda h, _d: (
+            _plain(round(r.actual, 2) - round(r.planned, 2), 2)
+            if (r := h.insight.replayed)
+            else None
+        ),
         attrs=_replay,
         when=_battery,
     ),
@@ -859,8 +938,8 @@ def _brief(session: Session | None) -> dict[str, Any]:
         "from_battery_kwh": round(session.battery_kwh, 2),
         "from_grid_kwh": round(session.grid_kwh, 2),
         "sun_share": round(session.sun_share * 100),
-        "cost": round(session.cost, 2),
-        "price_per_kwh": round(session.price, 3),
+        "cost": _plain(session.cost, 2),
+        "price_per_kwh": _plain(session.price, 3),
     }
 
 
@@ -896,7 +975,7 @@ def _last_charge(car: Car) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ v2 X2
 # Smarter planning: how charging slows, battery goals, the value of a stored
-# kWh, sun lost to the selling limit, a demand charge and the solar caution.
+# kWh, lost sun, a demand charge and the solar caution.
 
 
 def _now() -> float:
@@ -921,8 +1000,10 @@ def _goal(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     }
 
 
-def _sun_lost(_hub: HecsCoordinator, data: Data) -> dict[str, Any]:
+def _sun_lost(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     """Tomorrow's lost sun, and when today's starts and ends."""
+    if hub._planned_blind:  # room in the battery is a guess, so the loss is too
+        return {"tomorrow_kwh": None, "from": None, "until": None}
     lost = Foresight.sun_lost(data.plan, _now())
     return {
         "tomorrow_kwh": lost["tomorrow"],
@@ -979,7 +1060,9 @@ X2_SENSORS: tuple[HecsSensor, ...] = (
         key="stored_value",
         native_unit_of_measurement=PRICE,
         suggested_display_precision=3,
-        value=lambda _h, d: d.plan.stored_value if d.plan.slots else None,
+        value=lambda h, d: (
+            d.plan.stored_value if d.plan.slots and not h._planned_blind else None
+        ),
         when=_battery,
     ),
     HecsSensor(
@@ -987,8 +1070,10 @@ X2_SENSORS: tuple[HecsSensor, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
-        value=lambda _h, d: (
-            Foresight.sun_lost(d.plan, _now())["today"] if d.plan.slots else None
+        value=lambda h, d: (
+            Foresight.sun_lost(d.plan, _now())["today"]
+            if d.plan.slots and not h._planned_blind
+            else None
         ),
         attrs=_sun_lost,
         when=_both,
@@ -1126,12 +1211,19 @@ LOAD_SENSORS: tuple[PartSensor, ...] = (
     ),
 )
 
+
+def _run_mark(tracker: Any) -> dict[str, Any]:
+    """Say when a part of the last run was not seen, so it can have used more."""
+    run = tracker.last_run
+    return {"partly_seen": True} if run and run.partly else {}
+
+
 APPLIANCE_SENSORS: tuple[PartSensor, ...] = (
     PartSensor(
         key="last_run_cost",
         native_unit_of_measurement=MONEY,
         value=lambda t: t.last_run.cost if t.last_run else None,
-        attrs=lambda t: {"runs": t.runs},
+        attrs=lambda t: {"runs": t.runs} | _run_mark(t),
     ),
     PartSensor(
         key="last_run_energy",
@@ -1139,6 +1231,7 @@ APPLIANCE_SENSORS: tuple[PartSensor, ...] = (
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
         value=lambda t: t.last_run.kwh if t.last_run else None,
+        attrs=_run_mark,
     ),
     PartSensor(
         key="usual_run_energy",
@@ -1190,6 +1283,10 @@ class _Base(HecsEntity, SensorEntity):
             "flow_power_kw",
             "flow_power_valid",
             "flow_sample_time",
+            # The backup time sensor works these out afresh on every plan.
+            "assumed_load_kw",
+            "protected_ac_kwh",
+            "above_reserve_ac_kwh",
         }
     )
 
@@ -1205,6 +1302,19 @@ class _Base(HecsEntity, SensorEntity):
         elif description.native_unit_of_measurement == PRICE:
             self._attr_native_unit_of_measurement = f"{currency}/kWh"
 
+    def _no_minus_nil(self, value: Any) -> Any:
+        """A rounding rest of money is nothing: it must not read as a loss.
+
+        Money is shown with two decimals, so a loss under half a cent would
+        read as minus zero.
+        """
+        money = self.entity_description.native_unit_of_measurement == MONEY
+        if not money or value is None:
+            return value
+        if round(value, 6) == 0 or (value < 0 and round(value, 2) == 0):
+            return 0.0
+        return value
+
 
 class Sensor(_Base):
     """A sensor of the house."""
@@ -1214,7 +1324,9 @@ class Sensor(_Base):
     @property
     def native_value(self) -> Any:
         """The value."""
-        return self.entity_description.value(self.hub, self.hub.data)
+        return self._no_minus_nil(
+            self.entity_description.value(self.hub, self.hub.data)
+        )
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:
@@ -1243,7 +1355,7 @@ class PartEntity(_Base):
     @property
     def native_value(self) -> Any:
         """The value."""
-        return self.entity_description.value(self.source)
+        return self._no_minus_nil(self.entity_description.value(self.source))
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any] | None:

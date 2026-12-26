@@ -91,39 +91,83 @@ def from_energy(hass: HomeAssistant, prefs: dict[str, Any]) -> dict[str, Any]:
             return LAYOUT_NET
         return None
 
+    layouts: dict[str, set[str]] = {"grid": set(), "battery": set()}
+    prices: dict[str, set[Any]] = {CONF_BASE_RATE: set(), CONF_LIVE_IMPORT: set()}
+    batteries: list[dict[str, Any]] = []
+    arrays = 0
     for source in prefs.get("energy_sources") or ():
         kind = source.get("type")
         if kind == "solar":
             found[CONF_HAS_SOLAR] = True
+            arrays += 1
             add(CONF_SOLAR_POWER, source.get("stat_rate"))
             for entry_id in source.get("config_entry_solar_forecast") or ():
                 lists.setdefault(CONF_FORECAST_ENTRIES, []).append(entry_id)
         elif kind == "grid":
             layout = meter(source, CONF_GRID_POWER, CONF_GRID_IMPORT, CONF_GRID_EXPORT)
             if layout:
-                split = layout == LAYOUT_SPLIT
-                found[CONF_GRID_LAYOUT] = LAYOUT_SPLIT if split else LAYOUT_NET
-                found[CONF_GRID_FLIP] = layout == "inverted"
+                layouts[kind].add(layout)
             if source.get("number_energy_price"):
-                found[CONF_BASE_RATE] = source["number_energy_price"]
+                prices[CONF_BASE_RATE].add(source["number_energy_price"])
             if source.get("entity_energy_price"):
-                found[CONF_LIVE_IMPORT] = source["entity_energy_price"]
+                prices[CONF_LIVE_IMPORT].add(source["entity_energy_price"])
         elif kind == "battery":
             found[CONF_HAS_BATTERY] = True
+            batteries.append(source)
             layout = meter(
                 source, CONF_BATTERY_POWER, CONF_BATTERY_DISCHARGE, CONF_BATTERY_CHARGE
             )
             if layout:
-                split = layout == LAYOUT_SPLIT
-                found[CONF_BATTERY_LAYOUT] = LAYOUT_SPLIT if split else LAYOUT_NET
-                # The Energy dashboard counts discharging as positive. We do not.
-                found[CONF_BATTERY_FLIP] = layout == LAYOUT_NET
-            soc = source.get("stat_soc")
-            if soc and hass.states.get(soc):
-                found[CONF_BATTERY_SOC] = soc
-            if source.get("capacity"):
-                found[CONF_CAPACITY] = source["capacity"]
-    return found | lists
+                layouts[kind].add(layout)
+    # HECS keeps one layout and one sign for all the meters of a kind, one price, one
+    # level and one size. What is true of only one of them is not filled in.
+    for kind, layout_key, flip_key, flipped, keys in (
+        (
+            "grid",
+            CONF_GRID_LAYOUT,
+            CONF_GRID_FLIP,
+            "inverted",
+            (CONF_GRID_POWER, CONF_GRID_IMPORT, CONF_GRID_EXPORT),
+        ),
+        (
+            "battery",
+            CONF_BATTERY_LAYOUT,
+            CONF_BATTERY_FLIP,
+            # The Energy dashboard counts discharging as positive. We do not.
+            LAYOUT_NET,
+            (CONF_BATTERY_POWER, CONF_BATTERY_DISCHARGE, CONF_BATTERY_CHARGE),
+        ),
+    ):
+        if len(layouts[kind]) == 1:
+            (layout,) = layouts[kind]
+            split = layout == LAYOUT_SPLIT
+            found[layout_key] = LAYOUT_SPLIT if split else LAYOUT_NET
+            found[flip_key] = layout == flipped
+        else:
+            for key in keys:
+                lists.pop(key, None)
+    # Power is added up over the sensors filled in, so a sum needs one for every
+    # array or battery. One left out would count as giving nothing.
+    for summed, number in (
+        ((CONF_SOLAR_POWER,), arrays),
+        (
+            (CONF_BATTERY_POWER, CONF_BATTERY_DISCHARGE, CONF_BATTERY_CHARGE),
+            len(batteries),
+        ),
+    ):
+        if any(len(lists[key]) < number for key in summed if key in lists):
+            for key in summed:
+                lists.pop(key, None)
+    found |= {key: seen.pop() for key, seen in prices.items() if len(seen) == 1}
+    levels = {source.get("stat_soc") for source in batteries}
+    if len(levels) == 1 and (soc := levels.pop()) and hass.states.get(soc):
+        found[CONF_BATTERY_SOC] = soc
+    sizes = [source.get("capacity") or 0 for source in batteries]
+    if sizes and all(sizes):
+        found[CONF_CAPACITY] = round(sum(sizes), 3)
+    # One sensor or forecast named by several sources holds all of them already. It is
+    # listed once, or it would be added up once for every source.
+    return found | {key: list(dict.fromkeys(ids)) for key, ids in lists.items()}
 
 
 def _matches(entry: er.RegistryEntry, hints: Iterable[str]) -> bool:
@@ -144,7 +188,11 @@ def guess_role(hass: HomeAssistant, preset: Preset, role: Role) -> Any:
             for entry in hass.config_entries.async_entries(preset.integration)
             for device in dr.async_entries_for_config_entry(devices, entry.entry_id)
             if role.key != "battery"
-            or re.search(r"batter|luna|ess", f"{device.name} {device.model}".lower())
+            # "ess" on its own: "wireless" and "access" are not a battery.
+            or re.search(
+                r"batter|luna|(?<![a-z])ess(?![a-z])",
+                f"{device.name} {device.model}".lower(),
+            )
         ]
         return ids[0] if ids else None
     entities = [

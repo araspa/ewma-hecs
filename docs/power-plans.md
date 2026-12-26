@@ -25,11 +25,13 @@ How it works, and what it does not do:
 - It asks for three things: the list of retailers, your retailer's list of plans, and the one plan
   you picked. Nothing is fetched before you pick **Find my plan**.
 - Buying prices and the daily charge are published without GST. HECS adds the 10 %.
-- **Western Australia and the Northern Territory are not in the published plans.** In WA, use a
-  Synergy template.
-- Some plans have parts HECS does not count, such as a controlled load or a demand charge. HECS
+- **Western Australia and the Northern Territory are not in the published plans.** On Perth time,
+  **Find my plan** shows the [three Synergy plans](#western-australia-synergy) instead and fetches
+  nothing. In the Northern Territory, type the prices from your bill. A home on Eucla time also
+  gets the Synergy page, but HECS does not compare those plans for it.
+- Some plans have parts HECS does not fill in, such as a controlled load or a demand charge. HECS
   says so in a note above the prices. A published demand charge is not filled in for you: type it
-  yourself, see [Demand charges](#demand-charges).
+  yourself, see [Demand charges](#demand-charges). It cannot count a controlled load.
 - If the lookup fails, HECS says so and you can type the prices yourself.
 
 The same choice is there when you add a plan to compare, and under **Configure**.
@@ -49,8 +51,8 @@ unchecked, enter zero for the normal feed-in price and keep those selling period
 
 | Template | What it fills in |
 | --- | --- |
-| **Flat price** | Nothing. One price all day. |
-| **My own plan** | Nothing. You add each period. |
+| **One price all day** | Nothing. |
+| **I will type the hours myself** | Nothing. You add each period. |
 | **Peak and off-peak** | Peak 15:00 to 21:00, off-peak 22:00 to 07:00. Change the hours to yours. |
 | **Free midday power** | Free 11:00 to 14:00, peak 15:00 to 21:00 |
 | **Live prices** | Prices from a sensor. [See below](#live-prices). |
@@ -80,10 +82,24 @@ Template rates include GST. Energy rates are in cents per kWh and supply charges
 | **Midday Saver** | 8.852 (09:00 to 15:00) | 55.3253 (15:00 to 21:00) | | 24.3431 | 132.7806 |
 | **Home Plan (A1)** | | | | 33.2621 all day | 119.2419 |
 
-All three templates start with a buyback price of 10 cents from 15:00 to 21:00 and 2.25 cents
+All three templates start with a buyback price of 10 cents from 15:00 to 21:00 and 2 cents
 at other times. Check your buyback agreement before saving. Selecting **I receive no credit
 for exported power** also removes the *Evening buyback* period. For a different agreement,
 enter the feed-in price and export periods that apply to you.
+
+**Which one is cheapest for you?** On Perth time, HECS compares all three by itself, also when
+you typed your own plan by hand. The answer is in the **Cheapest power plan** sensor and on the
+**Costs** tab. Open the sensor to see the cost on each plan, or run the `hecs.compare_plans`
+action. HECS needs one full day of recorded use first. The costs are an estimate from your past
+use, not a promise of your next bill. Before you switch, ask Synergy whether your home can have
+the plan. See [Would another plan be cheaper?](#would-another-plan-be-cheaper)
+
+You can also see these costs in **Configure**: choose **Power plan and prices**, then **Find my
+plan in the published plans (Australia)**. Close the page if you only wanted to look.
+
+**Not with Synergy?** In regional Western Australia your power may come from another company with
+other prices. Then these templates and their costs may not fit your home. Type the prices from
+your bill instead.
 
 ### Other Australian states: free midday power
 
@@ -100,6 +116,8 @@ ask for it. Victoria has its own version, the **Midday Power Saver**, from 1 Oct
 A controlled load tariff (a separately metered hot water system) is not free in those hours.
 
 Use the **Free midday power** template and change the hours for South Australia.
+In Victoria, also add a period from 14:00 to 16:00 with its own price, and start the peak at 16:00,
+not 15:00.
 
 **The free power has a daily limit of 24 kWh. HECS does not know about limits.** It plans as if
 everything in those hours is free. A big battery and a car together can go past the limit. If
@@ -168,9 +186,21 @@ with it:
   A 5-minute spike counts for 5 minutes, not for the whole half hour.
 - **Demand window.** While Amber says the demand window is on, HECS does not charge the battery
   from the grid and does not hold it. The battery runs the house instead. A charge you asked for
-  yourself still runs.
+  yourself still runs. This needs Home Assistant's own Amber Electric integration.
+- If the demand window sensor stops answering, HECS uses its last answer for 15 minutes. After
+  that, and also 15 minutes after a restart when the sensor never answered, HECS starts no
+  planned charge from the grid and does not hold the battery until the sensor answers again. It
+  ends one that is running. A charge you asked for yourself, storm watch and a special price
+  go on. If you asked for a battery level by a set time, planned holds go on, but HECS does not
+  buy for it until the sensor answers. Health names the sensor. If your plan has no demand
+  window, disable that sensor in Home Assistant.
 - If no fresh prices come from Amber's integration for 15 minutes, HECS goes back to the list on
-  the forecast sensor. If that sensor goes missing too, it uses your normal price and tells you.
+  the forecast sensor. If Amber's price sensors give no price for 15 minutes, HECS drops the old
+  prices, uses your normal price and tells you. Until a price is back, it starts no planned
+  charge from the grid, no planned hold and no sale by itself, and ends one that is running.
+  What you ask for yourself and storm watch still work. If you asked for a battery level by a set
+  time, planned holds go on. If only the price to sell is missing, HECS sells nothing by itself,
+  buys nothing for a sale, and Health says so.
 
 **Amber SmartShift and HECS must not both run the battery.** On a Sigenergy system, turning on
 remote EMS for Home Assistant turns SmartShift off, and the other way round. Choose one:
@@ -193,7 +223,7 @@ Tell HECS about it on the price page of your plan:
 | --- | --- | --- |
 | **Demand charge per kW per day** | Empty | The price from your bill, in the same unit as your other prices. Empty means none. |
 | **Demand window from**, **to** | 16:00 to 21:00 | The hours in which the charge is measured |
-| **Demand days** | Every day | Every day, weekdays or weekends |
+| **Demand days** | Every day | Every day, weekdays or weekends. Public holidays count as weekend if you have Workday. |
 | **Try to stay under** | 2 kW | Any half hour under this is fine, even early in the month |
 
 HECS then:
@@ -201,7 +231,7 @@ HECS then:
 - plans the battery with the cost of a new high in the window, so it keeps buying low there
 - measures every half hour in the window. **Highest half hour this month** shows the peak in kW,
   and **Demand charge this month** shows what it costs: the peak times the price times the days
-  in the month
+  in the month. Both are unknown until the first half hour of the month is measured
 - pauses cars and flexible loads it started when a half hour is heading for a new high, and says
   *Paused: this half hour is close to the month's highest*. **Charge now**, air conditioning, a
   **Run now** and anything you switched by hand are never paused
@@ -241,13 +271,17 @@ around it. See [automations](automations.md#tell-hecs-about-a-special-price).
 
 1. On the integration page, press the button to add a plan to compare. It asks the same
    questions as the wizard.
-2. Add as many as you like.
+2. Add as many as you like. When two plans have the same name, the second is shown as *Name (2)*.
 3. The **Cheapest power plan** sensor shows the best one for the last 30 days. Open it to see them all.
 
 The sensor stays on your own plan unless another plan would have cost less by more than 2 % of
 your cost and by more than 1.00 in your currency. A smaller gap can turn around next month, so it
 is no reason to switch. The `switch_would_save` attribute shows what the cheapest other plan would
 have saved, even when the gap is too small to name it.
+
+Until every hour of one day, from midnight to midnight, is recorded, the sensor is unknown and `waiting_note` says why.
+After that, `days_compared` shows how many full days the costs rest on. A few days say little
+about a whole month.
 
 **Plans HECS adds by itself.** HECS knows the checked plans of some companies. If your house is in
 their area (it reads the time zone in Home Assistant's settings), they are compared without you
@@ -266,7 +300,12 @@ times, so the real saving is often better than shown.
 30 days would have cost on that plan if the battery had charged and emptied at the best times for
 that plan's prices, with the sun and the use that really came. It is a best case: no plan reaches
 it every day. The true cost on that plan is between the two numbers. Live-price plans you are not
-on have no recorded prices, so they show no best case.
+on have no recorded prices, so they show no best case. Your own
+plan shows no best case when it has a demand charge, because HECS cannot tell how high the peak
+would have been.
+
+On your own plan, hours with a special price count at the price you paid. Other plans keep their
+normal price there.
 
 If your own plan has live prices, HECS compares it with the real prices it recorded in each hour. When
 it does not have those prices, as for a live-price plan that you do not have yet, it says that the plan

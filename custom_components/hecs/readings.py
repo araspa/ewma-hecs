@@ -29,6 +29,7 @@ NOT_PLUGGED = {
     "available",
     "away",
     "disconnected",
+    "ev_disconnected",
     "ev_not_connected",
     "no_vehicle",
     "not_connected",
@@ -41,9 +42,33 @@ NOT_PLUGGED = {
     "a2",
     "nocar",
     "no_car",
-    "no car",
 }
 CHARGING = {"charging", "c", "c1", "c2", "evcharging", "ev_charging", "charge"}
+# The cable is in, and the car does not charge.
+WAITING = {
+    "connected",
+    "plugged",
+    "plugged_in",
+    "ev_connected",
+    "vehicle_connected",
+    "preparing",
+    "awaiting_start",
+    "ready_to_charge",
+    "paused",
+    "stopped",
+    "finishing",
+    "complete",
+    "completed",
+    "charging_complete",
+    "suspended_ev",
+    "suspended_evse",
+    "suspendedev",
+    "suspendedevse",
+    "b",
+    "b1",
+    "b2",
+}
+NOT_CHARGING = NOT_PLUGGED | WAITING | {"not_charging", "idle"}
 GONE = {STATE_UNAVAILABLE, STATE_UNKNOWN, "", "none"}
 
 
@@ -78,13 +103,15 @@ def power(hass: HomeAssistant, entity_ids: Iterable[str] | None) -> float | None
     """The sum in kW. One missing meter makes the whole sum unknown."""
     total = 0.0
     seen = False
-    for entity_id in entity_ids or ():
+    for entity_id in dict.fromkeys(entity_ids or ()):  # saved twice counts once
         value = number(hass, entity_id)
         if value is None:
             return None
         unit = _unit(hass, entity_id)
         if unit in PowerConverter.VALID_UNITS:
             value = PowerConverter.convert(value, unit, UnitOfPower.KILO_WATT)
+        elif unit:
+            return None  # amps or kWh, say, do not tell the power
         else:
             value /= 1000
         total += value
@@ -142,6 +169,15 @@ def temperature(
     return value if -60 <= value <= 70 else None
 
 
+def working_thermometers(
+    hass: HomeAssistant, entity_ids: Iterable[str] | None
+) -> frozenset[str]:
+    """The sensors that `average_temperature` takes its mean from."""
+    return frozenset(
+        e for e in entity_ids or () if temperature(hass, e, 3600) is not None
+    )
+
+
 def average_temperature(
     hass: HomeAssistant, entity_ids: Iterable[str] | None
 ) -> float | None:
@@ -162,6 +198,11 @@ def on(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     return raw.lower() not in (STATE_OFF, "false", "0", "not_home", "idle", "closed")
 
 
+def _word(raw: str) -> str:
+    """A status text in one spelling: EV Charging and ev-charging are ev_charging."""
+    return raw.strip().lower().replace("-", "_").replace(" ", "_")
+
+
 def plugged(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     """Whether the car is plugged in, from a binary sensor or a status text."""
     raw = text(hass, entity_id)
@@ -169,15 +210,21 @@ def plugged(hass: HomeAssistant, entity_id: str | None) -> bool | None:
         return None
     if raw.lower() in (STATE_ON, STATE_OFF):
         return raw.lower() == STATE_ON
-    return raw.strip().lower().replace("-", "_") not in NOT_PLUGGED
+    return _word(raw) not in NOT_PLUGGED
 
 
 def is_charging(hass: HomeAssistant, entity_id: str | None) -> bool | None:
-    """Whether a charger status text says it is charging right now."""
+    """Whether a charger status text says it is charging right now.
+
+    A word in neither list is unknown: Charging (solar) is not a stopped car.
+    """
     raw = text(hass, entity_id)
-    if raw is None or raw.lower() in (STATE_ON, STATE_OFF):
+    if raw is None:
         return None
-    return raw.strip().lower() in CHARGING
+    word = _word(raw)
+    if word in CHARGING:
+        return True
+    return False if word in NOT_CHARGING else None
 
 
 def age(

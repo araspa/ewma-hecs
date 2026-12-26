@@ -101,7 +101,7 @@ def _sold(answer: dict, **kw) -> float:
 
 
 def test_a_small_export_price_in_cents_is_put_right():
-    """Power is never sold for more than it is bought, so 1.5 means 1.5 cents."""
+    """An export price of a whole unit or more is cents, so 1.5 means 1.5 cents."""
     assert _sold({"base_rate": 28.5, "export_rate": 1.5}) == 0.015
     assert _sold({"base_rate": 0.285, "export_rate": 1.5}) == 0.015
     assert _sold({"base_rate": 0.30, "export_rate": 0.05}) == 0.05

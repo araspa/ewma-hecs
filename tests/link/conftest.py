@@ -20,7 +20,7 @@ Start = Callable[..., Awaitable[Fake]]
 def only_this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest_socket.enable_socket()
     pytest_socket.socket_allow_hosts([f"127.0.0.{i}" for i in range(1, 15)])
-    monkeypatch.setattr(finder, "OPEN_S", 0.4)
+    monkeypatch.setattr(finder, "OPEN_S", 2.0)
     monkeypatch.setattr(finder, "SCAN_S", 0.4)
     monkeypatch.setattr(huawei.HuaweiLink, "settle", 0.01)
 

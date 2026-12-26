@@ -501,7 +501,7 @@ FIELD_DETAIL = """\
 
 {% set direct = state_attr(e, 'independent_intervals') %}
 {% if direct is number and matched %}
-Independent house readings for {{ direct }} of {{ matched }} intervals.
+Independent house readings for {{ direct }} of {{ matched }} interval{{ 's' if matched != 1 }}.
 {% if direct < matched %}A complete independent balance check is unavailable.{% endif %}
 {% endif %}
 {% if state_attr(e, 'calibration') %}Battery calibration confidence · {{ state_attr(e, 'calibration') | e }}.{% endif %}
@@ -540,9 +540,9 @@ Now {{ ('%.1f' | format(room.temperature)) ~ ' °C' if is_number(room.get('tempe
 {% set due = as_datetime(room.get('due'), none) %}
 30-minute forecast{% if due %} for {{ as_local(due).strftime('%H:%M') }}{% endif %} **{{ '%.1f' | format(room.forecast) }} °C** ({{ 'learned model' if room.source == 'model' else 'initial temperature held steady' }}).
 {% else %}No 30-minute forecast yet.{% endif %}
-{% if room.get('samples') is number %}{{ room.samples }} samples.{% endif %}
+{% if room.get('samples') is number %}{{ room.samples }} sample{{ 's' if room.samples != 1 }}.{% endif %}
 {% if room.get('scored') and is_number(room.get('mae')) %}
-Model mean absolute error over {{ room.scored }} forecasts · {{ room.mae | round(2) }} °C.
+Model mean absolute error over {{ room.scored }} forecast{{ 's' if room.scored != 1 }} · {{ room.mae | round(2) }} °C.
 {% if is_number(room.get('persistence_mae')) %}Holding steady · {{ room.persistence_mae | round(2) }} °C.{% endif %}
 {% else %}Forecast accuracy pending.{% endif %}
 {% if room.get('observed_hours') and is_number(room.get('hot_degree_hours')) and is_number(room.get('cold_degree_hours')) %}
@@ -555,7 +555,8 @@ Outside the comfort band over {{ room.observed_hours | round(1) }} h · {{ room.
 
 
 # Both outcomes are simulations. A day with incomplete readings is skipped, so
-# the latest day need not be yesterday. Missing money is never a zero.
+# the latest day need not be yesterday. Missing money is never a zero. The
+# difference is that of the two costs as shown, so the reader's own sum agrees.
 COMPARISON = Template("""\
 {% set entity = '$entity' %}
 {% set delta = states(entity) | float(none) %}
@@ -563,12 +564,13 @@ COMPARISON = Template("""\
 {% set paid = state_attr(entity, '$paid') %}
 {% set model = state_attr(entity, '$model') %}
 {% if delta is not none and unit and paid is number and model is number %}
+{% set gap = paid | round(2) - model | round(2) %}
 **$title**
 
 Metered energy cost {{ '%.2f' | format(paid) }} {{ unit }}.
 HECS estimate {{ '%.2f' | format(model) }} {{ unit }}.
-{% if delta != 0 %}
-HECS would have cost {{ '%.2f' | format(delta | abs) }} {{ unit }} {{ 'less' if delta > 0 else 'more' }}.
+{% if gap != 0 %}
+HECS would have cost {{ '%.2f' | format(gap | abs) }} {{ unit }} {{ 'less' if gap > 0 else 'more' }}.
 {% else %}Both costs are equal to the cent.{% endif %}
 $note
 {% endif %}
@@ -849,9 +851,15 @@ def build_cars(hub: HecsCoordinator) -> Card:
         for key, car in hub.cars.items()
         if car.controllable and f"{key}_car_mode" in ids
     ]
-    if hub.watch_only:
+    if not any(car.controllable or car.has_timer for car in hub.cars.values()):
+        # Nothing is planned for a car HECS can only watch, and it has no limit.
+        guide = (
+            "HECS has no charger switches here. Messages about a car use its target."
+        )
+    elif hub.watch_only:
         guide = "Targets and limits help HECS plan."
-    elif modes:
+    elif any(car.controllable for car in hub.cars.values()):
+        # A mode entity that is turned off does not take the charger away.
         guide = CAR_WORDS
     else:
         guide = "HECS has no charger switches here. Targets and limits help it plan."
@@ -975,12 +983,33 @@ def build_cars(hub: HecsCoordinator) -> Card:
     }
 
 
-def build(hub: HecsCoordinator) -> Card:
+def _switch_note(plan: str, own: str) -> Card:
+    """The advice beside another plan's name. Shown only while one is named."""
+    return {
+        "type": "markdown",
+        "content": "{% set note = state_attr('" + plan + "', 'switch_note') %}"
+        "{% if note %}{{ note | e }}.{% endif %}",
+        "visibility": [
+            {
+                "condition": "state",
+                "entity": plan,
+                "state_not": [own, "unknown", "unavailable"],
+            }
+        ],
+        **FULL,
+    }
+
+
+def build(hub: HecsCoordinator, *, advise: bool = True) -> Card:
     """One view with the plan, the money, and everything you can press."""
     ids = _ids(hub)
 
     def tiles(title: str, icon: str, keys: list[str]) -> Card | None:
-        cards = [_tile(ids, k) for k in keys if k in ids]
+        cards: list[Card] = []
+        for key in (k for k in keys if k in ids):
+            cards.append(_tile(ids, key))
+            if key == "cheapest_plan" and advise:
+                cards.append(_switch_note(ids[key], hub.tariff.name))
         cards.extend(
             _comparison(key, ids[key])
             for key in ("test_run_saving", "replay_saving")
@@ -1150,7 +1179,9 @@ def _flow_device(
             domains = ("binary_sensor.", "device_tracker.")
         elif field == "climate":
             domains = ("climate.",)
-        elif field in ("plugged", "status"):
+        elif field == "plugged":
+            domains = ("binary_sensor.", "sensor.", "input_boolean.")
+        elif field == "status":
             domains = ("binary_sensor.", "sensor.")
         if source.startswith(domains):
             device[field] = source
@@ -1177,9 +1208,11 @@ def power_flow_card(hub: HecsCoordinator) -> Card:
             car.name,
             "car",
             power=car.data.get(CONF_POWER),
+            home_power=ids.get(f"{key}_home_charge_power"),
             soc=car.data.get(CONF_SOC),
             plugged=car.data.get(CONF_PLUGGED),
-            tracker=car.tracker,
+            # Only the car status can tell the card that "home" is still true.
+            tracker=car.tracker if f"{key}_car_status" in ids else None,
             status=ids.get(f"{key}_car_status"),
         )
         for key, car in hub.cars.items()
@@ -1220,7 +1253,8 @@ def power_flow_card(hub: HecsCoordinator) -> Card:
 def visual(hub: HecsCoordinator, page: str) -> Card:
     """Reuse the native rules, charts and reports. Never store sensor readings in YAML."""
     ids = _ids(hub)
-    view = build_cars(hub) if page == "cars" else build(hub)
+    # HECS's own card writes the advice about another plan itself.
+    view = build_cars(hub) if page == "cars" else build(hub, advise=False)
     keys = {value: key for key, value in ids.items()}
     groups = []
     for section in view["sections"]:

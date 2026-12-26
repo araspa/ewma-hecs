@@ -9,8 +9,8 @@ the result the most the plan could have saved, and the note says so.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from itertools import pairwise
 from math import isfinite
@@ -59,8 +59,15 @@ def replay(
     limits: Limits,
     *,
     min_days: int = 7,
+    stopped: Callable[[], bool] = lambda: False,
+    sales_stop: bool = False,
 ) -> Replay | None:
-    """Replay whole days of history as run and as planned, or None if too few."""
+    """Replay whole days of history as run and as planned, or None if too few.
+
+    `stopped` is asked before each day. A yes ends the work with None: HECS is
+    stopping, so nobody waits for this answer any more. `sales_stop` says that HECS
+    stops the selling while it costs money, so the planned days sell nothing then.
+    """
     if spec.capacity <= 0 or not isfinite(limits.wear) or limits.wear < 0:
         return None
     days = _whole_days(rows, clock)
@@ -80,7 +87,10 @@ def replay(
         return None
     per_day: list[tuple[date, float, float]] = []
     for run in _runs(days):
-        per_day += _replay_run(run, tariff, clock, spec, limits)
+        found = _replay_run(run, tariff, clock, spec, limits, stopped, sales_stop)
+        if found is None:
+            return None
+        per_day += found
     actual = round(sum(d[1] for d in per_day), PLACES)
     planned = round(sum(d[2] for d in per_day), PLACES)
     saved = round(actual - planned, PLACES)
@@ -141,19 +151,24 @@ def _replay_run(
     clock: Clock,
     spec: BatterySpec,
     limits: Limits,
-) -> list[tuple[date, float, float]]:
-    """(day, actual, planned) for each day of one unbroken run."""
+    stopped: Callable[[], bool],
+    sales_stop: bool,
+) -> list[tuple[date, float, float]] | None:
+    """(day, actual, planned) for each day of one unbroken run, None when stopped."""
     rows = [row for _, hours in run for row in hours]
     slots = []
     for row in rows:
         buy, sell = row_rates(row, tariff, clock)
-        slots.append(Slot(clock(row.ts), 1.0, row.pv, row.load, buy, sell))
+        slot = Slot(clock(row.ts), 1.0, row.pv, row.load, buy, sell)
+        slots.append(replace(slot, stopped=sales_stop and sell < 0))
     start = _energy_before(rows[0], spec)
     energy = spec.capacity * START_SOC / 100 if start is None else start
     found = []
     first = 0
     carry = 0.0
     for day, hours in run:
+        if stopped():
+            return None
         today = slots[first : first + len(hours)]
         actual = sum(
             row.grid_in * slot.buy - row.grid_out * slot.sell

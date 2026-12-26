@@ -17,7 +17,9 @@ Almost everything HECS knows is an *exponentially weighted moving average*, EWMA
 With a small part of one seventh, last week counts most, last month a little, and last winter not
 at all. HECS adds a few rules that a real house needs:
 
-- **The first days are a plain average**, so one odd first day does not set the tone.
+- **The first days count for more than later ones**, so a new house learns fast. The limit on
+  how far one day can move the guess holds then too, so an odd first day wears off slowly: after a
+  week about a fifth of the difference can still be there.
 - **Silly readings are capped** before they are used. A sensor that jumps to 999 teaches nothing.
 - **One day can only move the guess so far.** A holiday does not erase your habits.
 - **Score first, learn second.** HECS writes down how wrong it was *before* it learns from the
@@ -60,6 +62,9 @@ app. Then:
 - Everything else goes on: learning, the plan, the advice, the nightly score and the plan
   comparison.
 
+Your own automations run a car or a load? See
+[how to tell HECS about it](loads.md#a-home-that-keeps-its-own-automations).
+
 The **Latest plan score** sensor keeps two averages: `score_when_hecs_ran` with
 `days_hecs_ran`, and `score_when_others_ran` with `days_others_ran`. A day counts for HECS only
 if **Control** was on when the day began and still on when it was scored. So you can run SmartShift for a month, HECS for a month, and
@@ -79,9 +84,10 @@ compare the two scores.
 | **The building** | See [house physics](physics.md) |
 | **How wrong it all is** | This decides how careful the plan is |
 
-Only *your* use is learned. Car charging, pool pumps, hot water and air conditioning that HECS
-knows about are taken out first. Days when the house is set to **Away** or **Guests** do not
-change your normal pattern.
+Only *your* use is learned. Car charging, and pool pumps, hot water and other loads that HECS can
+switch, are taken out first. Air conditioning stays in: HECS learns how much more you use when it
+is cold or hot. A car or a load that HECS only watches stays in too. Days when the house is set to
+**Away** or **Guests** do not change your normal pattern.
 
 ### Seven days, not two
 
@@ -91,7 +97,7 @@ the day someone works from home. So HECS keeps a pattern for each day of the wee
 A pattern seen once means little. Until a day has been seen a few times, HECS mixes it with the
 pattern for all work days or all weekends. After one Saturday, Saturday has a fifth of the say.
 After four, half. After a few months it is nearly all Saturday. A public holiday on a weekday
-counts as a Sunday. The **Trust in the forecasts** sensor shows `days_by_weekday`, Monday first.
+counts as a Sunday. The **Forecast confidence score** sensor shows `days_by_weekday`, Monday first.
 
 ### Today so far
 
@@ -102,12 +108,12 @@ real homes found that as likely to hurt as to help, so HECS does not just switch
 Every evening it tries the idea on the day that just ended: would scaling the afternoon by the
 morning have been closer? Only once that has won on your house, over at least a week, does HECS
 use it. Even then it halves the difference, keeps it within reason and lets it fade over the
-evening. The **Trust in the forecasts** sensor shows `today_so_far_on` and `today_so_far_ratio`.
+evening. The **Forecast confidence score** sensor shows `today_so_far_on` and `today_so_far_ratio`.
 
 ### Is it better than a simple guess?
 
 A forecast should beat "the same as last Monday", or it is not earning its keep. HECS scores
-both every day. `load_vs_simple_guess` on the **Trust in the forecasts** sensor says how much of
+both every day. `load_vs_simple_guess` on the **Forecast confidence score** sensor says how much of
 the simple guess's error HECS removes: 0.3 means 30 % better. Below zero means the simple guess is
 winning, and that is worth an issue.
 
@@ -124,7 +130,7 @@ direction separately.
 
 The label says 10 kWh. The truth is often less, and falls with age. HECS counts the energy that
 comes out while the level falls by at least a fifth. After seven deep, steady discharges that
-agree, it trusts its own number and uses it. Until then it uses the label. The **Battery size used** sensor
+agree, it trusts its own number and uses it. Until then it uses the label. The **Battery size estimate** sensor
 says which.
 
 ### How charging slows near full
@@ -145,12 +151,16 @@ less than 90 % of its rating. It stays unknown until there is enough to say.
 
 A solar forecast gives a middle figure and a poor-day figure. Planning on the middle runs the
 battery flat on the days the sun falls short. Planning on the poor figure buys power that was
-not needed. So HECS plans on a blend of the two and tunes it each night.
+not needed. So HECS keeps a careful figure between the two and tunes it each night.
 
-The aim is a figure that the real sun beats on about four days in five. A day that fell short
-moves the blend towards the poor figure. A day that beat it moves the blend back, a little at a
+The aim is a figure that the real sun beats on about four days in five. It starts halfway. A day
+that fell short moves it towards the poor figure. A day that beat it moves it back, a little at a
 time. Days when the panels were held back, for example by a selling limit, say nothing about the
 forecast and are skipped.
+
+The plan itself looks at a poor, an expected and a good day. After 7 days have been counted, all
+three get less sun when the careful figure is below where it started, and more when it is above.
+While it is where it started, the expected day is the forecast itself.
 
 **Solar forecast hit rate** shows how often the sun beat the figure over the last 30 days. It
 stays unknown for the first 7 days. Around 80 % is the aim. This needs solar.
@@ -175,14 +185,63 @@ rise is an early sign of a fault.
 
 HECS takes the lowest steady use between 01:00 and 05:00 each night. **Always-on use** is the
 typical value over the last 7 nights, in watts. Its attributes give the kWh and the cost for a
-year. It stays unknown until three nights have been seen. If the last week is at least 20 % and
-30 W above the three weeks before, HECS can tell you once, if you chose that alert.
+year. The cost uses the average price of a normal weekday in each of the next 12 months. On a plan
+with live prices it uses the average of the live prices of the last 28 days, and it stays unknown
+until HECS has seen three prices for each hour of the day.
+
+The figure stays unknown until three nights have been seen. After 14 days without a good night it
+goes back to unknown. If the last week is at least 20 % and 30 W above the three weeks before, HECS
+can tell you once, if you chose that alert. If a lot runs in your home at night, you can choose
+other hours of the day under **Your house** in **Configure**. The figure then starts again, and
+needs three days with the new hours.
+
+A car or hot water on a cheap night rate runs at night too, but it is not always on. So HECS takes
+these off first:
+
+- cars and loads that HECS can switch
+- cars and loads that HECS only watches, by what their own power meter reads
+- a load that runs while its switch says off, when its own power meter shows it. HECS remembers
+  this for a week after the last such run
+
+These stay in the figure:
+
+- anything you have not told HECS about
+- a watched car that has neither a power meter nor a plug sensor
+- air conditioners
+- appliances on a smart plug
+
+HECS 2.1.10 and older counted the cars and loads that HECS only watches. If you have one, the
+figure starts again after the update, once, and needs three new nights. For a load that runs while
+its switch says off, that happens when HECS first sees it run.
+
+The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
+HECS leaves that hour out. It does the same for a load that it can switch when neither the switch
+nor a meter gives a reading and the house uses enough for that load to run. It does so for one day
+at most, and not at all when the load was off at its last reading. A load that ran in the last week
+while its switch said off is different: when its meter gives no reading and the switch does not say
+on, HECS leaves the hours out until a week after the last such run. When the switch says on and
+only the meter gives no power, it leaves the hours out for a day, counted from the last power it
+read. After that it takes off the power you typed for the load. Many meters report only a change, so
+a quiet meter that last showed next to nothing still counts. It does not when the load was switched
+on after that and the house uses enough for it to run, because the meter may be broken. HECS then
+leaves the hours out for a day. If the meter gives a new reading in that day, HECS takes it that the
+load rests, and doubts the meter again a week later at the earliest. If it gives none, HECS takes
+off the power you typed. Loads without a reading that together use less than a fifth of what the
+house uses do not matter, so HECS keeps those hours. HECS also leaves an hour
+out when those meters show more than the whole house used, because then a meter is wrong or shows
+use from somewhere else. It leaves the hour out too when a watched car charges and HECS cannot tell
+how much it takes, or when the sensor for its plug or its place gives no reading. For a watched car
+without a power meter, HECS leaves out each hour in which the car charges. If the plug sensor of
+such a car does not say whether it charges, HECS leaves out each hour in which the house uses enough
+for a slow charge. Without a sensor for the plug and the place, HECS takes it that the car charges
+at home. A night needs at least three good hours to count. The plan still counts on the cars and
+loads that HECS only watches, because they use power that it cannot move.
 
 ## How it plans
 
-Every five minutes HECS cuts the next 36 hours into half hours. For each one it knows the price,
-the expected sun and the expected use. It then works backwards from the end and asks, for each
-half hour and each battery level: what is the cheapest thing to do from here?
+Every five minutes HECS cuts the next 36 hours, sometimes 48, into half hours. For each one it
+knows the price, the expected sun and the expected use. It then works backwards from the end and
+asks, for each half hour and each battery level: what is the cheapest thing to do from here?
 
 This is called *dynamic programming*. It finds the best answer for the numbers it was given,
 without trying every combination one by one.
@@ -198,8 +257,8 @@ allow it.
 - **Later is better, but not last.** When several cheap hours would do, HECS leaves the early ones
   free in case the sun does the job, and keeps away from the last half hour in case something goes
   wrong.
-- **What is left over has a value.** Otherwise the plan would empty the battery at the end of the
-  36 hours.
+- **What is left over has a value.** Otherwise the plan would empty the battery at its last half
+  hour.
 
 ### How careful to be
 
@@ -219,8 +278,10 @@ Before version 1.2, HECS planned for one day that was worse than normal. Tried o
 pretend house, the three-day way was never worse and was a little better in most. The numbers and
 their limits are in the [developer notes](../dev/README.md#which-way-of-being-careful-is-best).
 
-On top comes the safety margin from last night. If the battery came close to its reserve, the
-margin grows at once. After five easy nights it shrinks a little.
+On top comes the safety margin from last night. If the battery came close to its reserve while
+power was dear, the margin grows at once. On a plan with one price any low level counts. It
+shrinks slowly: only after two weeks without growing, at most once a week, and only when the last
+five nights were all easy.
 
 ### Hindsight
 
@@ -246,8 +307,9 @@ On a flat price there is nothing to win by planning, so no score is given.
 
 Cars and loads in **Smart** mode become jobs: so many kWh, done by this time. HECS books the most
 urgent first into its cheapest half hours, counting spare sun at what you would have been paid for
-it. Then it plans the battery again around them, so that your battery does not empty itself into
-the car.
+it. A car is booked at full power, so a half hour with a little sun and a lot of grid power counts
+as dear. Then it plans the battery again around them, so that your battery does not empty itself
+into the car.
 
 ### Then it acts, and looks again
 
@@ -259,9 +321,9 @@ tonight gets corrected many times before tonight comes.
 
 | Sensor | What it tells you |
 | --- | --- |
-| **Trust in the forecasts** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. |
-| **Saved today**, **Saved this month** | What the same house would have paid without solar and battery, minus what you paid |
-| **Missed this month** | How much better a perfect month would have been, with every cloud known in advance. Nobody reaches zero. |
+| **Forecast confidence score** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. |
+| **Estimated solar and battery saving today**, **Estimated solar and battery saving this month** | What the same house would have paid without solar and battery, minus what you paid |
+| **Missed this month** | What you paid above the cheapest price of each day. It counts all power you bought, also use that cannot move, so few homes reach zero on a plan with changing prices. On a plan with one price it is always zero. |
 | **Solar forecast error**, **House forecast error** | How far off a normal day is |
 
 HECS keeps 400 days of hourly history for this, in its own file.
@@ -283,3 +345,5 @@ The dashboard also shows separate mean errors in kWh over the previous
 [Choose a provider, compare costs and see the limits](ai-comparison.md).
 [Bill reading](wizard.md) and [voice questions](automations.md#ask-by-voice)
 are separate features.
+
+The sums behind this are in [maths and physics](maths-and-physics.md).

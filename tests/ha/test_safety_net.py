@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.util.file import WriteError
 
 from custom_components.hecs import coordinator
 from custom_components.hecs.const import DOMAIN
@@ -17,7 +19,7 @@ from custom_components.hecs.core.ledger import HourRow
 from custom_components.hecs.core.planner import CHARGE, HOLD, SELF_USE
 from custom_components.hecs.inverters import InverterError
 
-from .common import CHARGING, FLAT, FRONIUS, NORMAL, SOLAR, House
+from .common import CHARGING, FLAT, FRONIUS, MODE, NORMAL, SOLAR, House, hours
 from .test_loads import PUMP, add_pump, device, pump
 
 
@@ -92,7 +94,8 @@ async def test_an_inverter_that_hangs_is_a_problem_not_a_crash(
         patch.setattr(house.hub.inverter, "send", stuck)
         await house.call("hecs.back_to_auto")
         await house.tick()
-        assert house.hub.battery.problem == "it took too long"
+        told = "The inverter did not take the order: it took too long"
+        assert house.hub.battery.problem == told
         assert house.hub.last_update_success
     monkeypatch.setattr(coordinator, "SEND_WITHIN_S", 60.0)
     await house.minutes(3)
@@ -246,7 +249,9 @@ async def test_damaged_settings_do_not_stop_the_start(
 @pytest.mark.parametrize("price", ["nan", "inf", "-inf"])
 async def test_a_price_is_a_number(house: House, price: str) -> None:
     await house.start()
-    with pytest.raises((ServiceValidationError, ValueError, Exception), match="number"):
+    # The action's own check refuses it. A crash that happens to say "number"
+    # is not a refusal.
+    with pytest.raises(vol.Invalid, match=r"expected a normal number .*'price'"):
         await house.call("hecs.set_event", price=price, hours=1)
 
 
@@ -259,6 +264,159 @@ async def test_half_hour_time_zones(hass: HomeAssistant) -> None:
     assert found == {1: 1.0, 2: 2.0, 3: 3.0}
     await hass.config.async_update(time_zone="Australia/Brisbane")
     assert coordinator.by_clock_hour(rows, [1.0, 3.0]) == {2: 1.0, 3: 3.0}
+
+
+def modes_sent(house: House) -> list[str]:
+    """Every mode that anyone told the inverter to take, in order."""
+    return [c[1]["option"] for c in house.sent("input_select.select_option")]
+
+
+async def test_a_power_cut_while_an_order_is_on_its_way(
+    house: House, hass_storage: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What HECS takes is on disk before the order goes, so it is given back."""
+    await house.add_inverter()
+    entry = await house.start({**FRONIUS, "plan": FLAT})
+    await house.control()
+    key = f"{DOMAIN}.{entry.entry_id}"
+    real = house.hub.inverter.send
+    disk: list[dict[str, Any]] = []  # what a power cut during the order leaves
+
+    async def on_its_way(*args: Any) -> None:
+        if not disk:
+            disk.append(deepcopy(hass_storage[key]))
+        await real(*args)
+
+    monkeypatch.setattr(house.hub.inverter, "send", on_its_way)
+    await house.call("hecs.charge_battery", target=95, power=3, hours=1)
+    await house.minutes(3)
+    assert house.mode == CHARGING
+
+    async def dead(*_args: Any) -> None:
+        raise InverterError("no power")
+
+    monkeypatch.setattr(house.hub.inverter, "send", dead)  # nothing more leaves
+    assert await house.hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[key] = disk[0]
+    # The power is back long after the hour that was asked for.
+    house.freezer.tick(hours(11))
+    house.report()
+    house.calls.clear()
+    assert await house.hass.config_entries.async_setup(entry.entry_id)
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    await house.minutes(10)
+    assert modes_sent(house) == [NORMAL]
+    assert house.mode == NORMAL
+
+
+async def test_closing_while_an_order_is_on_its_way(
+    house: House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An order that lands late never lands after the battery was given back."""
+    await house.add_inverter()
+    entry = await house.start({**FRONIUS, "plan": FLAT})
+    await house.control()
+    await house.minutes(3)
+    real = house.hub.inverter.send
+    leaving, arrive = asyncio.Event(), asyncio.Event()
+
+    async def slow(request: Any, *args: Any) -> None:
+        if request.mode == CHARGE:
+            leaving.set()
+            await arrive.wait()
+        await real(request, *args)
+
+    async def turns() -> None:
+        # Let the other tasks run as far as they can, worker threads included.
+        for _ in range(100):
+            await house.hass.async_add_executor_job(int)
+            await asyncio.sleep(0)
+
+    monkeypatch.setattr(house.hub.inverter, "send", slow)
+    asking = asyncio.create_task(
+        house.hass.services.async_call(
+            DOMAIN, "charge_battery", {"target": 95, "power": 3}, blocking=True
+        )
+    )
+    await leaving.wait()
+    closing = asyncio.create_task(
+        house.hass.config_entries.async_unload(entry.entry_id)
+    )
+    await turns()
+    arrive.set()
+    await asking
+    assert await closing
+    await house.hass.async_block_till_done(wait_background_tasks=True)
+    assert modes_sent(house) == [CHARGING, NORMAL]
+    assert house.mode == NORMAL
+
+
+async def test_a_disk_that_fails_does_not_keep_the_battery(
+    house: House, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A failed write of the saved state never stops the battery being given back."""
+    await charging(house)
+
+    async def full(*_args: Any) -> None:
+        raise WriteError("No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(house.hub.store, "_async_write_data", full)
+        house.calls.clear()
+        await house.call("hecs.back_to_auto")
+        await house.minutes(3)
+        assert modes_sent(house) == [NORMAL]
+        assert house.mode == NORMAL
+        assert house.hub.last_update_success
+    assert "No space left on device" in caplog.text
+    caplog.clear()
+
+
+async def test_an_automation_that_keeps_writing_back(house: House) -> None:
+    """HECS does not trade orders with an automation every update, and says so."""
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": FLAT})
+    await house.control()
+    await house.minutes(3)
+    house.calls.clear()
+    await house.call("hecs.charge_battery", target=95, power=3, hours=1)
+    for _ in range(40):  # 20 minutes, one update each half minute
+        if house.mode == CHARGING:
+            await house.call("input_select.select_option", MODE, option=NORMAL)
+        await house.tick()
+    # HECS asks at 0, 1, 2, 3 and 4 minutes, then gives up hurrying and asks
+    # once more ten minutes after the fifth, at 14 minutes. The next would be at
+    # 24 minutes.
+    # Each of those six orders is written back by the automation.
+    assert modes_sent(house) == [CHARGING, NORMAL] * 6
+    assert house.hub.battery.problem == "The battery did not charge when asked"
+
+
+async def test_requests_end_on_time_as_the_clocks_go_back(house: House) -> None:
+    """An hour asked for is an hour, in Adelaide on the night clocks go back."""
+    await house.hass.config.async_update(time_zone="Australia/Adelaide")
+    # 02:30 on 5 April 2026, before 03:00 turns back into 02:00.
+    house.freezer.move_to("2026-04-04T16:00:00+00:00")
+    await add_pump(house)
+    await charging_for_an_hour(house)
+    await house.minutes(53)  # 58 minutes after the request
+    assert house.mode == CHARGING
+    assert house.hass.states.is_state(PUMP, "on")
+    await house.minutes(4)  # 62 minutes: the clock shows 02:32 for the second time
+    assert house.mode == NORMAL
+    assert house.hass.states.is_state(PUMP, "off")
+
+
+async def charging_for_an_hour(house: House) -> None:
+    """A battery and a pump that somebody asked for, for one hour."""
+    await house.add_inverter()
+    await house.start({**FRONIUS, "plan": FLAT}, [pump()])
+    await house.control()
+    await house.call("hecs.charge_battery", target=95, power=3, hours=1)
+    await house.call("hecs.run_load", device_id=device(house, "pump"), minutes=60)
+    await house.minutes(5)
+    assert house.mode == CHARGING
+    assert house.hass.states.is_state(PUMP, "on")
 
 
 async def test_custom_action_that_never_ends(

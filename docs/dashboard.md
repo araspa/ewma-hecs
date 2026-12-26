@@ -133,16 +133,23 @@ for rooms and appliances, and **Control** for choices, safety and learning.
 | **Where the power is going** | Sun to house, sun to battery, sun to grid, battery to house, battery to grid, grid to house and grid to battery, in kW. Only the flows carrying power right now are shown |
 | **Metered vs modelled** | Household and modelled costs for matching five-minute intervals, decisions, energy, battery adjustments and meter checks |
 | **Room forecasts** | Temperatures, 30-minute forecasts, model accuracy and observed comfort for each configured room sensor |
-| **Money** | Cost and savings today and this month, **Missed this month**: what perfect forecasts would still have saved, the demand charge this month, the value of a stored kWh, the top saving, the latest dated test run and a separate replay with hindsight |
+| **Money** | Cost and savings today and this month, **Missed this month**: what you paid above the cheapest price of each day, whether or not that use could have moved, the demand charge this month, the value of a stored kWh, the top saving, the latest dated test run and a separate replay with hindsight |
 | **Choices** | Household, grid charging, peak price protection, export, reserves, the battery goal and its status, charge now and back to automatic |
 | **Safety** | Stepped aside, storm watch, selling stopped, the battery test and its buttons, the trial of control and its end, take control back, and send a test alert |
 | **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |
 | **Each load** | Status, mode, minutes today, run now |
 | **Each appliance** | Running or not, cost and energy of the last run |
-| **How well it knows the house** | Confidence score, health, forecast errors, estimated battery size and measured efficiency, where charging slows near full, how careful it is with the sun, always-on use, the plan score, the missed saving and the latest review, and the [AI second opinion](ai-comparison.md) if you set one up |
+| **How well it knows the house** | Confidence score, health, forecast errors, estimated battery size and measured efficiency, where charging slows near full, how careful it is with the sun, [always-on use](how-it-learns.md#always-on-use) (the house at rest, without the cars and loads that HECS can switch or that have their own power meter), the plan score, the missed saving and the latest review, and the [AI second opinion](ai-comparison.md) if you set one up |
 
 Entities that you have turned off are left out. So is a tile with nothing to say yet: the time the
 battery runs low when it will not run low, or a forecast error before HECS has measured one.
+
+The power flow card needs **House usage now** for its site readings. If you turn that sensor off,
+Home, Grid, Solar and Battery show **Unavailable** and the card says which sensor to turn on.
+Devices with their own meter still show.
+
+On a demand tariff, the highest half hour of the month and its cost are unknown until HECS has
+measured a first half hour that counts.
 
 Some tiles only show while they matter:
 
@@ -225,7 +232,7 @@ Use this read-only card to see what is drawing power now. It works in
 **Home** already includes the devices shown. Adding them to Home would count
 them twice. Read the arrows for direction and the numbers for power. Open
 **Flow readings and sources** to check the individual readings. Select a
-reading to inspect its Home Assistant entity. The first five devices appear
+reading to inspect its Home Assistant entity. Solar and Grid open the path that carries most of their power, so its number can be smaller than the total. Battery does the same when it has no level sensor. The first five devices appear
 around Home. Any others appear below the diagram.
 
 The time beside **HECS** shows when the integration sampled the site.
@@ -234,7 +241,7 @@ where available. The paths between meters are estimates. Older sensors without
 totals use the sum of the relevant
 paths. A missing path can leave that sum unavailable. If Home Assistant
 disconnects, the site sample is invalid or a timestamped sample reaches
-five minutes old, the main power readings show **Unavailable**. A lost
+five minutes old, the main power readings show **Unavailable**. A wrong clock on the phone or tablet can cause this too. The card then asks you to check the clock. A lost
 connection also hides device readings. If the estimated paths differ from
 the totals by more than 5 W and 1%, the card flags the difference. Check
 for readings taken at different times or simultaneous import and export
@@ -243,7 +250,7 @@ on separate phases.
 ### Add a clamp or a temperature reading
 
 For a device with a clamp meter, choose its **power** sensor in W or kW.
-A reading in amps or accumulated kWh cannot give the card a power value.
+A reading in amps or accumulated kWh cannot give the card a power value. **Check meter** means the sensor reads below zero. Check that it is the right sensor and that the clamp faces the right way.
 To show a separate circuit on this card only, append an item under the
 generated `devices:` list. If it reads `devices: []`, remove the brackets
 first. Use a unique key and replace the example entity ID.
@@ -268,6 +275,10 @@ the display only. HECS never uses the rated wattage as a live reading.
   charging power on the diagram. The charge percentage can still appear.
   **Check plug** means the plug reports disconnected while the meter reads
   at least 300 W. Check the raw charger reading under **Flow readings and sources**.
+  Keep the HECS car status sensor turned on. Without it the card cannot tell
+  whether the location is up to date, and shows **Location unknown**.
+  **Plug unknown** or **Power unknown** means HECS has no report from home yet,
+  for example just after the car arrives from a public charger.
 
 Readings update automatically. After adding, removing or renaming devices
 or changing their sensors, run the action again. Compare the new YAML with

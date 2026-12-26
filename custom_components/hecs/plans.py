@@ -8,6 +8,7 @@ and ask for prices. Confirm all rates before use.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from .const import (
@@ -23,6 +24,7 @@ from .const import (
 )
 
 PERTH = "Australia/Perth"  # Synergy sells to homes in the south-west of WA
+DARWIN = "Australia/Darwin"  # the Northern Territory
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,11 @@ class Template:
     # Where the plan is sold, as a time zone. Checked plans for the house's own
     # zone are added to the plan comparison by themselves.
     zone: str | None = None
+    # For checked prices: the day they were compared with the company's own pages,
+    # the last day before new ones are expected, and those pages.
+    checked_on: date | None = None
+    valid_to: date | None = None
+    price_pages: tuple[str, ...] = ()
 
     def options(self) -> dict[str, Any]:
         """The plan in the same shape as the options use."""
@@ -83,6 +90,16 @@ _SYNERGY_EXPORT = Period("Evening buyback", "15:00", "21:00", 0.10, direction="e
 _SYNERGY_DAY = (
     Period("Super off-peak", "09:00", "15:00", 0.08852),
     Period("Peak", "15:00", "21:00", 0.553253),
+)
+_SYNERGY_CHECKED = date(2026, 12, 24)
+# Synergy gives no end date. Its last price changes were on a 1 July.
+_SYNERGY_VALID_TO = date(2027, 6, 30)
+_SYNERGY_PAGES = (
+    "https://www.synergy.net.au/pricechanges",
+    "https://www.synergy.net.au/~/media/Files/PDF-Library/"
+    "Standard_Electricity_Prices_Charges_brochure.pdf",
+    "https://www.synergy.net.au/Your-home/Manage-account/"
+    "Solar-connections-and-upgrades/Distributed-Energy-Buyback-Scheme",
 )
 
 TEMPLATES: dict[str, Template] = {
@@ -111,7 +128,7 @@ TEMPLATES: dict[str, Template] = {
             "synergy_ev",
             "Synergy EV Add-On",
             base=0.243431,
-            export=0.0225,
+            export=0.02,
             supply=1.327806,
             periods=(
                 *_SYNERGY_DAY,
@@ -120,26 +137,35 @@ TEMPLATES: dict[str, Template] = {
             ),
             checked=True,
             zone=PERTH,
+            checked_on=_SYNERGY_CHECKED,
+            valid_to=_SYNERGY_VALID_TO,
+            price_pages=_SYNERGY_PAGES,
         ),
         Template(
             "synergy_midday",
             "Synergy Midday Saver",
             base=0.243431,
-            export=0.0225,
+            export=0.02,
             supply=1.327806,
             periods=(*_SYNERGY_DAY, _SYNERGY_EXPORT),
             checked=True,
             zone=PERTH,
+            checked_on=_SYNERGY_CHECKED,
+            valid_to=_SYNERGY_VALID_TO,
+            price_pages=_SYNERGY_PAGES,
         ),
         Template(
             "synergy_a1",
             "Synergy Home Plan (A1)",
             base=0.332621,
-            export=0.0225,
+            export=0.02,
             supply=1.192419,
             periods=(_SYNERGY_EXPORT,),
             checked=True,
             zone=PERTH,
+            checked_on=_SYNERGY_CHECKED,
+            valid_to=_SYNERGY_VALID_TO,
+            price_pages=_SYNERGY_PAGES,
         ),
         Template(
             "amber",
@@ -191,6 +217,9 @@ TEMPLATES: dict[str, Template] = {
 
 def company_plans(time_zone: str, taken: set[str]) -> list[dict[str, Any]]:
     """Checked plans sold where the house is, that it is not already compared on."""
+    # A home may still use the old name of the Perth zone.
+    if time_zone == "Australia/West":
+        time_zone = PERTH
     return [
         t.options()
         for t in TEMPLATES.values()

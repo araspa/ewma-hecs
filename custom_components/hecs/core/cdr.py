@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
@@ -60,6 +60,7 @@ PER = {  # how a block of rates is counted, for notes
     "P3M": " a quarter",
     "P1Y": " a year",
 }
+DEMAND_PER = {"DAY": " a day", "MONTH": " a month", **PER}
 MONTHS = (  # month names for notes
     "January",
     "February",
@@ -183,7 +184,10 @@ def _base(brand: Mapping[str, Any]) -> str | None:
     """
     for key in ("productBaseUri", "publicBaseUri"):
         address = _text(brand.get(key)).rstrip("/")
-        parts = urlsplit(address)
+        try:
+            parts = urlsplit(address)
+        except ValueError:  # not an address at all
+            continue
         if parts.scheme != "https" or not parts.hostname:
             continue
         if key == "productBaseUri" or parts.hostname == PLAN_HOST:
@@ -385,12 +389,18 @@ class _Reader:
                 )
         if not rates:
             return None, []
+        rates = _useful_kinds(rates)
         off_peak = [r for r in rates if r.kind == "OFF_PEAK"]
         base = min(off_peak or rates, key=lambda r: r.price)
         timed = [r for r in rates if r is not base]
         if any(not r.pieces for r in timed):
             self.note(
                 "HECS could not read the times of a price in this plan and left it out."
+            )
+        if base.pieces and not _whole_week(rates):
+            self.note(
+                "This plan gives no buying price for some hours; "
+                f"HECS uses {_shown(_buy(base.price))} per kWh then."
             )
         return base.price, timed
 
@@ -426,6 +436,12 @@ class _Reader:
             return all_day, timed
         if not timed:
             return 0.0, []
+        if any(r.pieces for r in timed) and not _whole_week(timed):
+            self.note(
+                "This plan gives no selling price for some hours; HECS uses 0 then."
+            )
+            return 0.0, timed
+        timed = _useful_kinds(timed)
         widest = max(timed, key=lambda r: r.weekly)
         return widest.price, [r for r in timed if r is not widest]
 
@@ -499,21 +515,26 @@ class _Reader:
         ]
         if not charges:
             return
-        amounts = sorted(
-            {_buy(a) for d in charges if (a := _amount(d.get("amount"))) is not None}
+        # An amount a day and an amount a month cannot be compared, so keep them apart.
+        amounts: dict[str, set[float]] = {}
+        for charge in charges:
+            amount = _amount(charge.get("amount"))
+            if amount is not None:
+                per = DEMAND_PER.get(_text(charge.get("chargePeriod")).upper(), "")
+                amounts.setdefault(per, set()).add(_buy(amount))
+        most = " and ".join(
+            f"{_shown(max(found))} per kW{per}" for per, found in amounts.items()
         )
         if not amounts:
-            self.note("This plan has a demand charge that HECS does not count yet.")
-        elif len(amounts) == 1:
-            self.note(
-                f"This plan has a demand charge of {_shown(amounts[0])} per kW "
-                "that HECS does not count yet."
-            )
+            said = "a demand charge"
+        elif sum(len(found) for found in amounts.values()) == 1:
+            said = f"a demand charge of {most}"
         else:
-            self.note(
-                f"This plan has demand charges of up to {_shown(amounts[-1])} per kW "
-                "that HECS does not count yet."
-            )
+            said = f"demand charges of up to {most}"
+        self.note(
+            f"This plan has {said} that HECS does not fill in. If it is on your bill, "
+            "type it in as a price per kW per day."
+        )
 
     def controlled_load(self) -> None:
         """The note for controlled load prices, with the prices when they are given."""
@@ -587,6 +608,20 @@ def to_plan(detail: Mapping[str, Any], *, on: date) -> Parsed:
 # ---------------------------------------------------------------- helpers
 
 
+def _whole_week(rates: list[_Rate]) -> bool:
+    """Whether every hour of the week has a price, give or take a minute at the edges."""
+    return all(
+        any(
+            (minute - piece.start) % DAY < piece.span
+            for rate in rates
+            for piece in rate.pieces
+            if day in GROUPS[piece.days]
+        )
+        for day in GROUPS["all"]
+        for minute in range(2, DAY, 5)
+    )
+
+
 def _windows(rates: list[_Rate], direction: str) -> list[dict[str, Any]]:
     """Plan windows for timed prices, in the shape the options use."""
     found: list[dict[str, Any]] = []
@@ -611,16 +646,21 @@ def _windows(rates: list[_Rate], direction: str) -> list[dict[str, Any]]:
     return found
 
 
+def _useful_kinds(rates: list[_Rate]) -> list[_Rate]:
+    """The prices, without their kind when three or more all have the same one."""
+    if len(rates) > 2 and len({r.kind for r in rates}) == 1:
+        return [replace(r, kind="") for r in rates]
+    return rates
+
+
 def _names(rates: list[_Rate]) -> list[str]:
-    """Plain names. The published kinds are used when they tell the prices apart."""
-    kinds = [r.kind for r in rates]
-    usable = all(k in TYPE_NAMES for k in kinds) and len(set(kinds)) == len(kinds)
+    """Plain names: the published kind, or how dear the price is without one."""
     prices = sorted({r.price for r in rates})
     names = []
     for rate in rates:
         if rate.price == 0:
             names.append("Free power")
-        elif usable:
+        elif rate.kind in TYPE_NAMES:
             names.append(TYPE_NAMES[rate.kind])
         elif rate.price == prices[-1]:
             names.append("Peak")

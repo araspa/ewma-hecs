@@ -153,10 +153,13 @@ async def test_fronius_refuses_a_rate_scale_that_cannot_be_written(
     link = await connect(fake)
     at = brands.fronius_storage_at(fake)
     fake.units[1].holding.put(at + 25, near(scale))
-    for mode in (CHARGE, EXPORT, HOLD, SELF_USE):
+    for mode in (CHARGE, EXPORT, HOLD):
         with pytest.raises(LinkError):
             await say(link, mode, 1)
     assert not fake.writes
+    # The way back needs no rate: the switch alone ends both limits.
+    await say(link, SELF_USE)
+    assert fake.orders == [(at + 5, [0])]
     await link.close()
 
 

@@ -15,7 +15,7 @@ theirs too.
 | HomeEnergyOS, Helios-Forecast, sem-community, ha-smart-battery-pilot | Other views of the same problem | See each project |
 | [PowerSync](https://github.com/Bolagnaise/PowerSync) | What Australian households on live prices ask for: curtailment, VPPs, demand windows | See the project |
 | [OEC Tariff AU](https://github.com/Open-Energy-Collective/ha-tariff-au) | Australian network tariffs and demand windows in Home Assistant | See the project |
-| [Amber Express](https://github.com/hass-energy/amber-express) | Amber's demand window and price spikes | See the project |
+| [Amber Express](https://github.com/hass-energy/amber-express) | Amber's demand window and price spikes, and that a demand window nobody reports is unknown, not off | MIT |
 | [evcc](https://github.com/evcc-io/evcc) | Weekday car plans and charging late to spare the car's battery | MIT |
 | [EOS](https://github.com/Akkudoktor-EOS/EOS), [bess-manager](https://github.com/johanzander/bess-manager), [heatpump_optimizer](https://github.com/tvofi/heatpump_optimizer) | What a stored kWh is worth, demand charges counted in clock blocks, and a solar caution that corrects itself | See each project |
 | [pv_opt](https://github.com/stevebuk1/pv_opt), [GivTCP](https://github.com/britkat1980/giv_tcp) | How a battery slows as it fills | See each project |

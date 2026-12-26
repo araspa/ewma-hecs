@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
+from math import isfinite
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import readings
@@ -55,6 +57,8 @@ PRICE_KEYS = (
 # Keys that carry their own unit. Their prices are in that unit, whatever the
 # state of the sensor is measured in.
 KEY_UNITS = {"price_ct_per_kwh": "ct/kWh"}
+# Amber's prices end on the minute, and the next one starts one second later.
+AMBER_HOLE = timedelta(seconds=2)
 
 
 def build_windows(items: Any, direction: str) -> list[Window]:
@@ -149,7 +153,7 @@ def parse_table(source: Any, scale: float = 1.0, extra: float = 0.0) -> Table:
                     price = None
             if start is None or isinstance(price, bool):
                 continue
-            if isinstance(price, int | float):
+            if isinstance(price, int | float) and isfinite(price):
                 found.setdefault(
                     start, (moment(_pick(item, END_KEYS)), price * factor + extra)
                 )
@@ -187,8 +191,16 @@ def unit_scale(unit: str | None) -> float:
         "ore",
         "¢",
         "gr",
+        "grosz",
+        "groszy",
         "cts",
-    )
+        "c€",
+        "€c",
+        "€ct",
+        "eurocent",
+        "eurocents",
+        "snt",
+    ) or name.strip() in ("GBp", "GBX")  # pence. GBP is pounds
     scale = 0.01 if small else 1.0
     return scale / 1000 if per.strip().lower() == "mwh" else scale
 
@@ -204,8 +216,55 @@ def live_table(hass: HomeAssistant, entity_id: str | None, extra: float = 0.0) -
     if current is not None and not any(s <= now < e for s, e, _ in table):
         start, end = current_interval(state.attributes, now)
         later = [s for s, _, _ in table if s > now]
-        table.insert(0, (start, min([end, *later]), current * scale + extra))
+        end = min([end, *later])
+        if is_amber(hass, entity_id):
+            # The next price starts just after the minute on which this one ends.
+            end = end.replace(second=0, microsecond=0)
+        table.insert(0, (start, end, current * scale + extra))
     return table
+
+
+def is_amber(hass: HomeAssistant, entity_id: str | None) -> bool:
+    """Whether Home Assistant's own Amber integration made this entity."""
+    entry = er.async_get(hass).async_get(entity_id) if entity_id else None
+    return entry is not None and entry.platform == "amberelectric"
+
+
+def amber_price_missing(
+    hass: HomeAssistant,
+    plan: Mapping[str, Any],
+    tariff: Tariff,
+    when: datetime,
+    *,
+    selling: bool = False,
+) -> bool:
+    """Whether an Amber home has only a typed price for this moment.
+
+    Buying asks for the buying price. Selling asks for both, because what is sold
+    has to be bought back. Always False for a home that does not use Amber.
+    """
+    if not tariff.live:
+        return False
+    if is_amber(hass, plan.get(CONF_LIVE_IMPORT)) and not tariff.is_known(when):
+        return True
+    return (
+        selling
+        and is_amber(hass, plan.get(CONF_LIVE_EXPORT))
+        and not any(start <= when < end for start, end, _ in tariff.dynamic_export)
+    )
+
+
+def join_rows(table: Table) -> Table:
+    """Start each price where the one before it ends, when only a second is missing.
+
+    A longer hole is a price that nobody gave, so it stays unknown.
+    """
+    joined: Table = []
+    for start, end, price in table:
+        before = joined[-1][1] if joined else start
+        near = before < start <= before + AMBER_HOLE
+        joined.append((before if near else start, end, price))
+    return joined
 
 
 def current_interval(
@@ -240,19 +299,28 @@ def refresh_live(
     hass: HomeAssistant,
     tariff: Tariff,
     options: Mapping[str, Any],
-    buying: Table | None = None,
+    buying: Table | None,
     selling: Table | None = None,
     lead: tuple[bool, bool] = (False, False),
 ) -> None:
-    """Load live prices into the tariff, with tables fetched by a PriceFeed."""
+    """Load live prices into the tariff, with tables fetched by a PriceFeed.
+
+    Buying prices stay while the entity is away. A `buying` of None says that they
+    are too old for that.
+    """
     extra = float(options.get(CONF_LIVE_EXTRA) or 0)
     table = _with_fetched(
         live_table(hass, options.get(CONF_LIVE_IMPORT), extra),
         [(start, end, price + extra) for start, end, price in buying or ()],
         lead[0],
     )
-    if table:
+    if is_amber(hass, options.get(CONF_LIVE_IMPORT)):
+        table = join_rows(table)
+    if table or buying is None:
         tariff.dynamic_import = table
-    tariff.dynamic_export = _with_fetched(
+    sold = _with_fetched(
         live_table(hass, options.get(CONF_LIVE_EXPORT)), selling or [], lead[1]
     )
+    if is_amber(hass, options.get(CONF_LIVE_EXPORT)):
+        sold = join_rows(sold)
+    tariff.dynamic_export = sold

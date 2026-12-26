@@ -64,7 +64,7 @@ If you go away and install something, come back to this step and press **Next**.
 
 | Question | Where to find the answer |
 | --- | --- |
-| **One sensor or two?** | *One* if a single number goes positive when you buy and negative when you sell, or the other way round. *Two* if you have separate sensors for buying and selling. |
+| **One sensor or two?** | *One* if a single number goes positive when you buy and negative when you sell, or the other way round. *Two* if you have separate sensors for buying and selling. With solar or a battery HECS needs both. |
 | **Grid power** | A sensor in W or kW from your inverter, smart meter or clamp. Not kWh: that is energy, not power. |
 | **House power** (optional) | If your inverter reports what the whole house uses, pick it. Otherwise leave it empty and HECS works it out from the other meters. |
 
@@ -87,10 +87,10 @@ up. If one of them goes missing, the total counts as missing, never as zero.
 | **One sensor or two?** | Same idea as the grid: one number with plus and minus, or separate charge and discharge |
 | **Battery power** | In W or kW |
 | **Size** | Usable kWh from the data sheet. HECS measures the real size later. |
-| **Fastest charge and discharge** | In kW. Use the lower of what the battery and the inverter allow. |
+| **Fastest charge** and **Fastest discharge** | In kW. Use the lower of what the battery and the inverter allow. |
 | **Lowest level** | Where your inverter stops discharging. 10 % is common. |
 | **Round trip** | How much comes back out of every 100 you put in. Leave it at 90 % if you do not know. HECS measures it. |
-| **Wear cost** | What you think a kWh through the battery costs in wear, in cents or pence. Leave it at 0 unless you want HECS to use the battery less. |
+| **Wear per kWh, in cents or pence** | What you think a kWh through the battery costs in wear, in cents or pence. Leave it at 0 unless you want HECS to use the battery less. |
 
 ## 7. Do these numbers look right?
 
@@ -108,7 +108,7 @@ When you change a box, the wizard shows the readings again so that you can check
 do not add up to a house that uses power, it says so.
 
 It is easiest to check in daylight with the battery charging or discharging. If the battery is
-doing nothing, come back later: **Configure**, then **Battery**.
+doing nothing, come back later: **Configure**, then **Battery meters and limits**.
 
 ## 8. Sun forecast
 
@@ -165,12 +165,17 @@ shows it to you on the same page as any other plan. Check every number against t
 plan with its prices. Pick this, then **Your retailer** and your **Postcode**, then your plan
 from the list. HECS fills in the prices and you check them on the next pages. Your postcode stays
 on your computer. Western Australia and the Northern Territory are not in the published plans.
+On Perth time you get the three Synergy plans here instead, and HECS
+[compares them](power-plans.md#western-australia-synergy) by itself. In the settings, the page
+also shows what each would have cost on your recorded use. If your power comes from another
+company, as in parts of regional Western Australia, type your own prices. In the Northern
+Territory, type the prices from your bill.
 The choice only appears when Home Assistant's country is Australia. See
 [Find your plan](power-plans.md#find-your-plan-australia).
 
 **How do you type prices?** In cents or pence (24.5), or in dollars, pounds or euros (0.245).
 Your bill probably uses the first. The wizard warns you if a price looks a hundred times too big
-or too small.
+or too small. A price read from your bill is asked about once: if it is right, press Submit again.
 
 ### If the prices are fixed
 
@@ -193,7 +198,7 @@ Then the wizard goes through the special periods one at a time:
 | **Days** | Every day, weekdays or weekends. Public holidays count as weekend if you have Workday. |
 | **Buying or selling** | Choose selling for a better feed-in price in some hours |
 | **Months** | Leave empty for the whole year. Pick months for summer and winter prices. |
-| **Remove this period** | If the template has one that your plan does not |
+| **My plan does not have this period** | If the template has one that your plan does not |
 | **Add another** | If your plan has more |
 
 If two periods overlap, the first in the list wins.
@@ -218,6 +223,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | Question | Why it is asked |
 | --- | --- |
 | **Weather** | Used for temperature and the sky when the built-in forecast is off or not answering. In Australia the wizard suggests the Bureau of Meteorology integration. |
+| **Use the built-in forecast** | Only asked here if you have no solar. Off until you turn it on. It asks Open-Meteo for the weather and sends your location, rounded to about a kilometre. |
 | **Outdoor temperature** | Heating and cooling are a big part of most homes. Your own sensor is better than a forecast. |
 | **Indoor temperature** | Needed for the air conditioning advice. Pick a few rooms and HECS uses the average. |
 | **Workday** | Knows your public holidays |
@@ -232,7 +238,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Forecast for strong wind** | A weather service with an hourly forecast. Gusts of 90 km/h or more, thunderstorms or hail in the next 36 hours also count as a storm. |
 | **Setting that limits selling** | The inverter's own export limit, as a number HECS can change. Only needed for the next question. See [export limits](inverters.md#export-limits). |
 | **Stop selling when the price to sell is below zero** | HECS sets the limit to 0, checks for two minutes that selling stops, and puts your value back after. Needs **Control** on. See [negative prices](safety.md#negative-prices). |
-| **Skip for now** | Goes on with none of the answers on this page. |
+| **Skip for now** | Goes on with none of the answers on this page, except **Watch only** and **Use the built-in forecast**. Those two stay as you set them, on or off. |
 
 Anything you skip here, or on the alerts page, can be set later under **Configure**.
 
@@ -262,16 +268,16 @@ decide what is sent.
 | **Car** | Charged, not charging when it should, going to miss its ready-by time, or still low and not plugged in at the plug-in reminder time. Also: sun is being sold while the car is home, low and unplugged, at most once a day; and at 20:45, a car in solar mode with no spare sun in the forecast before tomorrow night. | Yes |
 | **Panels** | A string looks dead or weak | Yes |
 | **High use** | More than 4 kW for five minutes after sunset, with the battery under half full and power not cheap | No |
-| **Appliance finished** | With what the run used and cost | No |
+| **An appliance has finished** | With what the run used and cost | No |
 | **Morning summary** | 07:00 | No |
 | **Night summary** | The evening report, at **Evening report at** (20:00 unless you change it) | No |
-| **Sun will be thrown away** | The plan expects to lose 2 kWh or more of sun today to the selling limit, an hour or more before it starts. Once a day. | No |
+| **Sun will be thrown away** | The plan expects to lose 2 kWh or more of sun today because selling is limited or stopped, an hour or more before it starts. Once a day. | No |
 
 | Topic | What it covers | On at first |
 | --- | --- | --- |
 | **Safety** | Alarms, faults, a reading that stopped, the battery test, a storm watch and HECS stepping aside | Yes |
-| **Money** | Cheap and dear power, power below zero, a demand peak, sun thrown away, more left on at night | Yes |
-| **Battery** | Running low, a battery goal at risk, filling slowly | Yes |
+| **Money** | Cheap and dear power, power below zero, sun thrown away, more left on at night | Yes |
+| **Battery** | Running low | Yes |
 | **Cars** | Plug in, charged, not ready in time, the car's charge limit, a charger with no power | Yes |
 | **Loads** | An appliance has finished, hot water heating on sun, the pool pump | No |
 | **Reports** | The evening report, what the plan would have saved | Yes |

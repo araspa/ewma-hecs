@@ -16,7 +16,8 @@ from typing import Any
 
 from .ewma import saved_number
 
-# 01:00 to 05:00 local: the house is asleep and the sun is down all year.
+# 01:00 to 05:00 local: the house is asleep and the sun is down all year. An owner
+# whose night is busy can choose other hours.
 NIGHT_HOURS = (1, 2, 3, 4)
 # Fewer hours than this and one odd reading could set the whole night.
 MIN_HOURS = 3
@@ -38,6 +39,8 @@ RISE_W = 30.0
 EPSILON = 1e-9
 # Hours in a year, over 1000 to turn watts into kWh.
 YEAR_KWH_PER_W = 8.76
+# Nights that are all older than this say nothing about the house of today.
+MAX_AGE_DAYS = 14
 # Open nights that were never closed are dropped beyond this many.
 MAX_OPEN = 7
 
@@ -64,20 +67,21 @@ def _rows(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
-def _night_hour(hour: Any) -> bool:
-    return isinstance(hour, int) and not isinstance(hour, bool) and hour in NIGHT_HOURS
-
-
 @dataclass
 class Baseload:
     """The always-on use of the house, learned from the small hours."""
 
     nights: dict[date, float] = field(default_factory=dict)  # kW per finished night
     hours: dict[date, dict[int, float]] = field(default_factory=dict)  # open nights
+    night_hours: tuple[int, ...] = NIGHT_HOURS  # in order, all of one day
+
+    def _night_hour(self, hour: Any) -> bool:
+        whole = isinstance(hour, int) and not isinstance(hour, bool)
+        return whole and hour in self.night_hours
 
     def add(self, day: date, hour: int, kw: float) -> None:
         """One hour's average house use, cars and controlled loads already taken off."""
-        if not _night_hour(hour) or not _fine(kw) or day in self.nights:
+        if not self._night_hour(hour) or not _fine(kw) or day in self.nights:
             return
         self.hours.setdefault(day, {})[hour] = float(kw)
         for old in sorted(self.hours)[:-MAX_OPEN]:
@@ -92,6 +96,25 @@ class Baseload:
                 self.nights[open_day] = seen[1]
         for old in sorted(self.nights)[:-KEEP_NIGHTS]:
             del self.nights[old]
+
+    def forget_old(self, today: date) -> bool:
+        """Drop the nights once even the newest is too old. True when it did so.
+
+        Kept, they would pass for today's house as soon as one new night came.
+        """
+        if not self.nights or (today - max(self.nights)).days <= MAX_AGE_DAYS:
+            return False
+        self.nights.clear()
+        return True
+
+    def newest(self) -> date | None:
+        """The last night held, finished or still open."""
+        return max([*self.nights, *self.hours], default=None)
+
+    def forget_until(self, day: date) -> None:
+        """Drop every night up to and including `day`."""
+        self.nights = {d: kw for d, kw in self.nights.items() if d > day}
+        self.hours = {d: hours for d, hours in self.hours.items() if d > day}
 
     def _recent(self) -> list[float]:
         return [self.nights[d] for d in sorted(self.nights)[-RECENT:]]
@@ -172,7 +195,7 @@ class Baseload:
                 continue
             day, kw = _day(row[0]), saved_number(row[2], -1.0)
             hour = row[1]
-            if day is None or kw < 0 or day in nights or not _night_hour(hour):
+            if day is None or kw < 0 or day in nights or not self._night_hour(hour):
                 continue
             hours.setdefault(day, {})[hour] = kw
         self.nights = {d: nights[d] for d in sorted(nights)[-KEEP_NIGHTS:]}

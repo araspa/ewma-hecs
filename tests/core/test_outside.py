@@ -10,11 +10,13 @@ from custom_components.hecs.core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 
 CHARGED = (
     "Something else charged the battery from the grid at 2.3 kW for 10 minutes, "
-    "so HECS is only watching until it is told to take over again."
+    "so HECS is only watching for a day, then it tries again. "
+    "Press Take control back to start sooner."
 )
 SOLD = (
     "Something else sold power from the battery at 1.8 kW for 10 minutes, "
-    "so HECS is only watching until it is told to take over again."
+    "so HECS is only watching for a day, then it tries again. "
+    "Press Take control back to start sooner."
 )
 
 
@@ -176,7 +178,8 @@ def test_one_give_up_is_not_a_sign_but_three_in_a_day_are():
     assert watch.reason(86400) == (
         "The battery did not follow HECS 3 times in a day. "
         "The last time: The battery did not hold when asked. "
-        "HECS is only watching until it is told to take over again."
+        "HECS is only watching for a day, then it tries again. "
+        "Press Take control back to start sooner."
     )
     assert watch.give_ups == []
 
@@ -263,7 +266,8 @@ def test_load_survives_garbage():
     assert watch.aside(10)
     assert watch.reason(10) == (
         "Something else was steering the battery, "
-        "so HECS is only watching until it is told to take over again."
+        "so HECS is only watching for a day, then it tries again. "
+        "Press Take control back to start sooner."
     )
     assert watch.ignore_until is None
     assert watch.give_ups == [(1.0, "a"), (3.0, "c")]

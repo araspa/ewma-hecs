@@ -8,15 +8,16 @@ how much can still be drawn in this half hour without raising the month's peak.
 
 * Blocks are clock aligned in local time and count only when wholly inside the
   window and measured for most of their length.
-* A gap between readings is never guessed: it is simply not measured time.
+* A gap between readings is never guessed: it is simply not measured time, and an
+  average is taken over the measured time only.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from math import isfinite
 from typing import Any
 
@@ -47,6 +48,10 @@ class DemandSpec:
     days: str = "all"  # "all", "weekdays", "weekends"
     block_min: int = 30
     keep_under: float = 2.0  # kW: the owner's aim before any peak is set this month
+    # A public holiday counts as a Sunday, as it does for prices.
+    is_holiday: Callable[[date], bool] = field(
+        default=lambda _: False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         """Refuse a plan that cannot be measured."""
@@ -59,7 +64,8 @@ class DemandSpec:
 
     def on(self, local: datetime) -> bool:
         """Whether the window is on at this local time."""
-        if local.weekday() not in DAY_GROUPS[self.days]:
+        weekday = 6 if self.is_holiday(local.date()) else local.weekday()
+        if weekday not in DAY_GROUPS[self.days]:
             return False
         minute = local.hour * 60 + local.minute
         start, end = self.start % 1440, self.end % 1440
@@ -90,6 +96,8 @@ def _floor(spec: DemandSpec, local: datetime) -> tuple[datetime, float]:
     minute = local.hour * 60 + local.minute
     back = minute % spec.block_min
     start = local.replace(second=0, microsecond=0) - timedelta(minutes=back)
+    # Taking minutes off forgets which of two equal clock times this is.
+    start = start.replace(fold=local.fold)
     into = back * 60 + local.second + local.microsecond / 1e6
     return start, into
 
@@ -110,6 +118,8 @@ class DemandTracker:
 
     spec: DemandSpec
     _peak: float = field(default=0.0, init=False, repr=False)
+    # Whether a block was counted this month. Without one the peak is unknown.
+    _counted: bool = field(default=False, init=False, repr=False)
     _peak_month: str | None = field(default=None, init=False, repr=False)
     _start: datetime | None = field(
         default=None, init=False, repr=False
@@ -132,8 +142,14 @@ class DemandTracker:
         default=None, init=False, repr=False
     )
 
-    def update(self, ts: float, local: datetime, grid_in: float | None) -> None:
-        """Feed one reading of power bought from the grid, in kW."""
+    def update(
+        self, ts: float, local: datetime, grid_in: float | None
+    ) -> tuple[str, float | None] | None:
+        """Feed one reading of power bought from the grid, in kW.
+
+        Returns the month that ended with this reading and its peak, if one did.
+        The peak is None when not one block of that month was measured.
+        """
         kw = _reading(grid_in)
         start, into = _floor(self.spec, local)
         key = start.astimezone(UTC)
@@ -147,10 +163,11 @@ class DemandTracker:
                 self._add(min(into, step))
         elif step is not None:
             self._add(step)
-        self._roll_month(_month(local))
+        ended = self._roll_month(_month(local))
         self._into = into
         self._last_ts, self._last_kw = ts, kw
         self._watch()
+        return ended
 
     def _step(self, ts: float) -> float | None:
         """Seconds since the last reading, when that reading may carry on."""
@@ -169,11 +186,17 @@ class DemandTracker:
         """Close the running block and count it when it qualifies."""
         if self._start is None or not self._inside:
             return
-        if self._measured < MIN_MEASURED * self.spec.block_s:
+        self._count(self._used, self._measured)
+
+    def _count(self, used: float, measured: float) -> None:
+        """Count a finished block when most of it was measured."""
+        if measured < MIN_MEASURED * self.spec.block_s:
             return
         # The month rolls only after this, so a block from last month that
         # finishes after midnight on the 1st counts towards last month.
-        self._peak = max(self._peak, self._used / self._hours)
+        # The average is over the measured time: the rest is unknown, not nothing.
+        self._peak = max(self._peak, used / (measured / 3600))
+        self._counted = True
 
     def _begin(self, start: datetime, key: datetime) -> None:
         self._start, self._key = start, key
@@ -181,19 +204,31 @@ class DemandTracker:
         self._used = self._measured = 0.0
         self._guard, self._over, self._under = False, 0, 0
         saved, self._saved = self._saved, None
+        if saved is None:
+            return
+        block, used, measured = saved
         # Only the very block that was running before a restart is picked up again.
-        if saved is not None and saved[0] == key:
-            self._used, self._measured = saved[1], saved[2]
+        if block == key:
+            self._used, self._measured = used, measured
+        # One that ended meanwhile is closed as it was.
+        elif block < key and self.spec.covers_block(block.astimezone(start.tzinfo)):
+            self._count(used, measured)
 
-    def _roll_month(self, month: str) -> None:
-        if self._peak_month != month:
-            self._peak, self._peak_month = 0.0, month
+    def _roll_month(self, month: str) -> tuple[str, float | None] | None:
+        if self._peak_month == month:
+            return None
+        last = self._peak_month
+        ended = None if last is None else (last, self.measured_peak)
+        self._peak, self._peak_month, self._counted = 0.0, month, False
+        return ended
 
     def _watch(self) -> None:
         """Move the guard on two updates in a row, either way."""
         if not self._inside:
             self._guard, self._over, self._under = False, 0, 0
             return
+        if self._last_kw is None:
+            return  # an unknown reading is no reason to switch either way
         projected, limit = self.projected, self.limit
         if projected > limit:
             self._over, self._under = self._over + 1, 0
@@ -207,12 +242,13 @@ class DemandTracker:
             self._guard = False
 
     @property
-    def _hours(self) -> float:
-        return self.spec.block_s / 3600
-
-    @property
     def _left(self) -> float:
         return self.spec.block_s - self._into
+
+    @property
+    def _known(self) -> float:
+        """Hours of the running block measured so far or still to come."""
+        return (self._measured + self._left) / 3600
 
     @property
     def peak(self) -> float:
@@ -220,28 +256,46 @@ class DemandTracker:
         return self._peak
 
     @property
+    def measured_peak(self) -> float | None:
+        """The same, or None before one block of this month was measured."""
+        return self._peak if self._counted else None
+
+    @property
+    def block_known(self) -> bool:
+        """Whether there was any reading in the running block, or one that carries on."""
+        return self._measured > 0 or self._last_kw is not None
+
+    @property
     def block(self) -> float:
         """Average kW of the running block if it stopped drawing now."""
-        return self._used / self._hours if self._start is not None else 0.0
+        return self._used / self._known
 
     @property
     def projected(self) -> float:
-        """Average kW the running block ends at if the last reading carries on."""
-        if self._start is None or self._last_kw is None:
-            return self.block
-        return (self._used + self._last_kw * self._left / 3600) / self._hours
+        """Average kW the running block ends at if the last reading carries on.
+
+        While the reading is unknown, the measured part of the block carries on.
+        """
+        if self._last_kw is None:
+            return self._used / (self._measured / 3600) if self._measured else 0.0
+        return (self._used + self._last_kw * self._left / 3600) / self._known
 
     @property
     def limit(self) -> float:
         """Highest kW the block should average: the month's peak or the owner's aim."""
         return max(self._peak, self.spec.keep_under)
 
+    def limit_at(self, local: datetime) -> float:
+        """The limit at a local time: another month than this one has no peak yet."""
+        peak = self._peak if _month(local) == self._peak_month else 0.0
+        return max(peak, self.spec.keep_under)
+
     @property
     def headroom(self) -> float | None:
         """Power in kW that may be drawn for the rest of this block; None outside the window."""
         if self._start is None or not self._inside:
             return None
-        room = self.limit * self._hours - self._used
+        room = self.limit * self._known - self._used
         if room <= 0:
             return 0.0
         left = self._left / 3600
@@ -263,6 +317,8 @@ class DemandTracker:
     def dump(self) -> dict[str, Any]:
         """State worth keeping: the peak, its month and the running block."""
         data: dict[str, Any] = {"peak": self._peak, "month": self._peak_month}
+        if self._counted:
+            data["counted"] = True
         if self._start is not None:
             data["block"] = {
                 "start": self._start.isoformat(),
@@ -279,6 +335,8 @@ class DemandTracker:
         if isinstance(month, str) and _MONTH.fullmatch(month):
             self._peak = max(saved_number(data.get("peak"), 0.0), 0.0)
             self._peak_month = month
+            # Older versions saved 0 for a peak of nothing and for no peak at all.
+            self._counted = data.get("counted") is True or self._peak > 0
         self._saved = self._saved_block(data.get("block"))
 
     def _saved_block(self, block: Any) -> tuple[datetime, float, float] | None:

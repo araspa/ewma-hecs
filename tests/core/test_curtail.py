@@ -406,12 +406,15 @@ def test_restart_while_on_carries_on_and_ends_well():
     assert step(again, 1060, sell=0.1, current=0.0) == Write(LIMIT, curtail.END_REASON)
 
 
-def test_restart_while_testing_carries_on_from_on():
+def test_restart_while_testing_tests_again():
     c = started(60)
     again = Curtail()
     again.load(c.dump())
-    assert again.state == "on"
+    assert again.state == "testing"
     assert step(again, 5000, current=0.0, grid_out=3.0) is None
+    assert again.state == "testing"
+    for ts in (5010, 5015, 5020):
+        assert step(again, ts, current=0.0) is None
     assert again.state == "on"
 
 

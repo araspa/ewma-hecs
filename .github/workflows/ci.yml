@@ -30,6 +30,7 @@ jobs:
       - run: python -m playwright install --with-deps chromium webkit
       - run: node dev/navigation_check.mjs
       - run: python dev/home_check.py
+      - run: python dev/overview_check.py --browser both
       - run: python dev/power_flow_check.py
       - run: python dev/mobile_check.py --browser chromium
       - run: python dev/mobile_check.py --browser webkit
@@ -54,9 +55,14 @@ jobs:
       - run: yamllint --strict .
 
   test:
-    name: Tests
+    name: Tests (part ${{ matrix.part }} of 4)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      # One failure must not hide what the other parts would have found.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,15 +74,24 @@ jobs:
           cache-dependency-path: requirements-test.txt
       - run: pip install -r requirements-test.txt
       - name: Run the tests
-        run: >-
-          pytest
-          --cov=custom_components/hecs
-          --cov-report=term-missing:skip-covered
-          --cov-report=xml
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        # Every fourth test file, so that the four parts together are the whole suite.
+        run: |
+          find tests -name 'test_*.py' | LC_ALL=C sort > all-tests.txt
+          awk -v part="$PART" 'NR % 4 == part - 1' all-tests.txt > these-tests.txt
+          echo "$(wc -l < these-tests.txt) of $(wc -l < all-tests.txt) test files"
+          mapfile -t files < these-tests.txt
+          pytest -n 4 --dist loadfile \
+            --cov=custom_components/hecs \
+            --cov-report=term-missing:skip-covered \
+            --cov-report=xml \
+            "${files[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: coverage
+          name: coverage-${{ matrix.part }}
           path: coverage.xml
           if-no-files-found: ignore
 

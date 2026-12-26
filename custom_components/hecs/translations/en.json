@@ -75,7 +75,7 @@
       },
       "disconnect": {
         "title": "Forget a connection",
-        "description": "HECS will stop reading and controlling the devices you select once you finish saving.",
+        "description": "HECS will stop reading and controlling the devices you select once you finish saving. If nothing else reads one of your meters, HECS asks you for a sensor next.",
         "data": {
           "devices": "Connections to forget"
         }
@@ -88,13 +88,15 @@
           "grid_power": "Grid power",
           "grid_import": "Power you buy",
           "grid_export": "Power you sell",
+          "no_export": "No power ever goes out to the grid",
           "load_power": "House power"
         },
         "data_description": {
           "grid_layout": "One, if a single number goes above and below zero.",
           "grid_power": "Use a single reading that changes sign.",
           "grid_import": "For separate meters, select the import sensor here.",
-          "grid_export": "For separate meters, select the export sensor here.",
+          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If no power ever goes out, turn on the setting below instead.",
+          "no_export": "Only for separate meters without an export sensor. Turn this on only if your system is set so that nothing goes out to the grid. HECS then never sells from the battery. If power goes out without being paid for, choose the sensor instead.",
           "load_power": "Optional. HECS can calculate household use from the other meters."
         }
       },
@@ -134,7 +136,9 @@
           "battery_power": "If you have one sensor.",
           "battery_charge": "For separate meters, select charging power here.",
           "battery_discharge": "For separate meters, select discharging power here.",
-          "capacity": "Enter usable energy in kWh. HECS can refine this as it learns.",
+          "capacity": "Enter usable energy in kWh. With several batteries, type the size of all of them together. HECS can refine this as it learns.",
+          "max_charge": "If HECS filled this in, it is what the battery allows right now. A cold or full battery allows less, so check the data sheet.",
+          "max_discharge": "If HECS filled this in, it is what the battery allows right now. A cold or nearly empty battery allows less, so check the data sheet.",
           "min_soc": "Where your inverter stops discharging.",
           "round_trip": "The share of stored energy you get back. Keep the default if unsure.",
           "wear": "Leave it at 0 unless you want HECS to use the battery less."
@@ -160,7 +164,7 @@
           "more_panels": "I have panels that face another way"
         },
         "data_description": {
-          "open_meteo": "Asks Open-Meteo for the sun and weather near you. No account needed.",
+          "open_meteo": "Asks Open-Meteo for the sun and weather near you. It sends your location, rounded to about a kilometre. No account needed.",
           "forecast_entries": "Tick as many as you like. HECS trusts the best ones most.",
           "kwp": "Number of panels times watts each, divided by 1000.",
           "tilt": "0 is flat and 90 is upright. Most roofs are between 15 and 35.",
@@ -240,11 +244,13 @@
         "description": "Choose **Watch only** if another system manages your equipment. The other settings are optional.",
         "data": {
           "watch_only": "Watch only (monitoring mode)",
+          "open_meteo": "Use the built-in forecast",
           "skip": "Skip for now"
         },
         "data_description": {
           "watch_only": "HECS measures and plans with control locked off. Clear this option in Configure to allow control again.",
-          "skip": "Skip optional house settings. Your Watch only choice still applies."
+          "open_meteo": "Asks Open-Meteo for the weather near you. It sends your location, rounded to about a kilometre. No account needed.",
+          "skip": "Skip optional house settings. Your Watch only and forecast choices still apply."
         },
         "sections": {
           "grid_limits": {
@@ -294,6 +300,17 @@
               "warning_entities": "Pick warning sensors from your weather service. HECS reads the words. It keeps the storm reserve when a warning names thunderstorms, hail, a cyclone or damaging winds.",
               "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
               "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
+            }
+          },
+          "always_on": {
+            "name": "Always-on use",
+            "data": {
+              "always_on_from": "Look from",
+              "always_on_until": "Look until"
+            },
+            "data_description": {
+              "always_on_from": "The hour of the day, so 1 is 01:00. HECS looks for the lowest steady use between these hours. Choose hours when as little as possible runs.",
+              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure starts again and needs three days."
             }
           }
         }
@@ -448,7 +465,7 @@
       },
       "plan_find": {
         "title": "Find your plan",
-        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans exclude Western Australia and the Northern Territory.",
+        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans leave out the Northern Territory and Western Australia. In Western Australia, choose a ready-made Synergy plan instead.",
         "data": {
           "retailer": "Your retailer",
           "postcode": "Postcode"
@@ -466,6 +483,16 @@
         },
         "data_description": {
           "plan": "The name on your bill. The network is the company that owns the poles and wires."
+        }
+      },
+      "plan_synergy": {
+        "title": "Synergy plans",
+        "description": "The published plans leave out Western Australia, so HECS looks nothing up. It has the prices of three Synergy home plans ready for you.\n\n{costs}\n\nBefore you switch, ask Synergy whether your home can have the plan. In regional Western Australia your power may come from another company with other prices. In that case, type your own.",
+        "data": {
+          "plan": "Your plan"
+        },
+        "data_description": {
+          "plan": "Pick the plan you are on today. Choose a cheaper one here only after you have switched. You check every price on the next pages."
         }
       },
       "ai": {
@@ -499,7 +526,7 @@
               "ai_calendar": "Share a calendar"
             },
             "data_description": {
-              "ai_review": "Sends hourly house and car use, solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
+              "ai_review": "Sends hourly energy used by the house, the cars and the loads HECS can switch, plus solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
               "ai_calendar": "Selecting a calendar sends tomorrow’s event titles and times. Leave blank to keep them private."
             }
           },
@@ -531,6 +558,7 @@
     "error": {
       "price_too_small": "Check the unit. For a rate of 0.25 in whole currency units, enter 25 in cents or pence.",
       "price_too_big": "Check the unit. For a rate of 25 cents or pence, enter 0.25 in whole currency units.",
+      "price_from_bill": "This price was read from your bill and may be in the wrong unit. Check it against the bill. If it is right, press Submit again.",
       "price_needed": "Type a price. Use 0 if it is free.",
       "bill_unread": "No usable rates came back. Paste the rate lines again, or choose a plan manually.",
       "same_time": "Choose a different end time. Use 00:00 for both times if the rate applies all day.",
@@ -546,6 +574,7 @@
       "no_answer": "Check the address, port and local access settings. Some inverters accept only one connection at a time.",
       "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
       "no_plans": "No plans found for this retailer and postcode",
+      "not_published": "Plans in the Northern Territory are not published where HECS can read them. Pick a starting point below and type the prices from your bill.",
       "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
       "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
       "demand_bad": "These demand charge settings do not work. Check the times and the numbers.",
@@ -654,7 +683,7 @@
       },
       "disconnect": {
         "title": "Forget a connection",
-        "description": "HECS will stop reading and controlling the devices you select once you finish saving.",
+        "description": "HECS will stop reading and controlling the devices you select once you finish saving. If nothing else reads one of your meters, HECS asks you for a sensor next.",
         "data": {
           "devices": "Connections to forget"
         }
@@ -667,13 +696,15 @@
           "grid_power": "Grid power",
           "grid_import": "Power you buy",
           "grid_export": "Power you sell",
+          "no_export": "No power ever goes out to the grid",
           "load_power": "House power"
         },
         "data_description": {
           "grid_layout": "One, if a single number goes above and below zero.",
           "grid_power": "Use a single reading that changes sign.",
           "grid_import": "For separate meters, select the import sensor here.",
-          "grid_export": "For separate meters, select the export sensor here.",
+          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If no power ever goes out, turn on the setting below instead.",
+          "no_export": "Only for separate meters without an export sensor. Turn this on only if your system is set so that nothing goes out to the grid. HECS then never sells from the battery. If power goes out without being paid for, choose the sensor instead.",
           "load_power": "Optional. HECS can calculate household use from the other meters."
         }
       },
@@ -713,7 +744,9 @@
           "battery_power": "If you have one sensor.",
           "battery_charge": "For separate meters, select charging power here.",
           "battery_discharge": "For separate meters, select discharging power here.",
-          "capacity": "Enter usable energy in kWh. HECS can refine this as it learns.",
+          "capacity": "Enter usable energy in kWh. With several batteries, type the size of all of them together. HECS can refine this as it learns.",
+          "max_charge": "If HECS filled this in, it is what the battery allows right now. A cold or full battery allows less, so check the data sheet.",
+          "max_discharge": "If HECS filled this in, it is what the battery allows right now. A cold or nearly empty battery allows less, so check the data sheet.",
           "min_soc": "Where your inverter stops discharging.",
           "round_trip": "The share of stored energy you get back. Keep the default if unsure.",
           "wear": "Leave it at 0 unless you want HECS to use the battery less."
@@ -739,7 +772,7 @@
           "more_panels": "I have panels that face another way"
         },
         "data_description": {
-          "open_meteo": "Asks Open-Meteo for the sun and weather near you. No account needed.",
+          "open_meteo": "Asks Open-Meteo for the sun and weather near you. It sends your location, rounded to about a kilometre. No account needed.",
           "forecast_entries": "Tick as many as you like. HECS trusts the best ones most.",
           "kwp": "Number of panels times watts each, divided by 1000.",
           "tilt": "0 is flat and 90 is upright. Most roofs are between 15 and 35.",
@@ -819,11 +852,13 @@
         "description": "Choose **Watch only** if another system manages your equipment. The other settings are optional.",
         "data": {
           "watch_only": "Watch only (monitoring mode)",
+          "open_meteo": "Use the built-in forecast",
           "skip": "Skip for now"
         },
         "data_description": {
           "watch_only": "HECS measures and plans with control locked off. Clear this option in Configure to allow control again.",
-          "skip": "Skip optional house settings. Your Watch only choice still applies."
+          "open_meteo": "Asks Open-Meteo for the weather near you. It sends your location, rounded to about a kilometre. No account needed.",
+          "skip": "Skip optional house settings. Your Watch only and forecast choices still apply."
         },
         "sections": {
           "grid_limits": {
@@ -873,6 +908,17 @@
               "warning_entities": "Pick warning sensors from your weather service. HECS reads the words. It keeps the storm reserve when a warning names thunderstorms, hail, a cyclone or damaging winds.",
               "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
               "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
+            }
+          },
+          "always_on": {
+            "name": "Always-on use",
+            "data": {
+              "always_on_from": "Look from",
+              "always_on_until": "Look until"
+            },
+            "data_description": {
+              "always_on_from": "The hour of the day, so 1 is 01:00. HECS looks for the lowest steady use between these hours. Choose hours when as little as possible runs.",
+              "always_on_until": "At least three hours after the start, on the same day. The usual hours are 1 to 5. After a change the figure starts again and needs three days."
             }
           }
         }
@@ -1053,7 +1099,7 @@
       },
       "plan_find": {
         "title": "Find your plan",
-        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans exclude Western Australia and the Northern Territory.",
+        "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans leave out the Northern Territory and Western Australia. In Western Australia, choose a ready-made Synergy plan instead.",
         "data": {
           "retailer": "Your retailer",
           "postcode": "Postcode"
@@ -1071,6 +1117,16 @@
         },
         "data_description": {
           "plan": "The name on your bill. The network is the company that owns the poles and wires."
+        }
+      },
+      "plan_synergy": {
+        "title": "Synergy plans",
+        "description": "The published plans leave out Western Australia, so HECS looks nothing up. It has the prices of three Synergy home plans ready for you.\n\n{costs}\n\nBefore you switch, ask Synergy whether your home can have the plan. In regional Western Australia your power may come from another company with other prices. In that case, type your own.",
+        "data": {
+          "plan": "Your plan"
+        },
+        "data_description": {
+          "plan": "Pick the plan you are on today. Choose a cheaper one here only after you have switched. You check every price on the next pages."
         }
       },
       "ai": {
@@ -1104,7 +1160,7 @@
               "ai_calendar": "Share a calendar"
             },
             "data_description": {
-              "ai_review": "Sends hourly house and car use, solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
+              "ai_review": "Sends hourly energy used by the house, the cars and the loads HECS can switch, plus solar, battery levels, imports, exports, prices and daily results. Reviews use additional requests.",
               "ai_calendar": "Selecting a calendar sends tomorrow’s event titles and times. Leave blank to keep them private."
             }
           },
@@ -1136,6 +1192,7 @@
     "error": {
       "price_too_small": "Check the unit. For a rate of 0.25 in whole currency units, enter 25 in cents or pence.",
       "price_too_big": "Check the unit. For a rate of 25 cents or pence, enter 0.25 in whole currency units.",
+      "price_from_bill": "This price was read from your bill and may be in the wrong unit. Check it against the bill. If it is right, press Submit again.",
       "price_needed": "Type a price. Use 0 if it is free.",
       "bill_unread": "No usable rates came back. Paste the rate lines again, or choose a plan manually.",
       "same_time": "Choose a different end time. Use 00:00 for both times if the rate applies all day.",
@@ -1151,8 +1208,10 @@
       "no_answer": "Check the address, port and local access settings. Some inverters accept only one connection at a time.",
       "order_twice": "Pick each one only once.",
       "share_backwards": "This must not be lower than the level above it.",
+      "always_on_hours": "Choose whole hours on one day, with the end at least three hours after the start.",
       "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
       "no_plans": "No plans found for this retailer and postcode",
+      "not_published": "Plans in the Northern Territory are not published where HECS can read them. Pick a starting point below and type the prices from your bill.",
       "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
       "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself.",
       "demand_bad": "These demand charge settings do not work. Check the times and the numbers.",
@@ -1236,10 +1295,10 @@
                 "limit_entity": "The car's own charge limit"
               },
               "data_description": {
-                "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it.",
-                "grid_soc": "Stop buying power for this car at this level. Spare solar can still take it to the target.",
-                "sun_share": "At 100%, solar must cover the minimum charging rate. At 50%, the grid can supply the other half.",
-                "learn_ready": "Off unless you turn it on. HECS learns when the car leaves on each day of the week and aims to finish 15 minutes earlier. Until it knows a day, it uses Ready by.",
+                "from_battery": "Off unless you turn it on. In sun mode, the car may then take up to 3 kW from the home battery, but only energy the plan does not need before the sun fills the battery again, and never the last 2 kWh of it. Needs a charging switch or both actions.",
+                "grid_soc": "Stop buying power for this car at this level. Spare solar can still take it to the target. Needs a charging switch, both actions or both car timers.",
+                "sun_share": "At 100%, solar must cover the minimum charging rate. At 50%, the grid can supply the other half. Needs a charging switch or both actions.",
+                "learn_ready": "Off unless you turn it on. HECS learns when the car leaves on each day of the week and aims to finish 15 minutes earlier. Until it knows a day, it uses Ready by. Needs a charging switch, both actions or both car timers.",
                 "limit_entity": "HECS can raise the limit while the car is plugged in at home. It can restore the previous value only when the car is confirmed home and the limit is unchanged."
               }
             },
@@ -1269,7 +1328,7 @@
         "both_actions": "Choose both start and stop actions, or clear both.",
         "plug_needed": "Choose a plug sensor or a charging power sensor.",
         "vehicle_location": "Choose a vehicle tracker or a separate at-home sensor for this car. The cable sensor cannot tell where the car is.",
-        "vehicle_mapping": "Use a separate entity for each vehicle and setting. Check the other cars and both timer fields.",
+        "vehicle_mapping": "Use a separate entity for each vehicle and setting. Check the other cars, the spare sun loads and both timer fields.",
         "vehicle_plug": "Choose a plug sensor or charger status. Charging power alone cannot confirm the cable.",
         "both_timers": "Choose both timer values, or clear both."
       },
@@ -1374,9 +1433,10 @@
         }
       },
       "error": {
-        "comfort_order": "Set Too cold below the heating target and Too hot above the cooling target.",
+        "comfort_order": "Warm up to must be above Too cold and no higher than Too hot. Cool down to must be below Too hot and no lower than Too cold.",
         "switch_or_meter": "Select a device to switch, a power meter for advice, or both.",
-        "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch."
+        "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch.",
+        "switch_in_use": "A car or another load already switches this. Pick another one."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1462,6 +1522,7 @@
             "supply": "Daily charge"
           },
           "data_description": {
+            "plan_name": "When two plans have the same name, the comparison adds a number to one of them, such as My plan (2).",
             "live_import": "The sensor with the price you pay. HECS also reads the coming prices if they are there.",
             "live_export": "The same for power you sell.",
             "live_extra": "Network charges, fees and tax that the sensor leaves out.",
@@ -1481,6 +1542,7 @@
             "supply": "Daily charge"
           },
           "data_description": {
+            "plan_name": "When two plans have the same name, the comparison adds a number to one of them, such as My plan (2).",
             "base_rate": "What you pay outside the special hours.",
             "export_rate": "Check your bill. Selling periods override this price, even when it is zero.",
             "no_export_credit": "Select this to set the feed-in price to zero and remove all selling periods, including template defaults. Buying prices stay in place.",
@@ -1512,7 +1574,7 @@
         },
         "plan_find": {
           "title": "Find your plan",
-          "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans exclude Western Australia and the Northern Territory.",
+          "description": "Your postcode stays in Home Assistant. HECS downloads the retailer's plan list and filters it locally. Published plans leave out the Northern Territory and Western Australia. In Western Australia, choose a ready-made Synergy plan instead.",
           "data": {
             "retailer": "Your retailer",
             "postcode": "Postcode"
@@ -1531,16 +1593,28 @@
           "data_description": {
             "plan": "The name on your bill. The network is the company that owns the poles and wires."
           }
+        },
+        "plan_synergy": {
+          "title": "Synergy plans",
+          "description": "The published plans leave out Western Australia, so HECS looks nothing up. It has the prices of three Synergy home plans ready for you.\n\n{costs}\n\nBefore you switch, ask Synergy whether your home can have the plan. In regional Western Australia your power may come from another company with other prices. In that case, type your own.",
+          "data": {
+            "plan": "Which plan is closest?"
+          },
+          "data_description": {
+            "plan": "Pick the plan you want to compare with yours. You check every price on the next pages."
+          }
         }
       },
       "error": {
         "price_too_small": "Check the unit. For a rate of 0.25 in whole currency units, enter 25 in cents or pence.",
         "price_too_big": "Check the unit. For a rate of 25 cents or pence, enter 0.25 in whole currency units.",
+        "price_from_bill": "This price was read from your bill and may be in the wrong unit. Check it against the bill. If it is right, press Submit again.",
         "price_needed": "Type a price. Use 0 if it is free.",
         "bill_unread": "No usable rates came back. Paste the rate lines again, or choose a plan manually.",
         "same_time": "Choose a different end time. Use 00:00 for both times if the rate applies all day.",
         "lookup_failed": "The published plans could not be read just now. Nothing was changed. Try again later or type your prices yourself.",
         "no_plans": "No plans found for this retailer and postcode",
+        "not_published": "Plans in the Northern Territory are not published where HECS can read them. Pick a starting point below and type the prices from your bill.",
         "postcode_needed": "Enter a four-digit postcode, including any leading zero.",
         "plan_unreadable": "HECS could not read this plan. Pick another, or go back and type your prices yourself."
       },
@@ -1571,6 +1645,15 @@
         "tibber": "Tibber: prices every hour or quarter hour",
         "nordpool": "Nord Pool spot price (Nordic and Baltic countries)",
         "find": "Find my plan in the published plans (Australia)"
+      }
+    },
+    "plan_synergy": {
+      "options": {
+        "synergy_ev": "Synergy EV Add-On",
+        "synergy_midday": "Synergy Midday Saver",
+        "synergy_a1": "Synergy Home Plan (A1)",
+        "own": "Another plan: I will type the prices myself",
+        "back": "Go back to the full list of plans"
       }
     },
     "price_unit": {
@@ -1624,7 +1707,7 @@
         "appliance": "An appliance has finished",
         "morning": "Morning summary",
         "night": "Night summary",
-        "sun_lost": "Sun will be thrown away because of the selling limit"
+        "sun_lost": "Sun will be thrown away because selling is limited or stopped"
       }
     },
     "phases": {
@@ -1906,11 +1989,23 @@
           "battery_retimed_best_case": {
             "name": "Best case with the battery timed for each plan"
           },
+          "days_compared": {
+            "name": "Days compared"
+          },
           "last_30_days": {
             "name": "Cost over the last 30 days"
           },
+          "own_plan_note": {
+            "name": "Why your own plan cannot be compared"
+          },
+          "switch_note": {
+            "name": "Before you switch"
+          },
           "switch_would_save": {
             "name": "Switching would have saved"
+          },
+          "waiting_note": {
+            "name": "Why no plan is named yet"
           }
         }
       },
@@ -1939,6 +2034,9 @@
           "days": {
             "name": "Days measured"
           },
+          "hours_missing": {
+            "name": "Hours without readings"
+          },
           "supply_charge": {
             "name": "Daily supply charges"
           }
@@ -1947,6 +2045,9 @@
       "cost_today": {
         "name": "Cost today",
         "state_attributes": {
+          "hours_missing": {
+            "name": "Hours without readings"
+          },
           "supply_charge": {
             "name": "Daily supply charge"
           }
@@ -1969,13 +2070,21 @@
       "last_run_cost": {
         "name": "Last run cost",
         "state_attributes": {
+          "partly_seen": {
+            "name": "Part of the run was not seen"
+          },
           "runs": {
             "name": "Runs counted"
           }
         }
       },
       "last_run_energy": {
-        "name": "Last run energy"
+        "name": "Last run energy",
+        "state_attributes": {
+          "partly_seen": {
+            "name": "Part of the run was not seen"
+          }
+        }
       },
       "load_error": {
         "name": "House forecast error"
@@ -2039,7 +2148,7 @@
         "name": "Next start"
       },
       "plan_cost": {
-        "name": "Cost of the plan ahead"
+        "name": "Cost of the plan ahead, with any battery wear"
       },
       "plan_score": {
         "name": "Latest plan score",
@@ -2590,11 +2699,11 @@
   "issues": {
     "battery_sign": {
       "title": "The battery direction looks wrong",
-      "description": "{detail}.\n\nHECS cannot plan well until this is fixed. Open HECS in the integrations list, choose Configure, then the meters, and tick the box that flips the battery direction."
+      "description": "{detail}.\n\nHECS cannot plan well until this is fixed. Open HECS in the integrations list, choose Configure, then Battery meters and limits, and press Submit. On the next page, tick Flip the battery direction. If you picked two battery sensors, check that they are not swapped."
     },
     "export_limit": {
       "title": "HECS cannot read the export limit sensor",
-      "description": "{detail}.\n\nPick a sensor that gives the limit as power, in W, kW or MW. Open HECS in the integrations list, choose Configure, then House, weather and limits, and pick another export limit sensor or clear it."
+      "description": "{detail}.\n\nPick a sensor that gives the limit as power, in W, kW or MW. Open HECS in the integrations list, choose Configure, then Your house and Watch only, and pick another Export limit sensor or clear it."
     },
     "inverter": {
       "title": "HECS could not control the inverter",
@@ -2602,7 +2711,7 @@
     },
     "sums": {
       "title": "The energy meters do not add up",
-      "description": "{detail}.\n\nWhat comes in from solar, the grid and the battery should match what the house uses. Open HECS in the integrations list, choose Configure, then the meters. Check that the right sensors are picked and that buying and selling are not swapped."
+      "description": "{detail}.\n\nWhat comes in from solar, the grid and the battery should match what the house uses. Open HECS in the integrations list, choose Configure, then Grid meter, Solar meters or Battery meters and limits. Check that the right sensors are picked and that buying and selling are not swapped."
     }
   },
   "services": {

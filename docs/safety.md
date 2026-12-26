@@ -9,7 +9,9 @@ HECS can move kilowatts. Please read this page before you turn on **Control**.
 - **Watch only**, under *Your house*, keeps **Control** locked off for good. Use it when another
   program runs the battery. When you turn it on, HECS hands back, once, anything it started
   itself: the battery goes back to self-use and a car or load HECS switched on is switched off.
-  After that it sends nothing at all.
+  After that it sends nothing at all. If the battery still charges from the grid or sells after
+  that, **Health** says so, and you set the inverter to self-use in its own app. Only an order that
+  did not reach the inverter is tried again.
 - It uses the integration you already have. It cannot change wiring, limits or protection.
 - It only does four things to a battery: self-use, hold, charge and, if you allow it, sell.
 - When in doubt it hands the battery back to the inverter.
@@ -44,8 +46,18 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 
 **While it runs**
 
-- It believes the meter, not the order. If the battery does not do what was asked, it tries again,
-  and after five more tries it tells you. From then on it tries every ten minutes.
+- It believes the meter, not the order. If the battery does not do what was asked, it asks again
+  every minute. After five tries in all it tells you, and from then on it tries every ten minutes.
+  With **Control** off it tries to end its own charge or sale for about an hour at most. It stops
+  sooner when the battery is back to normal, or the inverter shows another mode. An order that did
+  not reach the inverter is tried until it does.
+- The end of a hold often does not show on the meter. HECS then trusts an order that raised no
+  error. If the battery stays idle after a hold while the house buys power, set it to self-use in
+  the maker's own app.
+- If Home Assistant restarts before HECS has seen the battery go back to normal, and it still
+  charges from the grid or sells, HECS sends that order again, also with **Control** off. This can
+  end a charge you started by hand in the meantime. In **Watch only** it sends an order again only
+  if the first one did not reach the inverter.
 - It waits at least five minutes between changes, so the battery is not pushed back and forth. Going
   back to normal, ending a forced charge or sale, and charging with less power never wait.
 - It changes only what it set itself. If you or another app put the battery in a special mode, HECS
@@ -55,6 +67,8 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 - A switch that a person turned on is not turned off by HECS. If a person turns off
   something that HECS started, it stays off for the day.
 - Pumps and compressors have a shortest run and a shortest rest.
+- If a pump or other load does not switch off, HECS asks five times, a minute apart, and then every
+  ten minutes.
 - **Smoke and gas alarms.** If you chose alarm sensors in **Your house**, HECS does not start the
   air conditioning while one is on, and stops the air conditioning it started at once, without
   waiting for the shortest run. It does the same while the power meters cannot be read. It does not stop a unit that a person
@@ -73,14 +87,16 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 | What happens | What HECS does |
 | --- | --- |
 | The grid, solar or battery level cannot be read | After five minutes it gives the battery back to the inverter and stops the cars and loads it started |
-| A reading does not change for 15 minutes | Counts as missing |
-| A battery level or temperature does not change for six hours | **Health** says which one |
+| A power meter has not reported for 15 minutes | Counts as missing |
+| An indoor temperature has not been reported for one hour | Counts as missing |
+| A battery level or temperature has not reported for six hours | **Health** says which one. HECS does not sell from the battery on an old battery level |
 | The live price is out of date | Does not act on it, and **Health** says so |
 | No new forecast | Keeps the last one, tells you after six hours |
 | You turn **Control** off | Gives the battery back, and stops the cars and loads it started, also the ones you started with **Run now** |
 | HECS itself has a fault or gets stuck | After about five minutes it gives the battery back and stops the cars and loads it started |
-| Home Assistant is shut down or HECS is reloaded | Gives the battery back first. Cars and loads keep running, and HECS finishes them when it is back |
-| You disable or delete HECS | Gives the battery back and stops the cars and loads it started |
+| Home Assistant is shut down or HECS is reloaded | Gives the battery back first. Cars and loads keep running, and HECS finishes them when it is back. **Charge battery now** ends, and HECS leaves a notification that says so. If Home Assistant was off for more than about half an hour, or the car, its cable, current or level changed meanwhile, HECS leaves a running charge alone |
+| You disable or delete HECS | Gives the battery back, stops the cars and loads it started, and puts back the charge limits, temperatures and charger currents it changed. If one cannot be put back, a note names it |
+| You delete a car or load, or give it another switch | Stops what HECS started there, and puts a raised temperature back. This also happens at the next start when you did it while HECS was not running; for a car only while it is at home and the charge is surely the one HECS started. A car that is away, or a charge that somebody else started since, is left alone. If the device does not answer, a note asks you to check it. In **Watch only** HECS sends nothing at the next start and only shows the note |
 | The inverter does not answer while HECS is closing | Tries three times, then leaves you a notification |
 | Home Assistant **crashes** or loses power | It cannot give it back. See below. |
 
@@ -93,14 +109,14 @@ stop. What happens next depends on your inverter:
 - Others **keep the last order** until something changes it.
 
 When Home Assistant comes back, HECS picks up where it was and puts things right. If it stays off
-for a day, look at the battery in the maker's own app. [Inverters](inverters.md) explains how to
-test this safely and where each brand has a time limit of its own.
+for a day, look at the battery in the maker's own app. [Inverters](inverters.md) says which
+brands have a time limit of their own.
 
 A small battery backup for the Home Assistant computer and the router is a good idea in any case.
 
 ## Turning it on for the first time
 
-1. Leave it in learning mode for a few days. Read the **What is happening and why** sentence now
+1. Leave it in learning mode for a few days. Read the **Plan and reason** sentence now
    and then. Does it make sense? The **Mode** sensor says *Ready for control* after 7 learned days
    and 3 days of watching, with nothing wrong. That is advice. You decide.
 2. Check that the battery meter goes the right way: charging must show as charging.
@@ -112,10 +128,10 @@ If the test fails, leave **Control** off and see [Troubleshooting](troubleshooti
 
 ## The battery test
 
-**Test the battery control** asks the inverter to hold, then to charge, then to sell. Selling is
-only tested if you allow selling. Before each step the battery rests at normal for about 30
-seconds, so the inverter sees hold, normal, charge, normal, and so on. Each step lasts two minutes,
-and asks for at most 1 kW. A step passes when the battery meter shows the change on at least two
+**Test the battery control** asks the inverter to hold, then to charge, then to sell. Selling is only tested if you allow selling and the battery level has reported in the last six hours. Before each step the battery rests at normal for about 30
+seconds, so the inverter sees hold, normal, charge, normal, and so on. Each step asks for at most
+1 kW and lasts two minutes, or up to about half a minute longer when the battery only starts to
+answer at the end. A step passes when the battery meter shows the change on at least two
 readings. After the last step the battery always goes back to normal.
 
 - **Stop the battery test** ends it at once, and the battery goes back to normal.
@@ -168,8 +184,10 @@ one of these:
 - Three of HECS's orders are ignored in one day.
 
 **Stepped aside** then turns on and **Health** says: "Something else was steering the battery, so
-HECS is only watching until it is told to take over again." HECS sends one order to give the
-battery back to the inverter, and then nothing. It watches for a day before it would act again.
+HECS is only watching for a day, then it tries again. Press Take control back to start sooner."
+HECS sends one order to give the battery back to the inverter, and then nothing until the day is
+over. If that order does not reach the inverter, HECS tries again, every minute
+at first and then every ten minutes. After three tries it tells you.
 
 Press **Take control back** when you know why it happened and want HECS in charge. HECS then
 believes you for a week, even if the readings look odd again. Take control back is kept over a
@@ -191,6 +209,9 @@ to **Storm reserve** and kept there, so you have power if the grid goes down.
 - From the forecast, it counts gusts of 90 km/h or more, thunderstorms or hail in the next
   36 hours. It asks for the forecast every 30 minutes.
 - Storms come in bands, so the watch waits an hour after the last sign before it lets go.
+- A warning that ends for one district only still counts, because it may go on where you live. It stops counting when its text says that the whole warning is over.
+- If the source cannot be read, the last storm it told of still counts, for up to 12 hours. Then
+  the usual hour runs.
 - HECS fetches nothing. It reads only what Home Assistant already holds.
 - In **Watch only**, or with **Control** off, the watch turns on but HECS sends nothing to the
   battery.
@@ -214,13 +235,26 @@ is below zero.
 
 **Selling stopped** is on while the limit is held at 0. Its *note* attribute says why.
 
-- A change you make to the limit by hand is left alone. HECS does not fight it.
+- A change you make to the limit by hand is left alone. HECS does not fight it. There are two
+  exceptions:
+  - A value of 5 % or less of your own value: HECS takes it for its own 0 and puts your value back
+    when selling pays again.
+  - Your own old value: HECS takes it for a limit that did not hold. It sets 0 again, up to three
+    times. Then it leaves your value, **Health** says so, and it does not try again that day. To
+    sell sooner, turn off **Stop selling when the price to sell is below zero**.
 - Your own value is kept over a restart, and put back after one.
+- If you pick another setting, HECS first puts your value back in the old one.
 - If the price has been unknown for 15 minutes, your value goes back.
 - Some inverters cannot go all the way to 0. A value of 5 % or less of your own value counts as
   stopped.
 - It needs **Control** on, and does nothing in **Watch only**, while HECS has stepped aside, or
   during a battery test.
+- While HECS can stop the selling, the plan counts a price below zero as 0. With **Control** off,
+  in **Watch only**, or if the limit did not stop the selling, the plan counts the real price.
+
+HECS never starts or goes on with a planned sale from the battery while the live price to sell is
+below zero. The battery runs the house until the price is zero or more. This needs no setting. A
+battery test you start still tries a short sale.
 
 [Inverters](inverters.md#export-limits) lists the inverters that can do this.
 

@@ -15,13 +15,19 @@ from dataclasses import dataclass, field
 from math import trunc
 from typing import Any
 
-import probatio as vol
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.const import (
+    ATTR_ASSUMED_STATE,
+    ATTR_ENTITY_ID,
+    STATE_UNAVAILABLE,
+)
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.helpers.trace import StopReason, script_execution_cv
+from homeassistant.util import dt as dt_util
 
+from . import readings
 from .const import DOMAIN
 from .core.ewma import clamp
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
@@ -553,6 +559,12 @@ class Inverter:
             self.preset = Preset(DIRECT, "Direct connection", "", (), {})
         self.roles = dict(roles or {})
         self.actions = {k: list(v) for k, v in (actions or {}).items() if v}
+        # What each switch, option and battery level was last told, or None when that
+        # may have failed.
+        self._told: dict[str, str | None] = {}
+        # When one of them was last told something new. Only later reports are proof.
+        self._changed_at = dt_util.utcnow()
+        self._try_again = False  # the last order was a way back that partly failed
         self._lock = asyncio.Lock()
 
     def can(self, mode: str) -> bool:
@@ -598,25 +610,54 @@ class Inverter:
                     raise InverterError(str(err)) from err
                 return
             failed: InverterError | None = None
-            for step in self.preset.modes[request.mode]:
-                targets = self.roles.get(step.role)
-                if not targets:
-                    continue  # optional, and not set up
-                for target in [targets] if isinstance(targets, str) else targets:
-                    work = (
-                        self._call(step, target, request, context)
-                        if isinstance(step, Call)
-                        else self._set(step, target, request, context)
-                    )
-                    try:
-                        await self._guard(work)
-                    except InverterError as err:
-                        if request.mode != SELF_USE:
-                            raise
-                        # Going back to normal must not stop at the first hurdle.
-                        failed = failed or err
+            if request.mode != SELF_USE:
+                self._try_again = False
+            for step, target in self._steps(self.preset, request.mode):
+                if failed and isinstance(step, Step) and step.value == PRESS:
+                    continue  # the button would send the old order once more
+                work = (
+                    self._call(step, target, request, context)
+                    if isinstance(step, Call)
+                    else self._set(step, target, request, context)
+                )
+                try:
+                    await self._guard(work)
+                except InverterError as err:
+                    if request.mode != SELF_USE:
+                        raise
+                    # Going back to normal must not stop at the first hurdle.
+                    failed = failed or err
+                except asyncio.CancelledError:
+                    # The time is up. The next way back is a second try of this one.
+                    self._try_again = request.mode == SELF_USE
+                    raise
+            self._try_again = failed is not None
             if failed:
                 raise failed
+
+    def _steps(self, preset: Preset, mode: str) -> list[tuple[Step | Call, str]]:
+        """Every step of a mode with its entity or device, in the order to send them.
+
+        Going back to normal starts with what answers now. Waiting for one entity must
+        not use up the time in which the others could be set.
+        """
+        now: list[tuple[Step | Call, str]] = []
+        later: list[tuple[Step | Call, str]] = []
+        for step in preset.modes[mode]:
+            targets = self.roles.get(step.role) or ()  # optional, and not set up
+            for target in [targets] if isinstance(targets, str) else targets:
+                # A button sends what was set before it, so it has to wait for that.
+                away = isinstance(step, Step) and (
+                    self._state(target) is None or (step.value == PRESS and bool(later))
+                )
+                row = later if away and mode == SELF_USE else now
+                row.append((step, target))
+        return now + later
+
+    def _state(self, entity_id: str) -> State | None:
+        """What an entity shows, or None while it is away."""
+        state = self.hass.states.get(entity_id)
+        return None if state is None or state.state == STATE_UNAVAILABLE else state
 
     @staticmethod
     async def _guard(work: Coroutine[Any, Any, None]) -> None:
@@ -625,8 +666,8 @@ class Inverter:
             await work
         except InverterError:
             raise
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
-            raise InverterError(str(err)) from err
+        except Exception as err:  # an integration can let its library's errors through
+            raise InverterError(str(err) or type(err).__name__) from err
 
     async def _run_custom(self, request: Request, context: Context | None) -> None:
         sequence = self.actions.get(request.mode)
@@ -636,18 +677,30 @@ class Inverter:
             self.hass, cv.SCRIPT_SCHEMA(sequence)
         )
         script = Script(self.hass, steps, f"HECS battery {request.mode}", DOMAIN)
-        await script.async_run(
-            {
-                "mode": request.mode,
-                "power_w": round(request.kw * 1000),
-                "power_kw": round(request.kw, 2),
-                "target_soc": round(request.soc_target),
-                "soc": round(request.soc_now),
-                "min_soc": round(request.soc_min),
-                "duration_min": 30,
-            },
-            context,
-        )
+        ended = StopReason()
+        token = script_execution_cv.set(ended)
+        try:
+            await script.async_run(
+                {
+                    "mode": request.mode,
+                    "power_w": round(request.kw * 1000),
+                    "power_kw": round(request.kw, 2),
+                    "target_soc": round(request.soc_target),
+                    "soc": round(request.soc_now),
+                    "min_soc": round(request.soc_min),
+                    "duration_min": 30,
+                },
+                context,
+            )
+        finally:
+            script_execution_cv.reset(token)
+        # A stop with an error, a condition that is not met and a wait that runs out
+        # of time end the actions early without raising anything.
+        if ended.script_execution != "finished":
+            raise InverterError(
+                f"Your own actions for {request.mode} stopped before the end. Look for "
+                "a condition, a wait or a stop in them"
+            )
 
     @staticmethod
     def _amount(value: Any, request: Request) -> tuple[float, str] | None:
@@ -688,19 +741,20 @@ class Inverter:
     ) -> None:
         # Home Assistant only allows a few seconds for everything when it stops.
         for _ in range(1 if self.hass.is_stopping else WAIT_AVAILABLE_S):
-            state = self.hass.states.get(entity_id)
-            if state is not None and state.state != STATE_UNAVAILABLE:
+            state = self._state(entity_id)
+            if state is not None:
                 break
             await asyncio.sleep(1)
         else:
             raise InverterError(f"{entity_id} is not available")
         domain = entity_id.partition(".")[0]
         data: dict[str, Any] = {ATTR_ENTITY_ID: entity_id}
+        wanted: str | None = None
+        level: float | None = None
         if step.value is PRESS or step.value == PRESS:
             service = "press"
         elif isinstance(step.value, bool):
-            if state.state == ("on" if step.value else "off"):
-                return
+            wanted = "on" if step.value else "off"
             service = "turn_on" if step.value else "turn_off"
         elif isinstance(step.value, tuple):
             option = match_option(state.attributes.get("options") or (), step.value)
@@ -708,8 +762,7 @@ class Inverter:
                 raise InverterError(
                     f"{entity_id} has no option called {' or '.join(step.value)}"
                 )
-            if option == state.state:
-                return
+            wanted = option
             service, data["option"] = "select_option", option
         else:
             amount = self._amount(step.value, request)
@@ -719,8 +772,38 @@ class Inverter:
             data["value"] = fit_number(
                 state.attributes, value, kind, request, token=step.value
             )
+            if kind == "soc":
+                level = data["value"]
+                wanted = str(level)
+        # The state can still be the one from before the last order. It only proves
+        # that there is nothing to do when that order asked for the same.
+        if level is None:
+            done = state.state == wanted and self._told.get(entity_id, wanted) == wanted
+        else:
+            # Inverters keep a battery level for good, in memory that wears out. A
+            # power belongs to a mode that can run out, so that is always repeated.
+            # The way back is always sent in full once. While a part of it fails it is
+            # tried again all day, and then a level that holds is left alone too.
+            again = request.mode != SELF_USE or self._try_again
+            done = again and self._holds(state, level)
+        if done:
+            return
+        new = self._told.get(entity_id) != wanted
+        self._told[entity_id] = None
         await self.hass.services.async_call(
             domain, service, data, blocking=True, context=context
+        )
+        self._told[entity_id] = wanted
+        if new:
+            self._changed_at = dt_util.utcnow()
+
+    def _holds(self, state: State, level: float) -> bool:
+        """Whether the inverter itself has reported the level it was told."""
+        return (
+            self._told.get(state.entity_id) == str(level)
+            and readings.number(self.hass, state.entity_id) == level
+            and not state.attributes.get(ATTR_ASSUMED_STATE)
+            and state.last_reported > self._changed_at
         )
 
 

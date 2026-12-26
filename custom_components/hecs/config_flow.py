@@ -30,11 +30,11 @@ from homeassistant.const import (
 )
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowHandler, section
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.loader import IntegrationNotFound
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
@@ -56,6 +56,8 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_AI_VOTE,
     CONF_ALARMS,
     CONF_ALERTS,
+    CONF_ALWAYS_ON_FROM,
+    CONF_ALWAYS_ON_UNTIL,
     CONF_ARRAYS,
     CONF_BASE_RATE,
     CONF_BATTERY_CHARGE,
@@ -121,6 +123,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_MIN_ON,
     CONF_MIN_SOC,
     CONF_NAME,
+    CONF_NO_EXPORT,
     CONF_NOTIFY,
     CONF_OPEN_METEO,
     CONF_OUTDOOR,
@@ -202,6 +205,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     UNIT_WHOLE,
 )
 from .core import bill, ev
+from .core.baseload import MIN_HOURS, NIGHT_HOURS
 from .core.cdr import Listed, plans_for, to_plan
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .foresight import demand_spec  # v2 X2
@@ -221,14 +225,16 @@ from .links import (
     controllable,
     covered,
     home_networks,
+    inverters,
     limits,
     same_place,
     to_option,
     try_out,
 )
-from .meters import Meters, read_meters
-from .plans import TEMPLATES
+from .meters import Meters, makes_power, read_meters
+from .plans import DARWIN, PERTH, TEMPLATES
 from .price_feed import suggest_live
+from .sensor import _plan_costs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -239,6 +245,7 @@ PROBE_WITHIN_S = 60
 
 CURRENT_PLAN = "current"
 BILL_PLAN = "bill"
+BACK_TO_PLANS = "back"  # from the Synergy plans to the full list
 NO_EXPORT_CREDIT = "no_export_credit"
 _PRICE = sel.NumberSelector(sel.NumberSelectorConfig(min=-10, max=1000, step="any"))
 BILL_STRUCTURE = vol.Schema(
@@ -258,6 +265,10 @@ BILL_STRUCTURE = vol.Schema(
 )
 DOLLARS = {"AUD", "CAD", "CHF", "EUR", "GBP", "NZD", "USD"}
 ARRAY_KEYS = ("kwp", "tilt", "azimuth")
+# For the unit check: the least a price can be in cents, the most in whole units.
+# A charge by the day is bigger than a price per kWh. An extra per kWh can be a
+# fee of a fraction of a cent, so only too big is caught.
+PRICE_LIMITS = {CONF_SUPPLY: (5.0, 20.0), CONF_LIVE_EXTRA: (0.0, 5.0)}
 MAX_ARRAYS = 6
 MAX_PLACES = 10  # places in the order of who gets the spare sun
 USUAL_ORDER = "usual"
@@ -463,6 +474,11 @@ def _ai_cost_errors(data: Mapping[str, Any]) -> dict[str, str]:
     return errors
 
 
+# The hours HECS learns the always-on use from, unless the owner chooses others.
+_ALWAYS_ON_HOURS = {
+    CONF_ALWAYS_ON_FROM: NIGHT_HOURS[0],
+    CONF_ALWAYS_ON_UNTIL: NIGHT_HOURS[-1] + 1,
+}
 _DEMAND_GROUP = {"demand": DEMAND_KEYS}
 _RUN_GROUP = {"schedule": (CONF_FROM, CONF_TO, CONF_MIN_ON, CONF_MIN_OFF)}
 _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
@@ -482,6 +498,7 @@ _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
             CONF_PRESENCE,
         ),
         "warnings": (CONF_STORM, CONF_WARNING_ENTITIES, CONF_GUST_WEATHER, CONF_ALARMS),
+        "always_on": tuple(_ALWAYS_ON_HOURS),
     },
     "alerts": {
         "timing": (CONF_QUIET_START, CONF_QUIET_END, CONF_REPORT_AT, CONF_PLUG_AT),
@@ -552,6 +569,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     plan: dict[str, Any]
     _unit = UNIT_SMALL
     _no_export_credit = False
+    # Set once an AI has filled the prices from a bill: the boxes already asked about.
+    _bill_asked: set[str] | None = None
     _drafts: list[dict[str, Any]]
     _kept: list[dict[str, Any]]
 
@@ -587,8 +606,13 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """The demand charge as stored. Empty when there is none or it is wrong."""
         if not self._demand or not user_input.get(CONF_DEMAND_RATE):
             return {}
+        rate = user_input[CONF_DEMAND_RATE]
+        filled = self.plan.get(CONF_DEMAND_RATE)
+        if problem := self._check_rate(rate, filled, box=CONF_DEMAND_RATE):
+            errors[CONF_DEMAND_RATE] = problem
+            return {}
         found = {
-            CONF_DEMAND_RATE: self._stored(user_input[CONF_DEMAND_RATE]),
+            CONF_DEMAND_RATE: self._stored(rate),
             CONF_DEMAND_START: _hhmm(user_input.get(CONF_DEMAND_START) or DEMAND_START),
             CONF_DEMAND_END: _hhmm(user_input.get(CONF_DEMAND_END) or DEMAND_END),
             CONF_DEMAND_DAYS: user_input.get(CONF_DEMAND_DAYS) or "all",
@@ -621,17 +645,49 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     def _stored(self, rate: Any) -> float:
         return round(float(rate or 0) / (100 if self._unit == UNIT_SMALL else 1), 7)
 
-    def _check_rate(self, rate: Any) -> str | None:
-        """Catch dollars typed as cents, and the other way round."""
+    def _check_rate(
+        self,
+        rate: Any,
+        filled: Any = None,
+        least: float = 1.0,
+        most: float = 5.0,
+        *,
+        box: str,
+    ) -> str | None:
+        """Catch dollars typed as cents, and the other way round.
+
+        `filled` is the stored price HECS put in the box. Left as it was, it was
+        not typed in the wrong unit: some selling prices are far below a cent.
+        A figure an AI read from a bill can be wrong all the same, so it is asked
+        about once, under the name of its `box`.
+        """
         value = float(rate or 0)
         if self.hass.config.currency not in DOLLARS:
             return None
+        left = value == self._shown(filled)
+        if left and (self._bill_asked is None or box in self._bill_asked):
+            return None
+        problem = None
         # A small negative price in cents is real: a few hours of paid-to-use power.
-        if self._unit == UNIT_SMALL and 0 < value < 1:
-            return "price_too_small"
-        if self._unit == UNIT_WHOLE and abs(value) > 5:
-            return "price_too_big"
-        return None
+        if self._unit == UNIT_SMALL and 0 < value < least:
+            problem = "price_too_small"
+        elif self._unit == UNIT_WHOLE and abs(value) > most:
+            problem = "price_too_big"
+        if problem and left and self._bill_asked is not None:
+            self._bill_asked.add(box)
+            return "price_from_bill"
+        return problem
+
+    def _check_prices(
+        self, answers: Mapping[str, Any], keys: tuple[str, ...], errors: dict[str, str]
+    ) -> None:
+        """Run the unit check over the prices of one page."""
+        for key in keys:
+            limits = PRICE_LIMITS.get(key, ())
+            if problem := self._check_rate(
+                answers.get(key), self.plan.get(key), *limits, box=key
+            ):
+                errors[key] = problem
 
     def _data_tasks(self) -> dict[str, str]:
         """Only active tasks offering structured data. An unused task may be unknown."""
@@ -735,6 +791,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                     CONF_LIVE_IMPORT: None,
                     CONF_PRICE_UNIT: self._unit,
                 }
+                self._bill_asked = set()
                 return await self.async_step_plan_rates()
         schema = vol.Schema(
             {
@@ -764,14 +821,15 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         )
 
         try:
-            result = await async_generate_data(
-                self.hass,
-                task_name="HECS power plan",
-                entity_id=entity_id,
-                instructions=bill.question(lines),
-                structure=BILL_STRUCTURE,
-            )
-        except HomeAssistantError as err:
+            async with asyncio.timeout(second_opinion.PROVIDER_WAIT_S):
+                result = await async_generate_data(
+                    self.hass,
+                    task_name="HECS power plan",
+                    entity_id=entity_id,
+                    instructions=bill.question(lines),
+                    structure=BILL_STRUCTURE,
+                )
+        except Exception as err:  # a provider can raise its own errors
             _LOGGER.warning("The AI could not read the bill (%s)", type(err).__name__)
             return None
         if not isinstance(result.data, Mapping):
@@ -784,21 +842,16 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         if user_input is not None:
             user_input = _answers("plan_live", user_input)
             data = _clean(user_input)
+            amounts = (CONF_BASE_RATE, CONF_EXPORT_RATE, CONF_SUPPLY, CONF_LIVE_EXTRA)
+            self._check_prices(data, amounts, errors)
             if data.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
-            elif problem := self._check_rate(data[CONF_BASE_RATE]):
-                errors[CONF_BASE_RATE] = problem
             demand = self._demand_answer(data, errors)  # v2 X2
             if not errors:
                 for key in DEMAND_KEYS:
                     data.pop(key, None)
                 data.update(demand)
-                for key in (
-                    CONF_BASE_RATE,
-                    CONF_EXPORT_RATE,
-                    CONF_SUPPLY,
-                    CONF_LIVE_EXTRA,
-                ):
+                for key in amounts:
                     data[key] = self._stored(data.get(key))
                 self.plan = {
                     CONF_PLAN_TYPE: PLAN_LIVE,
@@ -850,9 +903,9 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 if self._no_export_credit
                 else user_input
             )
-            for key in (CONF_BASE_RATE, CONF_EXPORT_RATE):
-                if problem := self._check_rate(rates.get(key)):
-                    errors[key] = problem
+            self._check_prices(
+                rates, (CONF_BASE_RATE, CONF_EXPORT_RATE, CONF_SUPPLY), errors
+            )
             if user_input.get(CONF_BASE_RATE) is None:
                 errors[CONF_BASE_RATE] = "price_needed"
             demand = self._demand_answer(user_input, errors)  # v2 X2
@@ -901,12 +954,17 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         """One price period at a time."""
         errors: dict[str, str] = {}
         extra = not self._drafts  # a period the person is adding
+        draft: dict[str, Any] = self._drafts[0] if self._drafts else {}
         if user_input is not None:
             another = user_input.get("another", False)
             if not user_input.get("remove"):
                 if user_input.get("rate") is None:
                     errors["rate"] = "price_needed"
-                elif problem := self._check_rate(user_input["rate"]):
+                elif problem := self._check_rate(
+                    user_input["rate"],
+                    draft.get("rate"),
+                    box=f"period {len(self._drafts)}",  # each period on its own
+                ):
                     errors["rate"] = problem
                 elif (
                     _hhmm(user_input["start"])
@@ -934,7 +992,6 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 if self._drafts or another:
                     return await self.async_step_plan_window()
                 return await self._finish_windows()
-        draft: dict[str, Any] = self._drafts[0] if self._drafts else {}
         # The period's own days and direction are the defaults, not only the
         # suggestions: a client that leaves them out must not turn a buyback
         # period into an import one.
@@ -1020,17 +1077,17 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
     _retailer = ""  # the chosen retailer's address
     _plans_found: dict[str, str]  # plan id to label
     _notes: tuple[str, ...] = ()  # what the published plan could not carry over
-    _lookup_failed = False
+    _lookup_problem = ""
 
     def _lookup_error(self) -> dict[str, str]:
         """The error for the plan step after a failed lookup, shown once."""
-        failed, self._lookup_failed = self._lookup_failed, False
-        return {"base": "lookup_failed"} if failed else {}
+        problem, self._lookup_problem = self._lookup_problem, ""
+        return {"base": problem} if problem else {}
 
     async def _by_hand(self, err: plan_lookup.PlanLookupError) -> Any:
         """Back to the plan step with one plain error. Nothing is changed."""
         plan_lookup.log_failure(err)
-        self._lookup_failed = True
+        self._lookup_problem = "lookup_failed"
         return await self.async_step_plan()
 
     def _notes_text(self) -> str:
@@ -1040,6 +1097,13 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
 
     async def async_step_plan_find(self, user_input: Input = None) -> Any:
         """Pick the retailer and type the postcode. The postcode stays here."""
+        # The published plans leave out these two places, so nothing is fetched.
+        # Home Assistant keeps a zone's old name, and Eucla is Western Australia too.
+        if self.hass.config.time_zone in (PERTH, "Australia/West", "Australia/Eucla"):
+            return await self.async_step_plan_synergy()
+        if self.hass.config.time_zone in (DARWIN, "Australia/North"):
+            self._lookup_problem = "not_published"
+            return await self.async_step_plan()
         session = async_get_clientsession(self.hass)
         if not self._retailers:
             try:
@@ -1103,6 +1167,72 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             ),
             errors=errors,
             description_placeholders={"problem": problem},
+        )
+
+    async def async_step_plan_synergy(self, user_input: Input = None) -> Any:
+        """Western Australia: the ready-made Synergy plans, or prices by hand."""
+        if user_input is not None:
+            if user_input["plan"] == BACK_TO_PLANS:
+                return await self.async_step_plan()
+            return await self.async_step_plan(
+                {"template": user_input["plan"], CONF_PRICE_UNIT: self._unit}
+            )
+        here = [key for key, t in TEMPLATES.items() if t.checked and t.zone == PERTH]
+        return self.async_show_form(
+            step_id="plan_synergy",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("plan"): _choice(
+                        [*here, "own", BACK_TO_PLANS], "plan_synergy", as_list=True
+                    )
+                }
+            ),
+            description_placeholders={"costs": self._synergy_costs()},
+        )
+
+    def _synergy_costs(self) -> str:
+        """What each Synergy plan would have cost on the use HECS has recorded."""
+        # No comparison runs for a home in Eucla, so nothing is said about one.
+        if self.hass.config.time_zone == "Australia/Eucla":
+            return ""
+        entry: ConfigEntry | None = None
+        if isinstance(self, OptionsFlow):
+            entry = self.config_entry
+        elif isinstance(self, ConfigSubentryFlow):
+            entry = self._get_entry()
+        hub = getattr(entry, "runtime_data", None)
+        data = getattr(hub, "data", None)
+        # The figures of the Cheapest power plan sensor, which are cheapest first.
+        found = _plan_costs(hub, data) if hub and data else {}
+        days = found.get("days_compared")
+        if not hub or not days:
+            return (
+                "HECS compares these plans by itself. After one full day of recorded "
+                "use, the **Cheapest power plan** sensor and the **Costs** tab show "
+                "which one would have been cheapest for you."
+            )
+        own = hub.tariff.name
+        shown = {own, *(t.name for t in TEMPLATES.values() if t.zone == PERTH)}
+        rows = []
+        for name, cost in found["last_30_days"].items():
+            if name not in shown:
+                continue
+            known = isinstance(cost, (int, float))
+            # Adding 0.0 takes the minus sign off a cost that rounded to zero.
+            price = f"{cost + 0.0:.2f} {self.hass.config.currency}" if known else ""
+            now = " (your plan now)" if name == own else ""
+            rows.append(f"- {name}: {price or 'cost not known'}{now}")
+        span = "1 full day" if days == 1 else f"{days} full days"
+        return "\n".join(
+            [
+                "**What each plan would have cost you, cheapest first**",
+                "",
+                *rows,
+                "",
+                f"This is an estimate from at least {span} of your own use in the "
+                "last 30 days, with the feed-in price of your plan now. It is not a "
+                "promise of your next bill. A small gap can turn around next month.",
+            ]
         )
 
 
@@ -1444,6 +1574,7 @@ class HouseSteps(PlanSteps):
                 vol.Optional(CONF_GRID_POWER): _power(),
                 vol.Optional(CONF_GRID_IMPORT): _power(),
                 vol.Optional(CONF_GRID_EXPORT): _power(),
+                vol.Optional(CONF_NO_EXPORT, default=False): sel.BooleanSelector(),
                 vol.Optional(CONF_LOAD_POWER): _power(),
             }
         )
@@ -1452,6 +1583,15 @@ class HouseSteps(PlanSteps):
             needed = CONF_GRID_IMPORT if split else CONF_GRID_POWER
             if not user_input.get(needed) and "grid" not in covered(self.options):
                 errors[needed] = "meter_needed"
+            # With solar or a battery, export that no sensor measures is unknown.
+            if (
+                split
+                and user_input.get(CONF_GRID_IMPORT)
+                and not user_input.get(CONF_GRID_EXPORT)
+                and not user_input.get(CONF_NO_EXPORT)
+                and makes_power(self.options)
+            ):
+                errors[CONF_GRID_EXPORT] = "meter_needed"
             errors |= self._needs_number(
                 user_input,
                 CONF_GRID_POWER,
@@ -1460,6 +1600,9 @@ class HouseSteps(PlanSteps):
                 CONF_LOAD_POWER,
             )
             if not errors:
+                if not makes_power(self.options):
+                    # Solar or a battery may come later, and then HECS has to ask.
+                    user_input = {**user_input, CONF_NO_EXPORT: False}
                 self._keep(schema.schema, user_input)
                 return await self._next()
         return self._form("grid", schema, user_input, errors)
@@ -1538,7 +1681,15 @@ class HouseSteps(PlanSteps):
                 self._keep(schema.schema, data)
                 return await self._next()
         if user_input is None:
-            shown = {**self.found, **limits(self.options), **self.options}
+            sizes_read = limits(self.options)
+            # The sizes of only some batteries are not the size of all of them.
+            if any(
+                not saved.get("capacity")
+                and (saved.get("modes") or "soc" in saved["reads"])
+                for saved in inverters(self.options)
+            ):
+                sizes_read.pop(CONF_CAPACITY, None)
+            shown = {**self.found, **sizes_read, **self.options}
             shown[CONF_WEAR] = round(float(shown.get(CONF_WEAR) or 0) * 100, 4)
             return self._form("battery", schema, shown, errors)
         return self._form("battery", schema, user_input, errors)
@@ -1595,7 +1746,11 @@ class HouseSteps(PlanSteps):
         """The house right now in words, as a Markdown list."""
         m = read_meters(self.hass, self.options, link)
         lines = []
-        if m.grid_in is None or m.grid_out is None:
+        if m.grid_in is not None and m.grid_out is None:
+            lines.append(
+                f"- **Grid**: buying {_kw(m.grid_in)}, no sensor for what you sell"
+            )
+        elif m.grid_in is None or m.grid_out is None:
             lines.append("- **Grid**: no reading right now")
         elif m.grid_in == m.grid_out == 0:
             lines.append("- **Grid**: idle (0 kW)")
@@ -1656,6 +1811,17 @@ class HouseSteps(PlanSteps):
         errors: dict[str, str] = {}
         entries = await detect.forecast_entries(self.hass)
         names = {e.entry_id: await detect.label(self.hass, e) for e in entries}
+        wanted = {**self.found, **self.options}.get(CONF_FORECAST_ENTRIES)
+        # A forecast already chosen stays on the page while it is not loaded, or
+        # saving the page would drop it without a word.
+        for entry_id in wanted or ():
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            if entry is None or entry_id in names:
+                continue
+            try:
+                names[entry_id] = await detect.label(self.hass, entry)
+            except IntegrationNotFound:  # uninstalled, its entry left behind
+                names[entry_id] = entry.title
         arrays = [dict(a) for a in self.options.get(CONF_ARRAYS) or ()]
         fields: dict[Any, Any] = {
             vol.Required(CONF_OPEN_METEO, default=True): YES,
@@ -1682,20 +1848,20 @@ class HouseSteps(PlanSteps):
                 self.options[CONF_OPEN_METEO] = user_input[CONF_OPEN_METEO]
                 self.options[CONF_FORECAST_ENTRIES] = picked
                 first = self._array(user_input, 1)
-                self.options[CONF_ARRAYS] = [first, *arrays[1:]] if first else []
-                if first and user_input.get("more_panels"):
-                    self._index = 1
+                # Clearing the first size removes that group, not the later ones.
+                head = [first] if first else []
+                self.options[CONF_ARRAYS] = [*head, *arrays[1:]]
+                if self.options[CONF_ARRAYS] and user_input.get("more_panels"):
+                    self._index = len(head)
                     return await self.async_step_panels()
-                self.options[CONF_ARRAYS] = self.options[CONF_ARRAYS][:1]
+                self.options[CONF_ARRAYS] = head
                 return await self._next()
             shown = user_input
         else:
-            known = set(names)
-            wanted = {**self.found, **self.options}.get(CONF_FORECAST_ENTRIES)
             shown = {
                 CONF_OPEN_METEO: self.options.get(CONF_OPEN_METEO, True),
                 CONF_FORECAST_ENTRIES: [
-                    e for e in (names if wanted is None else wanted) if e in known
+                    e for e in (names if wanted is None else wanted) if e in names
                 ],
                 **(arrays[0] if arrays else {}),
             }
@@ -1720,7 +1886,9 @@ class HouseSteps(PlanSteps):
             arrays[self._index : self._index + 1] = [array] if array else []
             if array:
                 self._index += 1
-            if user_input.get("more_panels") and array and self._index < MAX_ARRAYS:
+            # After a cleared group the next one has moved into its place.
+            left = array or self._index < len(arrays)
+            if user_input.get("more_panels") and left and self._index < MAX_ARRAYS:
                 return await self.async_step_panels()
             del arrays[self._index :]
             return await self._next()
@@ -1899,15 +2067,38 @@ class HouseSteps(PlanSteps):
             }
         )
         first = not isinstance(self, OptionsFlow)
+        if not self.options.get(CONF_HAS_SOLAR):
+            # Without solar there is no sun forecast page, so the switch is here.
+            schema = schema.extend({vol.Required(CONF_OPEN_METEO, default=False): YES})
         if first:  # v2 N: nothing here is needed to start
             schema = schema.extend({vol.Optional(CONF_SKIP, default=False): YES})
+        else:
+            schema = schema.extend(
+                {
+                    vol.Required(key, default=self.options.get(key, usual)): _number(
+                        0, 23, 1
+                    )
+                    for key, usual in _ALWAYS_ON_HOURS.items()
+                }
+            )
         if user_input is not None:
             user_input = _answers("house", user_input)
             if user_input.pop(CONF_SKIP, False):
-                # Skipping optional details must never discard Watch only.
+                # Skipping optional details must never discard Watch only,
+                # nor the answer about the forecast, on or off.
                 if user_input.get(CONF_WATCH_ONLY):
                     self.options[CONF_WATCH_ONLY] = True
+                if CONF_OPEN_METEO in user_input:  # only on the page without solar
+                    self.options[CONF_OPEN_METEO] = user_input[CONF_OPEN_METEO]
                 return await self._next()
+            if not first:
+                start, end = (user_input[key] for key in _ALWAYS_ON_HOURS)
+                if start % 1 or end % 1 or end - start < MIN_HOURS:
+                    errors = {CONF_ALWAYS_ON_UNTIL: "always_on_hours"}
+                    return self._form("house", schema, user_input, errors)
+                for key, usual in _ALWAYS_ON_HOURS.items():
+                    hour = int(user_input[key])
+                    user_input[key] = None if hour == usual else hour
             self._keep(schema.schema, user_input)
             for key in (CONF_WATCH_ONLY, CONF_CURTAIL):
                 if not self.options.get(key):
@@ -2409,6 +2600,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
             new = {k for k in keys if user_input[k] and not self.options.get(k)}
             self.options.update(user_input)
             self._ask_about(new)
+            if new:
+                self._ask_to_sell()
             return cast("ConfigFlowResult", await self._next())
         schema = vol.Schema(
             {vol.Required(k, default=bool(self.options.get(k))): YES for k in keys}
@@ -2431,19 +2624,58 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
         self._ask_about(new)
         if not new and controllable(self.options):
             self.queue = ["inverter"]
+        if missing := self._lost_meters():
+            # The check page then shows what the chosen sensors read.
+            rest = [s for s in self.queue if s not in (*missing, "check")]
+            self.queue = [*missing, "check", *rest]
+        if new:
+            self._ask_to_sell()
+
+    def _ask_to_sell(self) -> None:
+        """Solar or a battery can sell, so the second grid meter is now needed."""
+        saved = self.options.get
+        if (
+            saved(CONF_GRID_LAYOUT) == LAYOUT_SPLIT
+            and saved(CONF_GRID_IMPORT)
+            and not saved(CONF_GRID_EXPORT)
+            and not saved(CONF_NO_EXPORT)
+        ):
+            # The grid page clears the queue when no check follows it.
+            if "check" not in self.queue:
+                self.queue.insert(1, "check")
+            self.queue.insert(0, "grid")
+
+    def _lost_meters(self) -> list[str]:
+        """Meter pages for readings that a forgotten connection took with it."""
+        lost = covered(self._original_options) - covered(self.options)
+        saved = self.options.get
+        grid = saved(CONF_GRID_POWER) or saved(CONF_GRID_IMPORT)
+        battery = saved(CONF_BATTERY_SOC) and (
+            saved(CONF_BATTERY_POWER) or saved(CONF_BATTERY_CHARGE)
+        )
+        needed = {
+            "grid": "grid" in lost and not grid,
+            "solar": saved(CONF_HAS_SOLAR)
+            and "pv" in lost
+            and not saved(CONF_SOLAR_POWER),
+            "battery": saved(CONF_HAS_BATTERY)
+            and lost & {"soc", "battery"}
+            and not battery,
+        }
+        return [step for step, wanted in needed.items() if wanted]
 
     @override
     async def _link_reading(self) -> Reading | None:
         """Most inverters talk to one program at a time, so ask HECS if it runs."""
         hub = getattr(self.config_entry, "runtime_data", None)
-        if hub and hub.links.saved == list(self.options.get(CONF_LINKS) or ()):
+        if hub and hub.links.saved == inverters(self.options):
             return cast("Reading | None", hub.links.reading)
         return await super()._link_reading()
 
     @override
     async def async_step_grid(self, user_input: Input = None) -> Any:
         """The grid meter, then look at the readings again."""
-        if user_input is None:
+        if user_input is None and "check" not in self.queue:
             self.queue = ["check"]
         return await super().async_step_grid(user_input)
 
@@ -2451,7 +2683,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
     async def async_step_battery(self, user_input: Input = None) -> Any:
         """The battery, then look at the readings again."""
         if user_input is None and "check" not in self.queue:
-            self.queue = ["check"]
+            # Pages already waiting, such as who controls it, still come after.
+            self.queue.insert(0, "check")
         return await super().async_step_battery(user_input)
 
     @override
@@ -2484,6 +2717,22 @@ class _Part(ConfigSubentryFlow):
 
     def _load(self) -> None:
         self.data = dict(self._get_reconfigure_subentry().data)
+
+    def _shared(self, mine: Mapping[str, Any]) -> set[str]:
+        """The fields of this car or load that switch what another one switches."""
+        me = (
+            self._get_reconfigure_subentry().subentry_id
+            if self.source == "reconfigure"
+            else ""
+        )
+        others: dict[str, Mapping[str, Any]] = {}
+        for sub in self._get_entry().subentries.values():
+            if sub.subentry_type == SUB_CAR:
+                others[sub.subentry_id] = sub.data
+            elif sub.subentry_type == SUB_LOAD:
+                # A load's one switch counts the same way as a car's charger switch.
+                others[sub.subentry_id] = {CONF_SWITCH: sub.data.get(CONF_ENTITY)}
+        return car_mapping_conflicts({**others, me: mine}).get(me, set())
 
 
 class CarFlow(_Part):
@@ -2578,19 +2827,8 @@ class CarFlow(_Part):
                 if not data.get(CONF_PLUGGED):
                     errors[CONF_PLUGGED] = "vehicle_plug"
             if not errors:
-                key = (
-                    self._get_reconfigure_subentry().subentry_id
-                    if self.source == "reconfigure"
-                    else ""
-                )
-                mappings = {
-                    sub.subentry_id: sub.data
-                    for sub in self._get_entry().subentries.values()
-                    if sub.subentry_type == SUB_CAR
-                }
-                conflicts = car_mapping_conflicts({**mappings, key: data})
                 errors.update(
-                    dict.fromkeys(sorted(conflicts.get(key, set())), "vehicle_mapping")
+                    dict.fromkeys(sorted(self._shared(data)), "vehicle_mapping")
                 )
             if not errors:
                 data[CONF_PHASES] = int(data[CONF_PHASES])
@@ -2684,6 +2922,8 @@ class LoadFlow(_Part):
                 errors["base"] = "switch_or_meter"
             elif _boost_without_thermostat(user_input):
                 errors[CONF_BOOST] = "boost_needs_thermostat"
+            elif self._shared({CONF_SWITCH: user_input.get(CONF_ENTITY)}):
+                errors[CONF_ENTITY] = "switch_in_use"
             else:
                 return self._save_load(user_input)
         return self.async_show_form(
@@ -2725,14 +2965,19 @@ class LoadFlow(_Part):
         )
         if user_input is not None:
             user_input = _answers("aircon", user_input)
-            low = user_input[CONF_TOO_COLD] < user_input[CONF_HEAT_TO]
-            high = user_input[CONF_COOL_TO] < user_input[CONF_TOO_HOT]
+            # Neither target may pass the limit that starts the other one, or one
+            # room can be too hot and too cold at once.
+            cold, hot = user_input[CONF_TOO_COLD], user_input[CONF_TOO_HOT]
+            low = cold < user_input[CONF_HEAT_TO] <= hot
+            high = cold <= user_input[CONF_COOL_TO] < hot
             if not low or not high:
                 errors["base"] = "comfort_order"
             elif not (user_input.get(CONF_ENTITY) or user_input.get(CONF_POWER)):
                 errors["base"] = "switch_or_meter"
             elif _boost_without_thermostat(user_input):
                 errors[CONF_BOOST] = "boost_needs_thermostat"
+            elif self._shared({CONF_SWITCH: user_input.get(CONF_ENTITY)}):
+                errors[CONF_ENTITY] = "switch_in_use"
             else:
                 data = dict(user_input)
                 for key in comfort:
@@ -2768,7 +3013,14 @@ class ApplianceFlow(_Part):
         """A name and a power sensor."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            if readings.power(self.hass, [user_input[CONF_POWER]]) is None:
+            entity_id = user_input[CONF_POWER]
+            state = self.hass.states.get(entity_id)
+            # As on the meter pages, a sensor that is offline or asleep is fine.
+            asleep = state is not None and state.state in (
+                STATE_UNKNOWN,
+                STATE_UNAVAILABLE,
+            )
+            if not asleep and readings.power(self.hass, [entity_id]) is None:
                 errors[CONF_POWER] = "no_reading"
             else:
                 return self._save(dict(user_input), user_input[CONF_NAME])

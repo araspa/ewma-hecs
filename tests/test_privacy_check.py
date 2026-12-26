@@ -50,3 +50,20 @@ def test_project_copy_uses_examples_instead_of_personal_accounts():
         "We " + "installed a demonstration unit.",
     ]
     assert list(privacy_check.narrative("\n".join(copy))) == [2, 5]
+
+
+def test_githubs_own_sign_off_is_not_a_person(monkeypatch):
+    """GitHub's update robot signs its commits with the public support address."""
+
+    def scan(address):
+        log = f"commit {'a' * 40}\nSigned-off-by: robot[bot] <{address}>\n"
+        monkeypatch.setattr(privacy_check, "git", lambda *args: log)
+        return list(privacy_check.in_history([]))
+
+    at_github = "@github.com"
+    assert not scan("support" + at_github)
+    assert not scan("noreply" + at_github)
+    # Only the whole address. A person at GitHub, or a longer one, is still reported.
+    assert scan("someone" + at_github)
+    assert scan("my.support" + at_github)
+    assert scan("support" + at_github + ".example-host.net")

@@ -13,7 +13,7 @@ from __future__ import annotations
 import calendar
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from math import isfinite
@@ -21,13 +21,16 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
+from . import readings
 from .const import (
     BUSY_AFTER_START_S,
+    CONF_CURTAIL,
     CONF_DEMAND_DAYS,
     CONF_DEMAND_END,
     CONF_DEMAND_KEEP_UNDER,
     CONF_DEMAND_RATE,
     CONF_DEMAND_START,
+    CONF_EXPORT_CONTROL,
     CONF_PLAN,
     DEMAND_END,
     DEMAND_KEEP_UNDER,
@@ -40,11 +43,13 @@ from .const import (
 from .core import ev, loads
 from .core.battery import BatterySpec
 from .core.caution import Caution
+from .core.curtail import FAILED
 from .core.demand import DemandSpec, DemandTracker, window_slots
 from .core.ewma import clamp, saved_number
 from .core.planner import CHARGE, MOST_SPREAD, SELF_USE, SPREAD, Limits, Plan, Slot
 from .core.taper import BUCKET, BUCKETS, TaperLearner
 from .core.tariff import parse_time
+from .providers import SLOT_S
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -63,9 +68,13 @@ NO_GOAL = "No goal"
 ON_TRACK = 1.0  # percent: a plan this close to the goal is on track
 LOST_KWH = 0.01  # less lost sun than this in a slot is rounding, not a loss
 GOOD_DAY_ROWS = 20  # hours measured before a day says anything about the sun
+DAYLIGHT_H = 1.0  # less daylight than this without a sun forecast is not worth a note
+LEAST_PEAK_KW = 0.001  # the planner's stand-in for a peak of nothing
 
 
-def demand_spec(plan: Mapping[str, Any]) -> DemandSpec | None:
+def demand_spec(
+    plan: Mapping[str, Any], is_holiday: Callable[[date], bool] = lambda _: False
+) -> DemandSpec | None:
     """The demand charge in a power plan, or None when it has none.
 
     Raises ValueError when the plan has one that cannot be measured.
@@ -85,7 +94,14 @@ def demand_spec(plan: Mapping[str, Any]) -> DemandSpec | None:
     if value == 0:
         return None
     days = str(plan.get(CONF_DEMAND_DAYS) or "all")
-    return DemandSpec(rate=value, start=start, end=end, days=days, keep_under=keep)
+    return DemandSpec(
+        rate=value,
+        start=start,
+        end=end,
+        days=days,
+        keep_under=keep,
+        is_holiday=is_holiday,
+    )
 
 
 def days_in(when: date) -> int:
@@ -119,7 +135,7 @@ class Foresight:
         self.demand: DemandTracker | None = None
         self.demand_problem: str | None = None
         try:
-            spec = demand_spec(hub.options.get(CONF_PLAN) or {})
+            spec = demand_spec(hub.options.get(CONF_PLAN) or {}, hub.is_holiday)
         except ValueError as err:
             _LOGGER.warning("Demand charge ignored: %s", err)
             self.demand_problem = DEMAND_BAD
@@ -162,11 +178,15 @@ class Foresight:
             self.demand.load(data.get("demand"))
         last = data.get("last_month")
         if isinstance(last, dict) and isinstance(last.get("month"), str):
-            self.last_month = {
-                "month": last["month"],
-                "kw": max(saved_number(last.get("kw"), 0.0), 0.0),
-                "cost": max(saved_number(last.get("cost"), 0.0), 0.0),
-            }
+            kw = max(saved_number(last.get("kw"), 0.0), 0.0)
+            # Older versions saved 0 for a month without one measured half hour.
+            if last.get("measured") is True or kw > 0:
+                self.last_month = {
+                    "month": last["month"],
+                    "kw": kw,
+                    "cost": max(saved_number(last.get("cost"), 0.0), 0.0),
+                    "measured": True,
+                }
         once = data.get("once")
         if not isinstance(once, list):
             return
@@ -237,19 +257,23 @@ class Foresight:
         tracker = self.demand
         if tracker is None:
             return
-        before = tracker.dump()
         here = dt_util.as_local(dt_util.utc_from_timestamp(now))
-        tracker.update(now, here, m.grid_in)
-        month = before.get("month")
-        if month and tracker.dump().get("month") != month:
-            kw = float(before.get("peak") or 0.0)
-            year, number = (int(x) for x in str(month).split("-"))
+        ended = tracker.update(now, here, m.grid_in)
+        if ended is not None:
+            month, kw = ended
+            year, number = (int(x) for x in month.split("-"))
             days = calendar.monthrange(year, number)[1]
-            self.last_month = {
-                "month": month,
-                "kw": kw,
-                "cost": tracker.spec.rate * kw * days,
-            }
+            # A month without one measured half hour is unknown, not free.
+            self.last_month = (
+                None
+                if kw is None
+                else {
+                    "month": month,
+                    "kw": kw,
+                    "cost": tracker.spec.rate * kw * days,
+                    "measured": True,
+                }
+            )
 
     # ------------------------------------------------------------- planning
 
@@ -321,8 +345,73 @@ class Foresight:
             index = i
         return index
 
+    def selling_stops(self, now: float) -> bool:
+        """Whether HECS itself stops the selling when it costs money, and that works.
+
+        Not in Watch only, and not while the export limit is the owner's own or
+        did not do what was asked. Then a price below zero is really paid.
+        """
+        hub = self.hub
+        setting = hub.options.get(CONF_EXPORT_CONTROL)
+        if not (
+            hub.options.get(CONF_CURTAIL)
+            and isinstance(setting, str)
+            and hub.control
+            and hub.inverter.preset is not None
+            and hub.guard.aside(now) is None
+        ):
+            return False
+        curtail = hub.guard.curtail
+        return (
+            curtail.state != FAILED
+            and not curtail.blocked
+            and curtail.message is None
+            and readings.number(hub.hass, setting) is not None
+        )
+
+    def sun_note(self, slots: Sequence[Slot]) -> str:
+        """Say when the sun forecast ends before the plan does. Empty when it does not.
+
+        The plan counts an hour without a forecast as an hour without sun. That is
+        right at night, so only hours with the sun up count here.
+        """
+        used = self.hub.solar_by_provider()
+        raw = [table for table in self.hub.forecasts.solar.values() if table]
+        if not self.hub.has_solar or not raw:
+            return ""  # no panels, or no forecast yet, which has its own message
+        if used and not any(name in self.hub.forecasts.solar for name in used):
+            return ""  # the last week stands in for the forecast, at every hour
+        ends = max((max(table) + SLOT_S for table in used.values() if table), default=0)
+        after = [s for s in slots if s.start.timestamp() >= ends]
+        if self._daylight(after) <= DAYLIGHT_H:
+            return ""
+        if not ends:
+            return "The plan has no sun forecast, so it counts no sun"
+        end = dt_util.as_local(dt_util.utc_from_timestamp(ends))
+        return (
+            f"The sun forecast ends at {end:%H:%M} on {calendar.day_name[end.weekday()]}"
+            ", so the plan counts no sun after that"
+        )
+
+    def _daylight(self, slots: Sequence[Slot]) -> float:
+        """Hours of these slots in which the sun is up."""
+        # Imported late because only this needs it.
+        from astral import Observer  # noqa: PLC0415
+        from astral.sun import elevation  # noqa: PLC0415
+
+        config = self.hub.hass.config
+        place = Observer(config.latitude, config.longitude)
+        return sum(
+            s.hours
+            for s in slots
+            if elevation(place, dt_util.as_utc(s.start + timedelta(hours=s.hours / 2)))
+            > 0
+        )
+
     def shape(self, slots: list[Slot], now: float, limits: Limits) -> list[Slot]:
-        """Mark goals and the demand window on the slots. Unchanged when neither."""
+        """Mark goals, the demand window and stopped sales. Unchanged when none."""
+        if any(s.sell < 0 for s in slots) and self.selling_stops(now):
+            slots = [replace(s, stopped=s.sell < 0) for s in slots]
         goals = self.goals(now)
         tracker = self.demand
         if not goals and tracker is None:
@@ -344,8 +433,16 @@ class Foresight:
                     out[i] = replace(out[i], may_charge=True)
         if tracker is not None:
             marks = window_slots(tracker.spec, [s.start for s in out])
+            # On a slot 0 means no demand charge, so an aim of 0 is just above it.
+            # A plan over the end of a month pays for the days of each month.
             out = [
-                replace(s, peak_kw=tracker.limit) if on else s
+                replace(
+                    s,
+                    peak_kw=max(tracker.limit_at(s.start), LEAST_PEAK_KW),
+                    peak_cost=tracker.spec.rate * days_in(s.start.date()),
+                )
+                if on
+                else s
                 for s, on in zip(out, marks, strict=True)
             ]
         return out
@@ -435,13 +532,7 @@ class Foresight:
         morning = hub.morning
         if not hub.has_solar or len(good) < GOOD_DAY_ROWS:
             return
-        # The forecast is for the whole day, so a sun hour missing from the
-        # readings would look like a miss. Learn only from days with all of them.
-        if any(not r.complete and r.pv > 0 for r in rows):
-            return
-        sunny = sorted(r.ts for r in good if r.pv > 0)
-        have = {r.ts for r in good}
-        if sunny and any(ts not in have for ts in range(sunny[0], sunny[-1] + 1, 3600)):
+        if not hub.sun_measured(day, rows):
             return
         if morning.get("day") != day.isoformat() or not morning.get("fair"):
             return
@@ -499,7 +590,8 @@ class Foresight:
         index = self.goal_slot(slots, at)
         planned = None
         if index is not None and index < len(plan.slots):
-            planned = plan.slots[index].soc
+            # A plan that had to guess the level now promises nothing for later.
+            planned = None if hub._planned_blind else plan.slots[index].soc
         elif (
             slots
             and index is None
@@ -523,7 +615,7 @@ class Foresight:
 
     @staticmethod
     def sun_lost(plan: Plan, now: float) -> dict[str, Any]:
-        """Sun the selling limit throws away, today and tomorrow."""
+        """Sun that a selling limit or a stop of the selling throws away."""
         today = dt_util.as_local(dt_util.utc_from_timestamp(now)).date()
         losing = [
             s for s in plan.slots if s.start.date() == today and s.lost > LOST_KWH
@@ -556,15 +648,15 @@ class Foresight:
         days = days_in(dt_util.as_local(dt_util.utc_from_timestamp(now)).date())
         last = self.last_month
         return {
-            "peak": round(tracker.peak, 2),
-            "block": round(tracker.block, 2),
-            "projected": round(tracker.projected, 2),
+            "peak": _round(tracker.measured_peak),
+            "block": round(tracker.block, 2) if tracker.block_known else None,
+            "projected": round(tracker.projected, 2) if tracker.block_known else None,
             "limit": round(tracker.limit, 2),
             "room": _round(tracker.headroom),
             "window": f"{_hhmm(spec.start)} to {_hhmm(spec.end)}"
             + ("" if spec.days == "all" else f", {spec.days}"),
             "last_month": last["kw"] if last else None,
-            "cost": tracker.cost(days),
+            "cost": None if tracker.measured_peak is None else tracker.cost(days),
             "rate": spec.rate,
             "days": days,
         }

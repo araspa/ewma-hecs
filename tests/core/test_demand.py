@@ -163,7 +163,8 @@ def test_gap_edge_just_inside_and_just_over():
     push(tracker, at(1, 15, 3), 2.0)
     assert tracker.block == pytest.approx(2.0 * 180 / 3600 / 0.5)
     push(tracker, at(1, 15, 6, 1), 2.0)
-    assert tracker.block == pytest.approx(2.0 * 180 / 3600 / 0.5)
+    # The 181 unread seconds add nothing and are left out: 1619 of 1800 are known.
+    assert tracker.block == pytest.approx(2.0 * 180 / 1619)
 
 
 def test_long_gaps_are_not_guessed():
@@ -179,9 +180,10 @@ def test_unknown_readings_are_not_measured_time():
     push(tracker, at(1, 15, 1), None)
     push(tracker, at(1, 15, 2), float("nan"))
     push(tracker, at(1, 15, 3), 3.0)
-    # Only the first minute was measured.
-    assert tracker.block == pytest.approx(3.0 / 60 / 0.5)
-    assert tracker.projected == pytest.approx((3.0 / 60 + 3.0 * 27 / 60) / 0.5)
+    # Only the first minute was measured: 3 kW for a minute, over 28 known minutes.
+    assert tracker.block == pytest.approx(3.0 / 28)
+    # The two unread minutes are unknown, not free: 3 kW read is 3 kW expected.
+    assert tracker.projected == pytest.approx(3.0)
 
 
 def test_negative_reading_counts_as_nothing_bought():
@@ -250,8 +252,13 @@ def test_headroom_is_never_negative_and_is_capped():
     feed(tracker, at(1, 15), 1200, 5.0)
     assert tracker.headroom == 0.0
     tracker = DemandTracker(SPEC)
+    feed(tracker, at(1, 15), 1800, 0.0)
     push(tracker, at(1, 15, 29, 59), 0.0)
     assert tracker.headroom == HEADROOM_CAP
+    # Nothing read before the last second: the aim is all that is known.
+    tracker = DemandTracker(SPEC)
+    push(tracker, at(1, 15, 29, 59), 0.0)
+    assert tracker.headroom == pytest.approx(2.0)
 
 
 def test_headroom_is_none_outside_the_window():
@@ -328,8 +335,8 @@ def test_restart_mid_block_keeps_the_block_and_the_peak():
     assert fresh.peak == pytest.approx(3.0)
     feed(fresh, at(1, 15, 40, 30), 1170, 4.0)
     push(fresh, at(1, 16), 0.0)
-    # 60 s were lost to the restart, still well over 90% measured.
-    assert fresh.peak == pytest.approx(4.0 * 1740 / 1800)
+    # 60 s were lost to the restart, still well over 90% measured, all of it at 4 kW.
+    assert fresh.peak == pytest.approx(4.0)
 
 
 def test_a_saved_block_from_another_start_is_dropped():

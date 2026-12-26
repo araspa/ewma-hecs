@@ -19,6 +19,7 @@ battery, so that is not offered.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, HOLD, SELF_USE
 from .base import Driver, Found, ModbusLink, Reading, flip, kw, some, total
@@ -72,17 +73,21 @@ class GoodweLink(ModbusLink):
         """Read the values."""
         unit, client = self.config.unit, self.client
         regs = await client.read(unit, 35105, 14)
-        pv = total(*(kw(u32(regs, at)) for at in (0, 4, 8, 12)))
+        pv = self.whole("pv", *(kw(u32(regs, at)) for at in (0, 4, 8, 12)))
         meter = await self._get(36017, 10)
         grid = flip(kw(s32(meter, 8))) if meter else None
         battery = soc = None
         if self.found.has_battery:
-            battery = flip(kw(s32(await client.read(unit, 35182, 2))))
+            power = await client.read(unit, 35182, 3)
             level = await self._get(37007, 1)
-            soc = u16(level) if level else None
+            if power[2] not in {0, 0xFFFF}:  # else it is gone, not empty
+                battery = flip(kw(s32(power)))
+                soc = u16(level) if level else None
         load = None
-        if grid is not None and (battery is not None or not self.found.has_battery):
-            load = (pv or 0.0) + grid - (battery or 0.0)
+        if None not in {pv, grid} and (
+            battery is not None or not (self.found.has_battery or self.battery_silent)
+        ):
+            load = total(pv, grid, -(battery or 0.0))
         return Reading(pv=pv, grid=grid, battery=battery, soc=soc, load=load)
 
     async def order(
@@ -90,11 +95,15 @@ class GoodweLink(ModbusLink):
     ) -> None:
         """Give an order: the power first, so the mode never starts with an old one."""
         unit, client = self.config.unit, self.client
+        if mode == SELF_USE:
+            await self.release(
+                partial(client.write_many, unit, ENERGY_W, [0]),
+                partial(client.write, unit, ENERGY_MODE, OWN_WORK),
+            )
+            return
         power = min(watts, MOST_W) if mode == CHARGE else 0
         await client.write_many(unit, ENERGY_W, [power])
-        await client.write(
-            unit, ENERGY_MODE, OWN_WORK if mode == SELF_USE else DO_CHARGE
-        )
+        await client.write(unit, ENERGY_MODE, DO_CHARGE)
 
 
 DRIVER = Driver(

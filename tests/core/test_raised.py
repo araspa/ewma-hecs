@@ -163,8 +163,11 @@ def test_a_write_that_did_not_stick_is_tried_three_more_times():
     assert r.saved == 70
     # A new wanted starts again.
     assert r.decide(3000, current=70, wanted=95) == 95
-    # Wanting nothing finds the owner's value already showing.
+    # Wanting nothing finds the owner's value already showing. The raise can still
+    # show late, so the owner's value is remembered for another hour.
     assert r.decide(3030, current=70, wanted=None) is None
+    assert r.held
+    assert r.decide(3030 + SLOW_RETRY_S, current=70, wanted=None) is None
     assert not r.held
 
 

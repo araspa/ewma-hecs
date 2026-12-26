@@ -107,9 +107,9 @@ half-hour predictions with the last measured temperature. See [room forecasts](r
 | Daily test run | What did the earlier hourly comparison conclude over qualifying whole days? It uses averaged power and energy prices, without incremental wear. |
 | Replay | How much could an alternative battery schedule have saved with hindsight? |
 | Savings with solar and battery | What is the estimated benefit of the installed equipment compared with buying the load from the grid? |
-| Cheapest plan | What would the measured imports and exports cost on the other available plans? |
+| Cheapest power plan | What would the measured imports and exports cost on the other available plans? |
 
-Open **Cheapest plan** and inspect `complete_periods` for this month so far,
+Open **Cheapest power plan** and inspect `complete_periods` for this month so far,
 the previous calendar month and the previous 90 days. These reprice the same
 complete local days on each plan. Check the coverage and exclusion reason.
 A daylight-saving transition can have 23 or 25 hours. Incomplete days, missing

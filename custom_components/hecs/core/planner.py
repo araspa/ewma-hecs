@@ -12,7 +12,7 @@ worse comes from the learned forecast error and from what a mistake costs.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import pairwise
@@ -39,6 +39,10 @@ LATE_COST = 0.02
 EARLY_COST = 0.0003
 SLOT_COST = 0.0005
 GOAL_COST = 2.0  # per kWh short of a level the owner asked for by a set time
+# Each kWh over the import limit. Saving charge for such an hour is weighed like a goal.
+# Not using the charge that is there is never worth it, whatever the price.
+OVER_COST = 2.0
+REFUSED = 1000.0
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,14 @@ class Slot:
     peak_kw: float = 0.0  # grid use above this adds to a demand charge; 0 is none
     may_charge: bool | None = None  # buy for the battery here; None follows Limits
     economic_goal_soc: float = 0.0  # peak protection only; never an owner's goal
+    charge_to: float = 100.0  # bought power fills the battery no higher than this
+    peak_cost: float | None = None  # one more kW in this month; None follows Limits
+    stopped: bool = False  # HECS stops selling here, as it costs money
+
+    @property
+    def earns(self) -> float:
+        """What a kWh to the grid counts for. Nothing is sold while selling is stopped."""
+        return 0.0 if self.stopped else self.sell
 
 
 @dataclass(frozen=True)
@@ -75,7 +87,7 @@ class PlanSlot:
     grid_out: float
     buy: float
     sell: float
-    lost: float = 0.0  # sun the export limit throws away, kWh
+    lost: float = 0.0  # sun the export limit, or a stop of the selling, holds back, kWh
 
 
 @dataclass(frozen=True)
@@ -116,7 +128,7 @@ class Plan:
 
     @property
     def lost(self) -> float:
-        """KWh of sun the plan expects the export limit to throw away."""
+        """KWh of sun the plan expects to lose to the export limit or a stop."""
         return sum(s.lost for s in self.slots)
 
     @property
@@ -164,11 +176,13 @@ def step(
     max_in = min(room, max(top - energy, 0.0) / eff)
     max_out = min(spec.max_discharge * slot.hours, max(energy - floor, 0.0) * eff)
     import_cap = limits.import_kw * slot.hours
-    export_cap = limits.export_kw * slot.hours
+    # While HECS stops the selling, spare sun is not made and nothing goes out.
+    export_cap = 0.0 if slot.stopped else limits.export_kw * slot.hours
     net = slot.pv - slot.load - flex
     charge = discharge = 0.0
     if action == CHARGE:
-        wanted = min(max_in, room * fraction)
+        ceiling = spec.capacity * slot.charge_to / 100
+        wanted = min(max_in, room * fraction, max(ceiling - energy, 0.0) / eff)
         from_sun = min(max(net, 0.0), max_in)
         charge = max(min(wanted, import_cap + net), from_sun)
     elif action == EXPORT:
@@ -195,7 +209,7 @@ def _options(limits: Limits, slot: Slot | None = None) -> list[tuple[str, float]
     charge = slot.may_charge if slot is not None else None
     if limits.allow_grid_charge if charge is None else charge:
         options += [(CHARGE, f) for f in CHARGE_STEPS]
-    if limits.allow_export:
+    if limits.allow_export and not (slot is not None and slot.stopped):
         options.append((EXPORT, 0.0))
     return options
 
@@ -220,7 +234,7 @@ def _price_step(
     action, fraction = option
     result = step(slot, flex, energy, action, fraction, spec, limits)
     after, grid_in, grid_out, charged, discharged = result
-    money = grid_in * slot.buy - grid_out * slot.sell + discharged * limits.wear
+    money = grid_in * slot.buy - grid_out * slot.earns + discharged * limits.wear
     penalty = 0.0
     if action == CHARGE:
         surplus = max(slot.pv - slot.load - flex, 0.0)
@@ -229,6 +243,11 @@ def _price_step(
         penalty += 1e-4
     elif action == EXPORT:
         penalty += discharged * HURDLE
+    over = grid_in - limits.import_kw * slot.hours
+    if over > 1e-9:
+        kept = spec.capacity * limits.storm_soc / 100  # the storm reserve comes first
+        idle = action in (HOLD, CHARGE) and energy > kept + 1e-9
+        penalty += over * (REFUSED if idle else OVER_COST)
     if limits.storm_soc:
         short = spec.capacity * limits.storm_soc / 100 - after
         penalty += max(short, 0.0) * slot.hours * 2.0
@@ -238,8 +257,13 @@ def _price_step(
         penalty += max(short, 0.0) * GOAL_COST
     if slot.peak_kw and limits.peak_cost and slot.hours:
         over = grid_in / slot.hours - slot.peak_kw
-        penalty += max(over, 0.0) * limits.peak_cost
+        penalty += max(over, 0.0) * _peak_cost(slot, limits)
     return money, penalty, result
+
+
+def _peak_cost(slot: Slot, limits: Limits) -> float:
+    """What one more kW costs in the month of this slot. Months differ in days."""
+    return limits.peak_cost if slot.peak_cost is None else slot.peak_cost
 
 
 def _timing_costs(slots: Sequence[Slot]) -> list[float]:
@@ -256,6 +280,55 @@ def _timing_costs(slots: Sequence[Slot]) -> list[float]:
         costs.append({0: LATE_COST, 1: LATE_COST / 2}.get(wait, EARLY_COST * wait))
     costs.reverse()
     return costs
+
+
+def _only_for_goals(
+    slots: Sequence[Slot],
+    flex: Sequence[float],
+    late: Sequence[float],
+    spec: BatterySpec,
+    limits: Limits,
+    sun: float,
+    use: float,
+) -> tuple[Sequence[Slot], Sequence[float]]:
+    """Keep what a goal may buy to what that goal needs.
+
+    With grid charging off, a goal is the only reason to buy. So no slot buys above
+    the goal less the sun still to come, worked out for a poor day. Buying here to
+    use it at a dear hour and fill up again before the goal is trading, so what that
+    would earn is added to the nudge against buying here. As before a price rise, the
+    last slots are left to spare.
+    """
+    if limits.allow_grid_charge or not any(s.may_charge for s in slots):
+        return slots, late
+    kept, nudges = list(slots), list(late)
+    need = earn = 0.0
+    wait = 0  # slots until the goal
+    refill = float("inf")  # the lowest price between here and the goal
+    for index in range(len(slots) - 1, -1, -1):
+        slot = slots[index]
+        goal = spec.capacity * min(slot.goal_soc, spec.max_soc) / 100
+        if goal and goal >= need:
+            need, earn, wait, refill = goal, 0.0, 0, float("inf")
+        if slot.may_charge:
+            kept[index] = replace(slot, charge_to=100 * need / spec.capacity)
+            spare = {0: LATE_COST, 1: LATE_COST / 2}.get(wait, 0.0)
+            # The goal itself comes first, so the nudge stays below its cost.
+            nudges[index] = max(late[index], spare) + min(earn, GOAL_COST / 2)
+        wait += 1
+        net = slot.pv * sun - slot.load * use - flex[index]
+        if net > 0:  # a battery that slows down as it fills takes less of the sun
+            slowed = spec.charge_start(need, slot.hours)
+            need = max(need - net * spec.one_way, slowed)
+        elif need and not limits.allow_hold:  # the house will take this out again
+            moved = min(-net, spec.max_discharge * slot.hours)
+            need = min(need + moved / spec.one_way, spec.capacity * spec.max_soc / 100)
+        worth = slot.buy if net < 0 else 0.0
+        if limits.allow_export:
+            worth = max(worth, slot.earns)
+        earn = max(earn, worth * spec.one_way**2 - refill)
+        refill = min(refill, slot.buy)
+    return kept, nudges
 
 
 def _future_costs(
@@ -286,6 +359,11 @@ def _future_costs(
                     limits,
                     late[index],
                 )
+                if option[0] == CHARGE and not limits.allow_hold:
+                    slot = slots[index]
+                    sun = max(slot.pv - slot.load - flex[index], 0.0)
+                    if result[3] - sun < 0.01:
+                        continue  # buying nothing is no way to hold the charge
                 total = money + penalty + _interpolate(after, result[0], size)
                 best = min(best, total)
             row.append(best)
@@ -493,12 +571,14 @@ def three_days(
     ]
 
 
-def _peak_over(plan: Plan, slots: Sequence[Slot]) -> float:
-    """How many kW the plan's highest window slot tops the month's highest so far."""
-    over = 0.0
+def _peak_over(plan: Plan, slots: Sequence[Slot]) -> dict[int, float]:
+    """How many kW the plan's highest window slot tops the highest so far, per month."""
+    over: dict[int, float] = {}
     for made, slot in zip(plan.slots, slots, strict=False):
         if slot.peak_kw and made.hours:
-            over = max(over, made.grid_in / made.hours - slot.peak_kw)
+            month = slot.start.month
+            extra = made.grid_in / made.hours - slot.peak_kw
+            over[month] = max(over.get(month, 0.0), extra)
     return over
 
 
@@ -521,7 +601,7 @@ def plan_battery(
     table below can only charge for each slot by itself, which counts a new high
     once per slot and so avoids it too hard. So a few plans are made, each allowed
     a different new high for free, and the cheapest one wins with the new high
-    paid for once.
+    paid for once. Plans over the end of a month pay for a new high in each month.
     """
 
     def make(these: Sequence[Slot], rules: Limits) -> Plan:
@@ -542,23 +622,46 @@ def plan_battery(
     if not plan.slots or limits.peak_cost <= 0 or not any(s.peak_kw for s in slots):
         return plan
     keep = max(min(s.buy for s in slots) * spec.one_way, 0.0)
+    rates = {s.start.month: _peak_cost(s, limits) for s in slots if s.peak_kw}
 
     def real_cost(made: Plan) -> float:
         left = spec.capacity * made.slots[-1].soc / 100
-        return made.cost - keep * left + limits.peak_cost * made.peak_over
+        highs = _peak_over(made, slots)
+        return made.cost - keep * left + sum(rates[m] * kw for m, kw in highs.items())
 
-    plan.peak_over = _peak_over(plan, slots)
-    blind = make(slots, replace(limits, peak_cost=0.0))
-    most = _peak_over(blind, slots)
+    most = _peak_over(make(slots, replace(limits, peak_cost=0.0)), slots)
+    half = {month: kw / 2 for month, kw in most.items()}
+
+    def lifted(base: Sequence[Slot], first: Plan) -> Iterator[Plan]:
+        """The same plan again, with some new highs for free."""
+        over = _peak_over(first, slots)
+        # One value for each month, in the order the months come in the slots.
+        for lift in sorted(
+            {tuple(round(x, 2) for x in m.values()) for m in (over, half, most)}
+        ):
+            if max(lift, default=0.0) < 0.01:
+                continue
+            free = dict(zip(over, lift, strict=True))
+            yield make(
+                [
+                    replace(s, peak_kw=s.peak_kw + free[s.start.month])
+                    if s.peak_kw
+                    else s
+                    for s in base
+                ],
+                limits,
+            )
+
+    made = [plan, *lifted(slots, plan)]
+    if any(cost != limits.peak_cost for cost in rates.values()):
+        # The months of this plan differ in days. These few plans are only a sample,
+        # so the ones that weigh both months alike are compared as well.
+        alike = [replace(s, peak_cost=None) for s in slots]
+        first = make(alike, limits)
+        made += [first, *lifted(alike, first)]
     best = plan
-    for lift in sorted({round(x, 1) for x in (plan.peak_over, most / 2, most)}):
-        if lift < 0.1:
-            continue
-        lifted = [
-            replace(s, peak_kw=s.peak_kw + lift) if s.peak_kw else s for s in slots
-        ]
-        other = make(lifted, limits)
-        other.peak_over = _peak_over(other, slots)
+    for other in made:
+        other.peak_over = sum(_peak_over(other, slots).values())
         if other.slots and real_cost(other) < real_cost(best) - 0.01:
             best = other
     return best
@@ -589,7 +692,17 @@ def _plan_once(
     if not slots or spec.capacity <= 0:
         return Plan()
     flexes = list(flex) if flex is not None else [0.0] * len(slots)
-    late = _timing_costs(slots)
+    days = [(sun, use) for weight, sun, use in scenarios if weight > 0]
+    days = days or [(1 - sun_short, 1 + load_extra)]
+    slots, late = _only_for_goals(
+        slots,
+        flexes,
+        _timing_costs(slots),
+        spec,
+        limits,
+        max(min(sun for sun, _ in days), 0.0),
+        max(use for _, use in days),
+    )
     keep = max(min(s.buy for s in slots) * spec.one_way, 0.0)
     energy = spec.capacity * clamp(soc, 0.0, 100.0) / 100
     first_cases: list[_FirstCase] = []
@@ -615,7 +728,7 @@ def _plan_once(
     # Staying put breaks near ties, but holding needs something worth saving for.
     best_later = max(s.buy for s in slots)
     if limits.allow_export:
-        best_later = max(best_later, *(s.sell for s in slots))
+        best_later = max(best_later, *(s.earns for s in slots))
     sticky = (
         previous != HOLD
         or limits.storm_soc > 0
@@ -661,7 +774,23 @@ def _plan_once(
                 )
             else:
                 total = money + penalty + _interpolate(future[index], result[0], size)
-            if index == 0 and sticky and option[0] == previous:
+            stays = index == 0 and sticky and option[0] == previous
+            if stays and previous == HOLD and sun > 0:
+                # On paper a hold stores spare sun, as self-use does. Some inverters
+                # do not charge during a hold. It goes on only if that is no loss.
+                paid, missed, idle = _price_step(
+                    slot,
+                    flexes[index],
+                    energy,
+                    option,
+                    replace(spec, max_charge=0.0),
+                    limits,
+                    late[index],
+                )
+                unfilled = paid + missed + _interpolate(future[index], idle[0], size)
+                filled = money + penalty + _interpolate(future[index], result[0], size)
+                stays = unfilled <= filled + 1e-9
+            if stays:
                 total -= 0.005
             if best is None or total < best_total - 1e-9:
                 best_total, best = total, (option[0], money, result)
@@ -724,12 +853,33 @@ def _stored_value(table: Sequence[float], energy: float, size: float) -> float:
 
 
 def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
+    """Say what the plan does now, and when it never gets to the storm reserve."""
+    storm = limits.storm_soc
+    if not storm or max(s.soc for s in plan.slots) >= storm - 1:
+        return _explain_now(plan, limits, min_soc)
+    buys = limits.allow_grid_charge or any(s.action == CHARGE for s in plan.slots)
+    return (
+        f"{_explain_now(plan, limits, min_soc, missed=True)}. "
+        f"The storm reserve of {storm:.0f}% is out of reach"
+        + (
+            " in this plan"
+            if buys
+            else ", because the battery may not charge from the grid"
+        )
+    )
+
+
+def _explain_now(
+    plan: Plan, limits: Limits, min_soc: float, *, missed: bool = False
+) -> str:
     """Describe the planned interval separately from the metered power flows."""
     first = plan.slots[0]
     dearest = max(plan.slots, key=lambda s: s.buy)
     if first.action == CHARGE:
         if plan.charge_kw < first.charge_kw and plan.target_soc:
             return f"If solar falls short, top up to {plan.target_soc:.0f}% before peak prices"
+        if missed:
+            return "Filling the battery as far as it goes"
         if limits.storm_soc and first.soc <= limits.storm_soc:
             return f"Filling to at least {limits.storm_soc:.0f}% for the storm reserve"
         if dearest.buy <= first.buy:
@@ -741,6 +891,16 @@ def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
     if first.action == EXPORT:
         return (
             f"Selling at {first.sell:.3f} per kWh down to {plan.target_soc or 0:.0f}%"
+        )
+    if limits.storm_soc and first.action == HOLD and first.soc <= limits.storm_soc:
+        if missed:
+            return "Keeping the battery charge"
+        return "Keeping the battery charge for the storm reserve"
+    grid_kw = first.grid_in / first.hours if first.hours else 0.0
+    if grid_kw > limits.import_kw + 0.05:
+        return (
+            f"The house needs {grid_kw:.1f} kW from the grid, "
+            f"above the import limit of {limits.import_kw:g} kW"
         )
     if first.action == HOLD:
         if dearest.buy <= first.buy:
@@ -757,7 +917,9 @@ def explain(plan: Plan, limits: Limits, min_soc: float = 0.0) -> str:
     if first.grid_out > 0:
         return "The plan expects spare solar to go to the grid"
     if first.lost > 0:
-        return "The plan expects the export limit to curtail spare solar"
+        return (
+            "The plan expects to curtail spare solar, as selling is limited or stopped"
+        )
     if demand == 0:
         return "The plan expects no household demand in this interval"
     if first.grid_in > 0:
@@ -819,7 +981,7 @@ def slot_cost(slot: Slot, spare: float, kwh: float, lost: float = 0.0) -> float:
     """
     sun = min(spare, kwh)
     free = min(lost, sun)
-    return (sun - free) * slot.sell + (kwh - sun) * slot.buy
+    return (sun - free) * slot.earns + (kwh - sun) * slot.buy
 
 
 def _fixed_runs(

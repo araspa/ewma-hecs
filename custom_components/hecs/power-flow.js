@@ -4,8 +4,7 @@
 function installPowerFlow() {
   const tag = "hecs-power-flow";
   if (customElements.get(tag)) return;
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
+  const css = `
 :host{display:block;container-type:inline-size;color:var(--primary-text-color,#172b39);
  font:400 1rem/1.35 var(--primary-font-family,Roboto,system-ui,sans-serif);--paper:var(--ha-card-background,var(--card-background-color,#fff));
  --rule:color-mix(in srgb,currentColor 18%,transparent);--muted:color-mix(in srgb,currentColor 76%,var(--paper));
@@ -18,7 +17,7 @@ function installPowerFlow() {
 article{background:var(--paper);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--rule));
  border-radius:var(--ha-card-border-radius,16px);padding:clamp(10px,3.2cqw,20px);font-variant-numeric:tabular-nums}
 header,.line{display:flex;align-items:center;justify-content:space-between;gap:8px}
-h2{margin:0;font-weight:600;font-size:clamp(1.05rem,4.6cqw,1.35rem);line-height:1.22}
+header{flex-wrap:wrap} h2{flex:1;margin:0;font-weight:600;font-size:clamp(1.05rem,4.6cqw,1.35rem);line-height:1.22}
 small,.stamp{font-size:.82rem;color:var(--muted)}
 .stamp{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} .alert{margin:8px 0 0;font-weight:500}
 button,summary{color:inherit;cursor:pointer;font:inherit;touch-action:manipulation;background:none;border:0;padding:0;
@@ -63,7 +62,41 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
 .note{margin:8px 0;font-size:.88rem;color:var(--muted)}
 @container(max-width:310px){.ring{width:94%}.name{font-size:.75rem}.icon{width:17px}.value.minor{font-size:.68rem}}
 @media(forced-colors:active){.route{stroke:CanvasText}.signal{display:none}.arrow{fill:CanvasText}.ring{border-color:ButtonText}}
-`);
+`;
+  // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
+  let shared = null;
+  try {
+    shared = new CSSStyleSheet();
+    shared.replaceSync(css);
+  } catch {
+    shared = null;
+  }
+  // What an older Safari does not know: sizes and layouts that follow the card, and
+  // mixed colours. The screen's width and the nearest plain colour stand in for them.
+  function plain(text) {
+    if (!CSS.supports("container-type", "inline-size")) {
+      text = text
+        .replace(/@container ?\(max-width:860px\)/g, "@media (max-width:1200px)")
+        .replace(/@container/g, "@media")
+        .replace(/clamp\(([^,]+),[^,]*cq[iw],[^)]*\)/g, "$1");
+    }
+    if (!CSS.supports("color", "color-mix(in srgb,red,blue)")) {
+      text = text.replace(
+        /color-mix\(in srgb,(.+?) (\d+)%,(var\([^)]*\)|transparent)\)/g,
+        (_, first, share, second) => {
+          if (Number(share) > 50) return first;
+          return second === "transparent" ? "#8886" : second;
+        },
+      );
+    }
+    return text;
+  }
+  function styles() {
+    if (shared) return [];
+    const element = document.createElement("style");
+    element.textContent = plain(css);
+    return [element];
+  }
   function el(name, cls = "", label = "") {
     const e = document.createElement(name);
     e.className = cls;
@@ -94,11 +127,13 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     solar: "Solar",
     battery: "Battery",
   };
+  // The same words as NOT_PLUGGED in readings.py, and off.
   const disconnected = new Set([
     "off",
     "away",
     "available",
     "disconnected",
+    "ev_disconnected",
     "ev_not_connected",
     "no_vehicle",
     "not_connected",
@@ -111,7 +146,6 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     "a2",
     "nocar",
     "no_car",
-    "no car",
   ]);
   const valid = (v) =>
     v != null &&
@@ -120,31 +154,26 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     );
   const num = (v) =>
     valid(v) && Number.isFinite(Number(v)) ? Number(v) : null;
-  const fmt = (v) => Number(v.toFixed(2)).toString();
-  const formatPower = (w) =>
-    w === null
-      ? "Unavailable"
-      : w >= 1000
-        ? fmt(w / 1000) + " kW"
-        : w > 0 && w < 1
-          ? "<1 W"
-          : Math.round(w) + " W";
-  function watts(s) {
-    const scale = { W: 1, kW: 1000, MW: 1000000, mW: 0.001 }[
-      s?.attributes?.unit_of_measurement
-    ];
+  function reading(s) {
+    // HECS reads a power sensor without a unit as W, and setup accepts it.
+    const { unit_of_measurement: unit, device_class: kind } =
+      s?.attributes || {};
+    // The other units are those Home Assistant converts, as power() in readings.py.
+    const scale = {
+      W: 1,
+      kW: 1000,
+      MW: 1e6,
+      GW: 1e9,
+      TW: 1e12,
+      mW: 0.001,
+      "BTU/h": 0.29307107,
+    }[unit || (kind === "power" ? "W" : "")];
     const n = num(s?.state);
-    return !Number.isFinite(scale) || n === null || n < 0 ? null : n * scale;
+    return !Number.isFinite(scale) || n === null ? null : n * scale;
   }
-  function percent(s) {
-    const v = num(s?.state);
-    return v !== null && v >= 0 && v <= 100 ? fmt(v) + "%" : "";
-  }
-  function temp(s) {
-    if (!s) return "";
-    const t = num(s.state),
-      u = s.attributes?.unit_of_measurement;
-    return t !== null && ["°C", "°F", "K"].includes(u) ? fmt(t) + u : "";
+  function watts(s) {
+    const w = reading(s);
+    return w === null || w < 0 ? null : w;
   }
   const paths = [
     ["solar", "home"],
@@ -165,7 +194,8 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
   class HecsPowerFlow extends HTMLElement {
     constructor() {
       super();
-      this.attachShadow({ mode: "open" }).adoptedStyleSheets = [style];
+      this.attachShadow({ mode: "open" });
+      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
       this.observer = new ResizeObserver(() => this.draw());
     }
     connectedCallback() {
@@ -185,7 +215,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       return { columns: 12, rows: "auto", min_columns: 8 };
     }
     setConfig(cfg) {
-      if (!cfg?.entities?.house_power)
+      if (!cfg?.entities)
         throw Error("Generate the card with HECS Get power flow card.");
       this.cfg = cfg;
       this.ids = cfg.entities;
@@ -202,6 +232,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
             ...Object.values(this.ids),
             ...this.devices.flatMap((d) => [
               d.power,
+              d.home_power,
               d.soc,
               d.status,
               d.tracker,
@@ -223,12 +254,50 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         !old ||
         old.connected !== ha.connected ||
         old.themes?.darkMode !== ha.themes?.darkMode ||
+        ["language", "time_format", "number_format"].some(
+          (k) => old.locale?.[k] !== ha.locale?.[k],
+        ) ||
         this.refs.some((id) => old.states[id] !== ha.states[id])
       )
         this.update();
     }
     state(id) {
       return this.ha.states[id];
+    }
+    fmt(v) {
+      // The number style of the profile, with the same examples Home Assistant uses.
+      const { language, number_format: style } = this.ha.locale || {};
+      const like = {
+        comma_decimal: "en-US",
+        decimal_comma: "de",
+        space_comma: "fr",
+        quote_decimal: "de-CH",
+        none: "en-US",
+      };
+      // Adding 0 keeps a value that rounds to zero from showing as -0.
+      return new Intl.NumberFormat(
+        style === "system" ? undefined : like[style] || language,
+        { useGrouping: style === "none" ? false : undefined },
+      ).format(Number(v.toFixed(2)) + 0);
+    }
+    formatPower(w) {
+      return w === null
+        ? "Unavailable"
+        : Math.round(w) >= 1000
+          ? this.fmt(w / 1000) + " kW"
+          : w > 0 && w < 1
+            ? "<1 W"
+            : this.fmt(Math.round(w)) + " W";
+    }
+    percent(s) {
+      const v = num(s?.state);
+      return v !== null && v >= 0 && v <= 100 ? this.fmt(v) + "%" : "";
+    }
+    temp(s) {
+      if (!s) return "";
+      const t = num(s.state),
+        u = s.attributes?.unit_of_measurement;
+      return t !== null && ["°C", "°F", "K"].includes(u) ? this.fmt(t) + u : "";
     }
     open(id) {
       if (!this.state(id)) return;
@@ -338,7 +407,12 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         el(
           "p",
           "note",
-          "Home already includes the devices drawing power here. HECS estimates the paths between meters. On the battery, ↓ means charging and ↑ means discharging. Select a reading for its source.",
+          "Home already includes the devices drawing power here. HECS estimates the paths between meters. " +
+            // The arrows stand only beside a charge level.
+            (battery && this.ids.level
+              ? "On the battery, ↓ means charging and ↑ means discharging. "
+              : "") +
+            "Select a reading for its source or largest path.",
         ),
       );
       this.totals = el("p", "note");
@@ -380,7 +454,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         }
       }
       root.append(header, this.alert, this.map, this.more, details);
-      this.shadowRoot.replaceChildren(root);
+      this.shadowRoot.replaceChildren(...styles(), root);
       if (this.isConnected) this.observe();
     }
     route(a, b, kind) {
@@ -521,20 +595,27 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const climate = state("climate"),
         plug = raw("plugged"),
         location = raw("tracker");
-      let power = watts(state("power"));
-      let note = percent(state("soc")) || temp(state("temperature"));
+      // An idle meter can read a little below zero. Further below, it answers
+      // but cannot be right, such as a clamp that faces the wrong way.
+      const metered = reading(state("power"));
+      const backwards = metered !== null && metered < -5;
+      let power = metered === null || backwards ? null : Math.max(0, metered);
+      let note =
+        this.percent(state("soc")) || this.temp(state("temperature"));
       let reason = "";
       if (d.kind === "car") {
         const position = state("tracker");
-        const reported = Date.parse(position?.last_reported);
-        const age = Date.now() - reported;
+        // Home Assistant does not tell a browser when a tracker last reported.
+        // The HECS car status knows. Turned off or silent, it confirms nothing.
+        const hecs = state("status")?.attributes;
+        const confirmed = hecs?.home_confirmed;
         if (
           !d.tracker ||
           !/^(binary_sensor|device_tracker)\./.test(d.tracker) ||
           !valid(location) ||
-          position?.attributes?.restored ||
-          (Number.isFinite(age) && (age < 0 || age > 900000))
-        ) reason = "Location unknown";
+          position?.attributes?.restored
+        )
+          reason = "Location unknown";
         else if (
           (d.tracker &&
             String(location).trim().toLowerCase() !==
@@ -542,25 +623,40 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           String(raw("status")).trim().toLowerCase() === "away"
         )
           reason = "Away";
-        else if (state("status")?.attributes?.home_confirmed === false)
+        else if (
+          confirmed === false ||
+          (confirmed !== true && d.status && !valid(raw("status")))
+        )
           reason = "Location unknown";
         else if (d.plugged && !valid(plug)) reason = "Plug unknown";
         else if (
           disconnected.has(
-            String(plug).trim().toLowerCase().replaceAll("-", "_"),
+            String(plug).trim().toLowerCase().replace(/[- ]/g, "_"),
           )
         )
           // At the integration's 300 W charging threshold the plug and meter
           // disagree. Keep the raw reading in details without claiming a flow.
           reason = power >= 300 ? "Check plug" : "Unplugged";
+        // A car that just came home can still show the power of the charger it
+        // left. HECS counts power here only once plug and meter reported at home.
+        else if (power > 0 && d.plugged && hecs?.plugged === null)
+          reason = "Plug unknown";
+        else if (
+          power > 0 &&
+          d.plugged &&
+          d.home_power &&
+          !valid(raw("home_power"))
+        )
+          reason = "Power unknown";
       }
       if (reason) power = null;
       if (climate && valid(climate.state)) {
         const t = num(climate.attributes?.current_temperature);
         const unit = this.ha.config?.unit_system?.temperature;
-        if (!note && t !== null && unit) note = fmt(t) + unit;
+        if (!note && t !== null && unit) note = this.fmt(t) + unit;
       }
-      let text = reason || formatPower(power);
+      let text =
+        reason || (backwards ? "Check meter" : this.formatPower(power));
       if (!d.power && !reason) {
         if (d.climate && !valid(climate?.state)) text = "Unavailable";
         else if (climate && valid(climate.state)) {
@@ -570,6 +666,10 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
             {
               cooling: "Cooling",
               heating: "Heating",
+              preheating: "Preheating",
+              defrosting: "Defrosting",
+              drying: "Drying",
+              auto: "Auto",
               heat_cool: "Auto",
               heat: "Heat mode",
               cool: "Cool mode",
@@ -650,32 +750,41 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       const charge = amount("battery_in", into("battery")),
         drain = amount("battery_out", out("battery"));
       const sun = amount("solar", out("solar"));
-      const level = offline ? "" : percent(this.state(this.ids.level));
+      const level = offline ? "" : this.percent(this.state(this.ids.level));
       this.display(
         "home",
-        formatPower(block ? null : watts(house)),
+        this.formatPower(block ? null : watts(house)),
         "",
         this.ids.house_power,
       );
       this.totals.textContent = [
-        "Grid import " + formatPower(gridIn),
-        "export " + formatPower(gridOut),
+        "Grid import " + this.formatPower(gridIn),
+        "export " + this.formatPower(gridOut),
         ...(this.cfg.battery
           ? [
-              "Battery charging " + formatPower(charge),
-              "discharging " + formatPower(drain),
+              "Battery charging " + this.formatPower(charge),
+              "discharging " + this.formatPower(drain),
             ]
           : []),
       ].join(" · ");
-      const target = (a, b) =>
-        snapshot
-          ? this.ids.house_power
-          : this.ids[routeKey(a, b)] || this.ids.house_power;
+      // The totals are attributes of the home sensor, whose own history shows
+      // only home use. Open the path that carries most of a total instead.
+      const largest = (parts) =>
+        parts
+          .map(([a, b]) => ({
+            id: this.ids[routeKey(a, b)],
+            w: flow(a, b) ?? 0,
+          }))
+          .filter(({ id }) => this.state(id))
+          .reduce((best, path) => (path.w > best.w ? path : best), {
+            id: this.ids.house_power,
+            w: -1,
+          }).id;
       this.display(
         "solar",
-        formatPower(sun),
+        this.formatPower(sun),
         "",
-        target("solar", "home"),
+        largest(out("solar")),
         sun === 0,
       );
       const dual = (key, one, two, first, second, extra, id) => {
@@ -683,11 +792,11 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
           text = "Unavailable";
         if (one !== null && two !== null) {
           if (one > 0 && two > 0) {
-            top = first + " " + formatPower(one);
-            text = second + " " + formatPower(two);
+            top = first + " " + this.formatPower(one);
+            text = second + " " + this.formatPower(two);
           } else {
             const dir = one > 0 ? first : two > 0 ? second : "Idle";
-            text = formatPower(Math.max(one, two));
+            text = this.formatPower(Math.max(one, two));
             if (extra) text = (one > 0 ? "↓ " : two > 0 ? "↑ " : "") + text;
             else top = dir;
           }
@@ -704,11 +813,11 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
                 ? "Unavailable"
                 : first +
                   " " +
-                  formatPower(one) +
+                  this.formatPower(one) +
                   ", " +
                   second +
                   " " +
-                  formatPower(two),
+                  this.formatPower(two),
             ]
               .filter(Boolean)
               .join(", "),
@@ -721,14 +830,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         "Import",
         "Export",
         "",
-        gridOut > 0
-          ? target(
-              flow("battery", "grid") > flow("solar", "grid")
-                ? "battery"
-                : "solar",
-              "grid",
-            )
-          : target("grid", "home"),
+        largest(gridOut > 0 ? into("grid") : out("grid")),
       );
       dual(
         "battery",
@@ -737,7 +839,8 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         "Charging",
         "Discharging",
         level,
-        this.ids.level || target("battery", "home"),
+        this.ids.level ||
+          largest(charge > 0 ? into("battery") : out("battery")),
       );
       const deviceWatts = new Map(
         this.devices.map((d) => [d.key, this.device(d)]),
@@ -798,23 +901,34 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       }
       this.alert.textContent = offline
         ? "Disconnected. Waiting for Home Assistant."
-        : stale
-          ? "The last HECS update was at least five minutes ago."
-          : block
-            ? "Waiting for valid site readings."
-            : partial
-              ? "Some flow readings are unavailable."
-              : unmatched
-                ? "Estimated paths differ from meter totals."
-                : "";
+        : !this.ids.house_power
+          ? "The HECS sensor House usage now is turned off. Turn it on, then refresh this page or generate the card again."
+          : stale
+            ? "The last HECS update looks at least five minutes old. If HECS is running, check the clock on this device."
+            : age < -60000
+              ? "The clock on this device is behind Home Assistant. Check the time on both."
+              : block
+                ? "Waiting for valid site readings."
+                : partial
+                  ? "Some flow readings are unavailable."
+                  : unmatched
+                    ? "Estimated paths differ from meter totals."
+                    : "";
       this.alert.hidden = !this.alert.textContent;
+      // Without a clock style in the profile the language decides.
+      const { language, time_format: style } = this.ha.locale || {};
       this.stamp.textContent =
         time && Number.isFinite(age) && !invalid
           ? "HECS " +
-            new Intl.DateTimeFormat(this.ha.locale?.language, {
+            new Intl.DateTimeFormat(language, {
               hour: "2-digit",
               minute: "2-digit",
-              hourCycle: "h23",
+              hourCycle:
+                style === "system"
+                  ? new Intl.DateTimeFormat(undefined, {
+                      hour: "numeric",
+                    }).resolvedOptions().hourCycle
+                  : { 12: "h12", 24: "h23" }[style],
               timeZone: this.ha.config?.time_zone,
             }).format(new Date(time))
           : "";
@@ -822,16 +936,14 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
   }
   customElements.define(tag, HecsPowerFlow);
 }
+// The frontend can replace the native registry during startup, however late that
+// is. Register after a while without it, and once more when it has started.
 function startPowerFlow(attempt = 0) {
   const app = document.querySelector("home-assistant");
-  if (
-    location.protocol === "about:" ||
-    app?.hass ||
-    window.loadCardHelpers ||
-    attempt >= 80
-  )
-    installPowerFlow();
-  else
+  const started =
+    location.protocol === "about:" || app?.hass || window.loadCardHelpers;
+  if (started || attempt >= 80) installPowerFlow();
+  if (!started)
     setTimeout(
       () => startPowerFlow(attempt + 1),
       Math.min(500, 25 * (attempt + 1)),

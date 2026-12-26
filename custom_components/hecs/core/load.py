@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from .ewma import Ewma, clamp
+from .ewma import Ewma, clamp, saved_number
 
 COOL_FROM_C = 24.0
 HEAT_FROM_C = 16.0
@@ -69,9 +69,48 @@ class Ridge:
         return clamp(slope, 0.0, self.max_slope)
 
 
-def _profile() -> list[Ewma]:
+@dataclass
+class HourUse(Ewma):
+    """The usual use of one clock hour.
+
+    Without a temperature nobody can say which part of the use was heating or
+    cooling, so all of it is learned here. `blind` is the share that was learned
+    that way. Heating and cooling must not be added to that share again.
+    """
+
+    blind: float = 0.0
+
+    def learn(self, kwh: float, known: bool) -> None:
+        """Learn one hour, and whether its temperature was known."""
+        before = self.value
+        if not self.update(kwh):
+            return
+        now = self.value
+        if before is None or now is None:
+            moved = 1.0
+        elif abs(kwh - before) < 1e-9:
+            moved = max(self.alpha, 1 / self.n)
+        else:  # the step limits can make this less than the weight
+            moved = (now - before) / (kwh - before)
+        self.blind = clamp(
+            self.blind + moved * ((0.0 if known else 1.0) - self.blind), 0.0, 1.0
+        )
+
+    def dump(self) -> dict[str, Any]:
+        """State worth keeping across restarts."""
+        saved = super().dump()
+        return {**saved, "blind": self.blind} if self.blind else saved
+
+    def load(self, data: dict[str, Any] | None) -> None:
+        """Restore state. An older save has no share: its temperatures count as known."""
+        super().load(data)
+        if isinstance(data, dict):
+            self.blind = clamp(saved_number(data.get("blind"), 0.0), 0.0, 1.0)
+
+
+def _profile() -> list[HourUse]:
     return [
-        Ewma(alpha=1 / 7, low=0.0, high=40.0, max_drop=0.2, max_rise=2.0)
+        HourUse(alpha=1 / 7, low=0.0, high=40.0, max_drop=0.2, max_rise=2.0)
         for _ in range(24)
     ]
 
@@ -83,14 +122,14 @@ class LoadModel:
     default_kwh_day: float = 18.0
     cool: Ridge = field(default_factory=lambda: Ridge(prior=0.05))
     heat: Ridge = field(default_factory=lambda: Ridge(prior=0.05))
-    work: list[Ewma] = field(default_factory=_profile)
-    rest: list[Ewma] = field(default_factory=_profile)
-    days: list[list[Ewma]] = field(
+    work: list[HourUse] = field(default_factory=_profile)
+    rest: list[HourUse] = field(default_factory=_profile)
+    days: list[list[HourUse]] = field(
         default_factory=lambda: [_profile() for _ in range(7)]
     )
     day_error: Ewma = field(default_factory=lambda: Ewma(alpha=0.1, low=0.0, high=5.0))
 
-    def _table(self, rest_day: bool) -> list[Ewma]:
+    def _table(self, rest_day: bool) -> list[HourUse]:
         return self.rest if rest_day else self.work
 
     def weather_kw(self, t_out: float | None) -> float:
@@ -108,15 +147,25 @@ class LoadModel:
         times its shape is blended with the pooled workday or weekend shape, so a
         new house still gets a sensible Saturday after one Saturday.
         """
+        return self._shape(hour, rest_day, weekday)[0]
+
+    def _shape(
+        self, hour: int, rest_day: bool, weekday: int | None
+    ) -> tuple[float, float]:
+        """The base for one hour, and the share of it learned without a temperature."""
         own, other = self._table(rest_day)[hour], self._table(not rest_day)[hour]
         pooled = own.get(other.get(self.default_kwh_day / 24))
+        blind = other.blind if own.value is None else own.blind
         if weekday is None:
-            return pooled
+            return pooled, blind
         day = self.days[day_index(weekday, rest_day)][hour]
         if day.value is None:
-            return pooled
+            return pooled, blind
         weight = day.n / (day.n + DAY_TRUST)
-        return weight * day.value + (1 - weight) * pooled
+        return (
+            weight * day.value + (1 - weight) * pooled,
+            weight * day.blind + (1 - weight) * blind,
+        )
 
     def predict(
         self,
@@ -126,7 +175,8 @@ class LoadModel:
         weekday: int | None = None,
     ) -> float:
         """Expected kWh for one hour."""
-        return self.base(hour, rest_day, weekday) + self.weather_kw(t_out)
+        base, blind = self._shape(hour, rest_day, weekday)
+        return base + (1 - blind) * self.weather_kw(t_out)
 
     def learn_day(
         self,
@@ -151,10 +201,11 @@ class LoadModel:
             if heat >= cool:
                 self.heat.add(heat, actual)
         for hour, kwh in hours.items():
-            base = max(kwh - self.weather_kw(temps.get(hour)), 0.0)
-            self._table(rest_day)[hour].update(base)
+            t_out = temps.get(hour)
+            base, known = max(kwh - self.weather_kw(t_out), 0.0), t_out is not None
+            self._table(rest_day)[hour].learn(base, known)
             if weekday is not None:
-                self.days[day_index(weekday, rest_day)][hour].update(base)
+                self.days[day_index(weekday, rest_day)][hour].learn(base, known)
         return True
 
     @property
@@ -217,6 +268,17 @@ class LoadModel:
         self.day_error.load(data.get("day_error"))
 
 
+def _score_both(one: Ewma, error: float, other: Ewma, other_error: float) -> None:
+    """Count a day for both averages or for neither, so both cover the same days.
+
+    An error over the limit counts as the limit when the other one is within it.
+    A day that is over it for both is too odd to tell the two apart.
+    """
+    if error <= one.high or other_error <= other.high:
+        one.update(min(error, one.high))
+        other.update(min(other_error, other.high))
+
+
 @dataclass
 class InDay:
     """Scales the rest of today by how the house has run so far.
@@ -273,8 +335,12 @@ class InDay:
         if plain < 0.5:
             return False
         scaled = sum(predicted[h] * self.fade(ratio, h - SPLIT_HOUR) for h in later)
-        self.plain.update(abs(truth - plain) / plain)
-        self.scaled.update(abs(truth - scaled) / plain)
+        _score_both(
+            self.plain,
+            abs(truth - plain) / plain,
+            self.scaled,
+            abs(truth - scaled) / plain,
+        )
         return True
 
     def dump(self) -> dict[str, Any]:
@@ -335,8 +401,12 @@ class Skill:
 
     def _judge(self, actual: float, predicted: float, guess: float) -> None:
         if actual > 0.5:
-            self.model.update(abs(actual - predicted) / actual)
-            self.simple.update(abs(actual - guess) / actual)
+            _score_both(
+                self.model,
+                abs(actual - predicted) / actual,
+                self.simple,
+                abs(actual - guess) / actual,
+            )
 
     @property
     def value(self) -> float | None:

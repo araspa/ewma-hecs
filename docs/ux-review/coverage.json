@@ -3623,9 +3623,458 @@
     "docs/ux-review/entities.md"
    ],
    "notes": "Per-car permission, preview isolation and solar refill checks in simulated Home Assistant."
+  },
+  {
+   "id": "alert:sun",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_ports.py::test_sun_is_sold_past_an_unplugged_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:sun_lost",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_notify_a.py::test_entities_10_sun_lost_is_said_once_a_day_across_a_restart"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:always_on",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_always_on.py::test_a_rise_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:cheap_start",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_cheap_power_starts_and_ends",
+    "tests/ha/test_audit_amber_a.py::test_lead_122_the_cheap_power_message_names_the_end"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:cheap_end",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_cheap_power_starts_and_ends"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:stale",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_notify_a.py::test_entities_06_stopped_reading_is_cleared_after_a_restart"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:problem_inverter",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_ctl5_a.py::test_lead_159_letting_go_does_not_take_the_message_away"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:advice",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_advice_once_a_week_and_never_the_same_twice"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_limit_back",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_limit_put_back_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_limit_failed",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_limit_that_will_not_go_back_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_ready",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_car_at_its_target_is_ready"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:charger_no_power",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_charger_with_no_power_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:hot_water",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_hot_water_boost_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:negative_price",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_price_below_zero_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:pool",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_warm_pool_water_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:replay",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_the_replay_reaches_the_phone"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:self_test",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_the_test_result_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:source_silent",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_quiet_battery_level_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:stepped_aside",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_stepped_aside_is_told_once_and_taken_back"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:storm_seen",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_watch_only_never_claims_the_storm_reserve"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:storm_watch",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_storm_is_told_with_its_reason"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:test",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_the_test_button"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "doc:ai-comparison",
+   "kind": "doc",
+   "source": "docs/ai-comparison.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_unslop.py::test_docs_read_plainly"
+   ],
+   "notes": "Checked for plain words by the test. No picture."
+  },
+  {
+   "id": "doc:maths-and-physics",
+   "kind": "doc",
+   "source": "docs/maths-and-physics.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_audit_txt3_b.py::test_lead_259_a_guide_explains_the_maths_and_the_physics",
+    "tests/core/test_unslop.py::test_docs_read_plainly"
+   ],
+   "notes": "Each worked example was done by hand and compared with the code. No picture."
+  },
+  {
+   "id": "error:ai_bad_calendar",
+   "kind": "message",
+   "source": "translations/en.json error.ai_bad_calendar",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_vanished_task_and_wrong_calendar_block_sharing"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_unavailable",
+   "kind": "message",
+   "source": "translations/en.json error.ai_unavailable",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_vanished_task_and_wrong_calendar_block_sharing"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_consent",
+   "kind": "message",
+   "source": "translations/en.json error.ai_consent",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_discovery_and_explicit_permissions"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_test_failed",
+   "kind": "message",
+   "source": "translations/en.json error.ai_test_failed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_test_request_needs_its_own_permission"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_budget",
+   "kind": "message",
+   "source": "translations/en.json error.ai_budget",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_calls",
+   "kind": "message",
+   "source": "translations/en.json error.ai_calls",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_price",
+   "kind": "message",
+   "source": "translations/en.json error.ai_price",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:always_on_hours",
+   "kind": "message",
+   "source": "translations/en.json error.always_on_hours",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_base_b.py::test_lead_117_the_form_refuses_hours_that_cannot_work"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:not_published",
+   "kind": "message",
+   "source": "translations/en.json error.not_published",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_wa_b.py::test_lead_125_the_northern_territory_is_told_to_type_its_prices"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:price_from_bill",
+   "kind": "message",
+   "source": "translations/en.json error.price_from_bill",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_flow3_a.py::test_lead_146_a_price_read_from_a_bill_is_asked_about_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:switch_in_use",
+   "kind": "message",
+   "source": "translations/en.json error.switch_in_use",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_flow2_b.py::test_setup_05_a_load_cannot_share_a_switch",
+    "tests/ha/test_audit_flow2_b.py::test_setup_05_aircon_cannot_share_a_switch"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:ai",
+   "kind": "screen",
+   "source": "translations/en.json config.step.ai",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_no_ai_setup_and_no_provider_needed"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:ai_guide",
+   "kind": "screen",
+   "source": "translations/en.json config.step.ai_guide",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_provider_guides_and_skipping_never_call_a_provider"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:ai_settings",
+   "kind": "screen",
+   "source": "translations/en.json config.step.ai_settings",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_discovery_and_explicit_permissions"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_synergy",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_synergy",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_wa_b.py::test_lead_125_find_my_plan_leads_a_new_perth_home_to_synergy",
+    "tests/ha/test_audit_wa_b.py::test_lead_125_a_perth_home_can_still_type_its_plan_by_hand",
+    "tests/ha/test_audit_wa_b.py::test_lead_125_a_perth_home_can_go_back_to_the_full_list"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:ai",
+   "kind": "screen",
+   "source": "translations/en.json options.step.ai",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_test_request_needs_its_own_permission",
+    "tests/ha/test_wizard_ai.py::test_old_settings_preserved_until_an_explicit_choice"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:ai_guide",
+   "kind": "screen",
+   "source": "translations/en.json options.step.ai_guide",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_provider_guides_and_skipping_never_call_a_provider"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:ai_settings",
+   "kind": "screen",
+   "source": "translations/en.json options.step.ai_settings",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits",
+    "tests/ha/test_wizard_ai.py::test_old_settings_preserved_until_an_explicit_choice"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:plan_synergy",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_synergy",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_wa_b.py::test_lead_125_the_settings_show_each_synergy_plan_on_past_use",
+    "tests/ha/test_audit_wa_b.py::test_lead_125_the_plan_picked_in_the_settings_is_saved",
+    "tests/ha/test_audit_wa_b.py::test_lead_125_cancelling_in_the_settings_keeps_the_plan"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_synergy",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_audit_wa_b.py::test_lead_125_a_plan_to_compare_is_found_the_same_way"
+   ],
+   "notes": ""
   }
  ],
- "scope_sha256": "9385603d658ae120fb803ab7e7eab93a9f6865bfd97f301dd910a7e232059b2a",
+ "scope_sha256": "85f6e505626cc681e83fbeef20c510d7fe4eb1a7041a067de8bbd58a1edfee37",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

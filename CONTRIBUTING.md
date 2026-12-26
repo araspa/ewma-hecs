@@ -12,7 +12,7 @@ One evening of testing by you makes it safe for everyone with the same model.
 
 Please test in this order and stop at the first surprise:
 
-1. Leave **Control** off for a day and read the **What is happening and why** sensor.
+1. Leave **Control** off for a day and read the **Plan and reason** sensor.
 2. Check that the house, grid, solar and battery numbers match the inverter's own app.
 3. Turn **Control** on while you are at home, and press **Charge battery now**.
 4. Watch the inverter's own app. Did it charge? At about the right power?
@@ -94,5 +94,9 @@ Use synthetic examples in contributions and public issues.
 
 1. Change `version` in `manifest.json` and add a section to `CHANGELOG.md`.
 2. Merge it, then push a tag: `git tag v1.2.3 && git push origin v1.2.3`.
+
+The release stops when the prices of a plan template are due. Read the pages named in
+`custom_components/hecs/plans.py`, correct the prices, and only then move the checked and
+last-day dates.
 
 The release workflow runs every check, builds `hecs.zip` and publishes the release.

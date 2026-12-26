@@ -42,8 +42,8 @@ Missing weather leaves the advice blank.
 
 ## The advice
 
-For each air conditioner you add, HECS gives one of these. You set the comfort limits: *cool to*,
-*too hot*, *heat to* and *too cold*.
+For each air conditioner you add, HECS gives one of these. You set the comfort limits: *cool down
+to*, *too hot*, *warm up to* and *too cold*.
 
 | Advice | What it says | Meaning |
 | --- | --- | --- |
@@ -72,8 +72,8 @@ rules screen opportunities. They cannot guarantee savings.
 ## Where the battery fits in
 
 Spare solar can support early heating or cooling. With bought power HECS first
-checks how much energy could be delivered from the battery later. The **Spare
-in the battery** reading is stored kWh above reserve at the lowest of the
+checks how much energy could be delivered from the battery later. The **Battery surplus forecast over the next 12 hours** reading
+is stored kWh above reserve at the lowest of the
 present and projected levels over the next twelve hours. Climate advice
 multiplies that by one-way efficiency to get usable AC kWh. It defers a paid
 early start if this covers 1.5 times the unit's estimated electrical energy

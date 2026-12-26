@@ -128,7 +128,12 @@ class AIUsage:
         known = price > 0 or free
         remaining = max(0, limit - calls)
         if self._damaged:
-            reason = "The saved AI request count could not be read."
+            reason = (
+                "The saved AI request count could not be read, so no AI requests are "
+                "sent. Restore a Home Assistant backup from before this happened. "
+                "Removing HECS and adding it again also works, but that deletes its "
+                "settings and all it learned."
+            )
         elif latest[:10] > today.isoformat():
             reason = "Check the date before sending another request."
         elif not remaining:
@@ -145,7 +150,7 @@ class AIUsage:
                 reason = "Estimated AI spending limit reached."
         return {
             "month": month,
-            "calls": calls,
+            "calls": None if self._damaged else calls,
             "call_limit": limit,
             "call_cost": price if known else None,
             "estimated_cost": float(spend)
@@ -154,7 +159,7 @@ class AIUsage:
             "cost_limit": cap,
             "remaining_calls": 0 if reason else remaining,
             "blocked_reason": reason,
-            "total_calls": self._prior_calls + len(costs),
+            "total_calls": None if self._damaged else self._prior_calls + len(costs),
             "total_estimated_cost": float(total)
             if total is not None and not self._damaged
             else None,
@@ -170,8 +175,18 @@ class AIUsage:
         total = _sum(costs)
         return float(total) if total is not None and costs else None
 
-    def comparison_cost(self, today: date, days: int) -> float | None:
-        """Match fees to the local day forecast or reviewed, including failures."""
+    def latest(self) -> dict[str, str]:
+        """The day of the last request of each kind, whatever came of it."""
+        return {key[11:]: key[:10] for key in sorted(self._receipts)}
+
+    def comparison_cost(
+        self, today: date, days: int, earlier: Mapping[str, str] | None = None
+    ) -> float | None:
+        """Match fees to the local day forecast or reviewed, including failures.
+
+        `earlier` holds the day of the last request of each kind from before the
+        comparison. Requests up to then are left out.
+        """
         if self._damaged or not 0 < days <= HISTORY_DAYS:
             return None
         first = today - timedelta(days=days)
@@ -190,6 +205,7 @@ class AIUsage:
             fee
             for key, fee in self._receipts.items()
             if start[key[11:]] <= key[:10] < end[key[11:]]
+            and key[:10] > (earlier or {}).get(key[11:], "")
         ]
         total = _sum(costs)
         return float(total) if total is not None and costs else None

@@ -721,12 +721,18 @@ def test_all_day_feed_in_wins_over_timed_and_zero_timed_is_named() -> None:
 # ---------------------------------------------------------------- left out
 
 
+TYPE_IT_IN = (
+    " that HECS does not fill in. If it is on your bill, "
+    "type it in as a price per kW per day."
+)
+
+
 def test_demand_charge_note_carries_the_price_with_gst() -> None:
     period = single_period(
         demandCharges=[{"amount": "0.2272727", "measureUnit": "KWH"}]
     )
     assert to_plan(detail(period), on=ON).notes == (
-        "This plan has a demand charge of 0.25 per kW that HECS does not count yet.",
+        "This plan has a demand charge of 0.25 per kW" + TYPE_IT_IN,
     )
 
 
@@ -735,11 +741,11 @@ def test_several_or_unpriced_demand_charges() -> None:
         demandCharges=[{"amount": "0.1"}, {"amount": "0.3"}, {"amount": "0.1"}]
     )
     assert to_plan(detail(period), on=ON).notes == (
-        "This plan has demand charges of up to 0.33 per kW that HECS does not count yet.",
+        "This plan has demand charges of up to 0.33 per kW" + TYPE_IT_IN,
     )
     period = single_period(demandCharges=[{"displayName": "Demand"}])
     assert to_plan(detail(period), on=ON).notes == (
-        "This plan has a demand charge that HECS does not count yet.",
+        "This plan has a demand charge" + TYPE_IT_IN,
     )
 
 

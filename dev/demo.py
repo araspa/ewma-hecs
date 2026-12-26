@@ -6,6 +6,7 @@ python dev/demo.py --ready         the same, with HECS already set up
 python dev/demo.py --ready --fresh forget everything and start again
 
 Log in at http://localhost:8199 with demo / demo. Press Ctrl+C to stop.
+Only this computer can open it, unless you add --network.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import os
 import shutil
 import signal
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -99,11 +100,60 @@ DEMAND: dict[str, Any] = {
 }
 
 
+# Home Assistant's first-run step "core_config" adds integrations that call outside
+# services (met.no weather, Radio Browser, Google Translate). Written as already done
+# before the first start, so the step never runs and the simulated house calls nobody.
+FIRST_RUN: dict[str, Any] = {
+    "version": 4,
+    "minor_version": 1,
+    "key": "onboarding",
+    "data": {"done": ["core_config"]},
+}
+
+
 def sunniest() -> str:
     """The city where it is closest to eleven in the morning."""
     return min(
         CITIES,
         key=lambda c: abs(datetime.now(ZoneInfo(CITIES[c][2])).hour - 11),
+    )
+
+
+# A folder that carries this file was made by these tools, so they may empty it.
+MARKER = ".hecs-dev-folder"
+
+
+def claim_folder(folder: Path) -> None:
+    """Take a new or empty folder, or one of these tools' own, and mark it so."""
+    ours = not folder.exists() or (
+        folder.is_dir() and ((folder / MARKER).is_file() or not any(folder.iterdir()))
+    )
+    if not ours:
+        raise SystemExit(
+            f"Nothing in {folder} was touched, because it holds files that this tool "
+            "did not make: name a new or empty folder, or delete this one yourself."
+        )
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / MARKER).write_text("Made by the HECS developer tools. Safe to delete.\n")
+
+
+def fresh_folder(folder: Path) -> None:
+    """Empty a folder for a new house. Somebody else's folder is left alone."""
+    claim_folder(folder)
+    shutil.rmtree(folder, ignore_errors=True)
+    claim_folder(folder)
+
+
+def kept_city(config: Path) -> str | None:
+    """The city a demo house already stands in. Its history belongs to that place."""
+    try:
+        written = (config / "configuration.yaml").read_text()
+    except FileNotFoundError:
+        return None
+    lines = {line.strip() for line in written.splitlines()}
+    return next(
+        (name for name, place in CITIES.items() if f"time_zone: {place[2]}" in lines),
+        None,
     )
 
 
@@ -114,6 +164,10 @@ def prepare(config: Path, city: str) -> None:
     (config / "configuration.yaml").write_text(
         CONFIGURATION.format(latitude=latitude, longitude=longitude, zone=zone)
     )
+    first_run = config / ".storage" / "onboarding"
+    if not first_run.exists():  # later starts keep what Home Assistant wrote
+        first_run.parent.mkdir(exist_ok=True)
+        first_run.write_text(json.dumps(FIRST_RUN, indent=2))
     target = config / "custom_components"
     shutil.rmtree(target, ignore_errors=True)
     ignore = shutil.ignore_patterns("__pycache__")
@@ -156,6 +210,13 @@ def add_hecs(config: Path, options: Path, *, demand: bool = True) -> None:
         }
     )
     path.write_text(json.dumps(stored, indent=2))
+
+
+def ready(states: list[dict[str, Any]], *, learned: bool) -> bool:
+    """Whether HECS's pages have a plan to show, made after learning if `learned`."""
+    said = [s["attributes"] for s in states if s["entity_id"].startswith("sensor.")]
+    planned = any(len(a.get("plan") or []) > 1 for a in said)
+    return planned and (not learned or any(a.get("days_learned") for a in said))
 
 
 class Api:
@@ -205,7 +266,6 @@ class Api:
                 {**person, "client_id": CLIENT, "language": "en"},
             )
             await self.token(answer["auth_code"])
-            await self.call("POST", "/api/onboarding/core_config")
             await self.call("POST", "/api/onboarding/analytics")
             await self.call(
                 "POST",
@@ -257,10 +317,54 @@ class Api:
             await asyncio.sleep(0.5)
         raise RuntimeError("HECS did not add its battery goal")
 
+    async def planned(self, *, learned: bool) -> bool:
+        """Wait until HECS has a plan to show. False after three minutes.
 
-async def start(config: Path, port: int) -> asyncio.subprocess.Process:
+        HECS learns the history after it has started, and looks again every 30
+        seconds (TICK_S in const.py), so three minutes is six of its looks.
+        """
+        for _ in range(360):
+            if ready(await self.call("GET", "/api/states"), learned=learned):
+                return True
+            await asyncio.sleep(0.5)
+        return False
+
+
+def listen_on(config: Path, port: int, *, network: bool) -> None:
+    """Say where Home Assistant listens: this computer only, unless `network`.
+
+    Written where Home Assistant keeps these settings, before every start. An
+    `http:` section in configuration.yaml would be on trial there, and undone
+    after five minutes.
+    """
+    from homeassistant.components.http import config as http  # noqa: PLC0415
+
+    wanted: dict[str, Any] = {"server_port": port}
+    if not network:
+        wanted["server_host"] = "127.0.0.1"
+    stable = {
+        **http.HTTP_STORAGE_SCHEMA(wanted),
+        "created_at": datetime.now(UTC).isoformat(),
+        "error": None,
+        "error_message": None,
+    }
+    stored = {
+        "version": http.STORAGE_VERSION,
+        "minor_version": http.STORAGE_MINOR_VERSION,
+        "key": http.STORAGE_KEY,
+        "data": {"stable": stable, "pending": None, "yaml_migration_done": True},
+    }
+    path = config / ".storage" / http.STORAGE_KEY
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(stored, indent=2))
+
+
+async def start(
+    config: Path, port: int, *, network: bool = False
+) -> asyncio.subprocess.Process:
     """Run Home Assistant."""
     folder = await asyncio.to_thread(config.resolve)
+    await asyncio.to_thread(listen_on, folder, port, network=network)
     return await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -285,16 +389,23 @@ async def main() -> None:
     """Prepare, start, seed, and stay up."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "dev" / ".demo")
-    parser.add_argument("--city", choices=CITIES, default=sunniest())
+    parser.add_argument("--city", choices=CITIES)
     parser.add_argument("--port", type=int, default=8199)
     parser.add_argument("--days", type=int, default=60)
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--ready", action="store_true", help="set HECS up as well")
+    parser.add_argument(
+        "--network",
+        action="store_true",
+        help="let other computers on your network in; the login is demo / demo",
+    )
     args = parser.parse_args()
     if args.fresh:
-        shutil.rmtree(args.config, ignore_errors=True)
-    prepare(args.config, args.city)
-    process = await start(args.config, args.port)
+        fresh_folder(args.config)
+    else:
+        claim_folder(args.config)
+    prepare(args.config, args.city or kept_city(args.config) or sunniest())
+    process = await start(args.config, args.port, network=args.network)
     try:
         async with aiohttp.ClientSession() as session:
             api = Api(session, args.port)
@@ -311,13 +422,20 @@ async def main() -> None:
                 await asyncio.sleep(15)  # settings are saved with a delay
                 await stop(process)
                 add_hecs(args.config, ROOT / "dev" / "hecs_settings.json")
-                process = await start(args.config, args.port)
+                process = await start(args.config, args.port, network=args.network)
                 await api.wait()
                 await api.login()
                 await api.set_goal(80)
-        print(f"\n  Open http://localhost:{args.port} and log in as demo / demo\n")
+            # The next line says the house is ready; the visual check starts on it.
+            # Less than two days of made-up history hold no whole day to learn.
+            if args.ready and not await api.planned(learned=args.days > 1):
+                print(
+                    "\n  HECS still has no plan: its pages may look empty.", flush=True
+                )
+        where = f"http://localhost:{args.port}"
+        print(f"\n  Open {where} and log in as demo / demo\n", flush=True)
         while await process.wait() == RESTART:
-            process = await start(args.config, args.port)
+            process = await start(args.config, args.port, network=args.network)
     finally:
         await stop(process)
 

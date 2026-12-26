@@ -41,6 +41,9 @@ choose the normal mode in the maker's own app.
 Not in the list? Choose **Continue** and use the sensors of any integration that works with your
 inverter. [Inverters and batteries](inverters.md) has presets for more makes.
 
+Several batteries: some inverters do not say how big their battery is. Then HECS does not fill
+in the size. Type the size of all your batteries together in the battery settings.
+
 ## SolaX, step by step
 
 **What you need**
@@ -76,8 +79,10 @@ inverter. [Inverters and batteries](inverters.md) has presets for more makes.
   enter the installer's code for the advanced settings as the password.
 - HECS uses the *remote control* registers. They are in the inverter's working memory, so using
   them often does not wear anything out. Each order has its own end time. Want to be sure on
-  yours? Give an order, stop Home Assistant, and check that the inverter is back to normal after
-  20 minutes. Please tell us what you see.
+  yours? While HECS charges the battery from the grid, take the Home Assistant computer off the
+  network, and check that the inverter is back to normal after 20 minutes. Stopping Home Assistant
+  does not test this, because HECS gives the battery back first. If the inverter still charges, set
+  it to **Self use** in the SolaXCloud app. Please tell us what you see.
 - A model that is newer than the ones HECS knows is read but not controlled. The wizard then
   shows the first letters of its serial number. Send us those and the model name, never the whole
   number.

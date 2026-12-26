@@ -247,16 +247,24 @@ def evaluate(
     solar: float,
     load: float,
     rows: Sequence[HourRow],
+    *,
+    sales_stop: bool = False,
 ) -> TrialResult | None:
     """Compare a fixed maximum eligible blend with the original evening forecast.
 
     The challenger uses the normal forecast caps even during a compare-only trial.
     Its weight is fixed before scoring so closeness today cannot rewrite either
     plan. The battery is the only flexible resource in this comparison.
+
+    `sales_stop` says that HECS stops the selling while it costs money. Neither plan
+    then sells at a price below zero, as in `savings.what_if`.
     """
     day = _restore(snapshot)
     if day is None or not _number(solar, 0, 500) or not _number(load, 0, 500):
         return None
+    if sales_stop:
+        slots = tuple(replace(s, stopped=s.sell < 0) for s in day.slots)
+        day = replace(day, slots=slots)
     actual = _observed(day, rows)
     if actual is None:
         return None

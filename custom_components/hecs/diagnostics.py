@@ -8,7 +8,7 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 
 from .const import (
     CONF_FORECAST_ENTRIES,
@@ -39,6 +39,8 @@ SECRET = {
 }
 # Their states can be the name of a place, a person or an event.
 PRIVATE_DOMAINS = {"calendar", "device_tracker", "input_text", "person", "text", "zone"}
+# Besides a number, the only states shown. Other words can name a place.
+PLAIN_STATES = {"on", "off", "unavailable", "unknown", "none"}
 _ENTITY = re.compile(r"\b([a-z_]+)\.([a-z0-9_]+)\b")
 # Web addresses, mail addresses and IP addresses can turn up in error messages.
 _ADDRESS = re.compile(
@@ -53,14 +55,17 @@ class Masker:
         """Remember the names. The longest are replaced first."""
         self.seen: dict[str, str] = {}
         known = sorted({n.strip() for n in names} - {""}, key=lambda n: (-len(n), n))
-        self.names = {name: f"[name {i}]" for i, name in enumerate(known, 1)}
+        self.names = {n.casefold(): f"[name {i}]" for i, n in enumerate(known, 1)}
         self._any_name = re.compile(
-            "|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in known) or r"(?!)"
+            "|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in known) or r"(?!)",
+            re.IGNORECASE,
         )
 
     def text(self, value: str) -> str:
         """Mask one text."""
-        value = self._any_name.sub(lambda m: self.names[m[0]], value)
+        value = self._any_name.sub(
+            lambda m: self.names.get(m[0].casefold(), "[name]"), value
+        )
         value = _ADDRESS.sub("[address]", value)
 
         def swap(match: re.Match[str]) -> str:
@@ -105,6 +110,24 @@ def _texts(value: Any) -> Iterator[str]:
             yield from _texts(item)
 
 
+def _shown(state: State) -> str:
+    """A state that can not say where or who: a number or a plain word."""
+    if state.domain in PRIVATE_DOMAINS:
+        return "hidden"
+    if state.state not in PLAIN_STATES:
+        try:
+            float(state.state)
+        except ValueError:
+            return "hidden"
+    return state.state
+
+
+def _without_warning(why: str) -> str:
+    """The reason without the words of a warning, which can name a place."""
+    head, mark, _ = why.partition(". Storm reserve: ")
+    return f"{head}{mark}[warning]" if mark else why
+
+
 def _names(hass: HomeAssistant, entry: HecsConfigEntry) -> Iterator[str]:
     """Everything that could tell whose house this is."""
     yield entry.title
@@ -138,7 +161,7 @@ async def async_get_config_entry_diagnostics(
     data, mask = hub.data, Masker(_names(hass, entry))
     units = {
         e: {
-            "state": "hidden" if state.domain in PRIVATE_DOMAINS else state.state,
+            "state": _shown(state),
             "unit": state.attributes.get("unit_of_measurement"),
         }
         for key, value in entry.options.items()
@@ -152,7 +175,7 @@ async def async_get_config_entry_diagnostics(
             {"type": s.subentry_type, "data": async_redact_data(dict(s.data), SECRET)}
             for s in entry.subentries.values()
         ],
-        "entities": {mask.text(k): v for k, v in units.items()},
+        "entities": units,  # clean() below numbers the ids, once
         "meters": {
             k: getattr(data.meters, k)
             for k in (
@@ -169,9 +192,14 @@ async def async_get_config_entry_diagnostics(
         "battery": hub.battery.dump(),
         "control": hub.control,
         "action": data.action,
-        "why": data.why,
+        "why": _without_warning(data.why),
         "plan": [
-            [s.start.strftime("%H:%M"), s.action, round(s.soc, 1), round(s.buy, 4)]
+            [
+                s.start.strftime("%H:%M"),
+                s.action,
+                None if hub._planned_blind else round(s.soc, 1),  # a guessed level
+                round(s.buy, 4),
+            ]
             for s in data.plan.slots
         ],
         "problems": list(data.problems),

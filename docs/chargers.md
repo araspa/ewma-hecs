@@ -23,16 +23,16 @@ Check each one.
 | What it asks for | Needed? | Why |
 | --- | --- | --- |
 | **Name** | Yes | Shown on the dashboard and in messages |
-| **Switch that starts and stops charging** | Yes, or use actions | For control, also confirm location and plug state |
-| **Start and stop actions** | Instead of the switch | For chargers that need an action, not a switch |
-| **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. |
-| **Charge current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
-| **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. |
-| **Battery level** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
+| **Charging switch** | Yes, or use actions | For control, also confirm location and plug state |
+| **Actions to start** and **Actions to stop** | Instead of the switch | For chargers that need an action, not a switch |
+| **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. Words such as Preparing, Paused, Finishing and Completed count as plugged in. |
+| **Charging current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
+| **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. The history HECS reads on first start cannot show what a car without this sensor took, so that charging is learned as house use at first. |
+| **Charge level of the car** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
 | **Where the car is** | Required for control | Use the vehicle tracker or a separate binary sensor that identifies this car at home. |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |
-| **Volts, phases, lowest and highest amps** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
-| **Battery size** | Yes | To know how long a charge takes. Default 60 kWh. HECS measures it afterwards. |
+| **Voltage**, **Phases**, **Lowest current** and **Highest current** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
+| **Battery size of the car** | Yes | To know how long a charge takes. Default 60 kWh. With a charging power sensor, HECS measures it afterwards. |
 | **Let the home battery charge this car** | Optional, off at first | See [below](#from-the-home-battery) |
 
 Without a switch or both actions, HECS cannot directly start or stop the car.
@@ -81,21 +81,23 @@ changing any setting. HECS does not treat a missing reading as zero energy.
   Two timer fields cannot be changed atomically. A partial update can require
   manual inspection if permission or location is lost between writes.
 - **Loss of location.** HECS sends no command while the car is away or unverified.
-  For up to two minutes it can recognise a continuing session after a brief gap.
+  For up to two minutes it can recognise a continuing session after a brief gap. The same two
+  minutes cover a plug sensor that stops reporting. If the car is at home and you pull the cable
+  out, HECS turns off the charger switch it turned on, so the next car does not start by itself.
   If the session cannot be tied to the original request, check the charger
   directly. A local charger deadline can still operate while Home Assistant
   is offline.
 
 ## Charging modes
 
-Each car gets its own **Mode**, **Target** and **Ready by**.
+Each car gets its own **Charging mode**, **Charge up to** and **Ready by**.
 
 | Mode | What it does |
 | --- | --- |
 | **Off** | HECS leaves this car alone |
 | **Solar** | Uses spare solar by default. Partial grid support and battery top-ups are separate choices. |
 | **Cheap** | Uses cheap power and spare sun. The optional evening top-up can use the home battery outside cheap periods. |
-| **Smart** | Books low-cost hours to aim for the ready-by target and takes spare sun on the way |
+| **Smart** | Books low-cost hours to aim for the ready-by target and takes spare sun on the way. It may buy at night although the next day is sunny: **Solar** uses sun only unless you allow more. |
 | **Now** | Starts at the fastest supported rate that fits within the site limit, regardless of price |
 
 A new car starts in **Solar** mode with a target of 80 %.
@@ -110,7 +112,7 @@ A new car starts in **Solar** mode with a target of 80 %.
   far short, and waits ten minutes before it starts again. Cars do not like being switched on
   and off all day.
 - If your charger cannot change its amps, HECS waits for enough sun to cover full speed. Set
-  **highest amps** to a lower number if you want it to start earlier, and set the charger to
+  **Highest current** to a lower number if you want it to start earlier, and set the charger to
   the same number.
 
 ### The home battery and the car
@@ -165,7 +167,7 @@ would otherwise sit there, not a way to save money every night.
 The size you typed is often the one on the brochure. HECS measures the real one: on every charge
 that lifts the level by 15 points or more, it divides the energy that went in by the points
 gained. After three such charges that agree with each other, it uses its own number. The car's status sensor shows
-`battery_kwh` and whether it is `battery_measured`.
+`battery_kwh` and whether it is `battery_measured`. This needs the charging power sensor. Without one the size you typed stays in use.
 
 ### Does the car's power sensor tell the truth?
 
@@ -201,7 +203,7 @@ chose that one.
 | **Zappi** (myenergi, HACS) | Zappi has its own solar modes. Use one or the other. For HECS, use actions, see below. |
 | **Wallbox** (built in) | Switch *Pause/resume* and number *Maximum charging current* |
 | **go-e** (HACS) | The charging current number, and actions that set the force state |
-| **OpenEVSE** (built in) | Number for the charge rate, and actions that set the override |
+| **OpenEVSE** (built in) | Number for the charge rate, the select *Override state* and the switch *Manual override* |
 | **KEBA** (built in) | Use actions: `keba.set_current`, `keba.enable`, `keba.disable` |
 | **Ohme** (built in) | Ohme plans charging by itself. Check for schedule conflicts before using charge-mode actions. |
 | **BYD cars** | The community *BYD Vehicle* integration from HACS gives the battery level and whether the car is charging. For control, also provide a vehicle-specific home signal and separate plug status. |
@@ -273,7 +275,7 @@ Stop:
 ```
 
 HECS assumes that a charger with start actions follows the amps you give it. Because a Zappi in
-*Fast* mode does not, set **lowest amps** and **highest amps** to the same number, the speed it
+*Fast* mode does not, set **Lowest current** and **Highest current** to the same number, the speed it
 really charges at.
 
 ### KEBA

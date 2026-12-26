@@ -18,7 +18,7 @@ from custom_components.hecs import diagnostics, links
 from custom_components.hecs.link import Found, Link, LinkConfig, LinkError, Reading
 from custom_components.hecs.links import Links, combine, covered, home_networks, limits
 
-from .common import House
+from .common import House, at
 
 PLACE = LinkConfig(
     driver="solax", host="10.0.0.20", port=502, unit=1, user="me", password="hush"
@@ -325,6 +325,55 @@ async def test_control_and_hand_back(
     assert house.entry is not None
     assert await hass.config_entries.async_unload(house.entry.entry_id)
     assert inverter.sent[-1][0] == "self_use"
+
+
+async def test_a_direct_inverter_that_refuses_an_order(
+    house: House, inverter: Pretend
+) -> None:
+    """An order that fails on the link is reported in plain words and tried again."""
+    inverter.reading = Reading(pv=0.0, grid=0.5, battery=0.0, soc=15.0, load=0.5)
+    inverter.refuse = LinkError("no answer")
+    house.load = 2.0
+    await house.start(direct(inverter="direct"))
+    await house.control()
+    await house.call("button.press", house.entity("button", "charge_battery"))
+    await house.tick(3)
+    # A link error is a refused order. Anything else would be logged as an error,
+    # and the suite fails on every error in the log.
+    told = "The inverter did not take the order: no answer"
+    assert house.hub.battery.problem == told
+    assert inverter.sent == []
+    inverter.refuse = None
+    await house.minutes(1)  # a refused order goes again after a minute
+    assert [order[0] for order in inverter.sent] == ["charge"]
+    inverter.reading = Reading(pv=0.0, grid=3.5, battery=3.0, soc=15.0, load=0.5)
+    await house.minutes(3)
+    # The battery is now seen to charge, so nothing is sent again.
+    assert [order[0] for order in inverter.sent] == ["charge"]
+    assert house.hub.battery.problem is None
+
+
+@pytest.mark.parametrize("watch_only", [False, True])
+async def test_no_order_goes_to_the_inverter_without_control(
+    house: House, inverter: Pretend, watch_only: bool
+) -> None:
+    """With control off, or Watch only on, a direct inverter gets no order at all.
+
+    An order over a link is not an action call, so only the inverter can show it.
+    """
+    inverter.reading = Reading(pv=0.0, grid=0.5, battery=0.0, soc=15.0, load=0.5)
+    house.load = 2.0
+    # The last cheap hour before a dear day: a low battery and no sun to fill it.
+    house.freezer.move_to(at("2026-06-10T05:00"))
+    options = direct(inverter="direct", has_solar=False, watch_only=watch_only)
+    await house.start(options)
+    await house.minutes(30)
+    assert house.hub.data.action == "charge", "nothing to hold back proves nothing"
+    assert inverter.sent == []
+    if not watch_only:  # the same house, switched on, is told to charge
+        await house.control()
+        await house.minutes(10)
+        assert [order[0] for order in inverter.sent][:1] == ["charge"]
 
 
 async def test_password_is_not_in_diagnostics(

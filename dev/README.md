@@ -2,7 +2,7 @@
 
 You do not need an inverter, a battery or a car to work on HECS. This folder starts a
 real Home Assistant with a simulated house in it: panels, a 13.5 kWh battery, a charger
-with a car, a pool pump, an air conditioner, a weather forecast that is a little wrong,
+with a car, a pool pump, an air conditioner, a solar forecast that is a little wrong,
 and two months of history to learn from. Nothing here can reach a real device.
 
 The folder is not part of what HACS installs.
@@ -20,17 +20,27 @@ python dev/demo.py --ready --fresh
 Open <http://localhost:8199> and log in with `demo` / `demo`. The first start takes a few
 minutes, because Home Assistant installs what it needs. Press Ctrl+C to stop.
 
+Only the computer that runs it can open it. To open it from a phone or another computer,
+add `--network` and use this computer's address in place of `localhost`. Anyone on your
+network can then log in as the owner, with `demo` / `demo`. In WSL, Windows may still
+keep other devices out.
+
 | Option | What it does |
 | --- | --- |
 | `--ready` | Sets HECS up as well. Without it, you add HECS in the browser, as a new user would. |
 | `--fresh` | Forgets everything and starts again. |
-| `--city` | `canberra`, `new_delhi`, `pretoria`, `brasilia`, `lima` or `honolulu`. Without it, you get the one where it is closest to eleven in the morning, so there is always sun to work with. |
+| `--city` | `canberra`, `new_delhi`, `pretoria`, `brasilia`, `lima` or `honolulu`. Without it, a new house goes where it is closest to eleven in the morning, so there is always sun to work with. A house you start again without `--fresh` stays where it was. |
 | `--port` | Another port than 8199. |
+| `--network` | Lets other computers on your network in. |
 | `--days` | How much history to make up. The default is 60 days. |
 | `--config` | Another folder than `dev/.demo`. |
 
 Your code is copied into the demo when it starts. Stop it and start it again without
 `--fresh` to try a change.
+
+The demo replaces files in its folder, and `--fresh` empties it. So it only takes a new
+or empty folder, or one that carries the `.hecs-dev-folder` mark it wrote before.
+Delete a `dev/.demo` without the mark yourself.
 
 The set-up that `--ready` uses is in `hecs_settings.json`.
 
@@ -42,17 +52,23 @@ Actions** and watch what HECS does about it.
 | Field | Example | What happens |
 | --- | --- | --- |
 | `soc` | `20` | The house battery jumps to 20%. |
-| `cloud` | `0.8` | Clouds take 80% of the sun away. The forecast does not know. |
-| `plugged` | `false` | The car drives off. |
+| `cloud` | `0.8` | The sky is 80% cloud. At midday the panels make about half as much, and the forecasts see it too. |
+| `plugged` | `false` | The charging cable comes out. The car still counts as at home, and its battery is still read. |
 | `car_soc` | `50` | The car's battery jumps to 50%. |
-| `meters` | `false` | Every meter goes dead, as when an inverter drops off the Wi-Fi. |
+| `meters` | `false` | Every power reading becomes unavailable. Battery levels, temperatures and controls still work, so this is not a whole inverter off the Wi-Fi. |
+
+The helper `input_number.demo_export_limit` stands in for the inverter's export limit, in
+watts. The panels are turned down so that the house never sells more than it says.
 
 `sim_house.seed_history` writes made-up history for the number of days you ask for.
+`sim_house.writes` answers with every write to the house's devices, with its time. The
+list is kept over a restart, so it also has what was written while Home Assistant was
+stopping.
 
 ## Check a real start, stop and crash
 
 ```bash
-python dev/smoke.py            # everything, about an hour
+python dev/smoke.py            # everything, about an hour and three quarters
 python dev/smoke.py battery    # only the checks with "battery" in their name
 python dev/smoke.py loads car  # several at once
 ```
@@ -66,9 +82,17 @@ charger and switches were really told. Among other things:
   when Home Assistant restarts, and after a power cut;
 - dead meters let go of the battery after a few minutes;
 - the car, the pool pump and the hot water follow the spare sun;
-- the log stays free of errors.
+- the log of every start stays free of errors, tracebacks and warnings nobody expects.
 
 The exit code is 0 when everything passed.
+
+The house is put in whichever city in `demo.py` has the most spare sun over the run, and
+the run starts by saying how much that is.
+
+The house is kept in `dev/.smoke`, or in the folder you name with `--config`. The test
+empties it before it starts, so it only takes a new or empty folder, or one that carries
+the `.hecs-dev-folder` mark it wrote before. Delete a `dev/.smoke` without the mark
+yourself.
 
 ## Race a month in a few minutes
 
@@ -79,15 +103,17 @@ python dev/race.py --month 7   # the same in winter
 
 Three identical houses live through the same weather. The controllers are the real ones
 from `custom_components/hecs/core`, and they only see a forecast that is wrong by up to a
-fifth. Cost of 28 days, without the daily supply charge:
+fifth. Cost of 28 days with version 2.1.11, without the daily supply charge:
 
 | House | January | July |
 | --- | ---: | ---: |
-| Timers: the battery looks after itself, the rest runs on habit | $147.49 | $319.74 |
-| HECS runs the battery only | $147.62 | $297.30 |
-| HECS runs the battery, the car, the pool pump and the hot water | $52.13 | $175.35 |
+| Timers: the battery looks after itself, the rest runs on habit | $139.66 | $310.28 |
+| HECS runs the battery only | $139.79 | $287.83 |
+| HECS runs the battery, the car, the pool pump and the hot water | $51.85 | $174.67 |
 
-The car got the same energy and the pool pump ran for the same hours in all three. On
+The car got the same energy and the pool pump ran for the same hours in all three. The
+race fails when HECS gives the car or the pool pump clearly less than the timers do, or
+the hot water less than half. On
 these prices, a battery in summer already does well by itself, and moving the big loads
 into the sun is what saves money. This is one made-up house on one made-up plan, so use
 the race to compare two versions of the code, not to predict a bill.
@@ -137,8 +163,9 @@ playwright install chromium
 python dev/demo.py --ready --fresh
 ```
 
-Wait for the simulator to print its login instructions. In a second terminal,
-activate the same virtual environment and run the full check.
+Wait for the simulator to print its login instructions: with `--ready` it prints them
+once HECS has learned the history and made a plan. In a second terminal, activate the
+same virtual environment and run the full check.
 
 ```bash
 python dev/visual_check.py --port 8199 --axe /path/to/axe.min.js --images docs/images
@@ -174,10 +201,20 @@ workflows. The mobile tests use fictional sensors and real card modules.
 python -m playwright install --with-deps chromium webkit
 node dev/navigation_check.mjs
 python dev/home_check.py
+python dev/overview_check.py --browser both  # the plan card in Chromium and WebKit
 python dev/mobile_check.py --browser chromium
 python dev/mobile_check.py --browser webkit
 python dev/power_flow_check.py --gallery docs/images
 ```
+
+To check a page that stays open across an update, save the script of the last
+release and pass it: `git show v2.1.10:custom_components/hecs/power-flow.js > old.js`,
+then `python dev/mobile_check.py --previous old.js`.
+
+`python dev/home_check.py` opens the example pages in `dev/home_layouts.json`.
+After a wanted change of the page, save them again with
+`HECS_SAVE_PAGES=dev/home_layouts.json pytest tests/ha/test_audit_dash3_b.py`
+and review the difference.
 
 Include cold and reopened pages at phone widths. Check the card in its own
 view and inside the HECS tab. A visible configuration error, missing module

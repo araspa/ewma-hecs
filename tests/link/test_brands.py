@@ -325,8 +325,9 @@ async def test_huawei_hold_then_restart_then_charge(start: Start) -> None:
     await link.close()
     fake.writes.clear()
     link = await connect(fake)  # does not know what the limit was
+    link.set_up_kw = 4.5
     await say(link, CHARGE, 1)
-    assert fake.orders[0] == (47077, [0, 4500])  # the most the battery allows
+    assert fake.orders[0] == (47077, [0, 4500])  # the most the battery did at set-up
     assert fake.orders[-1] == (47100, [1])
     await link.close()
 
@@ -507,7 +508,8 @@ async def test_fronius_orders(start: Start) -> None:
     assert fake.orders == places(fake, (13, 10000), (12, 0), (15, 1200), (5, 2))
     fake.writes.clear()
     await say(link, SELF_USE)
-    assert fake.orders == places(fake, (13, 10000), (12, 10000), (5, 0))
+    # Place 17 was 0 before the first order, so that is given back too.
+    assert fake.orders == places(fake, (13, 10000), (12, 10000), (5, 0), (17, 0))
     assert "runs out by itself" in link.found.note
     await link.close()
 

@@ -1,31 +1,36 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Exercise HECS in Home Assistant with a simulated installation.
 
-python dev/smoke.py          everything, about an hour
+python dev/smoke.py          everything, about an hour and three quarters
 python dev/smoke.py battery  only the checks whose name contains "battery"
 
-It starts its own Home Assistant on port 8198 with the simulated house. Run it when
-the sun is up in one of the cities in `demo.py`, which is nearly always.
+It starts its own Home Assistant on port 8198 with the simulated house. It puts the
+house in whichever city of `demo.py` has the most spare sun over the run, and says how
+much that is.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.util
 import json
-import shutil
+import re
 import sys
 import time
+from calendar import monthrange
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from math import isfinite
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import aiohttp
 import yaml
 from demo import (
+    CITIES,
     DEMAND,
     EXPORT_LIMIT,
     EXPORT_LIMIT_W,
@@ -34,10 +39,10 @@ from demo import (
     WARNINGS_TEXT,
     Api,
     add_hecs,
+    fresh_folder,
     prepare,
     start,
     stop,
-    sunniest,
 )
 
 PORT = 8198
@@ -55,6 +60,32 @@ NEAR_LIMIT = (
 )
 # The demo car's least charge: 6 A at 230 V on one phase (hecs_settings.json).
 CAR_MIN_KW = 6 * 230 / 1000
+RUN_MIN = 105  # about as long as a whole run takes, in minutes
+# A line of home-assistant.log that begins an entry: its level, its part, its words.
+LOG_ENTRY = re.compile(
+    r"\d{4}-\d\d-\d\d [\d:.]+ (DEBUG|INFO|WARNING|ERROR|CRITICAL) "
+    r"\(.*?\) \[([^\]]*)\] (.*)"
+)
+SERIOUS = ("WARNING", "ERROR", "CRITICAL")
+# What a right run says too, by its level and the part that says it. The same words
+# from any other part, or at another level, are still a complaint.
+EXPECTED = (
+    # Every start: integrations that are not Home Assistant's own, and a package it
+    # would like that is not installed.
+    ("WARNING", "homeassistant.loader", "which has not been tested"),
+    ("WARNING", "aiohttp_fast_zlib", "zlib_ng and isal are not available"),
+    # check_self_test_refused_in_watch_only presses the button on purpose.
+    (
+        "ERROR",
+        "homeassistant.components.websocket_api.http.connection",
+        "button.press: HECS is set to watch only, so it does not test",
+    ),
+    # check_battery_crash kills Home Assistant on purpose.
+    ("WARNING", "homeassistant.components.recorder.util", "was shutdown cleanly"),
+    ("WARNING", "homeassistant.components.recorder.util", "Ended unfinished session"),
+)
+# Warnings about other people's packages, whichever part of theirs says them.
+EXPECTED_WORDS = ("mutagen", "pre-release")
 
 type Check = Callable[["Smoke"], Awaitable[None]]
 
@@ -68,6 +99,11 @@ class Smoke:
         self.process: asyncio.subprocess.Process | None = None
         self.ids: dict[str, str] = {}
         self.devices: dict[str, str] = {}
+        self.log: list[str] = []  # the complaints of every start
+
+    def read_log(self) -> None:
+        """Keep this start's complaints: the next start begins a new log."""
+        self.log += complaints(self.config / "home-assistant.log")
 
     async def ws(self, kind: str, **extra: Any) -> Any:
         """One question over the WebSocket."""
@@ -122,6 +158,12 @@ class Smoke:
         """Bend reality."""
         await self.act("sim_house.set", **data)
 
+    async def writes(self) -> list[str]:
+        """Every write to the house's devices since it was made, stops included."""
+        path = "/api/services/sim_house/writes?return_response"
+        answer = await self.api.call("POST", path, {})
+        return list(answer["service_response"]["writes"])
+
     async def until(
         self, what: str, test: Callable[[], Awaitable[bool]], minutes: float = 2
     ) -> None:
@@ -153,6 +195,7 @@ class Smoke:
 
     async def boot(self) -> None:
         """Start and wait until HECS has read the meters once."""
+        self.read_log()  # Home Assistant moves it aside when it starts
         self.process = await start(self.config, PORT)
         await self.api.wait()
         await self.api.login()
@@ -197,27 +240,73 @@ class Smoke:
         await self.boot()
         return before
 
+    async def seed_half_hour(self, start: datetime, kw: float) -> None:
+        """Start again with one measured half hour of demand in HECS's store.
+
+        Measuring one takes half an hour. HECS reads the saved half hour back as it
+        does after any restart, and counts it.
+        """
+        assert self.process is not None
+        await stop(self.process)
+        path = self.config / ".storage" / f"hecs.{ENTRY}"
+        stored = json.loads(path.read_text())
+        stored["data"]["foresight"]["demand"] = {
+            "peak": 0.0,
+            "month": f"{start:%Y-%m}",
+            "block": {"start": start.isoformat(), "used": kw / 2, "measured": 1800},
+        }
+        path.write_text(json.dumps(stored))
+        await self.boot()
+
     def car(self) -> str:
         """The key HECS gives the car, as in `<car>_car_mode`."""
         return next(
             k.removesuffix("_car_mode") for k in self.ids if k.endswith("_car_mode")
         )
 
-    async def local_hour(self) -> int:
-        """The hour on Home Assistant's own clock, which is the simulated city's."""
+    async def local_now(self) -> datetime:
+        """The time on Home Assistant's own clock, which is the simulated city's."""
         zone = (await self.api.call("GET", "/api/config"))["time_zone"]
-        return datetime.now(ZoneInfo(zone)).hour
+        return datetime.now(ZoneInfo(zone))
+
+    async def local_hour(self) -> int:
+        """The hour on that clock."""
+        return (await self.local_now()).hour
 
 
 async def check_watch_only(s: Smoke) -> None:
     """With control off nothing is touched."""
-    await s.sim(cloud=0, soc=60, car_soc=50)
-    for _ in range(25):
+
+    async def untouched() -> None:
         assert await s.state("control") == "off", "Watch-only check ran with control on"
+        written = await s.writes()
+        assert not written, f"written to with control off: {written}"
         assert await s.state(MODE) == "auto"
-        assert await s.state("switch.sim_car_charge") == "off"
-        assert await s.state("switch.sim_pool_pump") == "off"
-        await asyncio.sleep(3)
+        for entity in (
+            "switch.sim_car_charge",
+            "switch.sim_pool_pump",
+            "switch.sim_hot_water",
+            "climate.sim_air_conditioner",
+        ):
+            assert await s.state(entity) == "off", f"{entity} is not off"
+        assert await s.number(EXPORT_LIMIT) == EXPORT_LIMIT_W
+
+    await untouched()  # everything since the first start, before a restart forgets it
+    try:
+        # A nearly full battery leaves the sun to spare, so a HECS that ignored the
+        # switch would want the loads and the car. HECS doubts a jump of more than 15
+        # points for 5 minutes (core/hygiene.py), and a restart forgets the doubt.
+        await s.sim(cloud=0, soc=96, car_soc=50)
+        await s.reconfigure()
+        # 5 minutes: a load waits 120 s for spare sun (core/loads.py START_HOLD_S)
+        # and the car waits 90 s (core/ev.py START_HOLD_S).
+        for _ in range(100):
+            await untouched()
+            await asyncio.sleep(3)
+    finally:
+        await s.sim(soc=60)  # the battery checks that follow start near here
+        await s.reconfigure()
+    await untouched()  # and what that last stop wrote
 
 
 async def check_battery_charge_and_release(s: Smoke) -> None:
@@ -314,7 +403,16 @@ async def check_car_follows_sun(s: Smoke) -> None:
     async def charging() -> bool:
         return await s.number("sensor.sim_car_power") > 1300
 
-    await s.until("the car starts", charging, 8)
+    try:
+        await s.until("the car starts", charging, 8)
+    except AssertionError:
+        # A pump or heater that has just started stays on for at least 15 minutes
+        # (min_on in dev/hecs_settings.json). A weak sun leaves nothing for the car
+        # until then. With both of them off, nothing excuses a car that waits.
+        loads = ("switch.sim_pool_pump", "switch.sim_hot_water")
+        if "on" not in [await s.state(name) for name in loads]:
+            raise
+        await s.until("the car starts after the pool and the hot water", charging, 12)
     await asyncio.sleep(150)
     for _ in range(10):
         grid = await s.number("sensor.sim_grid_power")
@@ -366,9 +464,24 @@ async def check_loads_follow_sun(s: Smoke) -> None:
     await s.until("the spare sun is used", running, 12)
     for name in ("pool_pump", "hot_water"):
         print(f"    {name} is {await s.state(f'switch.sim_{name}')}")
+    # Spare sun, not bought power: the car check's limit, after the same wait. HECS
+    # does not run the dishwasher, so what that takes is allowed on top.
+    await asyncio.sleep(150)
+    for _ in range(10):
+        grid = await s.number("sensor.sim_grid_power")
+        battery = await s.number("sensor.sim_battery_power")
+        limit = 600 + await s.number("sensor.sim_dishwasher_power")
+        assert grid < limit and battery > -limit, (
+            f"not on spare sun: grid {grid} W, battery {battery} W"
+        )
+        await asyncio.sleep(6)
     await s.act("switch.turn_off", entity_id="switch.sim_pool_pump")
-    await asyncio.sleep(90)
-    assert await s.state("switch.sim_pool_pump") == "off", "it fought a person"
+    await s.api.login()  # a login lasts half an hour
+    # Watch until HECS could want it again: at least 10 minutes off (min_off in
+    # dev/hecs_settings.json) and 120 s of spare sun (core/loads.py START_HOLD_S).
+    for _ in range(130):
+        await asyncio.sleep(6)
+        assert await s.state("switch.sim_pool_pump") == "off", "it fought a person"
     print("    a pump switched off by hand stays off")
     await s.act("hecs.run_load", device_id=s.devices[PARTS["ac"]], minutes=20)
 
@@ -377,6 +490,22 @@ async def check_loads_follow_sun(s: Smoke) -> None:
 
     await s.until("the air conditioner runs when asked", cooling, 2)
     await s.act("hecs.back_to_auto")
+
+    async def pumping() -> bool:
+        return await s.state("switch.sim_pool_pump") == "on"
+
+    # Back to automatic forgets the hand, so the pump returns after its 120 s.
+    await s.until("the pool pump is back on the spare sun", pumping, 5)
+    await s.api.login()
+    await s.sim(cloud=1, dark=True)
+
+    async def off() -> bool:
+        pool = await s.state("switch.sim_pool_pump")
+        return pool == await s.state("switch.sim_hot_water") == "off"
+
+    # A pump that has just started stays on for at least 15 minutes (min_on in
+    # dev/hecs_settings.json), longer than core/loads.py STOP_HOLD_S. Two to spare.
+    await s.until("the loads stop when the sun goes", off, 17)
 
 
 async def check_battery_free_power(s: Smoke) -> None:
@@ -452,6 +581,62 @@ async def _power_flow_answer(s: Smoke) -> None:
     demand = float(house["state"]) + power["grid_out"] + power["battery_in"]
     assert abs(supply - demand) < 0.01, (supply, demand)
 
+    # That balance holds by construction, as HECS works the house use out of these
+    # same figures. So hold each one against the simulated meters too: by day, and
+    # at night with the car started by hand, so power is bought and the battery used.
+    await _flows_match(s, ("solar",))
+    await s.sim(dark=True, car_on=True, car_amps=32, plugged=True, car_soc=50)
+    try:
+        await _flows_match(s, ("grid_in", "battery_out"))
+    finally:
+        await s.sim(dark=False, car_on=False, car_amps=16)
+
+
+def flow_mismatch(hecs: dict[str, float], meters: dict[str, float]) -> list[str]:
+    """HECS's power figures, in kW, that are not what the simulated meters say, in W."""
+    grid, battery = meters["grid"] / 1000, meters["battery"] / 1000
+    true = {
+        "solar": meters["solar"] / 1000,
+        "house": meters["house"] / 1000,
+        "grid_in": max(grid, 0.0),
+        "grid_out": max(-grid, 0.0),
+        "battery_in": max(battery, 0.0),  # the meter is positive while charging
+        "battery_out": max(-battery, 0.0),
+    }
+    return [
+        f"{name}: HECS {hecs[name]:.2f} kW, meter {kw:.2f} kW"
+        for name, kw in true.items()
+        if abs(hecs[name] - kw) > 0.15
+    ]
+
+
+async def _flows_match(s: Smoke, busy: tuple[str, ...]) -> None:
+    """Wait for HECS's figures to be the meters', with the `busy` flows running."""
+    wrong: list[str] = []
+
+    async def same() -> bool:
+        house = await s.api.call("GET", f"/api/states/{s.ids['house_power']}")
+        attrs = house["attributes"]
+        meters = {
+            name: await s.number(f"sensor.sim_{name}_power")
+            for name in ("solar", "house", "grid", "battery")
+        }
+        if not attrs.get("flow_power_valid"):
+            wrong[:] = ["HECS has no power figures"]
+            return False
+        found = {**attrs["flow_power_kw"], "house": float(house["state"])}
+        wrong[:] = flow_mismatch(found, meters)
+        # A flow that is not running says nothing about which way round it is read.
+        wrong.extend(f"{name} is not running" for name in busy if found[name] <= 0.5)
+        return not wrong
+
+    # HECS looks every half minute and the house's own use steps every five
+    # minutes (dev/custom_components/sim_house/model.py), so 3 minutes is ample.
+    try:
+        await s.until("the power figures match the meters", same, 3)
+    except AssertionError as err:
+        raise AssertionError(f"{err}; {'; '.join(wrong)}") from err
+
 
 async def check_answers(s: Smoke) -> None:
     """Everything that answers a question."""
@@ -486,35 +671,48 @@ async def check_answers(s: Smoke) -> None:
 
 async def check_self_test_refused_in_watch_only(s: Smoke) -> None:
     """Watch only refuses the battery test and leaves the battery alone."""
-    await s.reconfigure(watch_only=True)
-    before = await s.state("control_test")
-    press = {"entity_id": s.ids["test_control"]}
-    refused = ""
     try:
-        await s.ws("call_service", domain="button", service="press", service_data=press)
-    except RuntimeError as err:
-        refused = str(err)
-    assert "watch only" in refused, refused or "the test was not refused"
-    for _ in range(10):
-        assert await s.state(MODE) == "auto", "Watch only touched the battery"
-        await asyncio.sleep(3)
-    assert await s.state("control_test") == before
-    print("    refused, and the battery was left alone")
-    await s.reconfigure(watch_only=None)
-    await s.act("switch.turn_on", entity_id=s.ids["control"])
+        await s.reconfigure(watch_only=True)
+        before = await s.state("control_test")
+        press = {"entity_id": s.ids["test_control"]}
+        refused = ""
+        try:
+            await s.ws(
+                "call_service", domain="button", service="press", service_data=press
+            )
+        except RuntimeError as err:
+            refused = str(err)
+        assert "watch only" in refused, refused or "the test was not refused"
+        for _ in range(10):
+            assert await s.state(MODE) == "auto", "Watch only touched the battery"
+            await asyncio.sleep(3)
+        assert await s.state("control_test") == before
+        print("    refused, and the battery was left alone")
+    finally:  # the checks after this one need control back
+        await s.reconfigure(watch_only=None)
+        await s.act("switch.turn_on", entity_id=s.ids["control"])
 
 
 async def check_battery_goal(s: Smoke) -> None:
     """A daily goal is planned for and said, and 0 takes it away."""
-    await s.act("number.set_value", entity_id=s.ids["battery_goal"], value=80)
-    await s.act("time.set_value", entity_id=s.ids["battery_goal_by"], time="17:00:00")
 
-    async def planned() -> bool:
-        said = await s.state("battery_goal_status")
-        return said.startswith(("On track: 80%", "Out of reach"))
+    async def goal(percent: int, ahead: timedelta, answer: str) -> None:
+        by = (await s.local_now() + ahead).strftime("%H:%M")
+        number, time_of_day = s.ids["battery_goal"], s.ids["battery_goal_by"]
+        await s.act("number.set_value", entity_id=number, value=percent)
+        await s.act("time.set_value", entity_id=time_of_day, time=f"{by}:00")
 
-    await s.until("the goal is in the plan", planned, 5)
-    print(f"    {await s.state('battery_goal_status')}")
+        async def planned() -> bool:
+            return (await s.state("battery_goal_status")).startswith(answer)
+
+        await s.until(f"a goal of {percent}% by {by} is {answer!r}", planned, 5)
+        print(f"    {await s.state('battery_goal_status')}")
+
+    # From half full, 80% takes under an hour at 5 kW into 13.5 kWh
+    # (hecs_settings.json), so in three hours it is on track. Ten minutes add under
+    # 7 points, so a goal of 100% by then is out of reach.
+    await goal(80, timedelta(hours=3), "On track: 80%")
+    await goal(100, timedelta(minutes=10), "Out of reach")
     await s.act("number.set_value", entity_id=s.ids["battery_goal"], value=0)
 
     async def gone() -> bool:
@@ -535,8 +733,31 @@ async def check_demand_guard(s: Smoke) -> None:
     }
     await s.reconfigure(plan=window)
     try:
+        # Unknown, never 0, until a half hour inside the window has been measured.
         for key in ("demand_peak", "demand_cost"):
-            assert await s.state(key) not in ("unknown", "unavailable"), key
+            said = await s.state(key)
+            assert said == "unknown", (
+                f"{key} says {said} before a half hour is measured"
+            )
+        assert await s.attr("demand_peak", "limit_kw") == window["demand_keep_under"]
+        shown = await s.attr("demand_peak", "window")
+        assert shown == f"{window['demand_start']} to {window['demand_end']}", shown
+
+        # The window's first half hour with 0.2 kWh bought in it: a peak of 0.4 kW.
+        first = (await s.local_now()).replace(
+            hour=max(hour - 1, 0), minute=0, second=0, microsecond=0
+        )
+        await s.seed_half_hour(first, 0.4)
+
+        async def counted() -> bool:
+            return await s.state("demand_peak") != "unknown"
+
+        await s.until("the saved half hour is counted", counted, 2)
+        peak = await s.number("demand_peak")
+        assert peak == 0.4, f"a peak of {peak} kW for a half hour of 0.4 kW"
+        due = window["demand_rate"] * 0.4 * monthrange(first.year, first.month)[1]
+        cost = await s.number("demand_cost")
+        assert abs(cost - due) < 0.01, f"demand cost {cost}, but {due:.2f} is due"
         car = s.car()
         mode = await s.state(f"{car}_car_mode")
         await s.sim(cloud=1, dark=True, soc=85, car_soc=40, plugged=True)
@@ -603,13 +824,22 @@ async def check_demand_guard(s: Smoke) -> None:
 
 async def check_negative_price(s: Smoke) -> None:
     """Selling at a loss sets the export limit to 0, and it comes back after."""
-    await s.sim(cloud=1, soc=50)  # the battery takes all the sun, so nothing is sold
+    # A full battery, no car and a tank that is already hot: spare sun is sold.
+    await s.sim(cloud=0, soc=100, plugged=False, tank=0)
+
+    async def selling() -> bool:
+        return await s.number("sensor.sim_grid_power") < -500  # negative sells
+
+    await s.until("spare sun is being sold", selling, 2)
     before = await s.reconfigure(plan={"export_rate": -0.05})
     try:
 
         async def stopped() -> bool:
             limit = await s.number(EXPORT_LIMIT)
-            return limit == 0 and await s.state("selling_stopped") == "on"
+            # HECS calls it stopped under 0.15 kW (core/curtail.py STOPPED_KW).
+            sold = -await s.number("sensor.sim_grid_power")
+            said = await s.state("selling_stopped")
+            return limit == 0 and sold < 150 and said == "on"
 
         await s.until("the export limit is 0 and tested", stopped, 6)
     finally:
@@ -624,8 +854,10 @@ async def check_negative_price(s: Smoke) -> None:
 
 async def check_always_on(s: Smoke) -> None:
     """The always-on use is unknown until three nights are measured, then watts."""
+    # This run makes a new house and takes about two hours, and only hours HECS
+    # measured itself count (core/baseload.py, MIN_NIGHTS): no night has passed.
     said = await s.state("always_on")
-    assert said == "unknown" or said.replace(".", "", 1).isdigit(), said
+    assert said == "unknown", f"no night is measured yet, but it says {said}"
     print(f"    always-on use: {said}")
 
 
@@ -635,13 +867,24 @@ async def check_storm_watch(s: Smoke) -> None:
     Last on purpose: the watch stays on for an hour after the warning ends.
     """
     await s.sim(cloud=1, soc=50)
+    # A jump in the level is doubted for 300 s and nothing is bought meanwhile
+    # (core/hygiene.py, JumpGuard hold_s). Wait that out before the warning, with a
+    # look of HECS (const.py TICK_S) to spare on each side, so that it does not
+    # lengthen the fill.
+    await asyncio.sleep(360)
     await s.act("input_text.set_value", entity_id=WARNINGS_TEXT, value=STORM)
 
     async def watching() -> bool:
         return await s.state("storm_watch") == "on"
 
     await s.until("the storm watch is on", watching, 2)
-    await s.mode_is("charge_from_grid", 8)
+    # HECS's own rules set how long a right fill may take. The plan is worked out
+    # every 300 s (const.py PLAN_EVERY_S). The battery's mode changes at most every
+    # 300 s (core/battery_control.py MIN_DWELL_S), and a release just before the
+    # plan asks to fill starts that again. HECS looks every 30 s. Together: 10.5
+    # minutes.
+    await s.api.login()  # a login lasts half an hour
+    await s.mode_is("charge_from_grid", 11)
     why = await s.state("why")
     assert "Storm reserve" in why, why
     await s.act("input_text.set_value", entity_id=WARNINGS_TEXT, value="none")
@@ -674,22 +917,74 @@ async def check_storm_watch(s: Smoke) -> None:
         raise AssertionError(f"{err} [{'; '.join(storm_seen)}]") from None
 
 
+def expected(level: str, part: str, said: str) -> bool:
+    """Whether a right run writes this too."""
+    theirs = not part.startswith("custom_components.")
+    if theirs and level == "WARNING" and any(w in said for w in EXPECTED_WORDS):
+        return True
+    return any(
+        (level, part) == (at, who) and words in said for at, who, words in EXPECTED
+    )
+
+
 def complaints(log: Path) -> list[str]:
-    """What HECS or Home Assistant grumbled about."""
-    skip = ("not been tested", "zlib_ng", "mutagen", "pre-release")
-    lines = log.read_text(errors="replace").splitlines()
-    return [
-        line
-        for line in lines
-        if (" ERROR " in line or ("hecs" in line and " WARNING " in line))
-        and not any(word in line for word in skip)
-    ]
+    """What HECS or Home Assistant grumbled about.
+
+    Every warning, error and critical entry counts unless a right run writes it too,
+    and so does a traceback logged at a lower level.
+    """
+    found: list[str] = []
+    header, done = "", False  # the entry being read, and whether it is dealt with
+    for line in log.read_text(errors="replace").splitlines():
+        if entry := LOG_ENTRY.match(line):
+            level, part, said = entry.groups()
+            header, done = line, level in SERIOUS
+            if done and not expected(level, part, said):
+                found.append(line)
+        elif line.startswith("Traceback") and not done:
+            found.append(header or line)
+            done = True
+        elif not header and any(f" {level} " in line for level in SERIOUS):
+            found.append(line)  # not written the way Home Assistant writes entries
+    return found
+
+
+def house_model() -> ModuleType:
+    """The simulated house's sun and use, without Home Assistant."""
+    path = ROOT / "dev" / "custom_components" / "sim_house" / "model.py"
+    spec = importlib.util.spec_from_file_location("sim_house_model", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up
+    spec.loader.exec_module(module)
+    return module
+
+
+def spare_sun(start: datetime) -> dict[str, float]:
+    """For each city, the least the panels make above the house's use in a run, kW."""
+    model = house_model()
+    found: dict[str, float] = {}
+    for city, (latitude, longitude, zone) in CITIES.items():
+        house = model.House(latitude, longitude, model.Switches(cloud=0.0))
+        spare = []
+        for minutes in range(0, RUN_MIN + 1, 5):
+            when = (start + timedelta(minutes=minutes)).astimezone(ZoneInfo(zone))
+            house.step(when, 0.0)
+            spare.append(house.pv - house.base_load(when))
+        found[city] = min(spare)
+    return found
 
 
 async def prepare_house(config: Path) -> None:
     """Seed a fresh house and put HECS in it."""
-    shutil.rmtree(config, ignore_errors=True)
-    prepare(config, sunniest())
+    fresh_folder(config)
+    spare = spare_sun(datetime.now(UTC))
+    city = max(spare, key=lambda name: spare[name])
+    print(f"The house is in {city}: at least {spare[city]:.1f} kW of spare sun")
+    if spare[city] < CAR_MIN_KW:
+        print("Too little sun for the car: checks that want spare sun can fail")
+    prepare(config, city)
     process = await start(config, PORT)
     try:
         async with aiohttp.ClientSession() as session:
@@ -703,6 +998,9 @@ async def prepare_house(config: Path) -> None:
             await asyncio.sleep(15)  # settings are saved with a delay
     finally:
         await stop(process)
+    # Making the house wrote the owner's export limit, before HECS was there: the
+    # list of writes that Watch only is judged by starts empty.
+    (config / ".storage" / "sim_house.writes").unlink(missing_ok=True)
     # No demand charge here: check_demand_guard adds one around the time it runs.
     add_hecs(config, ROOT / "dev" / "hecs_settings.json", demand=False)
 
@@ -741,13 +1039,16 @@ async def main() -> int:
                     await house.calm_down(50 if name.startswith("battery_") else 85)
                     await check(house)
                     print("    PASS", flush=True)
-                except (AssertionError, RuntimeError) as err:
+                except Exception as err:  # whatever it is, the other checks still run
                     failed += 1
-                    print(f"    FAIL {err}", flush=True)
+                    known = isinstance(err, AssertionError | RuntimeError)
+                    kind = "" if known else f"{type(err).__name__}: "
+                    print(f"    FAIL {kind}{err}", flush=True)
         finally:
             if house.process:
                 await stop(house.process)
-    log = complaints(args.config / "home-assistant.log")
+    house.read_log()  # the last start's
+    log = house.log
     print("\n".join(["", "Log:", *(log or ["nothing to complain about"])]))
     print(f"\n{len(checks) - failed} of {len(checks)} passed")
     return 1 if failed or log else 0

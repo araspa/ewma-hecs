@@ -3,19 +3,30 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from math import floor, isclose, isfinite
 from typing import Any
 
 import probatio as vol
-from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import Context, HomeAssistant
+from aiohttp import ClientError
+from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import readings
@@ -86,9 +97,38 @@ _LOGGER = logging.getLogger(__name__)
 CHARGING_KW = 0.3
 CARRY_KW = 1.0  # with no word from the car, less than this may be it heating itself
 RESEND_S = 90.0
+LATE_METER_S = 10.0  # a meter may show a charge for this long after it has ended
 MAX_TRIES = 3
+MORE_TRIES = 5  # for a higher current that fails, this far apart
+MORE_AGAIN_S = 60.0  # and then only every RESET_AGAIN_S
+RESET_AGAIN_S = 600.0  # after those, to put the owner's own current back
+CONFIRM_S = 120.0  # a charger may show a new current only when it is next asked
+SLOW_CONFIRM_S = 360.0  # some are asked every five minutes. Only while it is safe
+# After a restart a charge is taken back only this soon after it was last saved.
+# Later than that somebody may have unplugged the car and started it again.
+RESUME_WITHIN_S = 1800.0
+CHARGE_KEYS = (
+    "ours",
+    "session",
+    "saved_at",
+    "soc",
+    "amps",
+    "applied_amps",
+    "ordered_amps",
+    "original_amps",
+    "current",
+    "left_on",
+)
+# A note, not a fault: the car charges on at the lower current.
+OWN_LIMIT = "The charger does not go above"
+# Any other error is not a refusal: the device may have done what it was asked.
+REFUSED = (HomeAssistantError, vol.Invalid, ValueError, TypeError)
+NO_ANSWER = (OSError, ClientError)  # a time-out is an OSError too
+# No device may hold up the others for longer. A sleeping car needs time to wake.
+ANSWER_WITHIN_S = 60.0
 # v2 W: the charger still shows no power after every try to start it
 NOT_STARTING = "The car did not start charging when asked"
+UNCONFIRMED = "Waiting for the charger to confirm its current limit"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -133,24 +173,9 @@ def _plugged(
     if not value or readings.plugged(hass, entity_id) is not True:
         return False if value else None
     known = value.strip().lower().replace("-", "_").replace(" ", "_")
-    if known in readings.CHARGING or known in {
-        "on",
-        "connected",
-        "plugged",
-        "plugged_in",
-        "ev_connected",
-        "vehicle_connected",
-        "stopped",
-        "complete",
-        "charging_complete",
-        "suspended_ev",
-        "suspended_evse",
-        "suspendedev",
-        "suspendedevse",
-        "b",
-        "b1",
-        "b2",
-    }:
+    if known in readings.NOT_PLUGGED or known == "ev_disconnected":
+        return False  # the same words, written with spaces
+    if known == "on" or known in readings.CHARGING | readings.WAITING:
         return True
     return None
 
@@ -199,7 +224,8 @@ async def run_actions(
         if not allowed():
             return
         script = Script(hass, [step], name, DOMAIN)
-        await script.async_run(variables, context)
+        async with asyncio.timeout(ANSWER_WITHIN_S):
+            await script.async_run(variables, context)
 
 
 async def switch(
@@ -209,9 +235,29 @@ async def switch(
     domain = entity_id.partition(".")[0]
     service = "press" if domain in ("button", "input_button") else None
     service = service or ("turn_on" if on else "turn_off")
-    await hass.services.async_call(
-        domain, service, {ATTR_ENTITY_ID: entity_id}, blocking=True, context=context
-    )
+    data = {ATTR_ENTITY_ID: entity_id}
+    async with asyncio.timeout(ANSWER_WITHIN_S):
+        await hass.services.async_call(
+            domain, service, data, blocking=True, context=context
+        )
+
+
+def _failed(device: Car | Load, what: str, err: Exception) -> None:
+    """Show a failed command as the problem of its device, and log it.
+
+    An integration can raise anything. An error nobody foresaw may be a mistake in
+    the code, so it goes to the log in full. The same problem is logged once.
+    """
+    known = isinstance(err, (*REFUSED, *NO_ANSWER))
+    why = str(err) or ("no answer" if known else type(err).__name__)
+    problem = f"{what}: {why}"
+    if problem == device.problem:
+        return
+    device.problem = problem
+    if known:
+        _LOGGER.warning("%s: %s", device.name, problem)
+    else:
+        _LOGGER.error("%s: %s", device.name, problem, exc_info=err)
 
 
 @dataclass
@@ -235,10 +281,34 @@ class Car:
     sent_at: float = float("-inf")
     sent_amps: int = 0
     stopping: int = 0
-    applied_amps: float | None = None
+    stop_at: float | None = None  # when HECS last sent an order to stop
+    # When switches told to stop were last seen off, as the coordinator follows them.
+    seen_off: Mapping[str, float] = field(default_factory=dict)
+    # When the switch last went on again while its meter showed the same charge.
+    same_on: datetime | None = None
+    unwatch: CALLBACK_TYPE | None = None  # ends the watch for that
+    switched_at: float = float("-inf")  # when HECS last turned the switch on
+    on_since: datetime | None = None  # and when the switch then went on
+    switch_lost: bool = False  # it was on from our start when its report went missing
+    was_on: bool = False  # it was on from our start before HECS itself restarted
+    left_tries: int = 0  # tries to turn it off again for a car that is unplugged
+    applied_amps: float | None = None  # our current, as the charger shows it
+    ordered_amps: list[float] = field(default_factory=list)  # and not shown yet
+    ordered_at: float = float("-inf")  # since when nothing new was shown
+    asked: bool = False  # a current was sent, and the start waits for it
+    refused: int = 0  # orders in a row for a current that never came
+    again_at: float = float("-inf")  # no new start before this, after those
+    slips: int = 0  # times the charger soon went back to a current of its own
+    denied: int = 0  # orders in a row that failed during a charge
+    denied_until: float = float("-inf")  # no higher current is sent before this
+    kept: float | None = None  # the charger does not go higher than this
+    kept_until: float = float("-inf")  # and is not asked to before this
     original_amps: float | None = None
     plug_changed: datetime | None = None
+    gap: bool = False  # the plug or the location went missing a moment ago
     reset_pending: bool = False
+    reset_tries: int = 0  # writes of the owner's own current that failed
+    reset_at: float = float("-inf")  # not again before this
     problem: str | None = None
     before: str | None = None  # the mode to go back to after "charge now"
     pack: PackLearner = field(default_factory=PackLearner)
@@ -251,6 +321,8 @@ class Car:
     limit: Raised = field(default_factory=Raised)
     timer: TimerWriter = field(default_factory=TimerWriter)
     sessions: Sessions = field(default_factory=Sessions)
+    returning: dict[str, Any] | None = None  # our charge, not seen since a restart
+    known: dict[str, float] | None = None  # the last full _session of ours
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -394,15 +466,17 @@ class Car:
         return bool(data.get(CONF_TIMER_START) and data.get(CONF_TIMER_END))
 
     def learned_ready(self, here: datetime) -> datetime | None:
-        """The next usual time to be ready by, when that is wanted and known."""
+        """The next time to be ready by, when usual times are wanted.
+
+        A day without a habit keeps the ready-by time that was typed. Skipping that
+        day would hand its place to tomorrow's habit and leave the car empty today.
+        """
         if not self.learn_ready:
             return None
         for days in (0, 1):
             day: date = here.date() + timedelta(days=days)
-            usual = self.depart.usual(day.weekday())
-            if usual is None:
-                continue
-            moment = datetime.combine(day, usual, here.tzinfo)
+            ready = self.depart.usual(day.weekday()) or self.ready_by
+            moment = datetime.combine(day, ready, here.tzinfo)
             if moment > here:
                 return moment
         return None
@@ -426,9 +500,14 @@ class Car:
         """Measure the car's battery and check its power against the house meters."""
         state = self.state
         # The car's own reading, not a carried one, or it would learn from itself.
-        self.pack.update(
-            ts, self.raw_soc, state.home_kw, bool(state.home_kw and state.charging)
-        )
+        # Nor power worked out from the current setting: a car that takes less than
+        # the setting would seem to have a far bigger battery.
+        if self.data.get(CONF_POWER):
+            if not state.home or not state.plugged or state.charging is None:
+                self.pack.settle()  # a level from now on may be of another charge
+            self.pack.update(
+                ts, self.raw_soc, state.home_kw, bool(state.home_kw and state.charging)
+            )
         # A missing or remote vehicle has no confirmed idle reading. Estimated
         # power from a requested current cannot independently check the meter.
         valid = (
@@ -472,15 +551,33 @@ class Car:
                 kw = spec.kw(estimate) if charging else 0.0
         self.raw_soc = soc = self._level(since)
         ready = kw is not None and (not data.get(CONF_SOC) or soc is not None)
+        # Without a plug report, no power still shows that our charge has ended.
+        ended = plugged is None and self.control.seen_charging
+        if kw is not None:
+            ended = ended and kw < CHARGING_KW
+        else:
+            ended = ended and switch_id.startswith(("switch.", "input_boolean."))
+            ended = ended and readings.on(hass, switch_id) is False
         if kw is None or plugged is not True:
             kw = 0.0
             charging = False if plugged is False else None
+        if ts is not None:
+            self._resume(ts, home, charging)
+            self.known = self._own_session()
         connection = hass.states.get(plug) if plug else None
         changed = connection.last_changed if connection else None
+        # A plug report that goes missing or comes back is no change of the plug.
+        lost = plugged is None or self.state.plugged is None
         continuing = (
             changed is not None
-            and changed == self.plug_changed
-            and (not current or (amps is not None and amps == self.applied_amps))
+            and self.plug_changed is not None
+            and (changed == self.plug_changed or lost)
+            and not ended
+            and (
+                not current
+                or (amps is None and (plugged is None or self.control.interrupted))
+                or (amps is not None and self._our_amps(amps))
+            )
         )
         self.plug_changed = changed
         if ts is not None:
@@ -506,7 +603,10 @@ class Car:
             ready=ready,
             continuing=continuing,
             grid_soc=self.grid_soc,
+            left_on=self._left_on(),
+            current_known=not current or amps is not None,
         )
+        self.gap = ts is not None and self.control.gap(self.state, ts)
         return self.state
 
     def charge_now(self) -> None:
@@ -519,12 +619,16 @@ class Car:
             raise HomeAssistantError(
                 f"Cannot confirm {self.name} is plugged in with fresh readings"
             )
+        self.control.asked_again()
         if self.mode != NOW:
             self.before, self.mode = self.mode, NOW
 
     def end_now(self) -> None:
-        """Go back to the mode from before "charge now"."""
-        if self.mode == NOW and self.before:
+        """Go back to the mode from before "charge now".
+
+        Not for a report that went missing a moment ago. Nobody took the ask back.
+        """
+        if self.mode == NOW and self.before and not self.gap:
             self.mode, self.before = self.before, None
 
     def _session(self) -> dict[str, float] | None:
@@ -545,11 +649,25 @@ class Car:
             session[f"{key}:{entity}"] = state.last_changed.timestamp()
         return session
 
+    def _own_session(self) -> dict[str, float] | None:
+        """Our session. While an entity is missing, as it was last seen.
+
+        Home Assistant may stop in just that moment. The start after it still
+        checks that nothing has changed. A car seen unplugged or away is
+        not missing: it has no session.
+        """
+        plugged = _plugged(self.hass, self.data.get(CONF_PLUGGED))
+        gone = tracker_home(self.hass, self.tracker) is False
+        if not self.control.ours or plugged is False or gone:
+            return None
+        return self._session() or self.known
+
     def restore(self, data: Any) -> None:
         """Retain ownership only for an uninterrupted, unchanged home charge."""
         if not isinstance(data, dict):
             return
-        self.pack.load(data.get("pack"))
+        if self.data.get(CONF_POWER):  # else it was learnt from estimates
+            self.pack.load(data.get("pack"))
         self.match.load(data.get("match"))
         self.carry.load(data.get("carry"))
         self.depart.load(data.get("depart"))
@@ -557,39 +675,234 @@ class Car:
         self.timer.load(data.get("timer"))
         self.sessions.load(data.get("sessions"))
         self.control.power_fault = data.get("power_fault") is True
+        self._owe(data)
+        # Not touched since our start, as its time of change shows. A full restart
+        # gives every switch a new time. Nobody knows then, so it is left alone.
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        state = self.hass.states.get(switch_id)
+        if state and data.get("switched_on") == {
+            switch_id: state.last_changed.timestamp()
+        }:
+            self.on_since = state.last_changed
+        if data.get("ours") is not True:
+            owed, saved_at = data.get("stopping"), data.get("saved_at")
+            if (
+                isinstance(owed, int)
+                and isinstance(saved_at, int | float)
+                and 0 <= dt_util.utcnow().timestamp() - saved_at <= RESUME_WITHIN_S
+                and isinstance(data.get("stop_session"), dict)
+                and data["stop_session"] == self._session()
+            ):
+                # The very charge that was told to stop. Any other is left alone.
+                self.stopping = min(max(owed, 0), 2)
+            return
+        self.control.unsure = True  # until it is taken back or has ended
+        if not isinstance(data.get("session"), dict):
+            return
+        if data["session"] == self._session():
+            self._take_back(data)
+        else:  # its entities may only be on their way, see _resume
+            self.returning = {key: data.get(key) for key in CHARGE_KEYS}
+
+    def _owe(self, data: Mapping[str, Any]) -> None:
+        """Remember the owner's own current, if this charger still lacks it."""
+        entity, original = data.get("current"), data.get("original_amps")
+        if not entity or entity != self.data.get(CONF_CURRENT):
+            return  # another charger, or saved before this was kept
+        if not isinstance(original, int | float) or not isfinite(original):
+            return
+        applied, ordered = data.get("applied_amps"), data.get("ordered_amps")
+        self.original_amps = original
+        self.applied_amps = applied if isinstance(applied, int | float) else None
+        self.ordered_amps = [
+            amps
+            for amps in (ordered if isinstance(ordered, list) else [])
+            if isinstance(amps, int | float)
+        ]
+        on = data.get("left_on") is True
+        self.was_on = on and bool(self.data.get(CONF_SWITCH))
+
+    def _take_back(self, data: Mapping[str, Any]) -> None:
+        """Own a saved charge again, unless somebody changed its current."""
         amps = data.get("amps")
         applied = data.get("applied_amps")
+        # One that was only ordered may be shown by now.
+        ordered = data.get("ordered_amps")
+        known = [applied, *(ordered if isinstance(ordered, list) else [])]
         current = self.data.get(CONF_CURRENT)
+        shown = readings.number(self.hass, current)
         if (
-            data.get("ours") is True
-            and data.get("session")
-            and data["session"] == self._session()
-            and isinstance(amps, int)
+            isinstance(amps, int)
             and self.control.spec.min_amps <= amps <= self.control.spec.max_amps
-            and (
-                not current
-                or (
-                    isinstance(applied, int | float)
-                    and applied == readings.number(self.hass, current)
-                )
-            )
+            and (not current or (shown is not None and shown in known))
         ):
             self.control.ours = self.control.seen_charging = True
-            self.control.amps = self.sent_amps = amps
-            self.applied_amps = applied
+            self.control.amps = amps
+            # Not the last one yet, so ask for it again.
+            self.sent_amps = amps if not current or shown == known[-1] else -1
+            self.applied_amps = shown if current else applied
+            self.ordered_amps.clear()
+            self.was_on = False
             original = data.get("original_amps")
             if isinstance(original, int | float) and isfinite(original):
                 self.original_amps = original
+            # Every switch has a new time of change after a full restart.
+            self.switch_lost = data.get("left_on") is True
+
+    def _resume(self, ts: float, home: bool | None, charging: bool | None) -> None:
+        """Take back our charge once the car can be read after a full restart.
+
+        Home Assistant then makes every state anew, so no time of change can match
+        the saved one, and the car's entities may come later than HECS. The charge
+        is ours if all of them are new, the car never stopped, its current is still
+        the one we set, and its level did not drop as it would on a drive.
+        """
+        data = self.returning
+        if data is None:
+            return
+        saved_at, level = data["saved_at"], data["soc"]
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        off = charging is False
+        if charging is False and switch_id.startswith(("switch.", "input_boolean.")):
+            # Asked just before the restart, it may still have to start.
+            off = readings.on(self.hass, switch_id) is False
+        if (
+            self.control.ours
+            or not isinstance(saved_at, int | float)
+            or not 0 <= ts - saved_at <= RESUME_WITHIN_S
+            or home is False
+            or _plugged(self.hass, self.data.get(CONF_PLUGGED)) is False
+            or off
+        ):
+            self.returning = None
+            return
+        session, current = self._session(), self.data.get(CONF_CURRENT)
+        if (
+            not charging
+            or session is None
+            or (current and readings.number(self.hass, current) is None)
+            or (self.data.get(CONF_SOC) and self.raw_soc is None)
+        ):
+            return  # not all of it can be read yet
+        self.returning = None
+        same = session == data["session"] or (
+            session.keys() == data["session"].keys()
+            and all(changed >= saved_at for changed in session.values())
+        )
+        drove = (
+            isinstance(level, int | float)
+            and self.raw_soc is not None
+            and self.raw_soc < level - 1  # a point for rounding
+        )
+        if same and not drove:
+            self._take_back(data)
+
+    def _stop_owed(self) -> dict[str, Any]:
+        """A stop that did not work yet, and the charge that it was for."""
+        if not self.stopping or self._restarted() is not False:
+            return {}
+        return {"stopping": self.stopping, "stop_session": self._session()}
+
+    def _restarted(self) -> bool | None:
+        """Whether somebody else switched it on after the order to stop.
+
+        One that was only away for a moment has a new time of change too. So it was
+        seen off since that order, or a person stands behind the change. None when it
+        did change, and nobody watched it since such an order. The car's own meter may
+        show that the old charge never ended, see _watch_charge.
+        """
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        state = self.hass.states.get(switch_id)
+        if (
+            state is None
+            or readings.on(self.hass, switch_id) is not True
+            or state.last_changed.timestamp() <= self.sent_at
+        ):
+            return False
+        if self.stop_at != self.sent_at:  # the last order was not to stop
+            return None
+        if state.context.user_id is not None:
+            return True
+        if state.last_changed == self.same_on:
+            return False
+        off = self.seen_off.get(switch_id)
+        return None if off is None else off >= self.sent_at
+
+    def _watch_charge(self) -> None:
+        """After an order to stop, see whether the same charge goes on.
+
+        A switch may show off because it was told to, and on again when a charger that
+        never got the order is next asked. Then the car's own meter showed the charge
+        all the time. Any gap in that, or a user behind the start, is no such proof.
+        """
+        switch_id, meter = self.data.get(CONF_SWITCH), self.data.get(CONF_POWER)
+        if self.unwatch or not switch_id or not meter:
+            return
+        self.same_on = None
+        kept = True
+        off_at: float | None = None
+
+        @callback
+        def look(event: Event[EventStateChangedData]) -> None:
+            nonlocal kept, off_at
+            now = dt_util.utcnow().timestamp()
+            if not self.stopping or now - self.sent_at > RESUME_WITHIN_S:
+                self._end_watch()
+                return
+            power = self._power(self._arrival())
+            if power is None or power < CHARGING_KW:
+                kept = False
+                if power is not None:
+                    self.same_on = None  # that charge has ended by now
+            old, new = event.data["old_state"], event.data["new_state"]
+            if event.data["entity_id"] != switch_id or new is None:
+                return
+            if old is not None and old.state == new.state:
+                return
+            on = readings.on(self.hass, switch_id)
+            if on is False:
+                off_at = now
+            elif on and new.context.user_id is not None:
+                kept = False
+            elif on and off_at is not None:
+                shown = self.hass.states.get(meter)
+                told = shown.last_reported.timestamp() if shown else 0.0
+                kept = kept and told >= off_at + LATE_METER_S
+                if kept:
+                    self.same_on = new.last_changed
+
+        self.unwatch = async_track_state_change_event(
+            self.hass, [switch_id, meter], look
+        )
+
+    def _end_watch(self) -> None:
+        if self.unwatch:
+            self.unwatch()
+            self.unwatch = None
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""
+        charge = self.returning  # not taken back yet, so still as it was saved
+        if charge is None or self.control.ours:
+            charge = {
+                "ours": self.control.ours,
+                "session": self._own_session(),
+                "saved_at": dt_util.utcnow().timestamp(),
+                # Missing, it is the last one plus the energy put in since.
+                "soc": self.raw_soc if self.raw_soc is not None else self.state.soc,
+                "amps": self.control.amps,
+                "applied_amps": self.applied_amps,
+                "ordered_amps": list(self.ordered_amps),
+                "original_amps": self.original_amps,
+                "current": self.data.get(CONF_CURRENT),
+                "left_on": self._left_on() or self.switch_lost or self.was_on,
+            }
+        since = self.on_since
         return {
-            "ours": self.control.ours,
+            **charge,
+            **self._stop_owed(),
+            "switched_on": since and {self.data.get(CONF_SWITCH): since.timestamp()},
             "power_fault": self.control.power_fault,
-            "session": self._session() if self.control.ours else None,
-            "amps": self.control.amps,
-            "applied_amps": self.applied_amps,
-            "original_amps": self.original_amps,
             "pack": self.pack.dump(),
             "match": self.match.dump(),
             "carry": self.carry.dump(),
@@ -604,27 +917,55 @@ class Car:
     async def apply(self, ts: float, context: Context | None) -> None:
         """Carry out the last command, and try again if the car did not react."""
         if not self._connected():
-            self.tries = self.stopping = 0
+            if self._plug_gap(ts):
+                self._hold()
+                return
+            self.tries = self.stopping = self.reset_tries = 0
             self.reset_pending = False
+            if self.state.plugged is False:
+                self.was_on = False  # the next charge is another one
             if not self.control.ours:
-                self.original_amps = None
+                self._forget_original()
+                self.kept = None
+                self.asked, self.refused, self.slips = False, 0, 0
+                self.again_at = float("-inf")
             self.problem = None
+            await self._switch_off(context)
             return
+        self.left_tries = 0
+        if self.was_on and readings.on(self.hass, self.data[CONF_SWITCH]) is False:
+            self.was_on = False
         command = self.command
         charging = self.state.charging
         if command.on is None:
             self.tries = 0
+            control = self.control
+            if not (control.ours or control.outside_stops or self.reset_pending):
+                self._forget_original()
             if charging is False:
                 self.stopping = 0
+                if (
+                    not control.ours
+                    and self.original_amps is not None
+                    and self.returning is None
+                    and not self._left_on()
+                    and not self.was_on
+                ):
+                    # Stopped, but not by HECS, or unplugged before it was back.
+                    self.reset_pending = True
                 if self.reset_pending and self._stop_confirmed():
-                    self.reset_pending = False
-                    await self._reset_current(context)
+                    await self._reset_current(ts, context)
+            elif charging and self.stopping and self._restarted():
+                # Somebody else's charge. The owner's current goes back after it.
+                self.stopping, self.reset_pending, self.problem = 0, False, None
             elif charging and self.stopping and ts - self.sent_at >= RESEND_S / 2:
                 self.stopping -= 1
                 await self._send(
                     ts, CarCommand(False, 0, "Stopping"), context, start=False
                 )
-            elif charging and self.reset_pending and not self.stopping:
+            elif (
+                charging and self.reset_pending and not self.stopping and not self.asked
+            ):
                 self.problem = "Charger still drawing power after stop requests"
             return
         if command.on:
@@ -633,35 +974,163 @@ class Car:
                 if not charging:
                     self.control.ours = False
                 return
-            self.stopping = 0
-            self.reset_pending = False
-            current = self.data.get(CONF_CURRENT)
-            actual = readings.number(self.hass, current)
-            same = (
-                charging
-                and command.amps == self.sent_amps
-                and (
-                    not current or (actual is not None and actual == self.applied_amps)
-                )
-            )
-            if same:
-                self.tries, self.problem = 0, None
-                return
-            # A rejected current limit has not started the charger. Recheck
-            # it sooner than a sent start, without claiming a manual session.
-            retry_after = RESEND_S / 2 if self.sent_amps < 0 else RESEND_S
-            if not charging and ts - self.sent_at < retry_after:
-                if self.sent_amps <= 0:
-                    self.control.ours = False
-                return
-            if not charging and self.tries >= MAX_TRIES:
-                self.control.ours = False
-                self.problem = NOT_STARTING
-                return
-            await self._send(ts, command, context, start=not charging)
+            self.stopping = self.reset_tries = 0
+            self.asked = self.asked and not charging
+            self.reset_pending = self.asked
+            await self._follow(ts, context)
             return
         self.stopping = 2  # ask again if it carries on
         await self._send(ts, command, context, start=False)
+
+    async def _follow(self, ts: float, context: Context | None) -> None:
+        """Start the car, or keep its current at what was decided."""
+        command, current = self.command, self.data.get(CONF_CURRENT)
+        shown = readings.number(self.hass, current)
+        if current:
+            self._arrived(shown, ts)
+            if self.kept is not None:
+                if shown is not None and shown > self.kept:
+                    self.kept = None
+                elif ts < self.kept_until and command.amps > self.kept:
+                    command = replace(command, amps=int(self.kept))
+        if not self.state.charging:
+            await self._begin(ts, command, shown, context)
+            return
+        same = command.amps == self.sent_amps
+        if self.ordered_amps and self.sent_amps > 0:
+            allowed = max(self.sent_amps, command.amps)
+            fits = self._fits(shown, allowed) or self._obeys(allowed)
+            if ts - self.ordered_at >= (SLOW_CONFIRM_S if fits else CONFIRM_S):
+                await self._not_taken(ts, command, shown, context)
+                return
+            if self.sent_amps <= command.amps:  # less is never kept waiting
+                return
+        elif same and (not current or (shown is not None and self._our_amps(shown))):
+            self.tries, self.problem = 0, None
+            if self.kept is not None:
+                self.problem = f"{OWN_LIMIT} {self.kept:g} A"
+            if ts - self.ordered_at >= CONFIRM_S:
+                self.refused = self.slips = 0
+            return
+        elif same and shown is not None:
+            # It showed our current and then another one, all by itself.
+            soon = ts - self.ordered_at < CONFIRM_S
+            self.slips = self.slips + 1 if soon else 0
+            if self.slips > 1:
+                await self._not_taken(ts, command, shown, context)
+                return
+        if self.sent_amps < 0 and ts < self.denied_until:
+            known = self.applied_amps if shown is None else shown
+            if known is not None and self.ordered_amps:
+                known = max(known, self.ordered_amps[-1])  # it may have been taken
+            if known is not None and command.amps >= known:
+                return  # it failed just now, and only less is urgent
+        await self._send(ts, command, context, start=False)
+
+    async def _begin(
+        self,
+        ts: float,
+        command: CarCommand,
+        shown: float | None,
+        context: Context | None,
+    ) -> None:
+        """Start, but only once the charger shows no more than was ordered."""
+        if self.control.went_quiet and not self.tries:
+            return  # stopped by hand or by the car, which has to count first
+        fits = not self.data.get(CONF_CURRENT) or self._fits(shown, command.amps)
+        waiting = self.asked and self.sent_amps > 0
+        if waiting and not fits and command.amps >= self.sent_amps:
+            self.control.ours = False
+            if ts - self.ordered_at >= CONFIRM_S:
+                await self._not_taken(ts, command, shown, context)
+            return
+        if not fits and ts < self.again_at:
+            self.control.ours = False
+            return
+        # A rejected current limit has not started the charger. Recheck
+        # it sooner than a sent start, without claiming a manual session.
+        retry_after = RESEND_S / 2 if self.sent_amps < 0 else RESEND_S
+        if not waiting and ts - self.sent_at < retry_after:
+            if self.sent_amps <= 0:
+                self.control.ours = False
+            return
+        if self.tries >= MAX_TRIES:
+            self.control.ours = False
+            self.problem = NOT_STARTING
+            return
+        await self._send(ts, command, context, start=True)
+
+    def _our_amps(self, shown: float) -> bool:
+        """Whether this current is one that HECS set."""
+        return shown == self.applied_amps or shown in self.ordered_amps
+
+    def _fits(self, shown: float | None, amps: float) -> bool:
+        """Whether the charger is set to a current of no more than this."""
+        least = self.control.spec.min_amps
+        return shown is not None and least <= shown <= amps + 1e-6
+
+    def _obeys(self, amps: float) -> bool:
+        """Whether the power, measured after the last order, is within this current."""
+        meter = self.data.get(CONF_POWER)
+        state = self.hass.states.get(meter) if meter else None
+        if state is None or state.last_reported.timestamp() <= self.sent_at:
+            return False
+        power = self.home_charge_power()
+        # The voltage may be a little higher than the one in the settings.
+        return power is not None and power <= self.control.spec.kw(amps) * 1.1
+
+    def _arrived(self, shown: float | None, ts: float) -> None:
+        """Note that the charger now shows a current that was ordered."""
+        for index, value in enumerate(self.ordered_amps):
+            if shown is not None and isclose(shown, value, abs_tol=1e-6):
+                self.applied_amps, self.ordered_at = shown, ts
+                self.again_at = float("-inf")
+                del self.ordered_amps[: index + 1]
+                return
+
+    async def _not_taken(
+        self,
+        ts: float,
+        command: CarCommand,
+        shown: float | None,
+        context: Context | None,
+    ) -> None:
+        """The charger had its time, and does not show what was ordered."""
+        ordered = self.ordered_amps[-1] if self.ordered_amps else self.applied_amps
+        lower = shown is not None and ordered is not None and shown < ordered
+        if shown is not None and lower and self._fits(shown, command.amps):
+            # A lower limit of its own is safe. Go on with it, and ask again later.
+            self.kept, self.kept_until = shown, ts + RESET_AGAIN_S
+            self.applied_amps, self.sent_amps = shown, int(shown)
+            self.ordered_amps.clear()
+            return
+        _failed(self, "Could not reach the charger", HomeAssistantError(UNCONFIRMED))
+        self.refused += 1
+        soon = self.refused < MAX_TRIES
+        self.again_at = ts + (RESEND_S / 2 if soon else RESET_AGAIN_S)
+        await self._stop_above(ts, command, context)
+        self.sent_at, self.sent_amps = ts, -1
+
+    async def _stop_above(
+        self, ts: float, command: CarCommand, context: Context | None
+    ) -> None:
+        """Stop our charge when the charger still shows more than the command.
+
+        A current reduction that cannot be applied must never turn into an
+        increase, or leave an owned charge above its budget.
+        """
+        if not self.control.ours or not self._connected():
+            return
+        actual = readings.number(self.hass, self.data.get(CONF_CURRENT))
+        if actual is not None and actual > command.amps:
+            self.control.ours = False
+            self.stopping = 2
+            await self._send(
+                ts,
+                CarCommand(False, 0, "Current limit unavailable"),
+                context,
+                start=False,
+            )
 
     def _connected(self) -> bool:
         return (
@@ -670,6 +1139,64 @@ class Car:
             and _plugged(self.hass, self.data.get(CONF_PLUGGED), self._arrival())
             is True
         )
+
+    def _left_on(self) -> bool:
+        """Whether the switch is on from our start and nobody touched it since."""
+        entity_id = self.data.get(CONF_SWITCH) or ""
+        if not entity_id.startswith(("switch.", "input_boolean.")):
+            return False
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            if self.control.ours and self.state.left_on:
+                self.switch_lost = True
+            return False
+        lost, self.switch_lost = self.switch_lost, False
+        if state.state != "on":
+            return False
+        if lost and self.control.ours:
+            self.on_since = state.last_changed  # only its report came back
+        waited = state.last_changed.timestamp() - self.switched_at
+        if self.on_since is None and 0 <= waited <= RESEND_S:
+            self.on_since = state.last_changed
+        return state.last_changed == self.on_since
+
+    async def _switch_off(self, context: Context | None) -> None:
+        """Turn off the switch HECS left on for a car that was unplugged at home."""
+        since = self._arrival()
+        power = self._power(since)
+        if (
+            self.command.on is not False
+            or self.left_tries >= MAX_TRIES
+            or not self.location_ok
+            or _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is not False
+            or not self._left_on()
+            # Another car may be charging here, or the meter cannot tell.
+            or (self.data.get(CONF_POWER) and (power is None or power >= CHARGING_KW))
+        ):
+            return
+        self.left_tries += 1
+        try:
+            await switch(self.hass, self.data[CONF_SWITCH], False, context)
+        except Exception as err:
+            _failed(self, "Could not reach the charger", err)
+
+    def _plug_gap(self, ts: float) -> bool:
+        """Whether the plug report is missing right now, and only for a moment."""
+        since = self._arrival()
+        if _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is not None:
+            return False
+        home = tracker_home(self.hass, self.tracker)
+        return self.control.gap(replace(self.state, plugged=None, home=home), ts)
+
+    def _hold(self) -> None:
+        """Send nothing during a plug gap, but remember what is still to do."""
+        power = self._power(self._arrival())
+        if self.command.on is False:  # could not be sent, so ask after the gap
+            self.stopping, self.reset_pending = 2, True
+        elif power is not None and power < CHARGING_KW:
+            self.stopping = 0  # the last stop has worked
+        if self.command.on and not self.tries and not self.state.charging:
+            self.control.ours = False  # never asked to start
 
     def _stop_confirmed(self) -> bool:
         """A command acknowledgement is not evidence that current has stopped."""
@@ -683,31 +1210,93 @@ class Car:
         ):
             return False
         if meter:
-            return self.home_charge_power() == 0
+            # A charger may use a few watts itself. That is no car charging.
+            power = self.home_charge_power()
+            return power is not None and power < CHARGING_KW
         return (
             readings.on(self.hass, source) is False
             or readings.is_charging(self.hass, source) is False
         )
 
-    async def _reset_current(self, context: Context | None) -> None:
-        """Only restore our own setting after a verified stop."""
-        current = self.data.get(CONF_CURRENT)
-        original, self.original_amps = self.original_amps, None
-        if not current or self.applied_amps is None or original is None:
-            return
-        if readings.number(self.hass, current) != self.applied_amps:
-            return  # someone changed it
-        try:
-            await self._set_amps(original, context)
-            self.problem = None
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
-            self.problem = f"Could not reset the charger current: {err}"
+    @property
+    def owes_current(self) -> bool:
+        """Whether the charger may still be set to a current that HECS chose."""
+        own = self.original_amps
+        ours = {self.applied_amps, *self.ordered_amps} - {None, own}
+        shown = readings.number(self.hass, self.data.get(CONF_CURRENT))
+        # The owner's may still be shown after ours was sent.
+        late = shown == own and self.ordered_amps[-1:] not in ([], [own])
+        seen = shown is None or shown in ours or late
+        return own is not None and bool(ours) and seen
+
+    def _forget_original(self) -> None:
+        """Forget the owner's own current, unless the charger still lacks it."""
+        if not self.owes_current:
+            self.original_amps = None
+            self.ordered_amps.clear()
+
+    async def _reset_current(self, ts: float, context: Context | None) -> None:
+        """Put the owner's own current back after a verified stop, until it is there."""
+        current, original = self.data.get(CONF_CURRENT), self.original_amps
+        ordered = bool(self.ordered_amps)
+        if current and original is not None and (ordered or self.applied_amps):
+            actual = readings.number(self.hass, current)
+            if actual is None:
+                return  # unknown is not changed, so look again later
+            # A limit of the charger may be gone by now, so the owner's own current is
+            # asked for once. With the limit still there, the charger stays at that.
+            limit = self.kept
+            there = limit is not None and actual == limit == original
+            # Anything but our own value is the owner's: it is back, or was changed.
+            # But the owner's may still be shown after ours was sent.
+            ours = self._our_amps(actual) or (ordered and actual == original)
+            back = actual == original and self.reset_tries
+            if ours and not back and not there:
+                if self.reset_tries and ts < self.reset_at:
+                    return
+                error: Exception | None = None
+                try:
+                    value = self._fitted(original, own=True)
+                    await self._write(value, context)
+                except Exception as err:
+                    error = err
+                else:
+                    actual = readings.number(self.hass, current)
+                    limited = limit is not None and actual == limit < value
+                    if limited or (
+                        actual is not None and isclose(actual, value, abs_tol=1e-6)
+                    ):
+                        self.applied_amps, self.problem = actual, None
+                    elif self.reset_tries:
+                        error = HomeAssistantError(UNCONFIRMED)
+                    else:  # it may show it a little later, so look again first
+                        self.reset_tries, self.reset_at = 1, ts + RESEND_S
+                        return
+                if error:
+                    _failed(self, "Could not reset the charger current", error)
+                    self.reset_tries += 1
+                    soon = self.reset_tries < MAX_TRIES
+                    self.reset_at = ts + (RESEND_S if soon else RESET_AGAIN_S)
+                    return
+            elif self.reset_tries or limit is not None:
+                self.problem = None
+        self.original_amps = None
+        self.ordered_amps.clear()
+        self.reset_pending, self.asked, self.reset_tries = False, False, 0
 
     async def _send(
         self, ts: float, command: CarCommand, context: Context | None, *, start: bool
     ) -> None:
         data, hass = self.data, self.hass
+        if command.on and (self.sent_amps <= 0 or not self.ordered_amps):
+            self.ordered_at = ts  # further orders do not give it more time
+        if command.on and self.sent_at == float("-inf") and not self.sent_amps:
+            # The first order since a restart, for a charge that was not taken back.
+            # The owner may have chosen another current while HECS was off.
+            self._forget_original()
         self.sent_at, self.sent_amps = ts, command.amps
+        if command.on:
+            self._end_watch()
         if start:
             self.tries += 1
         if command.on and self.original_amps is None:
@@ -725,17 +1314,29 @@ class Car:
                     if not self.can_start:
                         self.control.ours = False
                         return
-                await self._set_amps(command.amps, context)
-                current_set = True
+                if not (start and self._is_set(command.amps)):
+                    await self._set_amps(command.amps, context)
+                current_set, self.denied = True, 0
                 if not self.can_start:
                     if start:
                         self.control.ours = False
                     return
-                if self.applied_amps is not None and data.get(CONF_CURRENT):
-                    variables["amps"] = self.applied_amps
-                    variables["power_w"] = round(
-                        self.control.spec.kw(self.applied_amps) * 1000
-                    )
+                if data.get(CONF_CURRENT):
+                    shown = readings.number(hass, data[CONF_CURRENT])
+                    self._arrived(shown, ts)
+                    if start and not self._fits(shown, command.amps):
+                        # It may still be set to more, so do not start it yet.
+                        self.asked = self.reset_pending = True
+                        self.control.ours = False
+                        self.tries -= 1
+                        return
+                    if start:
+                        self.applied_amps = shown
+                        self.asked = self.reset_pending = False
+                    amps = [self.applied_amps, *self.ordered_amps][-1]
+                    if amps is not None:
+                        variables["amps"] = amps
+                        variables["power_w"] = round(self.control.spec.kw(amps) * 1000)
                 if data.get(CONF_START):
                     await run_actions(
                         hass,
@@ -746,9 +1347,13 @@ class Car:
                         allowed=lambda: self.can_start,
                     )
                 elif start and data.get(CONF_SWITCH):
+                    if readings.on(hass, data[CONF_SWITCH]) is not True:
+                        self.switched_at, self.on_since = ts, None
+                        self.switch_lost = False
                     await switch(hass, data[CONF_SWITCH], True, context)
             else:
-                self.reset_pending = True
+                self.reset_pending, self.stop_at = True, ts
+                self._watch_charge()
                 if data.get(CONF_STOP):
                     await run_actions(
                         hass,
@@ -760,34 +1365,49 @@ class Car:
                     )
                 elif data.get(CONF_SWITCH):
                     await switch(hass, data[CONF_SWITCH], False, context)
-                # Leave the existing limit in place until the meter confirms zero.
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
+                # Leave the existing limit in place until the meter confirms the stop.
+        except Exception as err:
+            _failed(self, "Could not reach the charger", err)
+            if start and current_set and not isinstance(err, REFUSED):
+                return  # it may still start, and then the charge is ours to stop
             if start:
                 self.control.ours = False
                 if not current_set:
                     self.tries -= 1  # the charger has not been asked to start
-            elif command.on and self.control.ours and self._connected():
-                # A current reduction that cannot be applied must never turn
-                # into an increase, or leave an owned charge above its budget.
-                actual = readings.number(hass, data.get(CONF_CURRENT))
-                if actual is not None and actual > command.amps:
-                    self.control.ours = False
-                    self.stopping = 2
-                    await self._send(
-                        ts,
-                        CarCommand(False, 0, "Current limit unavailable"),
-                        context,
-                        start=False,
-                    )
+            elif command.on:
+                self.denied += 1
+                soon = self.denied < MORE_TRIES
+                self.denied_until = ts + (MORE_AGAIN_S if soon else RESET_AGAIN_S)
+                await self._stop_above(ts, command, context)
             self.sent_amps = -1  # not what the car was told, so ask again
-            self.problem = f"Could not reach the charger: {err}"
-            _LOGGER.warning("%s: %s", self.name, self.problem)
+
+    def _is_set(self, amps: float) -> bool:
+        """Whether the current sent for this start has just been shown."""
+        if not self.asked or self.ordered_amps:
+            return False
+        shown = readings.number(self.hass, self.data.get(CONF_CURRENT))
+        return (
+            shown is not None
+            and shown == self.applied_amps
+            and self._fits(shown, amps)
+            and amps - shown < 1
+        )
 
     async def _set_amps(self, amps: float, context: Context | None) -> None:
-        entity_id = self.data.get(CONF_CURRENT)
-        if not entity_id or not self.can_start:
+        """Order a current. The charger may show it only a while later."""
+        if not self.data.get(CONF_CURRENT) or not self.can_start:
             return
-        state = self.hass.states.get(entity_id)
+        value = self._fitted(amps)
+        # Noted first: without an answer it may have been set all the same.
+        self.ordered_amps = [v for v in self.ordered_amps if v != value] + [value]
+        await self._write(value, context)
+
+    def _fitted(self, amps: float, *, own: bool = False) -> float:
+        """The highest current the charger can be set to within this one.
+
+        The owner's own may be outside the range that HECS charges in.
+        """
+        state = self.hass.states.get(self.data[CONF_CURRENT])
         if state is None or state.attributes.get("restored"):
             raise HomeAssistantError("Charger current settings unavailable")
         attrs, spec = state.attributes, self.control.spec
@@ -798,26 +1418,24 @@ class Car:
             raise HomeAssistantError("Invalid charger current settings")
         # Snap down, never up. Even when the hardware minimum exceeds our
         # configured minimum, the requested amps remain a hard upper bound.
-        limit = min(amps, high, spec.max_amps)
+        limit = min(amps, high) if own else min(amps, high, spec.max_amps)
         value = round(low + floor((limit - low) / step + 1e-9) * step, 6)
-        if not max(low, spec.min_amps) <= value <= limit:
+        if not (low if own else max(low, spec.min_amps)) <= value <= limit:
             raise HomeAssistantError(
                 "No supported charger current fits the available power"
             )
-        domain = entity_id.partition(".")[0]
-        await self.hass.services.async_call(
-            domain,
-            "set_value",
-            {ATTR_ENTITY_ID: entity_id, "value": value},
-            blocking=True,
-            context=context,
-        )
-        actual = readings.number(self.hass, entity_id)
-        if actual is None or not isclose(actual, value, abs_tol=1e-6):
-            raise HomeAssistantError(
-                "Waiting for the charger to confirm its current limit"
+        return value
+
+    async def _write(self, amps: float, context: Context | None) -> None:
+        entity_id = self.data[CONF_CURRENT]
+        async with asyncio.timeout(ANSWER_WITHIN_S):
+            await self.hass.services.async_call(
+                entity_id.partition(".")[0],
+                "set_value",
+                {ATTR_ENTITY_ID: entity_id, "value": amps},
+                blocking=True,
+                context=context,
             )
-        self.applied_amps = value
 
 
 @dataclass
@@ -842,6 +1460,8 @@ class Load:
     pool: PoolNeed = field(default_factory=PoolNeed)
     powered: bool | None = None
     short_kwh: float = 0.0
+    # Whether a start that failed reached the device all the same. None: no answer.
+    started: bool | None = False
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -938,6 +1558,14 @@ class Load:
             # Only a meter: it is on when it draws a real share of its usual power.
             running = max(0.05, 0.1 * self.control.spec.kw)
             self.is_on = None if kw is None else kw >= running
+        if self.started is not False:
+            # It may run because of us, and then it is ours to end. The controller
+            # lets go again when it does not come on.
+            self.control.ours = True
+            self.control.awaiting_on = self.control.switched_at
+            if self.started is None and self.is_on:
+                self.problem = None  # the start worked
+            self.started = False
         self.powered = self.is_on
         if self.kind == KIND_POOL and meter and self.is_on:
             # Switch state proves ownership. Only the meter confirms motor work.
@@ -976,15 +1604,19 @@ class Load:
         if on is None or not self.controllable:
             return
         entity_id = self.data[CONF_ENTITY]
+        self.started = None if on else False
         try:
             if self.kind == KIND_AC and entity_id.startswith("climate."):
-                await self._climate(entity_id, on, context)
+                async with asyncio.timeout(ANSWER_WITHIN_S):
+                    await self._climate(entity_id, on, context)
             else:
                 await switch(self.hass, entity_id, on, context)
-            self.problem = None
-        except (HomeAssistantError, vol.Invalid, ValueError, TypeError) as err:
-            self.problem = f"Could not switch it: {err}"
-            _LOGGER.warning("%s: %s", self.name, self.problem)
+            self.problem, self.started = None, False
+        except Exception as err:
+            what = "set its temperature" if self.started else "switch it"
+            _failed(self, f"Could not {what}", err)
+            if not self.started and isinstance(err, REFUSED):
+                self.started = False
 
     def choose_direction(self, t_in: float | None, t_out: float | None) -> None:
         """Pick cooling or heating from what is measured, without a forecast."""
@@ -1021,6 +1653,7 @@ class Load:
         )
         if not on:
             return
+        self.started = True  # it runs now, whatever becomes of its temperature
         target = self.comfort[0] if self.cooling else self.comfort[2]
         unit = self.hass.config.units
         await call(

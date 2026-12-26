@@ -8,13 +8,13 @@ its `problems` attribute has one line for each problem.
 | Look at | What it means |
 | --- | --- |
 | **Mode** says *Learning* or *Ready for control* | HECS is in learning mode. It watches, learns and advises. Turn on **Control** when you are ready. |
-| **What is happening and why** ends with *(advice only: learning mode, control is off)* | Turn on **Control** |
+| **Plan and reason** ends with *(advice only: learning mode, control is off)* | Turn on **Control** |
 | It ends with *(advice only: no inverter control)* | You chose **Just watch** for the battery. Pick a way to control it under **Configure**. Cars and loads still run. |
 | A car or load says *Learning: control is off* | Turn on **Control** |
 | A car says *Watching: no charger control* | The car has nothing HECS can switch. Add a switch, a number or actions to it. |
 | A car or load status starts with *Watching only*, or the reason ends with *(advice only: watching only)* | **Watch only** is on, so HECS never controls anything. Turn it off under *Your house* if HECS should run the house. |
-| A load says *Spare sun can run it for free now* or *Power is cheap now*, and nothing happens | That load only has an energy meter. HECS tells you. You switch it on. See [loads](loads.md#only-an-energy-meter). |
-| **What is happening and why** says *waiting a moment after the start* | HECS waits for your meters after a restart. Give it a few minutes. |
+| A load says *There is enough spare solar power to run it now*, *Power is cheap now* or *Off. No spare sun or cheap power right now*, and nothing happens | That load only has an energy meter. HECS tells you. You switch it on. See [loads](loads.md#only-an-energy-meter). |
+| **Plan and reason** says *waiting a moment after the start* | HECS waits for your meters after a restart. Give it a few minutes. |
 | **Battery command** is *self-use* all day | This is often right. With one price all day, or a lot of sun, there is nothing better to do. |
 | It never charges from the grid | Is **Charge from the grid** on? Is the gap between your prices bigger than the battery's losses? [Power plans](power-plans.md) explains this. |
 | It never sells | **Sell from the battery** is off until you turn it on. It is missing when HECS cannot make your inverter sell. |
@@ -23,7 +23,7 @@ its `problems` attribute has one line for each problem.
 
 ### No reading from: ...
 
-A meter gives no number, or has not changed for 15 minutes.
+A meter gives no number, or has not reported for 15 minutes.
 
 1. Open **Developer tools > States** and look at the sensor.
 2. If it is *unavailable*, the problem is in that integration. Reload it.
@@ -32,6 +32,12 @@ A meter gives no number, or has not changed for 15 minutes.
 *Fresh readings* means that every meter stopped at once. Look at the inverter's connection.
 Solar that is unavailable at night is fine. HECS counts it as zero.
 
+*grid export* means that you chose separate grid sensors but none for the power you sell. With
+solar or a battery HECS needs it. Open **Configure**, go to the grid meter and fill in **Power you
+sell**. If your system is set so that nothing goes out to the grid, turn on **No power ever goes
+out to the grid** on the same page instead. Do not use a sensor that you made yourself and that always
+says 0: it never reports again, so HECS takes the meter for silent.
+
 ### ... did not answer
 
 HECS is connected to your inverter itself, and the inverter is silent. Often it comes back within
@@ -39,16 +45,17 @@ a few minutes. If not:
 
 - Close the maker's app and anything else that uses the inverter. Many accept one program only.
 - Its address may have changed. Give it a fixed address in your router. Then forget the
-  connection under **Configure > Connect your inverter**, and look for it again.
+  connection under **Configure > Inverter connection**, and look for it again.
 - If the password was changed, do the same and type the new one.
 
 [Connect your inverter directly](connect.md#if-it-is-not-found) has more.
 
 ### No new forecast for over 6 hours
 
-Open-Meteo or your forecast integration did not answer. The text in brackets says why. HECS keeps
-using the last forecast and tries again by itself. *429* means that too many questions came from
-your internet address, and HECS waits three hours.
+Open-Meteo or your forecast integration did not answer. If you have panels, this is about the
+forecast of the sun: a weather service that still answers does not replace it. The text in
+brackets says why. HECS keeps using the last forecast and tries again by itself. *429* means that
+too many questions came from your internet address, and HECS waits three hours.
 
 ### The battery level rises when the meter says it is emptying
 
@@ -65,7 +72,7 @@ usual causes:
 - A battery or car charger that sits on the other side of the grid meter
 - A sensor that updates far less often than the others
 
-Turn on one big thing, such as a kettle, and watch **House power**. It should rise by about two
+Turn on one big thing, such as a kettle, and watch **House usage now**. It should rise by about two
 kilowatts and nothing else should.
 
 ### The battery did not charge when asked
@@ -87,6 +94,7 @@ Home Assistant reported an error when HECS tried. The rest of the line says what
 | *... is not available* | The inverter's integration is off line. Reload it. |
 | *... has no option called ...* | A setting has other names on your model. Please [report it](#report-a-problem). |
 | *No actions are set for ...* | Fill in that action in the settings. See [Custom actions](inverters.md#custom-actions). |
+| *Your own actions for ... stopped before the end* | A condition, a wait or a stop in those actions ended them early. See [Custom actions](inverters.md#custom-actions). |
 | *The action ... is not available* | That integration is not loaded, or the action has another name |
 
 ### Check these panels
@@ -128,6 +136,13 @@ alarm, the sensor is stuck: fix it, or take it out of **Your house** in the sett
 The switch or charger did not answer. Reload its integration. Batteries in a remote switch run
 flat, and Wi-Fi plugs fall off at the far end of a garden.
 
+### Could not set its temperature, or could not reset the charger current
+
+The air conditioner started but did not take its temperature, or the charger did not take its own
+current back after a charge. HECS still switches the air conditioner off, and it tries the current
+again while the car is plugged in. Reload the integration of that device. If the value stays
+wrong, set it yourself.
+
 ### The battery control has not been tested
 
 **Control** is on and the battery control has not passed a test. Press **Test the battery
@@ -157,15 +172,32 @@ Open the inverter's setting and check that it is not still at zero.
 
 ### The battery level has not reported for ... hours
 
-The battery level is read but has not changed for six hours, so HECS does not act on it. The same
-goes for the indoor temperature. A power meter that stops for some minutes shows the same kind of
-line. Reload the integration behind the sensor.
+The battery level has not reported for six hours. HECS warns you and does not sell from the battery until it reports again. For everything else it still uses the last value.
+An indoor temperature gives the same kind of line after six hours, but HECS stops using
+an indoor temperature that has not been reported for one hour. Learning about the house and advice
+for heating and cooling wait until it reports again. A power meter that stops for some minutes
+shows the same kind of line. Reload the integration behind the sensor.
 
 ### The price is out of date
 
 The live price stopped coming, so HECS does not act on an old one. Look at the price integration.
-*There is no live price, so the fallback is used* means the feed never gave a price for now, and
-HECS uses the prices you typed.
+*There is no live price, so the fallback is used* means there is no price for now, and HECS uses
+the prices you typed. With Amber you also see this when its sensors gave no price for 15 minutes.
+
+### There is no live price to sell
+
+This line also reads *The price to sell is out of date*. The price to buy is there, but the price
+to sell is missing or too old. HECS uses the price to sell that you typed for its sums. With Amber
+it also does not sell from the battery by itself until the price is back. Look at the price
+integration.
+
+### ... does not say whether the demand window is on
+
+The demand window sensor of Amber has not answered for 15 minutes. HECS starts no planned charge
+from the grid until it does. A charge you ask for yourself, storm watch and a special price still
+charge. If you asked for a battery level by a set time, HECS does not buy for it until the sensor
+answers. Look at the Amber integration. If your plan has no demand window, disable that sensor in
+Home Assistant.
 
 ### The demand charge settings do not make sense
 
@@ -184,22 +216,29 @@ The order went out and the battery did not do it.
 - *The battery is full, so charging could not be tested* and *The battery is too low to test
   selling* skip one step. The rest still counts.
 
+### AI second opinion
+
+| Message | What to do |
+| --- | --- |
+| *The chosen AI task cannot be used now. Check it in Home Assistant or choose another one.* | Check the AI task in Home Assistant, or choose another one. |
+| *The saved AI request count could not be read, so no AI requests are sent. Restore a Home Assistant backup from before this happened. Removing HECS and adding it again also works, but that deletes its settings and all it learned.* | Restore the backup. Removing HECS is the last resort. |
+
 ## Messages while you set it up
 
 | Problem | Why |
 | --- | --- |
 | No inverter answered, or the login is wrong | See [If it is not found](connect.md#if-it-is-not-found) |
 | A sensor *has no reading* | HECS cannot find it. Is its integration loaded? |
-| The price is too big or too small | Type it in dollars, pounds or euros, not in cents or pence: 0.32, not 32 |
-| Two periods start at the same time | Give each period its own start |
+| The price is too big or too small | Check the unit you chose: 32 in cents or pence, or 0.32 in dollars, pounds or euros |
+| A period starts and ends at the same time | Choose another end, or 00:00 for both if the price applies all day |
 | The actions are wrong | Each action needs an `action:` line. Copy one from **Developer tools > Actions**, in YAML mode. |
 | *Type a postcode of four digits* | **Find my plan** needs the postcode where the power is used |
 | *No plans found for this retailer and postcode* | Try another retailer, or type your prices yourself |
 | *The published plans could not be read just now* | The plan register did not answer. Try again later, or type your prices |
 | *HECS could not read this plan* | Pick another plan, or type your prices yourself |
-| *HECS is set to watch only, so it does not test the battery* | Turn **Watch only** off under **Your house** first |
+| *HECS is set to watch only, so it does not test the battery* | Choose **Configure**, then **Your house and Watch only**, and turn **Watch only** off first |
 | HECS needs a way back | Every inverter that can be told to charge must also be told how to go back to normal |
-| The comfort limits are in the wrong order | Cooling: *cool to* must be below *too hot*. Heating: *heat to* must be above *too cold*. |
+| The comfort limits are in the wrong order | *Warm up to* must be above *too cold* and no higher than *too hot*. *Cool down to* must be below *too hot* and no lower than *too cold*. |
 
 ## The numbers look wrong
 
@@ -211,10 +250,10 @@ days, or a heat pump runs, it needs longer. Set **Household** to *Away* or *Gues
 applies, so that odd days do not teach it the wrong thing.
 
 **Cost today does not match my bill.** The bill has things that HECS does not know: levies, card
-fees, tiers, demand charges. Check that your prices include tax. Compare a whole month, not one
+fees, tiers. A demand charge has its own sensor and is not part of Cost today. Check that your prices include tax. Compare a whole month, not one
 day.
 
-**Saved today is negative.** On a day when HECS buys power for tomorrow, the cost is today and the
+**Estimated solar and battery saving today is negative.** On a day when HECS buys power for tomorrow, the cost is today and the
 saving is tomorrow. Look at the month.
 
 **Battery size is smaller than the label.** That is normal. HECS measures what you can really use.
@@ -224,7 +263,7 @@ while power is at its cheapest does not count, because then the plan buys cheap 
 
 ## It does strange things
 
-**It buys at night although tomorrow is sunny.** It checked that too. Look at **What is happening and why**. Usually
+**It buys at night although tomorrow is sunny.** It checked that too. Look at **Plan and reason**. Usually
 tomorrow's sun comes after the expensive morning.
 
 **It holds the battery while power is cheap.** It saves the battery for a more expensive hour.
@@ -239,6 +278,8 @@ switched off by hand. **Back to automatic** clears the last one.
 answer. See [House physics](physics.md).
 
 **A special price is gone.** HECS forgets it when it is over. Check the start and end you gave.
+
+**A HECS page looks old after an update.** Reload the open page once.
 
 ## Start again
 

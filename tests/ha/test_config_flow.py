@@ -1340,7 +1340,7 @@ async def test_add_plan_to_compare(
     await walk.answer("plan_window")
     assert walk.result["type"] is FlowResultType.CREATE_ENTRY
     assert walk.result["title"] == "Synergy Home Plan (A1)"
-    assert walk.result["data"]["export_rate"] == 0.0225
+    assert walk.result["data"]["export_rate"] == 0.02
     assert walk.result["data"]["windows"][0]["direction"] == "export"
 
 

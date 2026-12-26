@@ -20,6 +20,7 @@ so only its size is used and the direction comes from register 13000.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from ..core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .base import MOST_KWH, Driver, Found, ModbusLink, Reading, flip, kw, some
@@ -67,11 +68,14 @@ MOST_DISCHARGE = 33047
 OWN_WORK, FORCED = 0, 2
 DO_CHARGE, DO_DISCHARGE, DO_STOP = 0xAA, 0xBB, 0xCC
 LEAST = 1  # 10 W, the smallest limit it takes
+WAYS = {0x2: 1, 0x4: -1}  # what the two battery bits of 13000 mean, one at a time
+REST_W = 50  # a battery at rest can show a few watts and no direction
 
 
 class SungrowLink(ModbusLink):
     """One Sungrow hybrid inverter."""
 
+    keeps = ("_before",)
     _before: int | None = None  # the discharge limit to go back to
 
     async def identify(self) -> Found | None:
@@ -121,9 +125,13 @@ class SungrowLink(ModbusLink):
             level = u16(regs, 22)
             soc = None if level is None else level / 10
             if power is not None:
-                flows = regs[0]
-                way = 1 if flows & 0x2 else -1 if flows & 0x4 else 0
-                battery = kw(abs(power) * way)
+                way = WAYS.get(regs[0] & 0x6)
+                if way is not None:
+                    battery = kw(abs(power) * way)
+                elif abs(power) <= REST_W:
+                    battery = 0.0  # more than this without a direction is unknown
+            if level == 0 and await self._input(5638) == 0:
+                battery = soc = None  # it has no size any more: silent, not empty
         return Reading(
             pv=pv,
             grid=flip(kw(s32(regs, 9, low_first=True))),
@@ -138,9 +146,11 @@ class SungrowLink(ModbusLink):
         """Give an order."""
         unit, client = self.config.unit, self.client
         if mode == SELF_USE:  # stop first: a limit it refuses must not keep it going
-            await client.write(unit, COMMAND, DO_STOP)
-            await client.write(unit, ENERGY_MODE, OWN_WORK)
-            await self._limit(hold=False)
+            await self.release(
+                partial(client.write, unit, COMMAND, DO_STOP),
+                partial(client.write, unit, ENERGY_MODE, OWN_WORK),
+                partial(self._limit, hold=False),
+            )
             return
         await self._limit(hold=mode == HOLD)
         if mode == HOLD:

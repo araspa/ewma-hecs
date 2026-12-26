@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from functools import partial
 from math import isfinite
 from statistics import median
 from typing import TYPE_CHECKING, Any
@@ -14,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_AI_VOTE
 from .core import forecast_trial
 from .core.opinion import MIN_DAYS
-from .second_opinion import supports_day
+from .second_opinion import supports_day, task_ready
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -52,16 +53,32 @@ class Comparison:
         self.source = model_id(hub)
         self.results: dict[str, dict[str, float]] = {}
         self.pending: dict[str, dict[str, Any]] = {}
+        # Requests made before this comparison began are not in its fees.
+        self.earlier: dict[str, str] = hub.ai_usage.latest()
+        self.restored = False
 
     def dump(self) -> dict[str, Any]:
         """Serialise recent paired evidence and pending forecast inputs."""
-        return {"model": self.source, "results": self.results, "pending": self.pending}
+        return {
+            "model": self.source,
+            "results": self.results,
+            "pending": self.pending,
+            "earlier": self.earlier,
+        }
 
     def restore(self, data: Any) -> bool:
         """Reject unrelated, non-finite, future and malformed evidence."""
         if not isinstance(data, dict) or data.get("model") != self.source:
             return False
         now = dt_util.now().date()
+        self.restored = True
+        # A file from before this was saved charges every fee, as it did then.
+        earlier = data.get("earlier")
+        self.earlier = {
+            job: day
+            for job, day in (earlier if isinstance(earlier, dict) else {}).items()
+            if isinstance(day, str) and day <= now.isoformat()
+        }
         for key, target in (("results", self.results), ("pending", self.pending)):
             raw = data.get(key)
             if not isinstance(raw, dict):
@@ -185,11 +202,13 @@ class Comparison:
             or "price" in hub.data.problems
         ):
             return
+        stops = hub.foresight.selling_stops(dt_util.now().timestamp())
+        evaluate = partial(forecast_trial.evaluate, sales_stop=stops)
 
         async def price() -> None:
             try:
                 result = await hub.hass.async_add_executor_job(
-                    forecast_trial.evaluate, snap, pair["solar"], pair["load"], rows
+                    evaluate, snap, pair["solar"], pair["load"], rows
                 )
             except (ArithmeticError, ValueError, TypeError, KeyError, IndexError):
                 return
@@ -229,7 +248,9 @@ class Comparison:
             return 0, None, None
         gross = sum(points)
         # Charge all scheduled calls over the same window, including failed calls.
-        fees = self.hub.ai_usage.comparison_cost(dt_util.now().date(), WINDOW)
+        fees = self.hub.ai_usage.comparison_cost(
+            dt_util.now().date(), WINDOW, self.earlier
+        )
         return len(points), gross, None if fees is None else gross - fees
 
     def channels(self) -> tuple[bool, bool]:
@@ -295,6 +316,11 @@ class Comparison:
         """Provide the same comparison to dashboards and sensor users."""
         hub = self.hub
         usage = hub.ai_usage.status(dt_util.now().date(), hub.options)
+        if hub.ai_entity and not task_ready(hub.hass, hub.ai_entity):
+            usage["blocked_reason"] = usage["blocked_reason"] or (
+                "The chosen AI task cannot be used now. Check it in Home Assistant "
+                "or choose another one."
+            )
         days, gross, net = self.outcome()
         rows = self._recent()
 
@@ -309,7 +335,8 @@ class Comparison:
             if local <= 0:
                 return None
             percent = (local - other) / local * 100
-            return round(percent, 1) if isfinite(percent) else None
+            # A difference that rounds to zero must not keep a minus sign.
+            return round(percent, 1) + 0.0 if isfinite(percent) else None
 
         advice = ""
         if len(rows) >= MIN_DAYS:
@@ -343,8 +370,8 @@ class Comparison:
             "ai_solar_mae_kwh": mean("ai_pv"),
             "local_load_mae_kwh": mean("base"),
             "ai_load_mae_kwh": mean("ai_base"),
-            "gross_modelled_saving": None if gross is None else round(gross, 4),
-            "estimated_net_saving": None if net is None else round(net, 4),
+            "gross_modelled_saving": None if gross is None else round(gross, 4) + 0.0,
+            "estimated_net_saving": None if net is None else round(net, 4) + 0.0,
             "comparison_advice": advice,
             "usage": usage,
         }
