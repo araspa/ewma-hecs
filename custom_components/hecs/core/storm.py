@@ -190,7 +190,12 @@ _TO_COME = re.compile(
 _NOT_NOW = re.compile(r"\b(?:if|eases?|other\s+warnings?)\b", re.IGNORECASE)
 _REPLACED = re.compile(
     rf"\b(?:replaced|superseded)\s+(?:by|with)\s+(?:(?!{_KIND})[\w'-]+\s+){{0,4}}"
-    rf"{_STORM_WORDS}\b",
+    rf"{_STORM_WORDS}\b"
+    # "The bureau has issued a new severe thunderstorm warning for the hills."
+    r"|\b(?:has|have)\s+(?:(?:now|also|since|just)\s+)?(?:re-?)?issued\s+(?:an?|another)\s+"
+    rf"(?:(?!{_KIND})[\w'-]+\s+){{0,3}}{_STORM_WORDS}\s+{_NOUN}"
+    # Not "a warning all-clear", nor "a warning, which has now ended".
+    r"(?![^.;]*\b(?:cancel\w*|all[\s-]clear|ended|over|passed|expired|lifted)\b)",
     re.IGNORECASE,
 )
 # "Thunderstorms are expected and trains have been cancelled" is the end of trains. What
@@ -343,9 +348,24 @@ _WHERE = (  # the place itself, up to a verb, a time or a new thought
 )
 _ANY_PLACE = re.compile(rf"\b(?={_WHERE})", re.IGNORECASE)
 # "4 p.m." is no end of a sentence, unless a new one starts behind it.
-_IN_FULL = re.compile(r"(?<=\d)(\s*[ap])\.m\.?(?=(\s+(?:[a-z]|[A-Z]{2,5}\b))?)")
+_ZONE = r"(?:UTC|[ECMP]T|(?!ACT\b)[A-Z]{2,4}T)\b"  # "4 p.m. CDT", not "4 p.m. SES says"
+_IN_FULL = re.compile(rf"(?<=\d)(\s*[ap])\.m\.?(?=(\s+(?:[a-z]|{_ZONE}))?)")
+# "Zone 4" is a place with a number, "the area 4 pm" and "the region 26 December" are not.
+_NUMBER = (
+    r"\d{1,4}\b(?![:.]\d|\s*(?:[ap]\.?m\b|hours?|hrs?|min|days?|weeks?|st\b|nd\b|rd\b|th\b"
+    r"|km|mm|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))"
+)
+_NUMBERED = re.compile(
+    rf"\b(zone|district|region|area|sector|division|ward)s?\s+({_NUMBER}"
+    rf"(?:\s*(?:,\s*(?:and\s+)?|&|[-\u2013]|\bto\b|\bthrough\b|\band\b|\bor\b)\s*{_NUMBER})*)",
+    re.IGNORECASE,
+)
+_RANGE = re.compile(r"(\d+)\s*(?:[-\u2013]|to|through)\s*(\d+)", re.IGNORECASE)
+_WIDEST_RANGE = 50  # zones; a wider one is not a list of places
+_LETTERS = str.maketrans("0123456789", "abcdefghij")
 _TIME_LAST = re.compile(rf"{_AT_TIME}\W*$", re.IGNORECASE)  # "the city this morning"
-_NAMED_AREA = re.compile(r"(?<=\w)\s+(?:area|region)$")  # "the Example City area"
+# "The Example City area" is Example City. A region is more than its city.
+_NAMED_AREA = re.compile(r"(?<=\w)\s+area$")
 _NEXT_PLACE = re.compile(rf"(?<!\band )(?<!\bor )(?<!, )\b{_IN}", re.IGNORECASE)
 _ITS_PLACE = re.compile(  # "the warning for the south"
     rf"\b(?=(?:{_NOUN}|{_MESSAGE}|{_STORM_WORDS}\b)\)?\s+(?:(?:issued|current|in force)\s+)?"
@@ -740,6 +760,21 @@ def _is_partial(rest: str, others: list[str], text: str) -> bool:
     return not _is_all_of_it(text, first, where[-1])
 
 
+def _spell_numbers(area: re.Match[str]) -> str:
+    """Zones 4 and 7 as "Zone Noe and Zone Noh", so that each one is a name."""
+    kind = area[1].capitalize()
+    numbers = re.findall(r"\d+", _RANGE.sub(_every_number, area[2]))
+    return " and ".join(f"{kind} No{str(int(n)).translate(_LETTERS)}" for n in numbers)
+
+
+def _every_number(ends: re.Match[str]) -> str:
+    """The range "4 to 6" as "4 5 6"."""
+    first, last = int(ends[1]), int(ends[2])
+    if not first <= last <= first + _WIDEST_RANGE:
+        return ends[0]
+    return " ".join(str(n) for n in range(first, last + 1))
+
+
 def _is_ended(text: str) -> bool:
     """True when the last word of a text on its storm warning is that it is over.
 
@@ -748,6 +783,7 @@ def _is_ended(text: str) -> bool:
     """
     ended, in_force, ended_now = False, "", False
     text = _IN_FULL.sub(lambda m: m[1] + ("m" if m[2] else "m."), text)
+    text = _NUMBERED.sub(_spell_numbers, text)
     parts = [_own_ends(part) for part in _SENTENCES.split(text)]
     for at, part in enumerate(parts):
         carries_on = ended_now and _CARRIES_ON.match(part) is not None
