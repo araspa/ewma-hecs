@@ -191,12 +191,13 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.reportStatus.setAttribute("role", "status");
       this.file = element("a", "Download JSON");
       this.file.download = "hecs-support.json";
-      this.preview = element("textarea");
-      this.preview.readOnly = true;
-      this.preview.setAttribute("aria-label", "Support report preview. Select text to copy.");
-      this.preview.rows = 9;
-      this.file.hidden = this.preview.hidden = true;
-      this.support.append(title, privacy, this.createReport, this.reportStatus, this.file, this.preview);
+      // Lovelace owns the boolean card.preview flag in both editor and normal views.
+      this.reportPreview = element("textarea");
+      this.reportPreview.readOnly = true;
+      this.reportPreview.setAttribute("aria-label", "Support report preview. Select text to copy.");
+      this.reportPreview.rows = 9;
+      this.file.hidden = this.reportPreview.hidden = true;
+      this.support.append(title, privacy, this.createReport, this.reportStatus, this.file, this.reportPreview);
       this.support.addEventListener("toggle", () => {
         if (!this.support.open) this.discardReport();
       });
@@ -206,8 +207,8 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       ++this.reportId;
       if (this.file.hasAttribute("href")) URL.revokeObjectURL(this.file.href);
       this.file.removeAttribute("href");
-      this.file.hidden = this.preview.hidden = true;
-      this.preview.value = "";
+      this.file.hidden = this.reportPreview.hidden = true;
+      this.reportPreview.value = "";
       this.reportStatus.textContent = "";
       this.createReport.disabled = false;
     }
@@ -228,15 +229,15 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         if (id !== this.reportId || !this.ha.user?.is_admin || !this.support.open) return;
         if (report?.schema !== "hecs-support/1") throw new Error("Unknown report");
         const text = JSON.stringify(report, null, 2);
-        this.preview.value = text;
-        this.preview.hidden = false;
+        this.reportPreview.value = text;
+        this.reportPreview.hidden = false;
         this.file.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
         this.file.hidden = false;
         this.reportStatus.textContent =
           "Review the snapshot below. Download the file or copy its text. " +
           "Include what happened and when. The log resets when HECS reloads.";
       } catch {
-        if (id === this.reportId) this.reportStatus.textContent = this.preview.hidden
+        if (id === this.reportId) this.reportStatus.textContent = this.reportPreview.hidden
           ? "Could not prepare the report. Check HECS is loaded and try again."
           : "This browser cannot download the file. Select the text below to copy it.";
       } finally {

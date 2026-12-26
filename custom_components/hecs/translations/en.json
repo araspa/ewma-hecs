@@ -610,7 +610,8 @@
           "plan": "Power plan and prices",
           "house": "Your house and Watch only",
           "alerts": "Phone alerts",
-          "ai": "AI second opinion"
+          "ai": "AI second opinion",
+          "phase_monitoring": "Phase monitoring"
         }
       },
       "parts": {
@@ -1187,6 +1188,37 @@
         "data": {
           "ai_return": "Next step"
         }
+      },
+      "phase_monitoring": {
+        "title": "Monitor grid phases",
+        "description": "Optional. Check any suggested channels against your grid meter before saving. Pick the current for each phase you want to monitor and leave the others blank. Clear all fields to turn monitoring off. These readings do not control charging.",
+        "data": {
+          "phase_current_1": "L1 current (A or mA)",
+          "phase_current_2": "L2 current (A or mA)",
+          "phase_current_3": "L3 current (A or mA)",
+          "phase_limit": "Current limit per phase"
+        },
+        "data_description": {
+          "phase_limit": "Only enter a verified limit that applies to every monitored phase. Leave blank if unknown or different by phase. This is for comparison only."
+        },
+        "sections": {
+          "voltage": {
+            "name": "Line-to-neutral voltage (optional)",
+            "data": {
+              "phase_voltage_1": "L1 voltage (V)",
+              "phase_voltage_2": "L2 voltage (V)",
+              "phase_voltage_3": "L3 voltage (V)"
+            }
+          },
+          "power": {
+            "name": "Signed real power (optional)",
+            "data": {
+              "phase_power_1": "L1 power (W or kW)",
+              "phase_power_2": "L2 power (W or kW)",
+              "phase_power_3": "L3 power (W or kW)"
+            }
+          }
+        }
       }
     },
     "error": {
@@ -1221,7 +1253,11 @@
       "ai_consent": "Allow recurring requests to save, or return to task selection.",
       "ai_price": "Enter a non-negative cost. If requests are free, enter zero.",
       "ai_budget": "Enter an estimated cost per request before setting a spending limit, or confirm requests are free.",
-      "ai_calls": "Enter a whole number from 0 to 100."
+      "ai_calls": "Enter a whole number from 0 to 100.",
+      "phase_needs_current": "Select the current for this phase or clear its voltage and power.",
+      "phase_duplicate": "Use a different sensor for each reading.",
+      "phase_reading": "Select an enabled sensor with a live number in the units shown. Voltage must be positive.",
+      "phase_limit": "Choose at least one current sensor and a verified limit between 1 and 1,000 A, or clear the limit."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -1277,12 +1313,15 @@
               "data": {
                 "min_amps": "Lowest current",
                 "max_amps": "Highest current",
-                "phases": "Phases",
-                "volts": "Voltage"
+                "phases": "Phases used while charging",
+                "volts": "Voltage",
+                "supply_phase": "Supply phase for single-phase charging"
               },
               "data_description": {
                 "min_amps": "Most cars stop below 6 A.",
-                "max_amps": "What your charger and its breaker allow."
+                "max_amps": "What your charger and its breaker allow.",
+                "phases": "Choose how many phases the car draws from. A car on a three-phase supply can still use just one.",
+                "supply_phase": "For phase monitoring only. Choose a verified line for a fixed single-phase connection. Leave unknown if the line varies or the car uses three phases."
               }
             },
             "charging": {
@@ -1330,7 +1369,8 @@
         "vehicle_location": "Choose a vehicle tracker or a separate at-home sensor for this car. The cable sensor cannot tell where the car is.",
         "vehicle_mapping": "Use a separate entity for each vehicle and setting. Check the other cars, the spare sun loads and both timer fields.",
         "vehicle_plug": "Choose a plug sensor or charger status. Charging power alone cannot confirm the cable.",
-        "both_timers": "Choose both timer values, or clear both."
+        "both_timers": "Choose both timer values, or clear both.",
+        "single_phase_only": "Choose Unknown for a car using all three phases."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -1744,6 +1784,14 @@
       "options": {
         "energy": "Energy plan",
         "cars": "Cars"
+      }
+    },
+    "supply_phase": {
+      "options": {
+        "unknown": "Unknown or all three",
+        "1": "L1",
+        "2": "L2",
+        "3": "L3"
       }
     }
   },
@@ -2663,6 +2711,29 @@
           },
           "leaning": {
             "name": "Leaning to the poor-day forecast"
+          }
+        }
+      },
+      "phase_monitor": {
+        "name": "Phase monitor",
+        "state_attributes": {
+          "phases": {
+            "name": "Phase readings"
+          },
+          "limit_a": {
+            "name": "Limit per phase"
+          },
+          "busiest": {
+            "name": "Highest measured current"
+          },
+          "cars": {
+            "name": "Charging observations"
+          },
+          "observation_only": {
+            "name": "Observation only"
+          },
+          "sample_time": {
+            "name": "Sample time"
           }
         }
       }

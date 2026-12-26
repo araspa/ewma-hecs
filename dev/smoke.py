@@ -433,6 +433,16 @@ async def check_car_follows_sun(s: Smoke) -> None:
 async def check_car_full(s: Smoke) -> None:
     """Charge now, whatever the price, until the target."""
     await s.sim(cloud=1, car_soc=50, plugged=True)
+
+    async def connected() -> bool:
+        # The simulator reports the cable before HECS necessarily reads it.
+        # Ask the coordinator for its view before issuing one charge request.
+        cars = (await s.ws("hecs/support"))["cars"]
+        return (
+            len(cars) == 1 and cars[0]["plugged"] is True and cars[0]["ready"] is True
+        )
+
+    await s.until("HECS confirms the cable and fresh car readings", connected, 2)
     await s.act("hecs.charge_car", device_id=s.devices[PARTS["car"]], target=60)
 
     async def fast() -> bool:

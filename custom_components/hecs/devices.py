@@ -356,6 +356,16 @@ class Car:
         )
 
     @property
+    def reference_amps(self) -> int:
+        """Display the configured minimum unless HECS can only switch full power."""
+        spec = self.control.spec
+        return (
+            spec.max_amps
+            if self.controllable and not spec.adjustable
+            else spec.min_amps
+        )
+
+    @property
     def pack_kwh(self) -> float:
         """Battery size: measured once three real charges agree, else as typed."""
         return self.pack.estimate(self.control.spec.battery_kwh)[0]

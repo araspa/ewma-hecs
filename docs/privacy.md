@@ -8,6 +8,7 @@ HECS runs on your own Home Assistant. There is no HECS account, no HECS server a
 | --- | --- | --- |
 | Your answers from the set-up guide | Home Assistant's own settings | Until you remove HECS |
 | The address of your inverter, and its password if it needs one. Only if you [connect it directly](connect.md). | Home Assistant's own settings | Until you forget the connection or remove HECS |
+| Phase monitoring, when enabled. Up to five line observations per car, rate averages by charge level and the sensor references they belong to | Home Assistant’s local storage | Until monitoring is cleared and saved, the sources change or HECS is removed |
 | What it learned | Home Assistant's `.storage` folder | Until you remove HECS |
 | Energy, price and temperature for each hour | Home Assistant's `.storage` folder | 400 days |
 
@@ -96,7 +97,7 @@ a summary with equipment types, counts, battery size ranges and performance
 metrics. These details can identify an installation even without a name.
 Use synthetic examples when reporting a problem.
 
-The [HECS support report](troubleshooting.md#report-a-problem) is generated on demand for administrators. It includes power, charging activity, battery settings, prices and a day of hourly readings. The HECS log holds only bounded warning locations and decision samples in memory. Reloading the entry clears that log. The report omits entity IDs, names, locations, keys, raw messages, calendar events and AI text. It can still reveal household routines. Review it before any private sharing.
+The [HECS support report](troubleshooting.md#report-a-problem) is generated on demand for administrators. It includes power, charging activity, battery settings, prices and a day of hourly readings. If phase monitoring is enabled it includes a numerical snapshot of grid currents, voltage, signed power, meter status, line assignments and charging estimates. The HECS log holds only bounded warning locations and decision samples in memory. Reloading the entry clears that log. The report omits entity IDs, names, locations, keys, raw messages, calendar events and AI text. It can still reveal household routines. Review it before any private sharing.
 
 Home Assistant's separate **Download diagnostics** applies some redactions.
 

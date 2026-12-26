@@ -42,7 +42,7 @@ def require(ok: object, message: str) -> None:
 
 def fixture(*devices: str, solar: bool = True, battery: bool = True) -> dict[str, Any]:
     """4.90 kW solar supplies a 2.85 kW home, 1.23 kW battery and 820 W export."""
-    states = {}
+    states: dict[str, dict[str, Any]] = {}
 
     def entity(
         name: str, value: str | int | float, unit: str = "", domain: str = "sensor"
