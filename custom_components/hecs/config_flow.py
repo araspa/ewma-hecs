@@ -94,7 +94,9 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_GRID_FLIP,
     CONF_GRID_IMPORT,
     CONF_GRID_LAYOUT,
+    CONF_GRID_OFF,
     CONF_GRID_POWER,
+    CONF_GRID_SENSOR,
     CONF_GRID_SOC,
     CONF_GUST_WEATHER,
     CONF_HAS_BATTERY,
@@ -203,8 +205,6 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     TOPICS,
     UNIT_SMALL,
     UNIT_WHOLE,
-    CONF_GRID_OFF,
-    CONF_GRID_SENSOR,
 )
 from .core import bill, ev
 from .core.baseload import MIN_HOURS, NIGHT_HOURS

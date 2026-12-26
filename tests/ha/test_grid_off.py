@@ -215,9 +215,7 @@ async def test_watch_only_says_the_grid_is_off_and_sends_nothing(
 ) -> None:
     house.hass.states.async_set(PUMP, "off")
     house.pv = 5.0
-    await begin(
-        house, [the_car(), pump()], state="off", control=False, watch_only=True
-    )
+    await begin(house, [the_car(), pump()], state="off", control=False, watch_only=True)
     house.calls.clear()
     await house.minutes(10)
     assert house.written() == []
@@ -225,9 +223,7 @@ async def test_watch_only_says_the_grid_is_off_and_sends_nothing(
     assert pump_status(house) == "Watching only: the grid is off"
 
 
-async def test_the_sensor_can_say_on_for_an_outage(
-    house: House, car: Charger
-) -> None:
+async def test_the_sensor_can_say_on_for_an_outage(house: House, car: Charger) -> None:
     house.pv = 5.0
     await begin(house, [the_car()], state="off", grid_off_state="on")
     await house.minutes(6)
