@@ -26,6 +26,22 @@ from .common import House, sun_payload
 NOT_OURS = {"homeassistant.components.camera.img_util"}
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """Keep the captured log of a step that failed, not that of one that passed.
+
+    Home Assistant logs a lot. With workers, one process holds every report until the
+    end: the whole suite would need more memory than a hosted machine has. The report of
+    a step that fails still holds the text of all steps before it.
+    """
+    report = yield
+    if report.passed and not {"P", "A"} & set(item.config.getoption("reportchars")):
+        report.sections.clear()
+    return report
+
+
 @pytest.fixture(autouse=True)
 def _our_integration(enable_custom_integrations: None) -> None:
     """Let Home Assistant load custom_components from this repository."""
