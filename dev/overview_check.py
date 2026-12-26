@@ -3,6 +3,7 @@
 
     python dev/overview_check.py
     python dev/overview_check.py --browser webkit
+    python dev/overview_check.py --phase-image docs/images/phase-monitor.png
 
 Mounts the real overview card with fake Home Assistant states. Every expected
 text is worked out by hand from those states. One function per rule, one line
@@ -15,9 +16,10 @@ import argparse
 import asyncio
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
-from playwright.async_api import Page, Request, async_playwright
+from playwright.async_api import Error, Page, Request, async_playwright
 from power_flow_check import MODULE
 
 States = dict[str, tuple[str, dict[str, Any]]]
@@ -95,6 +97,7 @@ async def mount(
     config: dict[str, Any],
     states: States,
     minutes: int = 0,
+    /,
     **profile: str,
 ) -> None:
     """Show one home whose readings are some minutes old."""
@@ -326,12 +329,12 @@ async def cardshome_03(page: Page) -> None:
         await tabs.get_by_text("Now", exact=True).click()
 
     # A real fault still shows, also when one of those entities is off.
-    for off in ((), ("stage",), ("stage", "health"), ("why",)):
+    for disabled in ((), ("stage",), ("stage", "health"), ("why",)):
         down: States = {k: ("unavailable", {}) for k in running()}
-        await mount(page, energy(down, off=off), down)
-        name = " and ".join(off) or "nothing"
-        warn = await shown(page, ".warn p")
-        check(f"cardshome-03 HECS down, {name} off", warn, [SILENT])
+        await mount(page, energy(down, off=disabled), down)
+        name = " and ".join(disabled) or "nothing"
+        warnings = await shown(page, ".warn p")
+        check(f"cardshome-03 HECS down, {name} off", warnings, [SILENT])
     down = {k: ("unavailable", {}) for k in running()}
     await mount(page, energy(down), down)
     check("cardshome-03 down, mode", await shown(page, ".stage"), ["Mode unavailable"])
@@ -359,8 +362,8 @@ async def lead_162(page: Page) -> None:
         "Plan data looks over 15 minutes old."
         " Check HECS and the clock on this device before acting."
     ]
-    lost = {"image.example_plan": ("unavailable", {})}
-    none_yet = {"image.example_plan": ("unknown", {})}
+    lost: States = {"image.example_plan": ("unavailable", {})}
+    none_yet: States = {"image.example_plan": ("unknown", {})}
     for name, off, change, minutes, times, warn in (
         ("all on", (), {}, 4, ["10:26 AM"], []),
         ("all on, old", (), {}, 20, ["10:10 AM"], old),
@@ -581,7 +584,7 @@ async def cardsplan_06(page: Page) -> None:
             whole,
         ),
     ):
-        config, states = flowing(**home)  # type: ignore[arg-type]
+        config, states = flowing(**home)
         await mount(page, config, states)
         check(f"cardsplan-06 {name}, total", await shown(page, ".origin"), total)
         check(f"cardsplan-06 {name}, hint", await shown(page, "small.hint"), [hint])
@@ -697,7 +700,7 @@ async def cardsplan_10(page: Page) -> None:
             [f"Solar and battery {saves} {trial}"],
         ),
     ):
-        await costs(page, money(**home))  # type: ignore[arg-type]
+        await costs(page, money(**home))
         heads = await shown(page, "h2")
         check(f"cardsplan-10 {name}, tab", heads[:1], ["Energy costs"])
         check(f"cardsplan-10 {name}", await shown(page, "small.hint"), want)
@@ -959,8 +962,11 @@ async def cardsplan_08(page: Page) -> None:
     check("cardsplan-08 power", await shown(page, ".origin"), ["Solar 1,236.23 kW"])
     after = {**before, "time_format": "24", "number_format": "decimal_comma"}
     await page.evaluate("restyle", after)
-    want = ["Solar 1.236,23 kW"]
-    check("cardsplan-08 number changed", await shown(page, ".origin"), want)
+    check(
+        "cardsplan-08 number changed",
+        await shown(page, ".origin"),
+        ["Solar 1.236,23 kW"],
+    )
 
 
 def level_lost(level: float | None, *, battery: bool = True) -> tuple[Any, States]:
@@ -1186,7 +1192,7 @@ async def lead_185(page: Page) -> None:
             f"10 of 31 scheduled requests this month. Estimated cost 0.2 AUD. {limit}",
         ),
     ):
-        usage = {"calls": calls, "call_limit": 31}
+        usage: dict[str, float | None] = {"calls": calls, "call_limit": 31}
         usage |= {"estimated_cost": cost, "cost_limit": 1}
         got = [t for t in await ai_lines(page, usage=usage) if "this month" in t]
         check(f"lead-185 {name}", got, [want])
@@ -1243,7 +1249,11 @@ async def cards_09(page: Page) -> None:
     ):
         slow = await browser.new_page(offline=True, service_workers="block")
         errors: list[str] = []
-        slow.on("pageerror", lambda err, seen=errors: seen.append(str(err)))
+
+        def record_error(err: Error, *, seen: list[str] = errors) -> None:
+            seen.append(str(err))
+
+        slow.on("pageerror", record_error)
         await slow.clock.install()
         await slow.set_content('<!doctype html><html lang="en"><body></body></html>')
         await slow.add_script_tag(
@@ -1277,6 +1287,198 @@ async def cards_09(page: Page) -> None:
     await slow.close()
 
 
+PHASE_ID = "sensor.example_phases"
+
+
+def phase_sample() -> tuple[Any, States]:
+    """A synthetic meter and two single-phase cars, independent of live HA."""
+    cfg = car_page()
+    cfg["entities"]["phase_monitor"] = PHASE_ID
+    states = car_states("control", "on")
+    states[PHASE_ID] = (
+        "L2 busiest",
+        {
+            "limit_a": 32,
+            "busiest": 2,
+            "observation_only": True,
+            "phases": [
+                {
+                    "phase": n,
+                    "amps": amps,
+                    "volts": volts,
+                    "power_kw": kw,
+                    "status": "ok",
+                    "age_s": 8,
+                }
+                for n, (amps, volts, kw) in enumerate(
+                    [(9, 232, 2.04), (24, 230, 5.43), (6, 231, -1.34)], 1
+                )
+            ],
+            "cars": [
+                {
+                    "name": "Hatchback",
+                    "phases": 1,
+                    "phase": 2,
+                    "requested_a": 16,
+                    "home_kw": 3.68,
+                    "typical_kw": 3.62,
+                    "minimum_kw": 1.38,
+                    "reason": "Charging at home",
+                    "plugged": True,
+                    "charging": True,
+                },
+                {
+                    "name": "Wagon",
+                    "phases": 1,
+                    "suggested_phase": 1,
+                    "samples": 4,
+                    "home_kw": 0,
+                    "requested_a": None,
+                    "minimum_kw": 1.38,
+                    "reason": "Waiting for solar",
+                    "wait_s": 90,
+                    "charging": False,
+                    "plugged": True,
+                },
+            ],
+        },
+    )
+    return cfg, states
+
+
+async def phase_monitor(page: Page) -> None:
+    """Phase readings in Cars and Devices, including older or unavailable sites."""
+    cfg, states = phase_sample()
+    sensor, attrs = states[PHASE_ID]
+    await mount(page, cfg, states)
+    panel = page.locator("hecs-overview .phases")
+
+    async def widths() -> list[float]:
+        values: list[float] = await panel.locator(".fill").evaluate_all(
+            "nodes => nodes.map(n => parseFloat(n.style.width))"
+        )
+        return values
+
+    check("phase bars use one limit", await widths(), [28.125, 75, 18.75])
+    check(
+        "phase source sign",
+        await shown(page, ".phase-row small"),
+        ["232 V · +2.04 kW", "230 V · +5.43 kW", "231 V · -1.34 kW"],
+    )
+    check(
+        "busiest phase",
+        await shown(page, ".phase-row strong"),
+        ["L1", "L2 · Busiest", "L3"],
+    )
+    check(
+        "confirmed and inferred",
+        await shown(page, ".phase-car .mapping"),
+        ["L2 confirmed", "L1 suggested"],
+    )
+    check(
+        "home power and requests",
+        await shown(page, ".phase-car p"),
+        ["16 A requested · 3.68 kW at home", "No amp request · 0 kW at home"],
+    )
+    check(
+        "wait advisory",
+        await shown(page, ".phase-car small"),
+        ["Charging at home", "Waiting for solar · Suggested pause 90 s"],
+    )
+    await page.evaluate("""() => {
+        document.addEventListener("hass-more-info", e => window.opened = e.detail.entityId,
+                                  {once: true});
+    }""")
+    await panel.locator("button").press("Enter")
+    check("meter keyboard drill-down", await page.evaluate("window.opened"), PHASE_ID)
+    await panel.locator("summary").press("Enter")
+    check(
+        "inference sample count", "4 charging starts" in await panel.inner_text(), True
+    )
+    await page.set_viewport_size({"width": 320, "height": 780})
+    await page.evaluate("""() => {
+        const card = document.querySelector("hecs-overview");
+        card.hass = {...card.ha, themes:{darkMode:true}};
+    }""")
+    check(
+        "dark monitor at phone width",
+        await panel.evaluate(
+            "p => p.getRootNode().host.hasAttribute('dark') && p.scrollWidth <= p.clientWidth"
+        ),
+        True,
+    )
+    await page.evaluate("""() => {
+        const card = document.querySelector("hecs-overview");
+        card.hass = {...card.ha, connected:false};
+    }""")
+    check("disconnect clears old phase bars", await widths(), [])
+    check(
+        "disconnect clears car evidence",
+        "charging starts" in await panel.inner_text(),
+        False,
+    )
+    check(
+        "disclosure stays open",
+        await panel.locator("details").get_attribute("open"),
+        "",
+    )
+    attrs["phases"][1].update(status="stale", amps=None, power_kw=None)
+    attrs["phases"][2]["amps"] = None
+    attrs["limit_a"] = None
+    await mount(page, cfg, states)
+    check("no limit uses fresh maximum", await widths(), [100, 0, 0])
+    check(
+        "unknown is not zero",
+        await shown(page, ".phase-value"),
+        ["9 A", "Current stale", "Current unknown"],
+    )
+    check(
+        "fresh volts remain visible when current is stale and watts are missing",
+        await shown(page, ".phase-row small"),
+        ["232 V · +2.04 kW", "230 V", "231 V · -1.34 kW"],
+    )
+    attrs["sample_time"] = "2000-01-01T00:00:00+00:00"
+    await mount(page, cfg, states)
+    check("frozen monitor clears current", await widths(), [])
+    check("frozen monitor clears suggestions", await shown(page, ".mapping"), [])
+    await page.clock.install()
+    attrs["sample_time"] = await page.evaluate("new Date().toISOString()")
+    await mount(page, cfg, states)
+    check("fresh snapshot visible", await widths(), [100, 0, 0])
+    await page.clock.fast_forward(121_000)
+    check("no sensor updates for two minutes", await widths(), [])
+    del attrs["sample_time"]
+    attrs["limit_a"] = 8
+    attrs["cars"] = []
+    states = running() | {PHASE_ID: (sensor, attrs)}
+    cfg = energy(states)
+    cfg["entities"]["phase_monitor"] = PHASE_ID
+    await mount(page, cfg, states)
+    await page.get_by_role("button", name="Devices").click()
+    check(
+        "Devices with only phases", await shown(page, ".phases h2"), ["Phase monitor"]
+    )
+    check(
+        "over limit labelled",
+        await shown(page, ".phase-value"),
+        ["9 A · Above limit", "Current stale", "Current unknown"],
+    )
+    check("limit bars bounded", await widths(), [100, 0, 0])
+    for value in ["unavailable", "Not configured", None]:
+        if value:
+            states[PHASE_ID] = (value, attrs)
+        else:
+            states.pop(PHASE_ID)
+        await mount(page, cfg, states)
+        devices = page.get_by_role("button", name="Devices")
+        check(
+            f"Devices for {value}", await devices.count(), int(value == "unavailable")
+        )
+        if value == "unavailable":
+            await devices.click()
+            check("unavailable clears old watts", await widths(), [])
+
+
 CHECKS = (
     lead_80,
     lead_185,
@@ -1299,10 +1501,11 @@ CHECKS = (
     lead_220,
     cardsplan_09,
     cardsplan_08,
+    phase_monitor,
 )
 
 
-async def run(name: str, engine: Any) -> None:
+async def run(name: str, engine: Any, phase_image: Path | None = None) -> None:
     """All checks in one browser."""
     browser = await engine.launch()
     try:
@@ -1325,6 +1528,22 @@ async def run(name: str, engine: Any) -> None:
         await script(page)
         for rule in CHECKS:
             await rule(page)
+        if phase_image and not FAILED:
+            preview = await browser.new_page(
+                offline=True,
+                service_workers="block",
+                reduced_motion="reduce",
+                viewport={"width": 1060, "height": 880},
+                device_scale_factor=2,
+            )
+            preview.on("pageerror", lambda err: errors.append(str(err)))
+            preview.on("request", asked)
+            await script(preview)
+            await mount(preview, *phase_sample())
+            await preview.add_style_tag(
+                content="body{--primary-text-color:#172334;--primary-font-family:Roboto,Arial,sans-serif;background:#f9fafb;}"
+            )
+            await preview.locator("hecs-overview .phases").screenshot(path=phase_image)
         check(f"{name}, no script errors or requests", errors, [])
     finally:
         await browser.close()
@@ -1335,10 +1554,18 @@ async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     engines = ("chromium", "webkit")
     parser.add_argument("--browser", choices=(*engines, "both"), default="chromium")
-    choice = parser.parse_args().browser
+    parser.add_argument(
+        "--phase-image", type=Path, help="Capture the synthetic phase monitor"
+    )
+    args = parser.parse_args()
+    choice = args.browser
     async with async_playwright() as pw:
         for name in engines if choice == "both" else (choice,):
-            await run(name, getattr(pw, name))
+            await run(
+                name,
+                getattr(pw, name),
+                args.phase_image if name == "chromium" or choice == "webkit" else None,
+            )
     print(f"{len(FAILED)} checks failed" if FAILED else "HECS tab checks passed")
     return 1 if FAILED else 0
 

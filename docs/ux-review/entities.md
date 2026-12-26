@@ -122,6 +122,7 @@ unknown until HECS has learned how the house holds its heat.
 
 | Platform | Key | Name | Unit | Verification |
 | --- | --- | --- | --- | --- |
+| sensor | `phase_monitor` | Phase monitor | State with A, V and kW in attributes | Optional. Busiest monitored line, missing data status and home charging observations. No control actions. |
 | sensor | `field_comparison` | Five-minute comparison | Home Assistant currency | Signed model advantage after matched windows, unknown before the first window |
 | sensor | `room_forecasts` | Room forecasts | count | One entry per configured room, with forecast availability and comparison errors |
 

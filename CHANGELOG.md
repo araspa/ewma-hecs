@@ -2,6 +2,31 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.13
+
+### See what each phase is doing
+
+Open **Configure > Phase monitoring** to add grid current sensors. Review
+any matches from your grid meter. Add voltage and signed power if available.
+Open **Cars** or **Energy > Devices** for the new phase monitor. A quiet grid
+total can hide a busy line.
+
+- Set the number of phases your car draws on. A single-phase car can use one
+  line of a three-phase supply. If you know which one, select it in the car
+  settings. Otherwise leave it unknown.
+- With independent meters, HECS can suggest a line after three consistent,
+  isolated home charging starts. Confirm it against the installation before
+  choosing it. A suggestion never changes your settings.
+- Compare measured charging power with the configured minimum. See typical
+  delivered power after consistent readings and a pause suggestion after
+  repeated short runs. Missing or stale readings stay unknown.
+- The private support download now includes a numerical phase snapshot when
+  configured. It omits car names, sensor identifiers and free text.
+
+Monitoring is optional. It does not switch phases, enforce breaker limits,
+change charging commands or transfer control. Existing installations keep
+their settings. See the [phase guide](https://github.com/araspa/ewma-hecs/blob/v2.1.13/docs/chargers.md#phase-monitoring).
+
 ## 2.1.12
 
 ### A private support report

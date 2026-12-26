@@ -130,6 +130,9 @@
       }
     },
     "sensor": {
+      "phase_monitor": {
+        "default": "mdi:current-ac"
+      },
       "battery_action": {
         "default": "mdi:home-battery",
         "state": {

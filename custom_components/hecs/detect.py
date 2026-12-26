@@ -4,17 +4,19 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_integration
 
+from . import readings
 from .const import (
     CONF_BASE_RATE,
     CONF_BATTERY_CHARGE,
@@ -344,6 +346,73 @@ def guess_car(hass: HomeAssistant, device_ids: Iterable[str]) -> dict[str, str]:
                 found[clue.key] = hit.entity_id
                 break
     return found
+
+
+PHASE_UNITS = {"current": ["A", "mA"], "voltage": ["V"], "power": ["W", "kW"]}
+_PHASE_NAME = re.compile(
+    r"(?P<meter>.+?)_(?:(?P<first>current|voltage|(?:real_|active_)?power)_(?:phase_?|l)(?P<end>[123])"
+    r"|(?:phase_?|l)(?P<start>[123])_(?P<last>current|voltage|(?:real_|active_)?power))"
+)
+
+
+def phase_readable(hass: HomeAssistant, entity_id: str, role: str) -> bool:
+    """Check manual picks as well as suggestions. Selectors alone cannot check units."""
+    if not entity_id.startswith("sensor."):
+        return False
+    entry = er.async_get(hass).async_get(entity_id)
+    state = hass.states.get(entity_id)
+    if (
+        (entry and entry.disabled)
+        or state is None
+        or state.attributes.get("restored")
+        or state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) not in PHASE_UNITS[role]
+    ):
+        return False
+    value = readings.number(hass, entity_id)
+    return value is not None and (role != "voltage" or value > 0)
+
+
+def guess_phases(hass: HomeAssistant, options: Mapping[str, Any]) -> dict[str, str]:
+    """Suggest live siblings of a single configured grid meter, never a whole-site scan."""
+    registry = er.async_get(hass)
+    keys = (
+        (CONF_GRID_IMPORT, CONF_GRID_EXPORT)
+        if options.get(CONF_GRID_LAYOUT) == LAYOUT_SPLIT
+        else (CONF_GRID_POWER,)
+    )
+    anchors = {eid for key in keys for eid in options.get(key) or ()}
+    devices: set[str] = set()
+    for eid in anchors:
+        entry = registry.async_get(eid)
+        if not entry or entry.disabled or not entry.device_id:
+            return {}
+        devices.add(entry.device_id)
+    if len(devices) != 1:
+        return {}
+
+    found: dict[str, str] = {}
+    meters: set[str] = set()
+    for entry in er.async_entries_for_device(registry, devices.pop()):
+        match = _PHASE_NAME.fullmatch(entry.entity_id)
+        if not match or entry.entity_id in anchors:
+            continue
+        meter = match["meter"]
+        if not all(eid.startswith(meter + "_") for eid in anchors):
+            continue
+        role = (match["first"] or match["last"]).split("_")[-1]
+        phase = match["end"] or match["start"]
+        key = f"phase_{role}_{phase}"
+        if not phase_readable(hass, entry.entity_id, role):
+            continue
+        meters.add(meter)
+        if key in found or len(meters) > 1:
+            return {}
+        found[key] = entry.entity_id
+    return {
+        key: value
+        for key, value in found.items()
+        if f"phase_current_{key[-1]}" in found
+    }
 
 
 _HACS = f"{HACS_URL}&owner="
