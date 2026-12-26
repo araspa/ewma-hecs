@@ -92,8 +92,8 @@ has run them all in the same house.
 **Where another project may suit you better:** Predbat and evcc have been used by many more homes.
 evcc speaks to hundreds of chargers and meters. EMHASS and HAEO work out the lowest-cost plan with
 a mathematical solver. HAEO handles several batteries in
-any wiring. GridIQ models heat pumps in more detail. Most HECS inverter links have been
-[tested in simulation only](docs/inverters.md).
+any wiring. GridIQ models heat pumps in more detail. No HECS inverter link is confirmed on a real
+inverter yet. [See what has been tested](docs/inverters.md#what-has-been-tested-on-real-equipment).
 
 ## Compare before handing over control
 
@@ -435,7 +435,7 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 | **Spare sun only** | Uses spare solar by default. You can separately allow partial grid support or battery top-ups. |
 | **Spare sun and cheap power** | Spare sun all day, plus the cheapest hours on your plan, up to the grid limit you set. |
 | **Ready by a set time** | HECS books low-cost hours to aim for your departure target. |
-| **Charge now** | Requests charging regardless of price. Home, plug, charger and site limits still apply. |
+| **Charge now** | Requests charging regardless of price. You can give it an end, in hours or kWh. Home, plug, charger and site limits still apply. |
 | **Off** | HECS leaves the car alone. |
 
 - **A Cars page built for you.** One page with every car, its mode, its target as a slider, a
@@ -445,6 +445,8 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   or **Evening battery top-up** for each eligible car. Both start off. HECS checks
   the household reserve and the forecast solar refill before offering energy.
   [See the time windows and conditions](docs/chargers.md#evening-battery-top-up).
+- **Charge now for a time or an amount.** Pick 2 hours or 20 kWh, and the car goes back to its
+  usual mode afterwards. An amount needs the car's charging power sensor.
 - **Manual sessions.** Automatic modes leave a charge you started alone. Charge now
   explicitly asks HECS to manage it.
 - **Two limits per car.** Fill from the grid up to one level, and from the sun up to a higher
@@ -542,27 +544,28 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   that on, and after 10 scored days in which it beat the forecast made at home, can it nudge
   the forecast, by at most a fifth. The loop that controls the battery is plain
   sums.
+- **It can be told when the grid is off.** Give it a sensor, and it starts no car or appliance
+  until the grid is back. This is not backup protection.
 - **It is not a certified device.** Your inverter, your breakers and your electrician stay in
   charge of safety. The breaker limit in HECS is a convenience, not protection.
 - **Savings are estimates.** The comparison shows metered and simulated costs separately.
 - It should not share the battery with another optimiser. It steps aside when it sees one, but
   turn the other one off if you want HECS in charge.
 - It does not talk to cars or chargers directly. It uses their Home Assistant integrations.
-- It does not model tiered prices or daily limits on free power. It does not trade on energy
-  markets or join a virtual power plant.
+- It models one daily limit on a buying price period, such as free power up to 24 kWh a day. It
+  does not model limits by month or bill, or more than one price step. It does not trade on
+  energy markets or join a virtual power plant.
 
 ### Not in here yet
 
-- How wrong a live price forecast tends to be
-- Daily limits on free or cheap power (such as a cap on free midday kWh)
 - Hot water planned as a heat store, beyond the boost on spare sun
 - A grid outage as part of the plan, or running the house from the car
 - Five-minute prices. It plans in half hours.
-- A "charge for two hours" or "add 20 kWh" button for a car. Today you set a target level.
 - Automatic current limiting by phase. The phase monitor is observational.
 - Languages other than English.
-- Proof on every inverter it supports. Most connections are tested in simulation only, which is
-  why the battery self-test comes first.
+- Proof on a real inverter for each connection. [None is confirmed
+  yet](docs/inverters.md#what-has-been-tested-on-real-equipment), which is why the battery
+  self-test comes first. If yours works, add it to the list.
 
 If one of these matters to you, [open an issue](https://github.com/araspa/ewma-hecs/issues). It
 tells me what to build next.
@@ -643,8 +646,9 @@ Please read [safety](docs/safety.md) before you turn control on.
 
 For a private review, open **HECS → Help and diagnostics → Prepare support report**
 as an administrator. Check the preview and download the JSON file. It includes
-recent decisions, warning locations and meter history. Keep it off public
-issue trackers. [How to read the report](docs/troubleshooting.md#report-a-problem)
+recent decisions, warning locations and meter history. It also holds the hours
+ahead: expected use, sun, prices and battery level. Keep it off public issue
+trackers. Only its `battery_test` part is meant for a public page. [How to read the report](docs/troubleshooting.md#report-a-problem)
 
 
 If HECS helps you make better use of your energy, star the project on GitHub

@@ -269,7 +269,8 @@ See [troubleshooting](troubleshooting.md).
 
 If you chose a [grid outage sensor](safety.md#grid-outage-sensor), HECS stops a charge it started
 while the grid is off, and every start waits, also **Charge now**. A charge you started yourself is
-left alone.
+left alone. A charge you asked for in kWh goes on when the grid is back. One you asked for in hours
+keeps its end time, so the outage uses up part of it.
 
 ### If the car does not start
 

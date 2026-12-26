@@ -92,6 +92,7 @@ from .core.ev import (
     MeterMatch,
     PackLearner,
 )
+from .core.grid import GRID_OFF
 from .core.hygiene import JumpGuard
 from .core.loads import LoadCommand, LoadController, LoadSpec
 from .core.pool import PoolNeed
@@ -750,7 +751,8 @@ class Car:
         idle = self.state.charging is False and (
             self.command.on is True or self.control.outside_stops >= 2
         )
-        full = ask.full(ts, idle)
+        # A charger that lost power in a grid outage says nothing about the car.
+        full = ask.full(ts, idle and self.command.reason != GRID_OFF)
         # With its power sensor taken away, an amount could never be counted.
         lost = ask.kwh is not None and not self.data.get(CONF_POWER)
         if full or lost or ask.done(ts) or (soc is not None and soc >= self.target_soc):

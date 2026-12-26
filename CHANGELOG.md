@@ -2,6 +2,68 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.1.14
+
+### Charge a car for two hours, or add 20 kWh
+
+Each car HECS can start has a new **Charge now for** control on the **Cars** page. Pick
+1 to 6 hours, or 10, 20, 30 or 40 kWh. The `hecs.charge_car` action takes `hours` or
+`kwh`, not both.
+
+- Hours are clock time from the moment you ask. Energy is measured by the car's charging
+  power sensor, so a car without one has no energy choices.
+- It also ends at the target, when the car is full, unplugged or away, and on **Back to
+  automatic** or another mode. The car then goes back to the mode it had before.
+- The status shows the end time or the kWh left. A restart keeps both.
+- If the end passes while Home Assistant is off for more than half an hour, HECS may not
+  be able to stop the car. It then tells you to check.
+
+### Daily limits on free or cheap power
+
+A buying price period can have a daily limit in kWh and a price after it. Leave it empty
+for no limit.
+
+- The plan keeps the house, the battery, cars and appliances inside the limit when that
+  costs less.
+- Costs, savings and plan comparisons use the limit. The buy price changes once the limit
+  is used, and its sensor shows the kWh used and left today.
+- If part of the period was not measured, HECS assumes some of the limit is used and says so.
+- Cheap power alerts and the yearly rate of a plan still use the price before the limit.
+- It is not for live prices or for selling.
+
+### Say when the grid is off
+
+Choose a sensor in **Configure > Your house**, and the state that means the grid is off.
+
+- While it is off, HECS starts no car or appliance and stops car charging it started itself.
+- **Charge now** waits. Anything somebody else started is left alone. Orders to the home
+  battery do not change.
+- This is not backup protection. See [Safety](https://github.com/araspa/ewma-hecs/blob/v2.1.14/docs/safety.md#grid-outage-sensor).
+
+### How far out the live price forecast is
+
+On a live plan, HECS records the forecast error 1, 3, 6, 12 and 24 hours ahead. It changes
+no decision. The new **Price forecast error** sensor is off until you enable it.
+
+### Replay a plan, and add your inverter
+
+- The support report and the diagnostics download now hold what the last plan was made from,
+  with numbers for cars and loads and made-up dates. `dev/replay_diagnostics.py` plans it
+  again on any computer, without Home Assistant.
+- The file now also holds the hours ahead: expected use, sun, prices and battery level. Keep
+  it private.
+- [Inverters and batteries](https://github.com/araspa/ewma-hecs/blob/v2.1.14/docs/inverters.md#what-has-been-tested-on-real-equipment)
+  lists each connection and what has been proven on real equipment. So far nothing is
+  confirmed there. A small `battery_test` part of the report is safe to post, and there is a
+  new form for your result.
+
+### Fixed
+
+- Old **Grid limit** entries are removed for cars HECS can only watch.
+
+Everything new is off until you use it. Existing installations keep their settings, and a plan
+without a daily limit is worked out as before.
+
 ## 2.1.13
 
 ### See what each phase is doing
