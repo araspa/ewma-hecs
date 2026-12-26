@@ -14,9 +14,16 @@ from homeassistant.components.number import (
 from homeassistant.const import PERCENTAGE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_GUST_WEATHER, CONF_STORM, CONF_WARNING_ENTITIES, GOAL_STEP
+from .const import (
+    CONF_GUST_WEATHER,
+    CONF_STORM,
+    CONF_WARNING_ENTITIES,
+    DOMAIN,
+    GOAL_STEP,
+)
 from .coordinator import HecsConfigEntry, HecsCoordinator
 from .devices import Car
 from .entity import HecsEntity, parts
@@ -35,13 +42,29 @@ def _percent(key: str, low: float) -> NumberEntityDescription:
     )
 
 
+def _drop_stale_grid_limits(hass: HomeAssistant, hub: HecsCoordinator) -> None:
+    """Forget the grid limit of a car that HECS can only watch.
+
+    It was made up to 2.1.10 and can do nothing. It comes back with the car's
+    control or timer.
+    """
+    registry = er.async_get(hass)
+    for car in hub.cars.values():
+        if car.controllable or car.has_timer:
+            continue
+        unique = f"{hub.config_entry.entry_id}_{car.key}_grid_limit"
+        if entity_id := registry.async_get_entity_id("number", DOMAIN, unique):
+            registry.async_remove(entity_id)
+
+
 async def async_setup_entry(
-    _hass: HomeAssistant,
+    hass: HomeAssistant,
     entry: HecsConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the numbers."""
     hub = entry.runtime_data
+    _drop_stale_grid_limits(hass, hub)
     entities: list[Any] = []
     if hub.has_battery:
         low = max(hub.min_soc, 5.0)
