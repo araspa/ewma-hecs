@@ -20,3 +20,6 @@ updates:
       - dependency-name: hassil
       - dependency-name: home-assistant-intents
       - dependency-name: PyTurboJPEG
+      # Version 10 removed a function that the Home Assistant test plugin patches,
+      # so every test fails. Raise it by hand once the plugin supports it.
+      - dependency-name: habluetooth
