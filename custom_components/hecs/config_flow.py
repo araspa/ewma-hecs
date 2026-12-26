@@ -205,6 +205,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     UNIT_WHOLE,
 )
 from .core import bill, ev
+from .core.allowance import MOST_LIMIT_KWH
 from .core.baseload import MIN_HOURS, NIGHT_HOURS
 from .core.cdr import Listed, plans_for, to_plan
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
@@ -987,6 +988,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                     )
                 ):
                     errors["end"] = "same_time"
+                elif limit := self._check_limit(user_input, draft):
+                    errors[limit[0]] = limit[1]
                 else:
                     self._kept.append(
                         {
@@ -997,6 +1000,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                             "days": user_input["days"],
                             "months": [int(m) for m in user_input.get("months") or ()],
                             "direction": user_input["direction"],
+                            **self._limit_kept(user_input),
                         }
                     )
             if not errors:
@@ -1026,6 +1030,11 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 [str(m) for m in range(1, 13)], "months", multiple=True
             ),
         }
+        if self.plan.get(CONF_PLAN_TYPE) != PLAN_LIVE:
+            fields[vol.Optional("limit_kwh")] = _number(0, 100000, unit="kWh")
+            fields[vol.Optional("after_rate")] = _number(
+                -1000, 100000, unit=self._price_unit()
+            )
         if not extra or self._kept:
             fields[vol.Optional("remove", default=False)] = YES
         if len(self._drafts) <= 1:
@@ -1033,6 +1042,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         shown = {
             **draft,
             "rate": self._shown(draft.get("rate")),
+            "limit_kwh": draft.get("limit"),
+            "after_rate": self._shown(draft.get("after")),
             "months": [str(m) for m in draft.get("months") or ()],
         }
         return self.async_show_form(
@@ -1048,6 +1059,34 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             },
         )
 
+    def _check_limit(
+        self, answers: Mapping[str, Any], draft: Mapping[str, Any]
+    ) -> tuple[str, str] | None:
+        """What is wrong with the daily limit of a price period: box and error."""
+        limit, after = answers.get("limit_kwh"), answers.get("after_rate")
+        if limit is None:
+            return None if after is None else ("limit_kwh", "limit_needed")
+        if not (isfinite(limit) and 0 < limit <= MOST_LIMIT_KWH):
+            return "limit_kwh", "limit_range"
+        if answers["direction"] == "export":
+            return "limit_kwh", "limit_buying"
+        if after is not None and (
+            problem := self._check_rate(
+                after, draft.get("after"), box=f"after {len(self._drafts)}"
+            )
+        ):
+            return "after_rate", problem
+        return None
+
+    def _limit_kept(self, answers: Mapping[str, Any]) -> dict[str, float]:
+        """The daily limit as saved; nothing without a limit."""
+        if answers.get("limit_kwh") is None:
+            return {}
+        kept = {"limit": float(answers["limit_kwh"])}
+        if answers.get("after_rate") is not None:
+            kept["after"] = self._stored(answers["after_rate"])
+        return kept
+
     def _periods(self) -> str:
         """What has been entered so far, as a Markdown list."""
         # 52c per kWh, or 0.52 per kWh: the way the price was typed, with its unit.
@@ -1059,6 +1098,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             f"- {w['name']}: {'selling' if w.get('direction') == 'export' else 'buying'}, "
             f"{w['start']} to {w['end']}, "
             f"{self._shown(w['rate']):.10g}{unit}"
+            + (f", for the first {w['limit']:g} kWh a day" if "limit" in w else "")
+            + (f", then {self._shown(w['after']):.10g}{unit}" if "after" in w else "")
             for w in self._kept
         )
         return "\n".join(["So far:", *rows]) + "\n\n"

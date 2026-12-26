@@ -450,6 +450,8 @@
           "end": "To",
           "days": "Days",
           "direction": "Buying or selling",
+          "limit_kwh": "Daily limit (kWh)",
+          "after_rate": "Price after the limit",
           "months": "Only in these months",
           "remove": "My plan does not have this period",
           "another": "Add another period after this one"
@@ -460,7 +462,9 @@
           "days": "Public holidays count as weekend if you have Workday.",
           "direction": "Selling sets a feed-in rate. Only buying is available if you selected no export credit.",
           "months": "Leave empty for the whole year.",
-          "remove": "Exclude this period when you save."
+          "remove": "Exclude this period when you save.",
+          "limit_kwh": "Only the first kWh of each day in this period cost the price above. Leave empty for no limit. Periods with the same name share one limit. A day runs from midnight to midnight.",
+          "after_rate": "What each kWh costs once the daily limit is used. Leave empty for your normal price."
         }
       },
       "plan_find": {
@@ -584,7 +588,10 @@
       "ai_consent": "Allow recurring requests to save, or return to task selection.",
       "ai_price": "Enter a non-negative cost. If requests are free, enter zero.",
       "ai_budget": "Enter an estimated cost per request before setting a spending limit, or confirm requests are free.",
-      "ai_calls": "Enter a whole number from 0 to 100."
+      "ai_calls": "Enter a whole number from 0 to 100.",
+      "limit_range": "Enter a daily limit above 0 and at most 1000 kWh, or leave it empty.",
+      "limit_needed": "Enter a daily limit too, or leave the price after the limit empty.",
+      "limit_buying": "Only a period where you buy power can have a daily limit."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -1085,6 +1092,8 @@
           "end": "To",
           "days": "Days",
           "direction": "Buying or selling",
+          "limit_kwh": "Daily limit (kWh)",
+          "after_rate": "Price after the limit",
           "months": "Only in these months",
           "remove": "My plan does not have this period",
           "another": "Add another period after this one"
@@ -1095,7 +1104,9 @@
           "days": "Public holidays count as weekend if you have Workday.",
           "direction": "Selling sets a feed-in rate. Only buying is available if you selected no export credit.",
           "months": "Leave empty for the whole year.",
-          "remove": "Exclude this period when you save."
+          "remove": "Exclude this period when you save.",
+          "limit_kwh": "Only the first kWh of each day in this period cost the price above. Leave empty for no limit. Periods with the same name share one limit. A day runs from midnight to midnight.",
+          "after_rate": "What each kWh costs once the daily limit is used. Leave empty for your normal price."
         }
       },
       "plan_find": {
@@ -1257,7 +1268,10 @@
       "phase_needs_current": "Select the current for this phase or clear its voltage and power.",
       "phase_duplicate": "Use a different sensor for each reading.",
       "phase_reading": "Select an enabled sensor with a live number in the units shown. Voltage must be positive.",
-      "phase_limit": "Choose at least one current sensor and a verified limit between 1 and 1,000 A, or clear the limit."
+      "phase_limit": "Choose at least one current sensor and a verified limit between 1 and 1,000 A, or clear the limit.",
+      "limit_range": "Enter a daily limit above 0 and at most 1000 kWh, or leave it empty.",
+      "limit_needed": "Enter a daily limit too, or leave the price after the limit empty.",
+      "limit_buying": "Only a period where you buy power can have a daily limit."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -1599,6 +1613,8 @@
             "end": "To",
             "days": "Days",
             "direction": "Buying or selling",
+            "limit_kwh": "Daily limit (kWh)",
+            "after_rate": "Price after the limit",
             "months": "Only in these months",
             "remove": "My plan does not have this period",
             "another": "Add another period after this one"
@@ -1609,7 +1625,9 @@
             "days": "Public holidays count as weekend if you have Workday.",
             "direction": "Selling sets a feed-in rate. Only buying is available if you selected no export credit.",
             "months": "Leave empty for the whole year.",
-            "remove": "Exclude this period when you save."
+            "remove": "Exclude this period when you save.",
+            "limit_kwh": "Only the first kWh of each day in this period cost the price above. Leave empty for no limit. Periods with the same name share one limit. A day runs from midnight to midnight.",
+            "after_rate": "What each kWh costs once the daily limit is used. Leave empty for your normal price."
           }
         },
         "plan_find": {
