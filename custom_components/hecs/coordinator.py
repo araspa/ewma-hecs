@@ -102,6 +102,7 @@ from .const import (
 )
 from .core import ev, loads, opinion
 from .core.ai_usage import AIUsage
+from .core.allowance import Tier, Use, bill_import, dump_drawn, use_today
 from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import MIN_DWELL_S, BatteryControl
@@ -142,6 +143,7 @@ from .core.planner import (
     Plan,
     PlanSlot,
     Slot,
+    bill_plan,
     plan_battery,
     runs_low_at,
     schedule,
@@ -157,6 +159,7 @@ from .core.savings import (
     compare_plans,
     cost_gap,
     demand_charge,
+    planned_rates,
     retimed_costs,
     row_rates,
     rows_since,
@@ -260,6 +263,8 @@ class Data:
     spare_kw: float | None = None
     spare_share: float | None = None  # part of the battery's sun others may have
     price: float | None = None
+    # Use of each daily limit on a price period today, empty without a limit.
+    allowance: dict[str, Use] = field(default_factory=dict)
     sell: float | None = None
     period: str | None = None
     next_change: datetime | None = None
@@ -386,6 +391,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.other_plans: list[Tariff] = []
         self.forecasts = Forecasts(hass, o)
         self.ledger = Ledger()
+        self.ledger.bill_import = self._bill_import
         self.solar = SolarModel()
         self.load_model = LoadModel()
         self.in_day = InDay()
@@ -547,14 +553,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             value = saved.get(name)
             return value if isinstance(value, dict) else {}
 
-        self.ledger.load(history.get("rows"), history.get("kept_s"))
+        self.ledger.load(
+            history.get("rows"), history.get("kept_s"), history.get("drawn")
+        )
         filed = {ts: row.seconds for ts, row in self.ledger.rows.items()}
         self._filed = [filed, filed]
         new, kept_s = Ledger(), part("new_hours").get("kept_s")
-        new.load(part("new_hours").get("rows"))
+        drawn = part("new_hours").get("drawn")
+        new.load(part("new_hours").get("rows"), drawn=drawn)
         # Of an hour in both files, the one that was measured for longer is the later.
         later = [r.dump() for t, r in new.rows.items() if r.seconds > filed.get(t, -1)]
-        self.ledger.load(later, kept_s)
+        self.ledger.load(later, kept_s, drawn)
         self.ledger.rows = dict(sorted(self.ledger.rows.items()))
         self.forecasts.load(saved.get("forecasts"))
         self.solar.load(saved.get("solar"))
@@ -791,10 +800,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         filed, ledger = self._filed[0], self.ledger
         rows = {t: r for t, r in ledger.rows.items() if filed.get(t) != r.seconds}
         new = Ledger(rows=rows, kept_s=ledger.kept_s, live_s=ledger.live_s)
+        drawn = {t: ledger.drawn[t] for t in rows if t in ledger.drawn}
         # Also an old switch that is still to be turned off, by the name of its entity.
         loads = self.loads | {item.load.key: item.load for item in self.care.left}
         return {
-            "new_hours": {"rows": new.dump(), "kept_s": new.dump_kept()},
+            "new_hours": {
+                "rows": new.dump(),
+                "kept_s": new.dump_kept(),
+                **({"drawn": dump_drawn(drawn)} if drawn else {}),
+            },
             "day": self._day.isoformat() if self._day else None,
             "settings": self._settings(),
             "events": [
@@ -966,8 +980,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return
         # A year of hours takes a moment, so not on the main loop.
         kept_s = self.ledger.dump_kept()
+        drawn = dump_drawn(self.ledger.drawn)
         saved = await self.hass.async_add_executor_job(dump_rows, rows)
-        await self.history_store.async_save({"rows": saved, "kept_s": kept_s})
+        await self.history_store.async_save(
+            {"rows": saved, "kept_s": kept_s, **({"drawn": drawn} if drawn else {})}
+        )
         self._filed = [self._filed[1], hours]
 
     def _started(self) -> dict[str, Any]:
@@ -1455,6 +1472,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for key in (CONF_LIVE_IMPORT, CONF_LIVE_EXPORT)
         ]
 
+    def _use(self, now: float) -> dict[str, Use]:
+        """How much of today's daily limits is used, by day and period."""
+        return use_today(self.tariff, self.ledger.rows, self.ledger.drawn, now, local)
+
+    def _bill_import(
+        self, hour: int, start: float, end: float, kwh: float
+    ) -> float | None:
+        return bill_import(self.tariff, self.ledger, hour, start, end, kwh, local)
+
     def _prices(self, here: datetime, data: Data) -> None:
         old = False
         if self._feeds:
@@ -1488,7 +1514,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             and (name := self._silent_demand_sensor())
         ):
             data.problems["demand_window"] = DEMAND_SILENT.format(name=name)
-        data.price = self.tariff.import_rate(here)
+        data.allowance = self._use(here.timestamp())
+        spent = {key for key, use in data.allowance.items() if use.left <= 1e-6}
+        data.price = self.tariff.price_now(here, spent)
         data.sell = self.tariff.export_price(here)
         data.period = self.tariff.period_name(here)
         rates = (data.price, data.sell)
@@ -1506,9 +1534,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._no_sale, self._replan = no_sale, True
         self._sell_problem(here, data)
         if data.next_change is None or data.next_change <= here:
-            data.next_change = self.tariff.next_change(here)
+            data.next_change = self.tariff.next_change(here, spent=spent)
         prices = [
-            self.tariff.import_rate(here + timedelta(minutes=30 * i)) for i in range(48)
+            self.tariff.price_now(here + timedelta(minutes=30 * i), spent)
+            for i in range(48)
         ]
         low, high = min(prices), max(prices)
         spread = high - low
@@ -1795,7 +1824,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 # A blended hour containing any fallback price isn't an observed price.
                 self.shadow.pause()
                 return
-            buy, sell = row_rates(row, self.tariff, local)
+            buy, sell, tier = planned_rates(row, self.tariff, local)
             before = self.ledger.rows.get(row.ts - 3600)
             soc = before.soc if before is not None else None
             self.shadow.hour(
@@ -1807,6 +1836,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 soc,
                 self.battery_spec(),
                 self.limits(),
+                tier,
             )
         except Exception:
             _LOGGER.exception("The test run could not follow an hour")
@@ -1998,6 +2028,15 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """What Away or Guests does to the normal use of the house."""
         return {HOUSE_AWAY: 0.6, HOUSE_GUESTS: 1.25}.get(self.house, 1.0)
 
+    def _slot_tier(
+        self, start: datetime, end: datetime, used: dict[str, Use]
+    ) -> Tier | None:
+        """The daily limit of a slot, with what today has used taken off."""
+        tier = self.tariff.tier(start, end)
+        if tier is None or (use := used.get(tier.key)) is None:
+            return tier
+        return replace(tier, left=min(use.left, tier.left))
+
     def build_slots(self, now: float) -> list[Slot]:
         """Slots from now to the horizon. The first one is the rest of this one."""
         solar = self.solar_slots()
@@ -2019,6 +2058,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for t, made, kw in self.solar.recent
         )
         solar = replace(self.solar, recent=seen).live(now, solar)
+        used = self._use(now)
         length = SLOT_MINUTES * 60
         first_end = (int(now) // length + 1) * length
         if first_end - now < 120:
@@ -2050,6 +2090,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     load=self.expected_load(when) * hours * use,
                     buy=self.tariff.import_over(when, local(end)),
                     sell=self.tariff.export_over(when, local(end)),
+                    tier=self._slot_tier(when, local(end), used),
                     t_out=outlook[0] if outlook else None,
                     sun=outlook[1] if outlook else 0.0,
                 )
@@ -2281,7 +2322,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     max(net - grid_out, 0.0),
                 )
             )
-        return plan
+        return bill_plan(plan, slots)
 
     def _jobs(self, now: float, here: datetime, slots: list[Slot]) -> list[Job]:
         """Everything that wants a time slot, most urgent first.
@@ -4121,9 +4162,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         stops = self.foresight.selling_stops(dt_util.utcnow().timestamp())
 
         def as_slot(row: HourRow) -> Slot:
-            buy, sell = row_rates(row, self.tariff, local)
+            buy, sell, tier = planned_rates(row, self.tariff, local)
             lossy = stops and sell < 0  # not sold, so it costs nothing
-            return Slot(local(row.ts), 1.0, row.pv, row.load, buy, sell, stopped=lossy)
+            when = local(row.ts)
+            return Slot(
+                when, 1.0, row.pv, row.load, buy, sell, stopped=lossy, tier=tier
+            )
 
         # What came after midnight: the hours already measured, then the forecast.
         after: list[HourRow] = []
