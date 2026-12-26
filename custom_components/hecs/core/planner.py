@@ -19,6 +19,7 @@ from itertools import pairwise
 from math import ceil, isfinite
 from statistics import NormalDist
 
+from .allowance import Tier, Used
 from .battery import BatterySpec
 from .ewma import clamp
 
@@ -64,6 +65,8 @@ class Slot:
     charge_to: float = 100.0  # bought power fills the battery no higher than this
     peak_cost: float | None = None  # one more kW in this month; None follows Limits
     stopped: bool = False  # HECS stops selling here, as it costs money
+    tier: Tier | None = None  # a daily limit on the price of this slot
+    quota: float | None = None  # kWh of that limit a planning pass gives this slot
 
     @property
     def earns(self) -> float:
@@ -214,6 +217,20 @@ def _options(limits: Limits, slot: Slot | None = None) -> list[tuple[str, float]
     return options
 
 
+def _choices(
+    limits: Limits, slot: Slot, flex: float, spec: BatterySpec
+) -> list[tuple[str, float]]:
+    """The choices in a slot, with one more that buys exactly its quota."""
+    options = _options(limits, slot)
+    if not slot.quota or slot.tier is None or slot.tier.share <= 0:
+        return options
+    room = spec.max_charge * slot.hours
+    wanted = slot.quota / slot.tier.share + slot.pv - slot.load - flex
+    if room > 0 and 0 < wanted < room and any(o[0] == CHARGE for o in options):
+        options.append((CHARGE, wanted / room))
+    return options
+
+
 def _interpolate(table: Sequence[float], energy: float, size: float) -> float:
     position = clamp(energy / size, 0.0, len(table) - 1)
     index = min(int(position), len(table) - 2)
@@ -235,6 +252,8 @@ def _price_step(
     result = step(slot, flex, energy, action, fraction, spec, limits)
     after, grid_in, grid_out, charged, discharged = result
     money = grid_in * slot.buy - grid_out * slot.earns + discharged * limits.wear
+    if slot.quota is not None and slot.tier is not None:
+        money += slot.tier.extra * max(grid_in * slot.tier.share - slot.quota, 0.0)
     penalty = 0.0
     if action == CHARGE:
         surplus = max(slot.pv - slot.load - flex, 0.0)
@@ -345,7 +364,7 @@ def _future_costs(
     table = [[-keep * size * level for level in range(LEVELS + 1)]]
     for index in range(len(slots) - 1, 0, -1):
         after = table[-1]
-        options = _options(limits, slots[index])
+        options = _choices(limits, slots[index], flex[index], spec)
         row = []
         for level in range(LEVELS + 1):
             best = float("inf")
@@ -595,6 +614,195 @@ def plan_battery(
     previous: str | None = None,
     scenarios: Sequence[tuple[float, float, float]] = (),
 ) -> Plan:
+    """Plan the battery over the slots, keeping to any daily limit on a price."""
+
+    def make(these: Sequence[Slot]) -> Plan:
+        return _plan_peaks(
+            these,
+            soc,
+            spec,
+            limits,
+            flex=flex,
+            sun_short=sun_short,
+            load_extra=load_extra,
+            margin_kwh=margin_kwh,
+            previous=previous,
+            scenarios=scenarios,
+        )
+
+    if not any(s.tier for s in slots) or spec.capacity <= 0:
+        return make(slots)
+    extra = list(flex) if flex is not None else [0.0] * len(slots)
+    return _plan_limited(slots, extra, spec, limits, make)
+
+
+def bill_plan(plan: Plan, slots: Sequence[Slot]) -> Plan:
+    """Price a plan's bought energy with the daily limits, in time order.
+
+    `slots` are those the plan was made from. The cost and the price of each slot
+    become what the energy really costs.
+    """
+    used = Used()
+    for index, (made, slot) in enumerate(zip(plan.slots, slots, strict=False)):
+        tier = slot.tier
+        if tier is None:
+            continue
+        counted = made.grid_in * slot.buy
+        if slot.quota is not None:
+            counted += tier.extra * max(made.grid_in * tier.share - slot.quota, 0.0)
+        paid = made.grid_in * slot.buy + used.charge(tier, made.grid_in)
+        plan.cost += paid - counted
+        price = (
+            paid / made.grid_in
+            if made.grid_in > 1e-9
+            else used.marginal(tier, slot.buy)
+        )
+        plan.slots[index] = replace(made, buy=price)
+    return plan
+
+
+def _plan_score(
+    plan: Plan,
+    slots: Sequence[Slot],
+    spec: BatterySpec,
+    limits: Limits,
+    keep: float,
+) -> float:
+    """The true cost of a priced plan, with what it misses counted against it."""
+    score = plan.cost - keep * spec.capacity * plan.slots[-1].soc / 100
+    for made, slot in zip(plan.slots, slots, strict=False):
+        energy = spec.capacity * made.soc / 100
+        over = made.grid_in - limits.import_kw * made.hours
+        score += max(over, 0.0) * OVER_COST
+        if limits.storm_soc:
+            short = spec.capacity * limits.storm_soc / 100 - energy
+            score += max(short, 0.0) * made.hours * 2.0
+        if goal := slot.goal_soc or slot.economic_goal_soc:
+            short = spec.capacity * min(goal, spec.max_soc) / 100 - energy
+            score += max(short - 0.01, 0.0) * GOAL_COST
+    if limits.peak_cost:
+        rates = {s.start.month: _peak_cost(s, limits) for s in slots if s.peak_kw}
+        score += sum(
+            rates[month] * max(kw, 0.0) for month, kw in _peak_over(plan, slots).items()
+        )
+    return score
+
+
+def _share_out(
+    slots: Sequence[Slot],
+    most: Sequence[float],
+    first: Sequence[float],
+    order: Sequence[int],
+) -> list[float | None]:
+    """Give each limited slot kWh of its day's limit, never more than the limit.
+
+    `first` is served in time order, then `order` fills the rest up to `most`.
+    """
+    left = {s.tier.key: s.tier.left for s in slots if s.tier}
+    quota: list[float | None] = [0.0 if s.tier else None for s in slots]
+    for index, slot in enumerate(slots):
+        if slot.tier:
+            give = min(first[index], most[index], left[slot.tier.key])
+            quota[index] = give
+            left[slot.tier.key] -= give
+    for index in order:
+        tier = slots[index].tier
+        if tier:
+            have = quota[index] or 0.0
+            give = max(min(most[index] - have, left[tier.key]), 0.0)
+            quota[index] = have + give
+            left[tier.key] -= give
+    return quota
+
+
+def _plan_limited(
+    slots: Sequence[Slot],
+    flex: Sequence[float],
+    spec: BatterySpec,
+    limits: Limits,
+    make: Callable[[Sequence[Slot]], Plan],
+) -> Plan:
+    """Try a few ways to share each day's limit and keep the cheapest in truth.
+
+    One of them ignores the limit, so the answer is never worse than that.
+    """
+    house, most = [], []
+    for slot, more in zip(slots, flex, strict=True):
+        share = slot.tier.share if slot.tier else 0.0
+        need = max(slot.load + more - slot.pv, 0.0)
+        may = limits.allow_grid_charge if slot.may_charge is None else slot.may_charge
+        room = spec.max_charge * slot.hours if may else 0.0
+        house.append(need * share)
+        most.append((need + room) * share)
+    # Stored energy is valued as the planner itself values it.
+    keep = max(min(s.buy for s in slots) * spec.one_way, 0.0)
+    best: Plan | None = None
+    best_score = float("inf")
+    tried: set[tuple[float | None, ...]] = set()
+
+    def consider(quota: Sequence[float | None] | None) -> None:
+        nonlocal best, best_score
+        if quota is None:
+            these = [replace(s, tier=None) for s in slots]
+        else:
+            key = tuple(None if q is None else round(q, 3) for q in quota)
+            if key in tried:
+                return
+            tried.add(key)
+            these = [replace(s, quota=q) for s, q in zip(slots, quota, strict=True)]
+        plan = make(these)
+        if not plan.slots:
+            return
+        plan = bill_plan(plan, slots if quota is None else these)
+        score = _plan_score(plan, slots, spec, limits, keep)
+        if best is None or score < best_score - 1e-9:
+            best, best_score = plan, score
+
+    order = range(len(slots))
+    none = [0.0] * len(slots)
+    consider(None)
+    consider([0.0 if s.tier else None for s in slots])
+    consider(_share_out(slots, most, house, order))
+    consider(_share_out(slots, most, house, order[::-1]))
+    totals: dict[str, float] = {}
+    for slot, room_kwh in zip(slots, most, strict=True):
+        if slot.tier:
+            totals[slot.tier.key] = totals.get(slot.tier.key, 0.0) + room_kwh
+    even = [
+        kwh * min(s.tier.left / totals[s.tier.key], 1.0)
+        if s.tier and totals[s.tier.key]
+        else 0.0
+        for s, kwh in zip(slots, most, strict=True)
+    ]
+    consider(_share_out(slots, most, even, ()))
+    for _ in range(2):
+        if best is None:
+            break
+        bought = [
+            made.grid_in * slot.tier.share if slot.tier else 0.0
+            for made, slot in zip(best.slots, slots, strict=False)
+        ]
+        bought += none[len(bought) :]
+        consider(_share_out(slots, most, bought, order))
+    if best is None:
+        return Plan()
+    best.reason = explain(best, limits, spec.min_soc)
+    return best
+
+
+def _plan_peaks(
+    slots: Sequence[Slot],
+    soc: float,
+    spec: BatterySpec,
+    limits: Limits,
+    *,
+    flex: Sequence[float] | None = None,
+    sun_short: float = 0.0,
+    load_extra: float = 0.0,
+    margin_kwh: float = 0.0,
+    previous: str | None = None,
+    scenarios: Sequence[tuple[float, float, float]] = (),
+) -> Plan:
     """Plan the battery over the slots, counting a demand charge once.
 
     A demand charge is paid on the single highest half hour of the month, but the
@@ -740,7 +948,7 @@ def _plan_once(
     for index, slot in enumerate(slots):
         best_total = float("inf")
         best = None
-        choices = _options(limits, slot)
+        choices = _choices(limits, slot, flexes[index], spec)
         extra = None
         if index == 0 and first_cases:
             extra = _top_up_option(slot, energy, spec, limits)
@@ -1042,6 +1250,89 @@ def _fixed_runs(
     return booked
 
 
+def _bought(kwh: float, sun: float) -> float:
+    """The part of a job's energy in a slot that comes from the grid."""
+    return (kwh - min(sun, kwh)) / kwh
+
+
+def _blended(
+    job: Job,
+    allowed: Sequence[tuple[float, int, float]],
+    slots: Sequence[Slot],
+    parts: Sequence[tuple[int, float, float]],
+    sun: Sequence[float],
+    spent: Used,
+) -> list[tuple[float, int, float]]:
+    """Prices for a run or a switch, which cannot be split at a daily limit.
+
+    Each period's price is the average the job would pay if all it needs there
+    took from what is left of the limit.
+    """
+    wanted: dict[str, float] = {}
+    for _, index, kwh in allowed:
+        if tier := slots[parts[index][0]].tier:
+            take = kwh * _bought(kwh, sun[index]) * tier.share
+            wanted[tier.key] = wanted.get(tier.key, 0.0) + take
+    found = []
+    for base, index, kwh in allowed:
+        price = base
+        tier = slots[parts[index][0]].tier
+        if tier and wanted[tier.key] > 0:
+            need = min(job.kwh * tier.share, wanted[tier.key])
+            room = max(tier.left - spent.kwh.get(tier.key, 0.0), 0.0)
+            over = max(need - room, 0.0) / need if need else 0.0
+            price += tier.extra * tier.share * over * _bought(kwh, sun[index])
+        if job.max_price is None or price <= job.max_price:
+            found.append((price, index, kwh))
+    return found
+
+
+def _cheapest_first(
+    job: Job,
+    allowed: Sequence[tuple[float, int, float]],
+    slots: Sequence[Slot],
+    parts: Sequence[tuple[int, float, float]],
+    sun: Sequence[float],
+    spent: Used,
+) -> dict[int, float]:
+    """Fill a job that can run at any power, with the limits counted as it goes."""
+    room = {index: (price, kwh) for price, index, kwh in allowed}
+    used = dict(spent.kwh)
+    booked: dict[int, float] = {}
+    need = job.kwh
+    while need > 1e-6 and room:
+        offers = []
+        for index, (base, kwh) in room.items():
+            price = base
+            tier = slots[parts[index][0]].tier
+            take = min(kwh, need)
+            bought = _bought(kwh, sun[index])
+            if tier and tier.share * bought > 0:
+                free = tier.left - used.get(tier.key, 0.0)
+                if free > 1e-6:
+                    take = min(take, free / (tier.share * bought))
+                else:
+                    price += tier.extra * tier.share * bought
+            offers.append((price, index, take))
+        price, index, take = min(offers)
+        if job.max_price is not None and price > job.max_price:
+            del room[index]
+            continue
+        booked[index] = booked.get(index, 0.0) + take
+        need -= take
+        tier = slots[parts[index][0]].tier
+        base, kwh = room[index]
+        if tier:
+            used[tier.key] = (
+                used.get(tier.key, 0.0) + take * _bought(kwh, sun[index]) * tier.share
+            )
+        if kwh - take <= 1e-6:
+            del room[index]
+        else:
+            room[index] = (base, kwh - take)
+    return booked
+
+
 def schedule(
     jobs: Sequence[Job],
     slots: Sequence[Slot],
@@ -1051,13 +1342,16 @@ def schedule(
     lost: Sequence[float] | None = None,
     *,
     flexible_reserve: Sequence[float] | None = None,
+    counted: Sequence[float] | None = None,
 ) -> tuple[list[Booking], list[float]]:
     """Book jobs, in order, into the cheapest slots.
 
     spare is the kWh each slot would otherwise export, and lost is the part of it
     the export limit would throw away, which is free. Returns the bookings and the
     total kWh they add to each slot. flexible_reserve is the equivalent kWh
-    above the planned average that earlier cars can draw when starting.
+    above the planned average that earlier cars can draw when starting. counted
+    is the kWh of grid use that already counts against a daily limit, if that is
+    not grid_in.
     """
     # Split at deadlines before sharing sun and grid headroom. Two jobs due
     # halfway through a slot must share only the first half's available energy.
@@ -1084,6 +1378,9 @@ def schedule(
             )
     total = [0.0] * len(slots)
     bookings = []
+    spent = Used()
+    for slot, kwh in zip(slots, counted or grid_in or [], strict=False):
+        spent.charge(slot.tier, kwh)
     for job in jobs:
         allowed = []
         for index, (original, start, hours) in enumerate(parts):
@@ -1107,9 +1404,17 @@ def schedule(
             if kwh <= 0:
                 continue
             price = slot_cost(slot, left[index], kwh, free[index]) / kwh
-            if job.max_price is not None and price > job.max_price:
+            if (
+                job.max_price is not None
+                and price > job.max_price
+                and not (slot.tier and slot.tier.extra < 0)
+            ):
                 continue
             allowed.append((price, index, kwh))
+        limited = any(slots[parts[i][0]].tier for _, i, _ in allowed)
+        greedy = limited and not job.fixed and not job.contiguous
+        if limited and not greedy:
+            allowed = _blended(job, allowed, slots, parts, left, spent)
         booked: dict[int, float] = {}
         need = job.kwh
         if job.fixed:
@@ -1117,6 +1422,9 @@ def schedule(
             need -= sum(booked.values())
         elif job.contiguous:
             booked = _best_run(allowed, need)
+            need -= sum(booked.values())
+        elif greedy:
+            booked = _cheapest_first(job, allowed, slots, parts, left, spent)
             need -= sum(booked.values())
         else:
             for _, index, kwh in sorted(allowed):
@@ -1137,6 +1445,7 @@ def schedule(
                 kwh / draw
             )
             sun = min(left[index], draw)
+            cost += spent.charge(slots[original].tier, draw - sun) * (kwh / draw)
             left[index] -= sun
             free[index] = max(free[index] - sun, 0.0)
             used[index] += draw - sun
@@ -1180,6 +1489,10 @@ def schedule_ranked(
         import_kw,
         bought,
         wasted,
+        # A car ahead of the battery comes before what the battery buys.
+        counted=[max(s.load - s.pv, 0.0) for s in plan.slots]
+        if any(s.tier for s in slots)
+        else None,
     )
     if not rest:
         return early, took
@@ -1209,7 +1522,7 @@ def schedule_ranked(
             wasted[i] = max(wasted[i] - extra, 0.0)
     late, more = schedule(
         rest, slots, left, import_kw, used, wasted, flexible_reserve=pending
-    )
+    )  # `used` already holds what the first jobs take from the grid
     return [*early, *late], [a + b for a, b in zip(took, more, strict=True)]
 
 

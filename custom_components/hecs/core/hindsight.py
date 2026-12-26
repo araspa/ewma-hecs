@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .allowance import Used
 from .battery import BatterySpec
 from .ewma import clamp
 from .ledger import HourRow
@@ -93,8 +94,9 @@ class Hindsight:
 
 
 def _energy_cost(slots: Sequence[Slot], grid: Sequence[tuple[float, float]]) -> float:
+    used = Used()
     return sum(
-        bought * slot.buy - sold * slot.sell
+        bought * slot.buy + used.charge(slot.tier, bought) - sold * slot.sell
         for slot, (bought, sold) in zip(slots, grid, strict=True)
     )
 
@@ -162,23 +164,35 @@ def look_back(
     )
     lost = max(paid_all - min(best_all, simple_all), 0.0)
 
-    cheapest = min(s.buy for s in slots)
+    # What a kWh really cost in each hour, with the daily limits counted.
+    used, prices = Used(), []
+    for row, slot in zip(rows, slots, strict=True):
+        price = slot.buy
+        if slot.tier:
+            extra = used.charge(slot.tier, row.grid_in)
+            price = (
+                slot.buy + extra / row.grid_in
+                if row.grid_in > 1e-9
+                else used.marginal(slot.tier, slot.buy)
+            )
+        prices.append(price)
+    cheapest = min(prices)
     # A price below zero must not make every other hour look dear.
     dear_from = cheapest + abs(cheapest) * (DEAR - 1) + 0.005
     refill = max(cheapest, 0.0) / spec.one_way**2  # stored cheap power, after losses
     short = spare = 0.0
-    for row, slot, ideal in zip(rows, slots, done, strict=True):
+    for row, price, ideal in zip(rows, prices, done, strict=True):
         # Power bought to run the house, and power bought to fill the battery.
         needed = min(row.grid_in, max(row.load - row.pv, 0.0))
         planned = min(ideal.grid_in, max(ideal.load - ideal.pv, 0.0))
         filled = (row.grid_in - needed) - (ideal.grid_in - planned)
         # More filling than the best plan did is power nobody needed.
-        spare += max(filled, 0.0) * max(slot.buy, 0.0)
-        if slot.buy <= dear_from:
+        spare += max(filled, 0.0) * max(price, 0.0)
+        if price <= dear_from:
             # In a cheap hour, buying for the house kept the battery back for nothing.
-            spare += max(needed - planned, 0.0) * max(slot.buy, 0.0)
+            spare += max(needed - planned, 0.0) * max(price, 0.0)
         elif needed > planned:
-            short += (needed - planned) * max(slot.buy - refill, 0.0)
+            short += (needed - planned) * max(price - refill, 0.0)
     short = min(short, lost)
     # The rest of the gap has other causes, such as timing. It teaches nothing here.
     spare = min(spare, lost - short)

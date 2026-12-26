@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from math import ceil
 
+from .allowance import Tier, Used
 from .battery import BatterySpec
 from .demand import DemandSpec
 from .ewma import clamp
@@ -43,6 +44,38 @@ def row_rates(row: HourRow, tariff: Tariff, clock: Clock) -> tuple[float, float]
     return hour_rates(tariff, clock(row.ts))
 
 
+def hour_tier(row: HourRow, tariff: Tariff, clock: Clock) -> Tier | None:
+    """The daily limit that prices this saved hour, if one does."""
+    if not tariff.limited:
+        return None
+    when = clock(row.ts)
+    tier = tariff.tier(when, _later(when, 60))
+    if tier is None:
+        return None
+    if row.price_in is None and row.grid_in >= MIN_PRICED_KWH:
+        # A price the plan of now cannot give, so the plan was edited since.
+        nominal = tariff.import_over(when, _later(when, 60))
+        low, high = sorted((nominal, nominal + tier.extra * tier.share))
+        if not low - 0.001 <= row.cost / row.grid_in <= high + 0.001:
+            return None
+    return tier
+
+
+def planned_rates(
+    row: HourRow, tariff: Tariff, clock: Clock
+) -> tuple[float, float, Tier | None]:
+    """Buy and sell price of a saved hour, and its daily limit.
+
+    With a limit the buy price is that of the first kWh, so the limit can be
+    counted again for whatever is bought instead.
+    """
+    buy, sell = row_rates(row, tariff, clock)
+    tier = hour_tier(row, tariff, clock)
+    if tier is not None:
+        buy = hour_rates(tariff, clock(row.ts))[0]
+    return buy, sell, tier
+
+
 def rates_in_force(
     rows: Sequence[HourRow], tariff: Tariff, clock: Clock
 ) -> list[tuple[float, float, bool]]:
@@ -58,7 +91,12 @@ def rates_in_force(
     sells = [sell for _, sell in now]
     bought = [(row.cost, row.grid_in) for row in rows]
     sold = [(row.credit, row.grid_out) for row in rows]
-    old_buys = _as_paid(rows, buys, bought, tariff.import_rate, clock)
+    limited = {i for i, row in enumerate(rows) if hour_tier(row, tariff, clock)}
+    old_buys = _as_paid(rows, buys, bought, tariff.import_rate, clock, limited)
+    for index in limited:  # what such an hour paid depends on the day before it
+        row = rows[index]
+        if row.grid_in >= MIN_PRICED_KWH and row.price_in is None:
+            old_buys[index] = buys[index] = row.cost / row.grid_in
     old_sells = _as_paid(rows, sells, sold, tariff.export_price, clock)
     return [
         (old, sell, old != buy)
@@ -90,13 +128,14 @@ def _as_paid(
     paid: list[tuple[float, float]],
     rate_at: Callable[[datetime], float],
     clock: Clock,
+    skip: Collection[int] = (),
 ) -> list[float]:
     """One direction of `rates_in_force`, from the (money, kWh) of each hour."""
     found = list(now)
     seen: dict[float, list[tuple[int, float]]] = {}
     unseen = []
     for index, (row, (money, kwh)) in enumerate(zip(rows, paid, strict=True)):
-        if row.price_in is not None and row.price_out is not None:
+        if index in skip or (row.price_in is not None and row.price_out is not None):
             continue  # the hour kept its own price
         if kwh < MIN_PRICED_KWH:
             unseen.append(index)
@@ -149,6 +188,7 @@ def _cut(
     end = min(row.ts + 3600, now)
     share = _surely_after(row, start, now) / row.seconds
     begin, stop = clock(int(start)), clock(int(end))
+    limited = hour_tier(row, tariff, clock) is not None
 
     def money(
         paid: float, kwh: float, rate_at: Callable[[datetime], float], price: float
@@ -157,6 +197,7 @@ def _cut(
         # when it could have given this hour's bill.
         if (
             row.price_in is None
+            and not (limited and rate_at == tariff.import_rate)
             and kwh >= MIN_PRICED_KWH
             and not _edited(paid, kwh, rate_at, clock(row.ts))
         ):
@@ -225,10 +266,35 @@ def bill(
     actual = no_battery = no_solar = 0.0
     days = set()
     rates = rates_in_force(rows, tariff, clock)
-    for row, (buy, sell, _) in zip(rows, rates, strict=True):
-        days.add(clock(row.ts).date())
+    # Each house that did not happen uses its own daily limits.
+    bare, plain = Used(), Used()
+    moved: set[date] = set()  # days on which the battery has moved
+    for row, (kept, sell, _) in zip(rows, rates, strict=True):
+        buy = kept
+        day = clock(row.ts).date()
+        days.add(day)
         paid = row.cost - row.credit
         actual += paid
+        if row.batt_in or row.batt_out:
+            moved.add(day)
+        if tier := hour_tier(row, tariff, clock):
+            buy, _ = hour_rates(tariff, clock(row.ts))
+            bought = row.grid_in
+            if row.batt_in or row.batt_out:
+                from_grid = min(row.batt_in, row.grid_in)
+                to_grid = min(row.batt_out, row.grid_out)
+                bought += row.batt_out - to_grid - from_grid
+                sold = row.grid_out - to_grid + row.batt_in - from_grid
+                instead = bought * buy - sold * sell + bare.charge(tier, bought)
+            else:
+                extra = bare.charge(tier, bought)
+                # The same house until the battery moved, so the same bill.
+                instead = bought * buy - row.grid_out * sell + extra
+                if day not in moved:
+                    instead = paid
+            no_battery += instead
+            no_solar += row.load * buy + plain.charge(tier, row.load)
+            continue
         if row.batt_in or row.batt_out:
             paid = _without_battery(row, buy, sell, tariff, clock)
         no_battery += paid
@@ -333,6 +399,30 @@ def _missing_hours(
     return max(last - first - measured, 0.0) / 3600
 
 
+def _cheapest_fill(tariff: Tariff, midnight: datetime, kwh: float) -> float:
+    """The least that `kwh` could have cost on one day, keeping to its limits."""
+    end = datetime.combine(
+        midnight.date() + timedelta(days=1), datetime.min.time(), midnight.tzinfo
+    )
+    offers: dict[str, tuple[float, float]] = {}  # price, kWh a day
+    open_rates = []  # prices without a limit
+    for _, _, rate, window, key in tariff.segments(midnight, end):
+        if key is None or window is None:
+            open_rates.append(rate)
+            continue
+        offers[key] = (rate, window.limit or 0.0)
+        open_rates.append(tariff.after_rate(window))
+    floor = min(open_rates)
+    money = 0.0
+    for rate, limit in sorted(offers.values()):
+        if rate >= floor:
+            break
+        take = min(limit, kwh)
+        money += take * rate
+        kwh -= take
+    return money + kwh * floor
+
+
 def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
     """What was paid above the cheapest price on offer that day.
 
@@ -346,6 +436,7 @@ def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
     if any(
         row.price_in is None
         and row.grid_in >= MIN_PRICED_KWH
+        and not hour_tier(row, tariff, clock)
         and _edited(row.cost, row.grid_in, tariff.import_rate, clock(row.ts))
         for row in rows
     ):
@@ -367,9 +458,12 @@ def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
             # A day has 23 to 25 hours, and the clock can skip some of its times.
             times = (_later(midnight, 30 * i) for i in range(50))
             known += [tariff.import_rate(t) for t in times if t.date() == day]
-        cheapest = min(known)
         paid = sum(r.cost for r in day_rows)
-        gap += paid - cheapest * sum(r.grid_in for r in day_rows)
+        bought = sum(r.grid_in for r in day_rows)
+        if tariff.limited and day not in edited:
+            gap += paid - _cheapest_fill(tariff, midnight, bought)
+            continue
+        gap += paid - min(known) * bought
     return max(gap, 0.0)
 
 
@@ -475,12 +569,17 @@ def compare_plans(
             results.append((name, None))
             continue
         total = 0.0
-        for row in rows:
+        used = Used()  # this plan's own daily limits, in time order
+        for row in sorted(rows, key=lambda r: r.ts) if tariff.limited else rows:
             if tariff.live or (tariff is own and row.ts in special):
                 total += row.cost - row.credit
                 continue
             buy, sell = hour_rates(tariff, clock(row.ts))
             total += row.grid_in * buy - row.grid_out * sell
+            if tariff.limited:
+                when = clock(row.ts)
+                tier = tariff.tier(when, _later(when, 60))
+                total += used.charge(tier, row.grid_in)
         results.append((name, total + tariff.supply_per_day * days + extra))
     return sorted(results, key=lambda item: (item[1] is None, item[1] or 0.0))
 
@@ -584,9 +683,15 @@ def what_if(
         kept = row.ts in special
         rates = row_rates(row, tariff, clock) if tariff.live or kept else None
         buy, sell = rates or hour_rates(tariff, when)
+        tier = None
+        if not kept and tariff.limited:
+            buy = hour_rates(tariff, when)[0]
+            tier = tariff.tier(when, _later(when, 60))
         lossy = sales_stop and sell < 0
         sun = row.pv * solar_scale
-        slots.append(Slot(when, 1.0, sun, row.load, buy, sell, stopped=lossy))
+        slots.append(
+            Slot(when, 1.0, sun, row.load, buy, sell, stopped=lossy, tier=tier)
+        )
         if not kept:
             usual.append(buy)
     if not slots:
@@ -596,6 +701,7 @@ def what_if(
     # One free hour in a month does not make it worth nothing.
     refund = spec.one_way * min(usual or [s.buy for s in slots])
     simple = smart = 0.0
+    plain, planned = Used(), Used()  # each way of running uses its own limits
     first = 0
     for run in _runs(rows):
         part = slots[first : first + len(run)]
@@ -611,6 +717,7 @@ def what_if(
                 slot, 0.0, energy, SELF_USE, 0.0, spec, limits
             )
             simple += grid_in * slot.buy - grid_out * slot.earns
+            simple += plain.charge(slot.tier, grid_in)
         simple -= (energy - mark) * refund
         if spec.capacity <= 0:
             continue
@@ -618,10 +725,15 @@ def what_if(
         for index in range(0, len(part), 24):
             if stopped():
                 raise StoppedError
-            plan = plan_battery(part[index : index + 36], soc, spec, limits)
+            ahead = [
+                replace(s, tier=planned.slot_left(s.tier)) if s.tier else s
+                for s in part[index : index + 36]
+            ]
+            plan = plan_battery(ahead, soc, spec, limits)
             day = plan.slots[:24]
             for slot, made in zip(part[index : index + 24], day, strict=True):
-                smart += made.grid_in * slot.buy - made.grid_out * slot.earns
+                smart += made.grid_in * made.buy - made.grid_out * slot.earns
+                planned.charge(slot.tier, made.grid_in)
             soc = day[-1].soc
         smart -= (soc / 100 * spec.capacity - mark) * refund
     if spec.capacity <= 0:

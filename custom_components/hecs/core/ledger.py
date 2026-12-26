@@ -7,10 +7,12 @@ hour. Gaps are left as gaps: a missing reading is never treated as zero.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from math import isfinite, nan
 from typing import Any
 
+from .allowance import load_drawn
 from .ewma import saved_number
 
 MAX_GAP_S = 180.0
@@ -132,6 +134,13 @@ class Ledger:
     temp_s: dict[int, float] = field(default_factory=dict, repr=False)
     # The hour that runs, with its average prices to buy and sell so far.
     hour_mean: tuple[int, float, float] | None = field(default=None, repr=False)
+    # kWh and seconds measured inside limited price periods, by hour and day.
+    drawn: dict[int, dict[str, list[float]]] = field(default_factory=dict, repr=False)
+    # Prices bought energy when a limit is in force: (hour, from, to, kWh).
+    # None, or an answer of None, leaves the price of the reading.
+    bill_import: Callable[[int, float, float, float], float | None] | None = field(
+        default=None, repr=False
+    )
 
     def add(self, snap: Snapshot) -> list[HourRow]:
         """Add a reading. Returns hours that have just closed."""
@@ -181,7 +190,10 @@ class Ledger:
                 mean = getattr(a, name) * (1 - midpoint) + getattr(b, name) * midpoint
                 setattr(row, name, getattr(row, name) + mean * hours)
                 if name == "grid_in":
-                    row.cost += mean * hours * rate.price_in
+                    paid = None
+                    if self.bill_import is not None:
+                        paid = self.bill_import(hour, end - seconds, end, mean * hours)
+                    row.cost += mean * hours * rate.price_in if paid is None else paid
                 elif name == "grid_out":
                     row.credit += mean * hours * rate.price_out
             if b.t_out is not None:
@@ -224,6 +236,7 @@ class Ledger:
             del self.rows[ts]
             self.kept_s.pop(ts, None)
             self.live_s.pop(ts, None)
+            self.drawn.pop(ts, None)
 
     def between(self, start: float, end: float) -> list[HourRow]:
         """Rows whose hour starts in start <= ts < end, oldest first."""
@@ -241,10 +254,11 @@ class Ledger:
             if ts in self.rows
         }
 
-    def load(self, data: Any, kept_s: Any = None) -> None:
+    def load(self, data: Any, kept_s: Any = None, drawn: Any = None) -> None:
         """Restore saved rows, dropping malformed ones."""
         if not isinstance(data, list):
             return
+        restored: list[int] = []
         for item in data:
             row = HourRow.restore(item)
             if row is not None:
@@ -253,6 +267,8 @@ class Ledger:
                 self.kept_s.pop(ts, None)
                 self.live_s.pop(ts, None)
                 self.temp_s.pop(ts, None)
+                self.drawn.pop(ts, None)
+                restored.append(ts)
                 coverage = kept_s.get(str(ts)) if isinstance(kept_s, dict) else None
                 if (
                     row.price_in is None
@@ -266,3 +282,4 @@ class Ledger:
                     self.kept_s[ts] = kept
                     if live:
                         self.live_s[ts] = live
+        self.drawn.update(load_drawn(drawn, restored))
