@@ -5,7 +5,18 @@
 <h1 align="center">Are you getting the most from your solar and battery?</h1>
 
 <p align="center">
-  <strong>EWMA + HECS V2 for Home Assistant</strong><br>
+  <strong>EWMA + HECS V2 for Home Assistant</strong>
+</p>
+
+<p align="center">
+  <strong>HECS</strong> is a <em>home energy control system</em>. It plans when to charge your battery and car,
+  and when to run hot water, the pool pump and air conditioning.<br>
+  <strong>EWMA</strong> is how it learns your home. It is an <em>exponentially weighted moving average</em>:
+  an average where recent days count more than old ones.<br>
+  <a href="#how-hecs-works">How the two work together</a>
+</p>
+
+<p align="center">
   <a href="#install-in-three-steps">Install HECS</a> ·
   <a href="#compare-before-handing-over-control">Try Watch only</a> ·
   <a href="#what-works-with-it">Check compatibility</a> ·
