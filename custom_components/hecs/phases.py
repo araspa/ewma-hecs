@@ -316,9 +316,7 @@ class PhaseMonitor:
             and self.hub.control
             and spec.adjustable
             else None,
-            "minimum_kw": round(
-                spec.kw(spec.min_amps if spec.adjustable else spec.max_amps), 3
-            ),
+            "minimum_kw": round(spec.kw(car.reference_amps), 3),
             "reason": car.command.reason[:255]
             if home
             else "No confirmed home connection",

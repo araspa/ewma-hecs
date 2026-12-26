@@ -20,6 +20,9 @@ total can hide a busy line.
 - Compare measured charging power with the configured minimum. See typical
   delivered power after consistent readings and a pause suggestion after
   repeated short runs. Missing or stale readings stay unknown.
+- Watch only uses the configured minimum for a car with no charger controls.
+  On/off chargers still budget full current. Fixed the support preview
+  conflicting with Home Assistant's dashboard preview flag.
 - The private support download now includes a numerical phase snapshot when
   configured. It omits car names, sensor identifiers and free text.
 

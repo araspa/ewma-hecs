@@ -64,7 +64,9 @@ A three-phase service can supply a car that draws on just one phase. Set
 For an adjustable charger at 230 V and 6 A, the nominal starting power is
 230 × 6 ÷ 1,000 = **1.38 kW** on one line, or **4.14 kW** on three balanced
 lines. This assumes near-unity power factor and voltage from line to neutral.
-For a fixed-current charger the card uses its configured full current.
+With only an on/off control, HECS has to budget the configured full current.
+For a car with no charger controls the minimum is a reference based on your
+settings. Check that the actual charger can start at this current.
 Use measured real power for actual delivery. Do not multiply a meter's
 total kW reading by the phase count again.
 

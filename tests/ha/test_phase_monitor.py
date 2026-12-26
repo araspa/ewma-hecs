@@ -318,3 +318,27 @@ async def test_other_car_charging_blocks_line_suggestion(house: House) -> None:
     assert {c["home_kw"] for c in cars} == {1.6, 3.2}
     assert all(c["samples"] == 0 for c in cars)
     assert house.sent() == []
+
+
+@pytest.mark.parametrize(("on_off", "expected"), [(False, 1.38), (True, 7.36)])
+async def test_meter_only_is_not_a_fixed_current_switch(
+    house: House, on_off: bool, expected: float
+) -> None:
+    profile = {
+        k: v for k, v in CAR.items() if k != "current" and (on_off or k != "switch")
+    }
+    meters(house)
+    await house.start(
+        {"watch_only": True, **MAPPING}, [part("car", "ev", "Example", profile)]
+    )
+    hub = house.hub
+    car = next(iter(hub.cars.values()))
+    row = hub.phase_monitor.attrs["cars"][0]
+    assert row["minimum_kw"] == expected
+    assert row["requested_a"] is None
+    reason = hub._car_watch(car, False, 1.5, False)
+    assert ("covers the configured minimum" in reason) is (not on_off)
+    assert "covers the configured minimum" not in hub._car_watch(
+        car, False, 1.37, False
+    )
+    assert house.sent() == []

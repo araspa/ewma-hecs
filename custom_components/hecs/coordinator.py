@@ -3444,11 +3444,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return f"{WATCHING_ONLY}: check charger power and reconnect the car"
         if state.soc is not None and state.soc >= state.target_soc:
             return f"{WATCHING_ONLY}: charge target reached"
-        least = spec.min_amps if spec.adjustable else spec.max_amps
+        least = car.reference_amps
         grid_ok = state.soc is None or state.soc < state.grid_soc
         if grid_ok and (booked or (car.mode == ev.CHEAP and cheap)):
             return f"{WATCHING_ONLY}: would charge now"
         if spare >= spec.kw(least):
+            if not car.controllable and not spec.adjustable:
+                return f"{WATCHING_ONLY}: spare sun covers the configured minimum"
             return f"{WATCHING_ONLY}: spare sun could charge it now"
         return WATCHING_ONLY
 
