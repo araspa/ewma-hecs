@@ -12,7 +12,8 @@ ways are fine. Do not use both to *control* the battery at the same time.
 > reports from real ones. Leave **Control** off for a few days, compare the readings with
 > the maker's app, and follow [Test it safely](inverters.md#test-it-safely). Then please
 > [tell us how it went](https://github.com/araspa/ewma-hecs/issues/new/choose), also when it
-> simply works.
+> simply works. [What has been tested](inverters.md#what-has-been-tested-on-real-equipment) lists
+> every connection.
 
 - [What it can do for each make](#what-it-can-do-for-each-make)
 - [SolaX, step by step](#solax-step-by-step)
