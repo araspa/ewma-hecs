@@ -693,6 +693,7 @@ async def older_safari(browser: Browser) -> None:
             const one = e.shadowRoot.querySelector(parts[e.localName]);
             const text = e.shadowRoot.querySelector("style")?.textContent;
             const old = text && !/cq[iw]|@container|color-mix/.test(text);
+            if (one?.matches(".track")) window.track = getComputedStyle(one).backgroundColor;
             return [e.localName, old && one && getComputedStyle(one).display];
           }));
         }""")
@@ -705,10 +706,11 @@ async def older_safari(browser: Browser) -> None:
         e => e.localName === "hecs-power-flow").shadowRoot;
       const style = (root, part) => getComputedStyle(root.querySelector(part));
       return [style(home, ".overview").gridTemplateColumns.split(" ").length,
-        style(flow, ".node[data-key=home] .ring").backgroundColor];
+        style(flow, ".node[data-key=home] .ring").backgroundColor, window.track];
     }""")
     require(phone[0] == 1, f"{phone[0]} columns on a phone with an older Safari")
     require(phone[1] != "rgba(0, 0, 0, 0)", "Lines show through the home circle")
+    require(phone[2] == "rgba(136, 136, 136, 0.4)", f"The track of a bar is {phone[2]}")
     require(not errors, f"Browser errors: {errors}")
     await page.close()
     print("Every HECS card works on an older Safari")

@@ -173,7 +173,9 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         /color-mix\(in srgb,(.+?) (\d+)%,(var\([^)]*\)|transparent)\)/g,
         (_, first, share, second) => {
           if (Number(share) > 50) return first;
-          return second === "transparent" ? "#8886" : second;
+          // The empty part of a bar must differ from the paper behind it.
+          const grey = second === "transparent" || first === "var(--ink)";
+          return grey ? "#8886" : second;
         },
       );
     }
