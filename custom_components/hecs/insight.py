@@ -276,8 +276,8 @@ class Insight:
     def _older_than_arrival(self, car: Car, meter: str) -> bool:
         """Whether the meter last spoke before the car came home. It may be elsewhere."""
         shown = self.hub.hass.states.get(meter)
-        place = self.hub.hass.states.get(car.tracker) if car.tracker else None
-        return bool(shown and place and shown.last_reported < place.last_changed)
+        arrival = car._arrival()
+        return bool(shown and arrival and shown.last_reported < arrival)
 
     def _load_kw(self, load: Load, house_kw: float) -> float | None:
         """What the meter of a load reads while the load is not counted as flexible."""

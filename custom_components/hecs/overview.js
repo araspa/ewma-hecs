@@ -137,6 +137,41 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
 .distribution .destination{position:relative}
 .destination::after{content:"";width:7px;height:7px;position:absolute;right:2px;top:50%;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg);color:var(--quiet)}
 @container(max-width:520px){.distribution{grid-template-columns:minmax(0,1fr) minmax(40px,.8fr) minmax(0,1.15fr)}.origin b,.destination b{font-size:.94rem}.destination::after{display:none}}
+
+.phases {font-variant-numeric:tabular-nums}
+.phases .line{gap:4px 12px;flex-wrap:wrap}
+.phases>.line:first-child{margin-bottom:6px}
+.phases h2{font-size:1.25rem}
+.phases .link{font-size:.94rem}
+.phase-grid{display:grid;gap:20px 28px;align-items:start;margin-bottom:16px}
+.phase-grid.paired{grid-template-columns:minmax(0,1.24fr) minmax(0,1fr)}
+.phase-note{font-size:.91rem;color:var(--quiet)}
+.phase-list{display:grid;gap:16px;margin-top:16px}
+.phase-row{display:grid;gap:8px}
+.phases .phase-row .line{display:grid;grid-template-columns:1fr auto 1fr}
+.phase-row .phase-value{text-align:end}
+.phase-row .track{height:12px}
+.phase-row .fill{background:var(--grid)}
+.phase-row[data-peak] .fill{background:var(--sea)}
+.phase-row[data-peak] strong{color:var(--sea)}
+.phase-row[data-alert] .fill{background:var(--danger)}
+.phase-row[data-alert] strong,.phase-row[data-alert] .phase-value{color:var(--danger)}
+.phase-value{font-size:1.04rem;font-weight:600}
+.phase-row[data-gap] .track{background:none;border:1px dashed var(--quiet)}
+.phase-cars{background:var(--wash);border-radius:14px;padding:14px 16px}
+.phase-car{display:grid;gap:6px}
+.phase-car+.phase-car{border-top:1px solid var(--rule);margin-top:12px;padding-top:12px}
+.phase-car h3{font-weight:600}
+.phase-car .mapping{font-weight:550;color:var(--sea);font-size:.93rem}
+.phase-car p{font-size:.95rem}
+.phases details small{padding-block:3px}
+.phases summary{padding-bottom:4px}
+@container(max-width:860px){.phase-grid.paired{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:590px){
+  .phase-grid{gap:14px;margin-bottom:12px}.phase-list{gap:12px;margin-top:12px}
+  .phase-cars{padding:12px}.phases .phase-row .line{display:flex;gap:2px 8px}.phases h2{font-size:1.13rem}
+}
+@media(forced-colors:active){.phase-row .track{outline:1px solid CanvasText}.phase-row .fill{forced-color-adjust:none;background:CanvasText}}
 @media(forced-colors:active){.distribution path{fill:CanvasText}}
 @container(max-width:590px){
   .lead{padding:8px 12px;margin-block:10px 14px}
@@ -260,6 +295,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       if (!this.cfg) return;
       if (
         !this.mounted ||
+        this.hasPhases(old) !== this.hasPhases(hass) ||
         old?.user?.id !== hass.user?.id ||
         old?.config?.time_zone !== hass.config?.time_zone ||
         ["language", "time_format", "number_format"].some(
@@ -284,6 +320,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     }
     disconnectedCallback() {
       clearTimeout(this.expiry);
+      clearTimeout(this.phaseExpiry);
     }
     colours() {
       this.toggleAttribute("dark", !!this.ha.themes?.darkMode);
@@ -478,6 +515,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         page === "cars" ? ["Charging"] : ["Now", "Costs", "Devices", "Control"];
       if (
         page !== "cars" &&
+        !this.hasPhases(this.ha) &&
         !this.cfg.groups.some((g) => this.category(g) === "Devices")
       )
         tabs.splice(2, 1);
@@ -647,6 +685,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       };
       const headerJobs = this.jobs.slice();
       const select = (tab) => {
+        clearTimeout(this.phaseExpiry);
         this.generation++;
         this.jobs = headerJobs.slice();
         this.nativeCards = [];
@@ -1505,6 +1544,12 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         }
         return panel(g.title, ...this.rows(g), this.native(items));
       });
+      if (tab === "Devices" && this.hasPhases(this.ha))
+        return div(
+          "stack",
+          this.phaseMonitor(),
+          contents.length && div("columns twins", ...contents),
+        );
       if (!contents.length)
         return panel(
           "No devices",
@@ -1633,6 +1678,165 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
       });
       return copy;
     }
+    hasPhases(ha) {
+      const id = this.ids.phase_monitor;
+      const sensor = id && ha?.states?.[id];
+      return !!sensor && sensor.state !== "Not configured";
+    }
+    phaseRow(n, reading, scale, limit, busiest) {
+      const status = reading?.status;
+      const valid = status === "ok";
+      const amps = reading?.amps;
+      const measured = valid && Number.isFinite(amps) && amps >= 0;
+      const peak = measured && busiest === n;
+      const over = measured && limit && amps > limit;
+      const detail = [];
+      // Status describes only the current sensor. Voltage and real power
+      // are separately checked by HECS and absent when their readings lapse.
+      if (reading) {
+        const { volts, power_kw: kw } = reading;
+        if (Number.isFinite(volts)) detail.push(this.fmt(volts, 1) + "\u00a0V");
+        if (Number.isFinite(kw)) {
+          const power = this.fmt(kw, 3);
+          detail.push((kw > 0 && power !== this.fmt(0) ? "+" : "") + power + "\u00a0kW");
+        }
+      }
+      const gap = {
+        unconfigured: "Current not set up",
+        invalid: "Current invalid",
+        stale: "Current stale",
+        missing: "Current missing",
+        ok: "Current unknown",
+      }[status] || "Current unavailable";
+      const fill = el("span", "fill");
+      fill.style.width = (measured && scale ? Math.min(100, 100 * amps / scale) : 0) + "%";
+      const track = wrap("div", "track", fill);
+      track.setAttribute("aria-hidden", "true");
+      const row = div(
+        "phase-row",
+        div(
+          "line",
+          el("strong", "", "L" + n + (peak ? " · Busiest" : "")),
+          el("small", "", detail.join(" · ")),
+          el("span", "phase-value", measured
+            ? this.fmt(amps) + "\u00a0A" + (over ? " · Above limit" : "")
+            : gap),
+        ),
+        track,
+      );
+      row.toggleAttribute("data-gap", !measured);
+      row.toggleAttribute("data-peak", peak);
+      row.toggleAttribute("data-alert", !!over);
+      return row;
+    }
+    phaseCar(car, index, notes) {
+      const name = car.name || "Car " + (index + 1);
+      const single = car.phases === 1;
+      let mapping = { 2: "Two phases", 3: "Three phases" }[car.phases] || "Phase unknown";
+      if (single && [1, 2, 3].includes(car.phase)) {
+        mapping = "L" + car.phase + " confirmed";
+      } else if (single && [1, 2, 3].includes(car.suggested_phase)) {
+        mapping = "L" + car.suggested_phase + " suggested";
+        const evidence = Number.isInteger(car.samples) && car.samples > 0
+          ? " from " + this.fmt(car.samples) + (car.samples === 1 ? " charging start" : " charging starts")
+          : "";
+        notes.push(el("small", "", name + " · Phase inferred" + evidence +
+          ". Verify the charger phase before confirming it in HECS settings."));
+      }
+      const reference = [];
+      if (Number.isFinite(car.minimum_kw))
+        reference.push(this.fmt(car.minimum_kw, 3) + "\u00a0kW minimum");
+      if (Number.isFinite(car.typical_kw))
+        reference.push(this.fmt(car.typical_kw, 3) + "\u00a0kW typical while charging");
+      if (reference.length)
+        notes.push(el("small", "", name + " · " + reference.join(" · ")));
+      const request = Number.isFinite(car.requested_a)
+        ? this.fmt(car.requested_a) + "\u00a0A requested"
+        : "No amp request";
+      const measured = Number.isFinite(car.home_kw)
+        ? this.fmt(car.home_kw, 3) + "\u00a0kW at home"
+        : "Home power unknown";
+      const reason = [];
+      if (car.reason) reason.push(car.reason);
+      else if (car.charging === true) reason.push("Charging");
+      else if (car.plugged === true) reason.push("Plugged in");
+      else if (car.plugged === false) reason.push("Unplugged");
+      if (Number.isFinite(car.wait_s) && car.wait_s > 0)
+        reason.push("Suggested pause " + this.fmt(car.wait_s, 0) + "\u00a0s");
+      return div(
+        "phase-car",
+        div("line", el("h3", "", name), el("span", "mapping", mapping)),
+        el("p", "", request + " · " + measured),
+        reason.length && el("small", "", reason.join(" · ")),
+      );
+    }
+    phaseMonitor() {
+      if (!this.hasPhases(this.ha)) return null;
+      const grid = div("phase-grid");
+      const evidence = div("");
+      const source = this.source("phase_monitor", "link", "View readings");
+      // Keep the focus targets and disclosure in place across meter updates.
+      let previous = null;
+      const update = () => {
+        clearTimeout(this.phaseExpiry);
+        const data = this.attr("phase_monitor");
+        // A frozen coordinator can leave a connected browser showing old
+        // readings. Follow the same two-minute window as the phase sensors.
+        const age = Date.now() - Date.parse(data.sample_time);
+        const fresh = !data.sample_time || (age >= -5000 && age < 120000);
+        const live = this.ha.connected !== false && this.known("phase_monitor");
+        const attrs = live && fresh && data;
+        if (this.isConnected && attrs && data.sample_time)
+          this.phaseExpiry = setTimeout(update, 120000 - age + 1);
+        if (previous === attrs) return;
+        previous = attrs;
+        const phases = Array.isArray(attrs?.phases) ? attrs.phases : [];
+        const cars = Array.isArray(attrs?.cars) ? attrs.cars.filter(Boolean) : [];
+        grid.classList.toggle("paired", !!cars.length);
+        if (!phases.length && !cars.length) {
+          grid.replaceChildren(el("p", "muted", "Waiting for fresh phase readings."));
+          evidence.replaceChildren();
+          return;
+        }
+        const readings = [1, 2, 3].map(n => phases.find(r => r?.phase === n));
+        const limit = Number.isFinite(attrs.limit_a) && attrs.limit_a > 0
+          ? attrs.limit_a : null;
+        const currents = readings
+          .filter(r => r?.status === "ok" && Number.isFinite(r.amps) && r.amps >= 0)
+          .map(r => r.amps);
+        const scale = limit || Math.max(0, ...currents);
+        const legend = limit
+          ? this.fmt(limit) + "\u00a0A limit per phase"
+          : "Bars scale to the highest measured current";
+        const notes = [];
+        const ages = readings.map((r, i) => Number.isFinite(r?.age_s) && r.age_s >= 0
+          ? "L" + (i + 1) + " " + this.fmt(r.age_s, 0) + "\u00a0s" : null).filter(Boolean);
+        if (ages.length)
+          notes.push(el("small", "", "Current age at last check · " + ages.join(" · ")));
+        const rows = readings.map((r, i) =>
+          this.phaseRow(i + 1, r, scale, limit, attrs.busiest));
+        const loads = cars.map((car, i) => this.phaseCar(car, i, notes));
+        grid.replaceChildren(
+          div("", el("p", "phase-note", "Observation only · " + legend),
+            div("phase-list", ...rows)),
+          ...(loads.length ? [div("phase-cars", ...loads)] : []),
+        );
+        evidence.replaceChildren(...notes);
+      };
+      this.onData(update);
+      return wrap(
+        "section",
+        "phases",
+        div("line", el("h2", "", "Phase monitor"), source),
+        grid,
+        fold(
+          "How to read this",
+          el("p", "", "Bars compare current in amps. Power signs follow your meter. " +
+            "This monitor does not change charging or enforce limits."),
+          evidence,
+        ),
+      );
+    }
     charging() {
       const groups = this.cfg.groups;
       const guide = groups[groups.length - 1];
@@ -1690,6 +1894,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         });
       return div(
         "stack",
+        this.phaseMonitor(),
         ...cars,
         !cars.length
           ? panel(

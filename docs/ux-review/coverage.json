@@ -4072,9 +4072,81 @@
     "tests/ha/test_audit_wa_b.py::test_lead_125_a_plan_to_compare_is_found_the_same_way"
    ],
    "notes": ""
+  },
+  {
+   "id": "options:phase_monitoring",
+   "kind": "screen",
+   "source": "translations/en.json options.step.phase_monitoring",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_confirm_review_edit_clear"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_needs_current",
+   "kind": "message",
+   "source": "translations/en.json error.phase_needs_current",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_duplicate",
+   "kind": "message",
+   "source": "translations/en.json error.phase_duplicate",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_reading",
+   "kind": "message",
+   "source": "translations/en.json error.phase_reading",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_limit",
+   "kind": "message",
+   "source": "translations/en.json error.phase_limit",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:single_phase_only",
+   "kind": "message",
+   "source": "translations/en.json error.single_phase_only",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_one_phase_car_on_three_phase_supply"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.phase_monitor",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_monitor.py::test_mixed_flows_watch_only_and_report",
+    "docs/images/phase-monitor.png",
+    "docs/chargers.md#phase-monitoring"
+   ],
+   "notes": ""
   }
  ],
- "scope_sha256": "85f6e505626cc681e83fbeef20c510d7fe4eb1a7041a067de8bbd58a1edfee37",
+ "scope_sha256": "804a1bd307a700c4505be67abf3306d7099ddb149a5ab6a24a50523767bb97c9",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

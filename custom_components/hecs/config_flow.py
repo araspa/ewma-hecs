@@ -272,6 +272,9 @@ PRICE_LIMITS = {CONF_SUPPLY: (5.0, 20.0), CONF_LIVE_EXTRA: (0.0, 5.0)}
 MAX_ARRAYS = 6
 MAX_PLACES = 10  # places in the order of who gets the spare sun
 USUAL_ORDER = "usual"
+SUPPLY_PHASE = "supply_phase"
+PHASE_LIMIT = "phase_limit"
+PHASE_LINES = (1, 2, 3)
 
 
 # ------------------------------------------------------------------- selectors
@@ -509,8 +512,18 @@ _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
     },
     "plan_rates": _DEMAND_GROUP,
     "plan_live": _DEMAND_GROUP,
+    "phase_monitoring": {
+        "voltage": tuple(f"phase_voltage_{n}" for n in PHASE_LINES),
+        "power": tuple(f"phase_power_{n}" for n in PHASE_LINES),
+    },
     "charger": {
-        "electrical": (CONF_MIN_AMPS, CONF_MAX_AMPS, CONF_PHASES, CONF_VOLTS),
+        "electrical": (
+            CONF_MIN_AMPS,
+            CONF_MAX_AMPS,
+            CONF_PHASES,
+            SUPPLY_PHASE,
+            CONF_VOLTS,
+        ),
         "charging": (
             CONF_FROM_BATTERY,
             CONF_GRID_SOC,
@@ -2497,6 +2510,7 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
         self._original_options = self.config_entry.options
         self.options = {**self._original_options}
         menu = [s for s in _steps_for(self.options) if s != "check"]
+        menu.insert(menu.index("grid") + 1, "phase_monitoring")
         if len(self._takers()) > 1:
             menu.insert(menu.index("plan"), "order")
         return cast(
@@ -2504,6 +2518,51 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
             self.async_show_menu(
                 step_id="init", menu_options=["parts", "connect", *menu]
             ),
+        )
+
+    async def async_step_phase_monitoring(
+        self, user_input: Input = None
+    ) -> ConfigFlowResult:
+        """Review optional grid currents without changing any control limits."""
+        selectors: dict[Any, Any] = {
+            vol.Optional(f"phase_{role}_{n}"): _entity("sensor", units=units)
+            for role, units in detect.PHASE_UNITS.items()
+            for n in PHASE_LINES
+        }
+        selectors[vol.Optional(PHASE_LIMIT)] = _number(1, 1000, unit="A")
+        errors: dict[str, str] = {}
+        if user_input is None:
+            # Never repopulate channels deliberately omitted from a saved setup.
+            if not self.options.keys() & selectors.keys():
+                self.found = detect.guess_phases(self.hass, self.options)
+        else:
+            user_input = _answers("phase_monitoring", user_input)
+            data = _clean(user_input)
+            seen: set[str] = set()
+            for n in PHASE_LINES:
+                current = f"phase_current_{n}"
+                for role in detect.PHASE_UNITS:
+                    key = f"phase_{role}_{n}"
+                    if not (entity_id := data.get(key)):
+                        continue
+                    if current not in data:
+                        errors[current] = "phase_needs_current"
+                    if entity_id in seen:
+                        errors[key] = "phase_duplicate"
+                    elif not detect.phase_readable(self.hass, entity_id, role):
+                        errors[key] = "phase_reading"
+                    seen.add(entity_id)
+            if PHASE_LIMIT in data:
+                limit = float(data[PHASE_LIMIT])
+                if not seen or not isfinite(limit) or not 1 <= limit <= 1000:
+                    errors[PHASE_LIMIT] = "phase_limit"
+                data[PHASE_LIMIT] = limit
+            if not errors:
+                self._keep(selectors, data)
+                return await self._finish()
+        return cast(
+            "ConfigFlowResult",
+            self._form("phase_monitoring", vol.Schema(selectors), user_input, errors),
         )
 
     def _takers(self) -> dict[str, str]:
@@ -2781,6 +2840,9 @@ class CarFlow(_Part):
                 vol.Required(CONF_MIN_AMPS, default=6): _number(1, 32, 1, "A"),
                 vol.Required(CONF_MAX_AMPS, default=32): _number(1, 80, 1, "A"),
                 vol.Required(CONF_PHASES, default="1"): _choice(["1", "3"], "phases"),
+                vol.Required(SUPPLY_PHASE, default="unknown"): _choice(
+                    ["unknown", "1", "2", "3"], SUPPLY_PHASE
+                ),
                 vol.Required(CONF_VOLTS, default=230): _number(100, 260, 1, "V"),
                 vol.Optional(CONF_POWER): _power(multiple=False),
                 vol.Optional(CONF_SOC): _soc(),
@@ -2803,6 +2865,12 @@ class CarFlow(_Part):
             errors = _bad_actions(
                 {k: data[k] for k in (CONF_START, CONF_STOP) if k in data}
             )
+            if data.get(SUPPLY_PHASE, "unknown") == "unknown":
+                data.pop(SUPPLY_PHASE, None)
+            elif data[CONF_PHASES] != "1":
+                errors[SUPPLY_PHASE] = "single_phase_only"
+            else:
+                data[SUPPLY_PHASE] = int(data[SUPPLY_PHASE])
             if data[CONF_MIN_AMPS] > data[CONF_MAX_AMPS]:
                 errors[CONF_MIN_AMPS] = "min_above_max"
             if bool(data.get(CONF_START)) != bool(data.get(CONF_STOP)):
@@ -2834,8 +2902,9 @@ class CarFlow(_Part):
                 data[CONF_PHASES] = int(data[CONF_PHASES])
                 return self._save(data, data[CONF_NAME])
         shown = dict(self.data)
-        if CONF_PHASES in shown:
-            shown[CONF_PHASES] = str(shown[CONF_PHASES])
+        for key in (CONF_PHASES, SUPPLY_PHASE):
+            if key in shown:
+                shown[key] = str(shown[key])
         return self.async_show_form(
             step_id="charger",
             data_schema=_grouped(

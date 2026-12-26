@@ -121,6 +121,30 @@ HECS waits for stable power, skips uncertain starts and requires a sustained
 idle period before counting again. The diagnostic starts fresh on upgrading
 to 2.1.10 and needs six qualifying observations. It sends no control commands.
 
+For example, a one-third match does not prove the car is using three phases.
+Check **Phases** against the car's actual draw and compare independent,
+time-aligned readings. On a multi-phase supply, use
+[Phase monitoring](chargers.md#phase-monitoring) to look for another load,
+generation or battery response on a different line.
+
+### The car is connected but its plug status is unknown
+
+Check the vehicle tracker and cable readings together. Some trackers repeat
+the same home state on every update. HECS now follows an uninterrupted chain
+of home reports. An actual trip, a missing tracker or a gap longer than
+15 minutes breaks that chain. Wait for fresh cable and configured power
+and level readings at home before expecting a start. A tracker by itself
+cannot establish a connection.
+
+### The phase monitor is missing or shows gaps
+
+Save at least one grid current under **Configure > Phase monitoring**. Check
+that the entity is enabled and reporting every two minutes or faster. A
+missing voltage or power can leave current visible. For a line suggestion,
+use independent charger power, current and signed grid power on all three
+lines. Check **View readings** for the sample age. If the car charges away
+or its location is unknown, its power is excluded from home learning.
+
 ### The outside temperature has not been reported for ... hours
 
 The outdoor sensor or weather feed stopped sending. HECS uses the forecast until it is back.

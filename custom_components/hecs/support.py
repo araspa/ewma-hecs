@@ -274,6 +274,44 @@ def _hours(hub: HecsCoordinator) -> list[dict[str, Any]]:
     return hours
 
 
+def _phase_snapshot(hub: HecsCoordinator) -> dict[str, Any]:
+    """Whitelist numbers and known states. No labels, entity IDs, timestamps or reasons."""
+    attrs = hub.phase_monitor.attrs
+    statuses = ("ok", "unconfigured", "missing", "stale", "invalid", "unavailable")
+    return {
+        "limit_a": _number(attrs.get("limit_a")),
+        "phases": [
+            {
+                "status": row.get("status")
+                if row.get("status") in statuses
+                else "other",
+                **{
+                    k: _number(row.get(k))
+                    for k in ("phase", "amps", "volts", "power_kw", "age_s")
+                },
+            }
+            for row in attrs.get("phases", [])
+        ],
+        "cars": [
+            {
+                "index": i,
+                **{
+                    k: _number(row.get(k))
+                    for k in (
+                        "phase",
+                        "suggested_phase",
+                        "samples",
+                        "minimum_kw",
+                        "typical_kw",
+                        "wait_s",
+                    )
+                },
+            }
+            for i, row in enumerate(attrs.get("cars", []), 1)
+        ],
+    }
+
+
 def report(hub: HecsCoordinator, version: str) -> dict[str, Any]:
     """Return only the narrow support schema, never the HA diagnostics envelope."""
     data = hub.data
@@ -320,6 +358,9 @@ def report(hub: HecsCoordinator, version: str) -> dict[str, Any]:
         },
         "meters": _meters(hub),
         "sources": _sources(hub),
+        **(
+            {"phase_monitor": _phase_snapshot(hub)} if hub.phase_monitor.enabled else {}
+        ),
         "cars": [
             {
                 "index": i,

@@ -173,6 +173,7 @@ from .insight import Insight
 from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
 from .links import Links
 from .meters import Meters, no_export, read_meters
+from .phases import PhaseMonitor
 from .plans import company_plans
 from .price_feed import (
     PriceFeed,
@@ -417,6 +418,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.loads: dict[str, Load] = {}
         self.appliances: dict[str, tuple[str, str, ApplianceTracker]] = {}
         self._read_subentries()
+        self.phase_monitor = PhaseMonitor(self)
 
         # Settings people change from the dashboard. Saved, so a restart keeps them.
         self.control = False
@@ -562,6 +564,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.thermal.load(saved.get("thermal"))
         self.rooms.load(saved.get("rooms"))
         self.field_trial.load(saved.get("field_trial"))
+        self.phase_monitor.load(saved.get("phase_monitor"))
         self.capacity.load(saved.get("capacity"))
         self.margin.load(saved.get("margin"))
         self.strings.load(saved.get("strings"))
@@ -806,6 +809,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             "thermal": self.thermal.dump(),
             "rooms": self.rooms.dump(),
             "field_trial": self.field_trial.dump(),
+            "phase_monitor": self.phase_monitor.dump(),
             "capacity": self.capacity.dump(),
             "margin": self.margin.dump(),
             "strings": self.strings.dump(),
@@ -1391,6 +1395,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 await self.care.act(now, here)
                 await self._keep_started()
         self._shadow_decide(now, data)
+        try:
+            self.phase_monitor.observe(dt_util.utcnow().timestamp())
+        except Exception:
+            # Optional observations must never interrupt a control tick.
+            self.phase_monitor = PhaseMonitor(self)
+            _LOGGER.exception("Could not read the phase monitor")
         if self.has_battery:
             try:
                 self._field_decision(now, data)
@@ -3434,11 +3444,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return f"{WATCHING_ONLY}: check charger power and reconnect the car"
         if state.soc is not None and state.soc >= state.target_soc:
             return f"{WATCHING_ONLY}: charge target reached"
-        least = spec.min_amps if spec.adjustable else spec.max_amps
+        least = car.reference_amps
         grid_ok = state.soc is None or state.soc < state.grid_soc
         if grid_ok and (booked or (car.mode == ev.CHEAP and cheap)):
             return f"{WATCHING_ONLY}: would charge now"
         if spare >= spec.kw(least):
+            if not car.controllable and not spec.adjustable:
+                return f"{WATCHING_ONLY}: spare sun covers the configured minimum"
             return f"{WATCHING_ONLY}: spare sun could charge it now"
         return WATCHING_ONLY
 

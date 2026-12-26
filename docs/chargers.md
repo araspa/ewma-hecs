@@ -32,6 +32,7 @@ Check each one.
 | **Where the car is** | Required for control | Use the vehicle tracker or a separate binary sensor that identifies this car at home. |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |
 | **Voltage**, **Phases**, **Lowest current** and **Highest current** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
+| **Supply phase for single-phase charging** | Optional | Choose L1, L2 or L3 only if the line is fixed and verified. Leave unknown for three-phase charging or a variable connection. |
 | **Battery size of the car** | Yes | To know how long a charge takes. Default 60 kWh. With a charging power sensor, HECS measures it afterwards. |
 | **Let the home battery charge this car** | Optional, off at first | See [below](#from-the-home-battery) |
 
@@ -55,6 +56,60 @@ These are on the car's settings page too. Each one is optional.
 
 **Last charge** shows the last session: how much came from the sun, the battery and the grid,
 what it cost, and the price per kWh.
+
+## Phase monitoring
+
+A three-phase service can supply a car that draws on just one phase. Set
+**Phases** to the number the **car actually uses** with this charger.
+For an adjustable charger at 230 V and 6 A, the nominal starting power is
+230 × 6 ÷ 1,000 = **1.38 kW** on one line, or **4.14 kW** on three balanced
+lines. This assumes near-unity power factor and voltage from line to neutral.
+With only an on/off control, HECS has to budget the configured full current.
+For a car with no charger controls the minimum is a reference based on your
+settings. Check that the actual charger can start at this current.
+Use measured real power for actual delivery. Do not multiply a meter's
+total kW reading by the phase count again.
+
+1. Open **Settings > Devices & services > EWMA + HECS > Configure > Phase monitoring**.
+   Check suggested sensors against the grid meter. Suggestions need one
+   identifiable grid meter and enabled, readable channels on that device.
+2. For each line you want to see, select its current in A or mA. The bars use
+   magnitude. Optionally add voltage in V and signed real power in W or kW.
+   Choose positive import and negative export. Avoid cumulative energy in kWh,
+   apparent power, separate import-only readings and duplicate entities.
+3. Enter a current limit only if a verified value applies to every monitored
+   line. Otherwise leave it blank. This is a chart reference. The monitor
+   cannot protect wiring, enforce a limit or switch a charger between phases.
+4. Save and open **Cars** or **Energy > Devices**. The busiest label compares
+   the monitored currents. A tie or missing current removes the label. Signed
+   powers can cancel in the grid total even while individual currents are high.
+   Clear all the phase fields to remove the monitor.
+
+### When will a car show a line?
+
+Leave the supply phase unknown unless you have verified it. For single-phase
+charging, HECS looks for three consistent starts among up to five recent
+qualifying starts. It needs all three currents, all three signed powers and
+a separate home charging meter. The car must be home with a confirmed cable
+and power reading during the charge. A steady idle period establishes the
+baseline. Charging must start at 1 kW or more and hold steady for at least
+90 seconds. Just one line must rise by roughly the measured car power.
+Gaps, conflicting starts, overlapping charges and battery or appliance changes
+can delay a suggestion. The result is an estimate. Check it independently.
+
+### What the charging numbers mean
+
+- **Requested** is a HECS current request when it controls an adjustable
+  charger. **At home** is metered delivery. Watch only makes no request.
+- **Typical** uses a weighted average of measured power in the current
+  charge-level range. It takes three stable measurement windows of at least
+  one minute each. A changing rate can hide the estimate. A current setting
+  is never treated as measured current.
+- A **suggested pause** can appear after repeated short runs. It does not
+  delay charging. Advice and line suggestions do not change the control plan.
+- Readings older than two minutes drop out. A meter that reports only changes
+  may need a regular update interval. The [support report](troubleshooting.md#prepare-a-support-file)
+  includes numerical phase data when configured. Treat it as private.
 
 ## Check the car before enabling control
 

@@ -137,6 +137,8 @@ async def prepare(page: Page, cards: tuple[str, ...] = CARDS) -> None:
     await page.evaluate("""() => {
         window.app = document.createElement("hecs-home");
         app.setConfig(config);
+        // Lovelace sets this even outside the editor. It must remain a boolean.
+        app.preview = false;
         document.body.append(app);
         update();
     }""")
@@ -642,11 +644,12 @@ async def made_by_hecs(browser: Browser) -> None:
             require(part in shown, f"{part!r} is not on the diagram of {name}: {shown}")
         if name == "everything":
             # Every name that a card asks for is one that HECS gives. The second car
-            # has no readings, and nobody chose an AI task in this example home.
+            # has no readings. This example has no AI task or phase current sensors.
             absent = {
                 key
                 for key in await page.evaluate("[...missing]")
-                if key != "second_opinion" and not key.startswith("other_")
+                if key not in ("second_opinion", "phase_monitor")
+                and not key.startswith("other_")
             }
             # The overview finds the groups of a page by their icons.
             source = MODULE.with_name("overview.js").read_text(encoding="utf-8")
@@ -727,6 +730,7 @@ async def support_download(browser: Browser) -> None:
         card = page.locator("hecs-home")
         summary = card.locator(".support summary")
         await expect(summary).to_be_hidden()
+        await page.evaluate("app.preview = true")
         await page.evaluate("update({user:{...ha.user,is_admin:true}})")
         await summary.click()
         button = card.get_by_role("button", name="Prepare support report")

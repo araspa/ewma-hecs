@@ -20,7 +20,7 @@ control the battery by hand with it. [Inverters](inverters.md) says which one to
 
 Home Assistant 2026.11 and newer has the **Marketplace** built in, under **Settings**. It
 took over from [HACS](https://hacs.xyz). On Home Assistant 2026.10 you use HACS. The button
-below opens the right one.
+below opens the right one. HECS is installed by repository link. You do not need to find it in catalogue search.
 
 1. Press this button:
 

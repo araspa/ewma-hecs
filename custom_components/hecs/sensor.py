@@ -535,6 +535,12 @@ def _replay(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
 
 
 SENSORS: tuple[HecsSensor, ...] = (
+    HecsSensor(
+        key="phase_monitor",
+        value=lambda h, _d: h.phase_monitor.label,
+        attrs=lambda h, _d: h.phase_monitor.attrs,
+        when=lambda h: h.phase_monitor.enabled,
+    ),
     HecsSensor(key="why", value=lambda _h, d: d.why[:255], attrs=_plan),
     HecsSensor(
         key="stage",
@@ -1283,6 +1289,9 @@ class _Base(HecsEntity, SensorEntity):
             "flow_power_kw",
             "flow_power_valid",
             "flow_sample_time",
+            "phases",
+            "cars",
+            "sample_time",
             # The backup time sensor works these out afresh on every plan.
             "assumed_load_kw",
             "protected_ac_kwh",

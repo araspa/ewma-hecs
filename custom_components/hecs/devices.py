@@ -19,12 +19,17 @@ from homeassistant.core import (
     Context,
     Event,
     EventStateChangedData,
+    EventStateReportedData,
     HomeAssistant,
+    State,
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.helpers.script import Script, async_validate_actions_config
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
@@ -324,6 +329,14 @@ class Car:
     returning: dict[str, Any] | None = None  # our charge, not seen since a restart
     known: dict[str, float] | None = None  # the last full _session of ours
 
+    # In-memory identity only. Never carry a visit across a reload.
+    _home_report: State | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+    _home_since: datetime | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
         data = self.data
@@ -353,6 +366,16 @@ class Car:
         data = self.data
         return bool(
             data.get(CONF_SWITCH) or (data.get(CONF_START) and data.get(CONF_STOP))
+        )
+
+    @property
+    def reference_amps(self) -> int:
+        """Display the configured minimum unless HECS can only switch full power."""
+        spec = self.control.spec
+        return (
+            spec.max_amps
+            if self.controllable and not spec.adjustable
+            else spec.min_amps
         )
 
     @property
@@ -406,12 +429,72 @@ class Car:
         """Check both the decision and the latest location before each write."""
         return self.state.location_ok and tracker_home(self.hass, self.tracker) is True
 
+    def watch_arrival(self) -> CALLBACK_TYPE | None:
+        """Observe each location transition, even a trip between two coordinator ticks."""
+        tracker = self.tracker
+        if not tracker or not tracker.startswith(("device_tracker.", "binary_sensor.")):
+            return None
+        initial = self.hass.states.get(tracker)
+        if initial is not None and tracker_home(self.hass, tracker) is True:
+            self._home_report = initial
+            self._home_since = initial.last_changed
+
+        @callback
+        def changed(event: Event[EventStateChangedData]) -> None:
+            old, new = event.data["old_state"], event.data["new_state"]
+            # A forced update can reset last_changed even for identical states.
+            # Continue only a chain of fresh, consecutive home reports.
+            if (
+                new is None
+                or tracker_home(self.hass, tracker) is not True
+                or new is not self.hass.states.get(tracker)
+            ):
+                self._home_report = self._home_since = None
+                return
+            if (
+                old is None
+                or old is not self._home_report
+                or old.state != new.state
+                or old.attributes.get("restored")
+                or not 0
+                <= (new.last_reported - old.last_reported).total_seconds()
+                <= SOURCE_STALE_S
+            ):
+                self._home_since = new.last_reported
+            self._home_report = new
+
+        @callback
+        def repeated(event: Event[EventStateReportedData]) -> None:
+            # A normal identical report mutates the existing State in place.
+            data = event.data
+            gap = (data["last_reported"] - data["old_last_reported"]).total_seconds()
+            if 0 <= gap <= SOURCE_STALE_S and data["new_state"] is self._home_report:
+                return
+            if tracker_home(self.hass, tracker) is True:
+                self._home_report = data["new_state"]
+                self._home_since = data["last_reported"]
+            else:
+                self._home_report = self._home_since = None
+
+        stop_changes = async_track_state_change_event(self.hass, tracker, changed)
+        stop_reports = async_track_state_report_event(self.hass, tracker, repeated)
+
+        @callback
+        def stop() -> None:
+            stop_changes()
+            stop_reports()
+            self._home_report = self._home_since = None
+
+        return stop
+
     def _arrival(self) -> datetime | None:
         tracker = self.tracker
         state = self.hass.states.get(tracker) if tracker else None
-        return (
-            state.last_changed if state and tracker_home(self.hass, tracker) else None
-        )
+        if state is None or tracker_home(self.hass, tracker) is not True:
+            return None
+        if state is self._home_report and self._home_since is not None:
+            return self._home_since
+        return state.last_changed
 
     def _level(self, since: datetime | None) -> float | None:
         entity = self.data.get(CONF_SOC)

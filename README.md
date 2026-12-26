@@ -154,6 +154,20 @@ Open **Cars** to check the target against actual charging progress.
   <a href="docs/images/cars.png"><img src="docs/images/cars.png" width="368" alt="Simulated charging history, current level of 68% and target of 80%."></a>
 </p>
 
+### Why is one phase busy when the grid total looks low?
+
+A car may draw from one line while solar exports on another. Open **Cars** or
+**Energy > Devices** to compare the current on each line with the power reaching
+the car. **View readings** opens the underlying sensor.
+
+<p align="center">
+  <a href="docs/images/phase-monitor.png"><img src="docs/images/phase-monitor.png" width="820" alt="Simulated phase monitor. Line two carries 24 amps, line three exports 1.34 kilowatts and the charging car receives 3.68 kilowatts."></a>
+</p>
+
+Simulated example. [Set up phase monitoring](docs/chargers.md#phase-monitoring)
+to see measured current, optional voltage and signed power. A suggested line
+needs three consistent starts. Only you can confirm the mapping.
+
 ### Which loads can wait? Who has control?
 
 **Devices** shows the room forecast, flexible loads and their priorities.
@@ -269,6 +283,8 @@ steps issue real commands to supported equipment.
 You need Home Assistant 2026.10 or newer. Use the built-in Marketplace from
 2026.11, or HACS on 2026.10. See the [installation guide](docs/install.md)
 for manual installation and updates.
+
+Use the repository link below. HECS is available by link and is outside the default catalogue.
 
 1. **[Open HECS in the Marketplace or HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration).**
    You can also open **Settings > Marketplace**, choose **Add from link** and
@@ -405,7 +421,7 @@ device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling 
 
 ### Cars
 
-[See the charging history and controls](docs/images/cars.png)
+[See the charging history and controls](docs/images/cars.png) · [Phase monitoring](docs/chargers.md#phase-monitoring)
 
 Give each car its own **Where the car is** and **Plugged in** sensors.
 HECS needs fresh confirmation of both before starting a charge. If the vehicle
@@ -543,7 +559,7 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - A grid outage as part of the plan, or running the house from the car
 - Five-minute prices. It plans in half hours.
 - A "charge for two hours" or "add 20 kWh" button for a car. Today you set a target level.
-- Limits for each phase of a three-phase house. It knows one main breaker.
+- Automatic current limiting by phase. The phase monitor is observational.
 - Languages other than English.
 - Proof on every inverter it supports. Most connections are tested in simulation only, which is
   why the battery self-test comes first.
