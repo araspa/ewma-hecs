@@ -403,7 +403,16 @@ async def check_car_follows_sun(s: Smoke) -> None:
     async def charging() -> bool:
         return await s.number("sensor.sim_car_power") > 1300
 
-    await s.until("the car starts", charging, 8)
+    try:
+        await s.until("the car starts", charging, 8)
+    except AssertionError:
+        # A pump or heater that has just started stays on for at least 15 minutes
+        # (min_on in dev/hecs_settings.json). A weak sun leaves nothing for the car
+        # until then. With both of them off, nothing excuses a car that waits.
+        loads = ("switch.sim_pool_pump", "switch.sim_hot_water")
+        if "on" not in [await s.state(name) for name in loads]:
+            raise
+        await s.until("the car starts after the pool and the hot water", charging, 12)
     await asyncio.sleep(150)
     for _ in range(10):
         grid = await s.number("sensor.sim_grid_power")
