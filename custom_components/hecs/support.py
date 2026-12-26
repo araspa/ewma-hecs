@@ -15,7 +15,11 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+from .core import replay_file
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from .guard import FAILED, NOT_RUN, PASSED, RUNNING, UNCLEAR
+from .inverters import CUSTOM, DIRECT, PRESETS
+from .link import DRIVERS
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -84,6 +88,9 @@ _SOURCES = (
 )
 _UNITS = ("W", "kW", "MW", "Wh", "kWh", "V", "A", "%")
 _LOGGER = "custom_components.hecs"
+_VERDICTS = (RUNNING, NOT_RUN, PASSED, FAILED, UNCLEAR)
+# SunSpec is one driver for several makes. Only these words are ever taken from it.
+_SUNSPEC_MAKERS = ("Fronius", "SolarEdge", "SMA")
 
 
 def _number(value: Any) -> float | None:
@@ -312,6 +319,55 @@ def _phase_snapshot(hub: HecsCoordinator) -> dict[str, Any]:
     }
 
 
+def planner_replay(hub: HecsCoordinator, version: str) -> dict[str, Any] | None:
+    """What the last plan was made from, for dev/replay_diagnostics.py."""
+    if hub.last_plan is None:
+        return None
+    try:
+        return replay_file.dump(hub.last_plan, version)
+    except Exception:  # the rest of the report is still wanted
+        logging.getLogger(__name__).exception("Could not add the plan to the report")
+        return None
+
+
+def battery_test(hub: HecsCoordinator, version: str) -> dict[str, Any]:
+    """Which inverter connection was tested and how it went. Safe to post.
+
+    Only words from HECS's own lists: no notes, models, serials or addresses.
+    """
+    preset = hub.inverter.preset.key if hub.inverter.preset else None
+    links = hub.inverter.links
+    used = (
+        [s for s in links.saved if s.get("modes")] if preset == DIRECT and links else []
+    )
+    drivers = {str(s.get("driver")) for s in used}
+    makers = {
+        maker
+        for s in used
+        for maker in _SUNSPEC_MAKERS
+        if s.get("driver") == "sunspec"
+        and str(s.get("model", "")).lower().startswith(maker.lower())
+    }
+    state = hub.guard.test_state()
+    steps = hub.guard.selftest.results
+    # A failed test is kept when the settings change. It must not be posted under
+    # an inverter it never ran on.
+    if state != NOT_RUN and hub.guard.tested_for != hub.guard.settings_print():
+        state, steps = "unknown", []
+    return {
+        "integration_version": version,
+        "connection": preset
+        if preset in PRESETS or preset in (DIRECT, CUSTOM)
+        else None,
+        "drivers": sorted(drivers & DRIVERS.keys()),
+        "makers": sorted(makers),
+        "result": state if state in (*_VERDICTS, "unknown") else "other",
+        "steps": [
+            {"mode": _action(step.mode), "result": step.result} for step in steps
+        ],
+    }
+
+
 def report(hub: HecsCoordinator, version: str) -> dict[str, Any]:
     """Return only the narrow support schema, never the HA diagnostics envelope."""
     data = hub.data
@@ -320,7 +376,10 @@ def report(hub: HecsCoordinator, version: str) -> dict[str, Any]:
         "schema": SCHEMA,
         "integration_version": version,
         "home_assistant_version": ha_version,
-        "scope": "HECS only. Relative times. Review privately before sharing.",
+        "scope": "HECS only. Relative times and made-up dates. It holds the hours "
+        "ahead: expected use, sun, prices and battery level. Review privately "
+        "before sharing. Only battery_test is meant for a public page.",
+        "battery_test": battery_test(hub, version),
         "status": {
             "watch_only": bool(hub.watch_only),
             "control": bool(hub.control),
@@ -392,5 +451,6 @@ def report(hub: HecsCoordinator, version: str) -> dict[str, Any]:
             for i, slot in enumerate(data.plan.slots[:12])
         ],
         "hours": _hours(hub),
+        replay_file.KEY: planner_replay(hub, version),
         "log": journal.snapshot() if journal is not None else None,
     }

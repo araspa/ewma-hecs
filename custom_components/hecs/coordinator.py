@@ -148,17 +148,14 @@ from .core.planner import (
     Job,
     Limits,
     Plan,
-    PlanSlot,
     Slot,
-    bill_plan,
-    plan_battery,
     runs_low_at,
     schedule,
-    schedule_ranked,
     slot_cost,
     spare_energy,
     three_days,
 )
+from .core.replay_file import Record
 from .core.rooms import RoomModels
 from .core.savings import (
     Bill,
@@ -174,6 +171,7 @@ from .core.savings import (
 from .core.seasons import seasonal_comparison
 from .core.shadow import Shadow
 from .core.solar import SolarModel
+from .core.solve import one_plan, solve
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
 from .core.timed import Ask
@@ -450,6 +448,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.data = Data()
         self.slots: list[Slot] = []
         self.bookings: dict[str, Booking] = {}
+        self.last_plan: Record | None = None  # not saved: the last plan only
         self.care = Care(self)
         self.morning: dict[str, Any] = {}  # this morning's forecast, for scoring
         self.lowest_soc: float | None = None
@@ -2233,23 +2232,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         ahead = self._before_battery()
 
         def work() -> tuple[Plan, list[Booking], Plan]:
-            base = self._one_plan(slots, soc, spec, limits, None, options)
-            if not jobs:
-                return base, [], base
-            # Whatever the owner put ahead of the home battery may also have the
-            # sun that the plan would store.
-            bookings, flex = schedule_ranked(
-                [j for j in jobs if j.key in ahead],
-                [j for j in jobs if j.key not in ahead],
+            return solve(
                 slots,
-                base,
+                jobs,
+                ahead,
                 limits.import_kw,
                 lambda flex: self._one_plan(slots, soc, spec, limits, flex, options),
-            )
-            return (
-                base,
-                bookings,
-                self._one_plan(slots, soc, spec, limits, flex, options),
             )
 
         _, bookings, plan = await self.hass.async_add_executor_job(work)
@@ -2259,6 +2247,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             # A setting changed while the planner was in the executor. A
             # superseded plan must not send even one order before the next tick.
             slots, bookings, plan, target = [], [], Plan(), None
+        else:
+            self._keep_for_replay(
+                slots, soc, spec, limits, options, jobs, ahead, plan, bookings
+            )
         # Together, so that a question asked meanwhile never reads new slots
         # against the old plan.
         self.slots = slots
@@ -2296,6 +2288,38 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         known = self.has_battery and not blind
         data.runs_low_at = runs_low_at(plan, floor) if known else None
 
+    def _keep_for_replay(
+        self,
+        slots: list[Slot],
+        soc: float,
+        spec: BatterySpec,
+        limits: Limits,
+        options: dict[str, Any],
+        jobs: list[Job],
+        ahead: set[str],
+        plan: Plan,
+        bookings: list[Booking],
+    ) -> None:
+        """Keep what the last plan was made from, for the support report."""
+        names = {car.key: f"car {i}" for i, car in enumerate(self.cars.values(), 1)}
+        names |= {
+            load.key: f"load {i}" for i, load in enumerate(self.loads.values(), 1)
+        }
+        self.last_plan = Record(
+            tuple(slots),
+            soc,
+            spec,
+            limits,
+            options,
+            tuple(jobs),
+            frozenset(ahead),
+            self.has_battery,
+            self._planned_blind,
+            names,
+            plan,
+            tuple(bookings),
+        )
+
     def _one_plan(
         self,
         slots: list[Slot],
@@ -2305,35 +2329,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         flex: list[float] | None,
         options: dict[str, Any],
     ) -> Plan:
-        if self.has_battery and spec.capacity > 0:
-            return plan_battery(slots, soc, spec, limits, flex=flex, **options)
-        plan = Plan(reason="There is no battery to run")
-        for index, slot in enumerate(slots):
-            extra = flex[index] if flex else 0.0
-            net = slot.pv - slot.load - extra
-            grid_out = min(max(net, 0.0), limits.export_kw * slot.hours)
-            if slot.stopped:  # HECS holds this sun back, so it does not go out
-                grid_out = 0.0
-            grid_in = max(-net, 0.0)
-            plan.cost += grid_in * slot.buy - grid_out * slot.earns
-            plan.slots.append(
-                PlanSlot(
-                    slot.start,
-                    slot.hours,
-                    SELF_USE,
-                    0.0,
-                    0.0,
-                    slot.pv,
-                    slot.load,
-                    extra,
-                    grid_in,
-                    grid_out,
-                    slot.buy,
-                    slot.sell,
-                    max(net - grid_out, 0.0),
-                )
-            )
-        return bill_plan(plan, slots)
+        return one_plan(self.has_battery, slots, soc, spec, limits, flex, options)
 
     def _jobs(self, now: float, here: datetime, slots: list[Slot]) -> list[Job]:
         """Everything that wants a time slot, most urgent first.
