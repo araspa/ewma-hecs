@@ -74,6 +74,11 @@ Charges a car now at full speed. Needs **Control** on and the car plugged in.
 | --- | --- | --- |
 | `device_id` | Yes | The car's device in HECS |
 | `target` | | Stop at this level, 20 to 100 percent. It also becomes the car's **Charge up to** level. Leave it out to keep the level it has |
+| `hours` | | Charge for this long by the clock, 0.25 to 24, then go back to the mode from before |
+| `kwh` | | Add this much measured energy, 1 to 200, then go back to the mode from before. Needs the car's charging power sensor |
+
+Give `hours` or `kwh`, not both. Without either, the car stays on **Charge now** as before. See
+[Charge now for a time or an amount](chargers.md#charge-now-for-a-time-or-an-amount).
 
 ### `hecs.run_load`
 

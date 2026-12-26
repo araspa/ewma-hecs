@@ -268,6 +268,7 @@ def cars(hub: HecsCoordinator) -> dict[str, Any]:
                 "charging_kw": round(car.state.home_kw, 1) if car.location_ok else None,
                 "reason": car.command.reason,
                 "problem": car.problem,
+                **({"asked_to_charge": note} if (note := car.ask_note()) else {}),
             }
             for car in hub.cars.values()
         ]

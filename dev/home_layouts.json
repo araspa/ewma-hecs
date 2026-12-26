@@ -21,6 +21,7 @@
     "car_car_mode": "select.test_car_charging_mode",
     "car_car_status": "sensor.test_car_status",
     "car_car_target": "number.test_car_charge_up_to",
+    "car_charge_for": "select.test_car_charge_now_for",
     "car_charge_now": "button.test_car_charge_now",
     "car_evening_solar": "switch.test_car_evening_battery_top_up",
     "car_grid_limit": "number.test_car_grid_limit",
@@ -198,6 +199,37 @@
        ]
       },
       {
+       "entity": "select.test_car_charge_now_for",
+       "features": [
+        {
+         "type": "select-options"
+        }
+       ],
+       "grid_options": {
+        "columns": "full"
+       },
+       "name": {
+        "type": "entity"
+       },
+       "type": "tile",
+       "visibility": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "on"
+        }
+       ]
+      },
+      {
        "key": "car_last_charge",
        "when": [
         {
@@ -322,6 +354,7 @@
     "car_car_mode": "select.test_car_charging_mode",
     "car_car_status": "sensor.test_car_status",
     "car_car_target": "number.test_car_charge_up_to",
+    "car_charge_for": "select.test_car_charge_now_for",
     "car_charge_now": "button.test_car_charge_now",
     "car_evening_solar": "switch.test_car_evening_battery_top_up",
     "car_grid_limit": "number.test_car_grid_limit",
@@ -997,6 +1030,25 @@
       },
       {
        "key": "car_charge_now",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_mode",
+         "state": [
+          "learning",
+          "ready",
+          "control"
+         ]
+        },
+        {
+         "condition": "state",
+         "entity": "switch.hecs_control",
+         "state": "on"
+        }
+       ]
+      },
+      {
+       "key": "car_charge_for",
        "when": [
         {
          "condition": "state",

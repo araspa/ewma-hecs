@@ -4144,9 +4144,22 @@
     "docs/chargers.md#phase-monitoring"
    ],
    "notes": ""
+  },
+  {
+   "id": "entity:select.charge_for",
+   "kind": "entity",
+   "source": "translations/en.json entity.select",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_timed_charge.py::test_two_hours_is_clock_time",
+    "tests/ha/test_timed_charge.py::test_energy_is_counted_from_the_power_reading",
+    "tests/ha/test_timed_charge.py::test_no_power_reading_means_no_kwh",
+    "tests/ha/test_timed_charge.py::test_watch_only_refuses"
+   ],
+   "notes": "Charge now for a time or an amount. Checked by tests; not yet seen on a demo house."
   }
  ],
- "scope_sha256": "804a1bd307a700c4505be67abf3306d7099ddb149a5ab6a24a50523767bb97c9",
+ "scope_sha256": "7567bb052c72fd855c61cc35e6e8a25e5d33d135209aab3585a7616a617645b8",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

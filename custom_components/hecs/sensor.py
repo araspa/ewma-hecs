@@ -1123,7 +1123,7 @@ CAR_SENSORS: tuple[PartSensor, ...] = (
     ),
     PartSensor(
         key="car_status",
-        value=lambda c: c.command.reason[:255],
+        value=lambda c: c.status_line(),
         attrs=lambda c: {
             "amps": c.command.amps if c.command.on else 0,
             "home_confirmed": c.location_ok,

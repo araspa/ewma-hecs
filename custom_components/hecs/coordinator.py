@@ -26,7 +26,7 @@ from homeassistant.core import (
     State,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event
@@ -166,6 +166,7 @@ from .core.shadow import Shadow
 from .core.solar import SolarModel
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
+from .core.timed import Ask
 from .devices import ANSWER_WITHIN_S, CHARGING_KW, OWN_LIMIT, Car, Load
 from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
@@ -1349,6 +1350,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 # Known to be unplugged or away. A reading that is only missing
                 # is unknown, and does not cancel what the owner asked for.
                 car.end_now()
+            if car.follow_ask(now):
+                self._replan = True
+                self.save_soon()
         for load in self.loads.values():
             load.read()
             fresh = load.control.last_ts is None and not load.control.last_on
@@ -2717,7 +2721,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """No meters: finish what people asked for, and stop the rest after a while."""
         site = ev.SiteState(now, 0.0, 0.0)
         for car in self.cars.values():
-            if (let_go or self._morning_active == car.key) and (
+            # A charge asked for with an end stops at its end, meters or not.
+            due = let_go or car.control.ended or self._morning_active == car.key
+            if due and (
                 car.mode != ev.NOW
                 or not car.can_start  # its own readings are missing too
                 or not self.control
@@ -3399,6 +3405,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 car.command,
                 reason="Timer changed by hand. Leave Smart and select it again to resume.",
             )
+        if car.state.ready and car.returning is None:
+            car.control.ended = False  # acted on, or not ours to stop
         if paused:  # v2 X2
             car.command = replace(car.command, reason=PAUSED)
         # A short break in location or plug is not evidence of a new session. Keep
@@ -4267,9 +4275,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         persistent_notification.async_dismiss(self.hass, "hecs_charge_ended")
         await self.async_request_refresh()
 
-    async def async_charge_car(self, key: str, target_soc: float | None) -> None:
-        """Charge a car now, whatever the price."""
+    async def async_charge_car(
+        self,
+        key: str,
+        target_soc: float | None,
+        hours: float | None = None,
+        kwh: float | None = None,
+    ) -> None:
+        """Charge a car now, whatever the price, for a time or an amount if given."""
         car = self.cars[key]
+        if hours is not None and kwh is not None:
+            raise ServiceValidationError("Give hours or kWh, not both")
         if not self.control:
             raise HomeAssistantError("Turn on HECS control first")
         if not car.controllable:
@@ -4284,9 +4300,29 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             raise HomeAssistantError(
                 f"Cannot confirm {car.name} is plugged in with current readings"
             )
+        if kwh is not None:
+            if not car.data.get(CONF_POWER):
+                raise HomeAssistantError(
+                    f"HECS cannot measure the energy going into {car.name}. "
+                    "Add its charging power sensor, or give hours."
+                )
+            if car.home_charge_power() is None:
+                raise HomeAssistantError(
+                    f"Cannot read the charging power of {car.name} right now"
+                )
         car.charge_now()
         if target_soc is not None:
             car.target_soc = target_soc
+        if hours is not None or kwh is not None:
+            now = dt_util.utcnow().timestamp()
+            car.ask = Ask.new(now, hours, kwh)
+            car.ask.add(now, car.home_charge_power())
+        self.save_soon()
+        self.replan()
+
+    async def async_end_charge_for(self, key: str) -> None:
+        """End a charge that has an end, right now. Nothing else is touched."""
+        self.cars[key].end_ask()
         self.save_soon()
         self.replan()
 

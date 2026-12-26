@@ -102,6 +102,9 @@
       }
     },
     "select": {
+      "charge_for": {
+        "default": "mdi:timer-outline"
+      },
       "car_mode": {
         "default": "mdi:car-electric",
         "state": {
