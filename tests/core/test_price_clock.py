@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from custom_components.hecs.core.ledger import HourRow, Ledger
+from custom_components.hecs.core.ledger import HourRow, Ledger, Snapshot
 from custom_components.hecs.core.tariff import Tariff, Window
 
 
@@ -74,3 +74,30 @@ def test_one_broken_hour_cannot_hide_or_poison_its_neighbour(
     ledger = Ledger()
     ledger.load([damaged, good.dump()])
     assert ledger.rows == {0: good}
+
+
+def test_full_hour_survives_replayed_tail_and_rollover() -> None:
+    original = HourRow(0, seconds=3600, grid_in=2, load=2, cost=0.5)
+    ledger = Ledger()
+    ledger.load([original.dump()])
+    ledger.add(Snapshot(3540, 0, 6, 6, 0, price_in=0.4))
+    closed = ledger.add(Snapshot(3660, 0, 6, 6, 0, price_in=0.2))
+    assert closed == [original]
+    assert ledger.rows[3600].seconds == 60
+    assert ledger.rows[3600].cost == pytest.approx(0.02)
+    restored = Ledger()
+    restored.load(ledger.dump())
+    assert restored.rows[0] == original
+
+
+def test_only_new_part_of_ramp_counts_after_restore() -> None:
+    ledger = Ledger()
+    ledger.load([HourRow(0, seconds=3570).dump()])
+    ledger.add(Snapshot(3540, 0, 0, 0, 0, price_in=0.5, keep_price=True))
+    ledger.add(Snapshot(3600, 0, 4, 4, 0))
+    row = ledger.rows[0]
+    # Only the last 30 seconds remain, a ramp from 2 to 4 kW.
+    assert row.seconds == 3600
+    assert row.grid_in == pytest.approx(3 * 30 / 3600)
+    assert row.cost == pytest.approx(row.grid_in * 0.5)
+    assert ledger.kept_s[0] == 30

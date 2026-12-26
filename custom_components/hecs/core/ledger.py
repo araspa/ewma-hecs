@@ -155,12 +155,18 @@ class Ledger:
         while start < b.ts:
             hour = int(start // 3600) * 3600
             end = min(b.ts, hour + 3600)
-            seconds = end - start
             row = self.rows.setdefault(hour, HourRow(ts=hour))
+            # A restored hour may already cover this interval (clock rollback,
+            # rounded storage, or backfill). Integrate only the uncovered tail.
+            # Work in seconds from the hour to preserve sub-second precision.
+            seconds = (end - hour) - max(start - hour, row.seconds)
+            if seconds <= 0:
+                start = end
+                continue
             hours = seconds / 3600
             # A linear ramp crossing the hour has a different mean on each
             # side. The price, unlike power, changes in a step at the boundary.
-            midpoint = ((start - a.ts) + seconds / 2) / (b.ts - a.ts)
+            midpoint = ((end - a.ts) - seconds / 2) / (b.ts - a.ts)
             rate = a if start == a.ts else b
             for name in (
                 "pv",
