@@ -1600,6 +1600,9 @@ class HouseSteps(PlanSteps):
                 CONF_LOAD_POWER,
             )
             if not errors:
+                if not makes_power(self.options):
+                    # Solar or a battery may come later, and then HECS has to ask.
+                    user_input = {**user_input, CONF_NO_EXPORT: False}
                 self._keep(schema.schema, user_input)
                 return await self._next()
         return self._form("grid", schema, user_input, errors)

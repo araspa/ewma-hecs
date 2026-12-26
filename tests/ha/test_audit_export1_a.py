@@ -6,13 +6,16 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from custom_components.hecs.bootstrap import build_rows
-from custom_components.hecs.meters import read_meters
 from homeassistant.core import HomeAssistant
+
+from custom_components.hecs.bootstrap import build_rows
+from custom_components.hecs.meters import no_export, read_meters
 
 from .common import House
 from .test_audit_boot_a import BATTERY_ONLY, BOUGHT, KW, SOLD, SUN_ONLY, split
 from .test_audit_flow2_c import _split, _split_meters, start
+from .test_audit_flow2_d import _add, _buying_only
+from .test_config_flow import settings
 
 NONE_OUT = {**split(False), "no_export": True}
 
@@ -107,3 +110,51 @@ async def test_the_form_takes_the_setting_for_the_sensor(
     await walk.answer("extras")
     await walk.answer("grid", **_split(None), no_export=said)
     assert (walk.step == "grid") is not said
+
+
+async def test_nothing_is_sold_even_by_an_inverter_that_can(
+    house: House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting itself forbids a sale. With a sensor instead, the same home may."""
+    house.load = 0.3
+    house.hass.states.async_set(BOUGHT, "0.3", KW)
+    house.hass.states.async_set(SOLD, "0", KW)
+    await house.start({**BATTERY_ONLY, **NONE_OUT})
+    house.hub.allow_export = True
+    monkeypatch.setattr(house.hub.inverter, "can", lambda mode: True)
+    assert not house.hub.limits().allow_export
+    house.hub.options = {**house.hub.options, **split(True), "no_export": False}
+    assert house.hub.limits().allow_export
+
+
+@pytest.mark.parametrize("said", [True, False], ids=["said", "control"])
+async def test_panels_that_may_send_nothing_out_count_as_held_back(
+    house: House, said: bool
+) -> None:
+    """2 kW of sun for 2 kW of use, and nothing bought: the panels could do more."""
+    house.load, house.pv = 2.0, 2.0
+    house.hass.states.async_set(BOUGHT, "0", KW)
+    house.hass.states.async_set(SOLD, "0", KW)
+    await house.start({**SUN_ONLY, **(NONE_OUT if said else split(True))})
+    await house.tick()
+    assert house.hub.data.throttled is said
+
+
+def test_an_inverter_that_measures_the_grid_wins_over_the_setting() -> None:
+    """Without a sensor for buying, the link says what goes out, so it may."""
+    options = {**SUN_ONLY, **NONE_OUT}
+    assert no_export(options)
+    assert not no_export({**options, "grid_import": []})
+
+
+async def test_the_setting_of_a_home_without_solar_is_not_kept(
+    hass: HomeAssistant, place: str
+) -> None:
+    """It was true only because nothing could go out. Panels added later ask again."""
+    entry = _buying_only(hass)
+    walk = await (await settings(hass, entry)).choose("init", "grid")
+    await walk.answer("grid", no_export=True)
+    assert not walk.errors
+    assert entry.options.get("no_export") is not True
+    walk = await _add(hass, entry, has_solar=True)
+    assert walk.step == "grid"

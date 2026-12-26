@@ -64,6 +64,8 @@ def no_export(options: Mapping[str, Any]) -> bool:
     return bool(
         options.get(CONF_NO_EXPORT)
         and options.get(CONF_GRID_LAYOUT) == LAYOUT_SPLIT
+        # Without this sensor an inverter link measures the grid, both ways.
+        and options.get(CONF_GRID_IMPORT)
         and not options.get(CONF_GRID_EXPORT)
     )
 
