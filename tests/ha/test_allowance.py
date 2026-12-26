@@ -6,8 +6,11 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.util import dt as dt_util
 
-from .common import TOU, House
+from custom_components.hecs import assist
+
+from .common import TOU, House, at
 
 FREE: dict[str, Any] = {
     "plan_type": "tou",
@@ -72,3 +75,32 @@ async def test_without_a_limit_nothing_is_added(house: House) -> None:
     await house.minutes(5)
     assert "daily_limits" not in house.attributes("sensor", "price")
     assert house.hub.ledger.drawn == {}
+
+
+async def test_best_time_counts_what_the_house_takes_of_the_limit(
+    house: House,
+) -> None:
+    """A run in the free period is not free when the house uses the whole limit."""
+    house.load, house.pv = 4.0, 0.0
+    await house.start(options={"plan": FREE, "has_solar": False, "has_battery": False})
+    await house.jump(at("2026-06-11T00:00"))
+    await house.minutes(5)
+    planned = house.hub.data.plan.slots
+    taken = sum(s.grid_in for s in planned if 1 <= dt_util.as_local(s.start).hour < 4)
+    assert taken > 4  # 2.25 kWh in each of two nights, past the 2 kWh of each
+    answer = await house.call("hecs.best_time", minutes=60, power=2.0)
+    assert answer["cost"] == pytest.approx(0.60, abs=0.01)
+    assert answer["cost_if_started_now"] == pytest.approx(0.60, abs=0.01)
+    await house.jump(at("2026-06-11T01:00"))
+    now = house.hub.best_time(60, 2.0, None)
+    assert now["cost_if_started_now"] == pytest.approx(0.60, abs=0.01)
+
+
+async def test_the_cheapest_hours_answer_counts_the_limit(house: House) -> None:
+    """One more kWh in a free period that the plan fills costs the normal rate."""
+    house.load, house.pv = 4.0, 0.0
+    await house.start(options={"plan": FREE, "has_solar": False, "has_battery": False})
+    await house.jump(at("2026-06-11T00:00"))
+    await house.minutes(5)
+    found = assist.cheapest_hours(house.hub, 2.0)
+    assert found["price_then"] == pytest.approx(0.30)

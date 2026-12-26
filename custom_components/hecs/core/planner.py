@@ -661,6 +661,19 @@ def bill_plan(plan: Plan, slots: Sequence[Slot]) -> Plan:
     return plan
 
 
+def next_prices(slots: Sequence[Slot], plan: Plan) -> list[float]:
+    """The price of one more kWh in each slot, on top of what the plan buys."""
+    if len(slots) != len(plan.slots):
+        return [made.buy for made in plan.slots]
+    used = Used()
+    for made, slot in zip(plan.slots, slots, strict=True):
+        used.charge(slot.tier, made.grid_in)
+    return [
+        made.buy if slot.tier is None else used.marginal(slot.tier, slot.buy)
+        for made, slot in zip(plan.slots, slots, strict=True)
+    ]
+
+
 def _plan_score(
     plan: Plan,
     slots: Sequence[Slot],

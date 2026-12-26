@@ -102,7 +102,14 @@ from .const import (
 )
 from .core import ev, loads, opinion
 from .core.ai_usage import AIUsage
-from .core.allowance import Tier, Use, bill_import, dump_drawn, use_today
+from .core.allowance import (
+    Tier,
+    Use,
+    Used,
+    bill_import,
+    dump_drawn,
+    use_today,
+)
 from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import MIN_DWELL_S, BatteryControl
@@ -4391,14 +4398,21 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         spare = spare_energy(self.data.plan)
         if len(spare) != len(self.slots) or not self.slots:
             raise HomeAssistantError("There is no plan yet. Try again in a minute")
-        bookings, _ = schedule([job], self.slots, spare, self.import_limit)
+        # What the plan buys already counts against a daily limit.
+        bought = [made.grid_in for made in self.data.plan.slots]
+        bookings, _ = schedule(
+            [job], self.slots, spare, self.import_limit, counted=bought
+        )
         found = bookings[0].starts(self.slots)
         if found is None:
             raise HomeAssistantError("It does not fit before that time")
-        now_cost = 0.0
+        now_cost, used = 0.0, Used()
+        for slot, buys in zip(self.slots, bought, strict=True):
+            used.charge(slot.tier, buys)
         for slot, sun in zip(self.slots, spare, strict=True):
             kwh = min(kw * slot.hours, need)
             now_cost += slot_cost(slot, sun, kwh)
+            now_cost += used.charge(slot.tier, max(kwh - sun, 0.0))
             need -= kwh
         end = local(found.timestamp() + minutes * 60)
         return {

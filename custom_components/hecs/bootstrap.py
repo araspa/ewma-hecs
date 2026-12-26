@@ -34,7 +34,7 @@ from .const import (
     LAYOUT_SPLIT,
 )
 from .core.ledger import HourRow
-from .core.savings import hour_rates
+from .core.savings import price_history
 from .meters import makes_power, no_export
 
 if TYPE_CHECKING:
@@ -283,11 +283,16 @@ async def async_backfill(hub: HecsCoordinator) -> int:
         if use_unknown(hub, means, row):
             hub.unclear_s[row.ts] = row.seconds
         when = dt_util.as_local(dt_util.utc_from_timestamp(row.ts))
-        # Without a cost these hours would look free in this month's bill.
-        buy, sell = hour_rates(hub.tariff, when)
-        row.cost, row.credit = row.grid_in * buy, row.grid_out * sell
         by_day.setdefault(when.date(), []).append(row)
     hub.ledger.rows = dict(sorted(hub.ledger.rows.items()))
+    # Without a cost these hours would look free in this month's bill.
+    new = {row.ts for rows in by_day.values() for row in rows}
+    price_history(
+        hub.ledger.rows.values(),
+        new,
+        hub.tariff,
+        lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)),
+    )
     learned = 0
     for day, rows in sorted(by_day.items()):
         if day < today and len(rows) >= 20:

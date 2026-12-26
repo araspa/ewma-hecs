@@ -150,3 +150,21 @@ def test_the_test_run_uses_its_own_limit():
         shadow.hour("2026-07-01", start, row, buy, sell, 0.0, SPEC, Limits(), tier)
     assert shadow.paid == pytest.approx(sum(r.cost for r in rows()[:13]))
     assert shadow.bought.kwh["2026-07-01|free"] > 10
+
+
+def test_a_special_price_that_has_gone_is_kept():
+    """An event is forgotten once it ends, and the hour still has its price."""
+    day = rows()
+    day[12].price_in, day[12].cost = 0.90, 0.90 * day[12].grid_in
+    day[12].price_out = 0.0
+    buy, _, tier = planned_rates(day[12], PLAN, clock)
+    assert (buy, tier) == (pytest.approx(0.90), None)
+    day[12].price_in = 0.30  # the price past the limit is no special price
+    assert planned_rates(day[12], PLAN, clock)[2] is not None
+
+
+def test_a_free_hour_that_has_gone_still_counts_as_offered():
+    day = rows()
+    paid = sum(r.cost for r in day)
+    day[20].price_in, day[20].price_out, day[20].cost = 0.0, 0.0, 0.0
+    assert cost_gap(day, PLAN, clock) == pytest.approx(paid - 0.30)

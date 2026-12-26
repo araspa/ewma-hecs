@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from math import ceil
@@ -52,13 +52,41 @@ def hour_tier(row: HourRow, tariff: Tariff, clock: Clock) -> Tier | None:
     tier = tariff.tier(when, _later(when, 60))
     if tier is None:
         return None
-    if row.price_in is None and row.grid_in >= MIN_PRICED_KWH:
+    if row.price_in is not None and row.price_out is not None:
+        # A special price that is forgotten by now, or a plan edited since.
+        offered = []
+        for *_, rate, window, key in tariff.segments(when, _later(when, 60)):
+            offered.append(rate)
+            if key is not None and window is not None:
+                offered.append(tariff.after_rate(window))
+        if not min(offered) - 0.001 <= row.price_in <= max(offered) + 0.001:
+            return None
+    elif row.grid_in >= MIN_PRICED_KWH:
         # A price the plan of now cannot give, so the plan was edited since.
         nominal = tariff.import_over(when, _later(when, 60))
         low, high = sorted((nominal, nominal + tier.extra * tier.share))
         if not low - 0.001 <= row.cost / row.grid_in <= high + 0.001:
             return None
     return tier
+
+
+def price_history(
+    rows: Iterable[HourRow], new: Collection[int], tariff: Tariff, clock: Clock
+) -> None:
+    """Give the hours in `new`, read from history, their money.
+
+    The daily limits are counted over all the hours in time order, so that an
+    hour measured by HECS itself leaves less of the limit for the others.
+    """
+    used = Used()
+    for row in sorted(rows, key=lambda r: r.ts):
+        when = clock(row.ts)
+        tier = tariff.tier(when, _later(when, 60)) if tariff.limited else None
+        extra = used.charge(tier, row.grid_in)
+        if row.ts in new:
+            buy, sell = hour_rates(tariff, when)
+            row.cost = row.grid_in * buy + extra
+            row.credit = row.grid_out * sell
 
 
 def planned_rates(
@@ -399,7 +427,9 @@ def _missing_hours(
     return max(last - first - measured, 0.0) / 3600
 
 
-def _cheapest_fill(tariff: Tariff, midnight: datetime, kwh: float) -> float:
+def _cheapest_fill(
+    tariff: Tariff, midnight: datetime, kwh: float, seen: Sequence[float]
+) -> float:
     """The least that `kwh` could have cost on one day, keeping to its limits."""
     end = datetime.combine(
         midnight.date() + timedelta(days=1), datetime.min.time(), midnight.tzinfo
@@ -412,7 +442,7 @@ def _cheapest_fill(tariff: Tariff, midnight: datetime, kwh: float) -> float:
             continue
         offers[key] = (rate, window.limit or 0.0)
         open_rates.append(tariff.after_rate(window))
-    floor = min(open_rates)
+    floor = min([*open_rates, *seen])  # `seen`: prices that are gone by now
     money = 0.0
     for rate, limit in sorted(offers.values()):
         if rate >= floor:
@@ -461,7 +491,12 @@ def cost_gap(rows: Sequence[HourRow], tariff: Tariff, clock: Clock) -> float:
         paid = sum(r.cost for r in day_rows)
         bought = sum(r.grid_in for r in day_rows)
         if tariff.limited and day not in edited:
-            gap += paid - _cheapest_fill(tariff, midnight, bought)
+            seen = [
+                r.price_in
+                for r in day_rows
+                if r.price_in is not None and not hour_tier(r, tariff, clock)
+            ]
+            gap += paid - _cheapest_fill(tariff, midnight, bought, seen)
             continue
         gap += paid - min(known) * bought
     return max(gap, 0.0)
