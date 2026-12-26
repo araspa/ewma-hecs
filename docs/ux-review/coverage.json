@@ -4157,6 +4157,36 @@
     "tests/ha/test_timed_charge.py::test_watch_only_refuses"
    ],
    "notes": "Charge now for a time or an amount. Checked by tests; not yet seen on a demo house."
+  },
+  {
+   "id": "error:limit_range",
+   "kind": "message",
+   "source": "translations/en.json error.limit_range",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_needed",
+   "kind": "message",
+   "source": "translations/en.json error.limit_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_buying",
+   "kind": "message",
+   "source": "translations/en.json error.limit_buying",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
   }
  ],
  "scope_sha256": "7567bb052c72fd855c61cc35e6e8a25e5d33d135209aab3585a7616a617645b8",

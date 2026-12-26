@@ -15,11 +15,12 @@ from datetime import date
 from itertools import pairwise
 from math import isfinite
 
+from .allowance import Used
 from .battery import BatterySpec
 from .ewma import clamp
 from .ledger import HourRow
 from .planner import Limits, Slot, plan_battery
-from .savings import Clock, _energy_before, row_rates
+from .savings import Clock, _energy_before, planned_rates
 from .tariff import Tariff
 
 HOUR = 3600  # seconds between the starts of two hours in a row
@@ -158,20 +159,23 @@ def _replay_run(
     rows = [row for _, hours in run for row in hours]
     slots = []
     for row in rows:
-        buy, sell = row_rates(row, tariff, clock)
-        slot = Slot(clock(row.ts), 1.0, row.pv, row.load, buy, sell)
+        buy, sell, tier = planned_rates(row, tariff, clock)
+        slot = Slot(clock(row.ts), 1.0, row.pv, row.load, buy, sell, tier=tier)
         slots.append(replace(slot, stopped=sales_stop and sell < 0))
     start = _energy_before(rows[0], spec)
     energy = spec.capacity * START_SOC / 100 if start is None else start
     found = []
     first = 0
     carry = 0.0
+    used = Used()  # the real house's daily limits
     for day, hours in run:
         if stopped():
             return None
         today = slots[first : first + len(hours)]
         actual = sum(
-            row.grid_in * slot.buy - row.grid_out * slot.sell
+            row.grid_in * slot.buy
+            - row.grid_out * slot.sell
+            + used.charge(slot.tier, row.grid_in)
             for row, slot in zip(hours, today, strict=True)
         )
         planned, energy = _planned_day(slots, first, len(hours), energy, spec, limits)

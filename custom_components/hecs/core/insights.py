@@ -17,7 +17,7 @@ from math import ceil
 from statistics import median
 
 from .ledger import HourRow
-from .savings import Clock, row_rates
+from .savings import MIN_PRICED_KWH, Clock, hour_tier, row_rates
 from .session import Session
 from .tariff import Tariff
 
@@ -132,6 +132,8 @@ def _day(rows: list[HourRow], tariff: Tariff, clock: Clock) -> _Day:
     hours = []
     for row in rows:
         buy, sell = row_rates(row, tariff, clock)
+        if row.grid_in >= MIN_PRICED_KWH and hour_tier(row, tariff, clock):
+            buy = row.cost / row.grid_in  # part may have been past the daily limit
         grid = max(row.grid_in, 0.0)
         car = min(max(row.ev, 0.0), grid)
         flex = min(max(row.flex, 0.0), grid - car)
@@ -146,10 +148,15 @@ def _cheapest(rows: list[HourRow], tariff: Tariff, clock: Clock) -> float:
     uses the old prices, because it says what was paid. Advice uses the new ones.
     """
     midnight = clock(rows[0].ts).replace(hour=0, minute=0, second=0, microsecond=0)
-    known = [row.price_in for row in rows if row.price_in is not None]
+    known = [
+        row.price_in
+        for row in rows
+        if row.price_in is not None and not hour_tier(row, tariff, clock)
+    ]
     if not (tariff.live and known):  # live prices are only in the history
         known += [
-            tariff.import_rate(midnight + timedelta(minutes=30 * i)) for i in range(48)
+            tariff.price_past_limit(midnight + timedelta(minutes=30 * i))
+            for i in range(48)
         ]
     return min(known)
 

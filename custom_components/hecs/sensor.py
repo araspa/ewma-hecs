@@ -256,6 +256,25 @@ def _plan(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     }
 
 
+def _daily_limits(data: Data) -> Mapping[str, Any]:
+    """Today's use of each daily limit on a price period; nothing without one."""
+    if not data.allowance:
+        return {}
+    return {
+        "daily_limits": [
+            {
+                "period": use.name,
+                "limit_kwh": use.limit,
+                "used_kwh": round(use.used, 2),
+                "left_kwh": round(use.left, 2),
+                # False when part of the period was not measured today.
+                "all_measured": use.complete,
+            }
+            for use in data.allowance.values()
+        ]
+    }
+
+
 def _providers(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     return {
         "providers": {
@@ -584,6 +603,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=3,
         value=lambda _h, d: d.price,
+        attrs=lambda _h, d: _daily_limits(d),
     ),
     HecsSensor(
         key="sell_price",

@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from itertools import pairwise
+
+from .allowance import Tier
 
 DAY_GROUPS: dict[str, frozenset[int]] = {
     "all": frozenset(range(7)),
@@ -40,6 +42,9 @@ class Window:
     end: int
     days: str = "all"
     months: frozenset[int] = frozenset()
+    # Only this many kWh a local day cost `rate`. None is no limit.
+    limit: float | None = None
+    after: float | None = None  # the price after the limit; None is the base rate
 
     def covers(self, when: datetime, holiday: bool) -> bool:
         """Whether this local time falls in the window."""
@@ -108,11 +113,101 @@ class Tariff:
             rate = self._lookup(table, when)
             if rate is not None:
                 return rate
+        window = self._window(when)
+        return self.base_rate if window is None else window.rate
+
+    def _window(self, when: datetime) -> Window | None:
+        """The price period in force, leaving events and live prices aside."""
         holiday = self.is_holiday(when.date())
-        for window in self.windows:
-            if window.covers(when, holiday):
-                return window.rate
-        return self.base_rate
+        return next((w for w in self.windows if w.covers(when, holiday)), None)
+
+    @property
+    def limited(self) -> bool:
+        """Whether any price period has a daily limit."""
+        return not self.live and any(w.limit is not None for w in self.windows)
+
+    def after_rate(self, window: Window) -> float:
+        """The price once a period's daily limit is used."""
+        return self.base_rate if window.after is None else window.after
+
+    def segments(
+        self,
+        start: datetime,
+        end: datetime,
+        from_ts: float | None = None,
+        to_ts: float | None = None,
+    ) -> Iterator[tuple[float, float, float, Window | None, str | None]]:
+        """(start, end, price, period, allowance key) for each unchanged stretch.
+
+        Times are timestamps. The key is set only inside a limited period. The
+        clock times give the zone; `from_ts` and `to_ts` keep parts of a second.
+        """
+        zone = start.tzinfo
+        first = start.timestamp() if from_ts is None else from_ts
+        last = end.timestamp() if to_ts is None else to_ts
+        if last <= first:
+            return
+        cuts = self._cuts(
+            (self.events, self.dynamic_import),
+            self.windows,
+            datetime.fromtimestamp(first, zone),
+            datetime.fromtimestamp(last, zone),
+        )
+        stamps = sorted({first, last, *(c.timestamp() for c in cuts[1:-1])})
+        for a, b in pairwise(stamps):
+            when = datetime.fromtimestamp(a, zone)
+            window = None
+            if (
+                self._lookup(self.events, when) is None
+                and self._lookup(self.dynamic_import, when) is None
+            ):
+                window = self._window(when)
+            key = None
+            if window is not None and window.limit is not None and not self.live:
+                key = f"{when.date().isoformat()}|{window.name}"
+            yield a, b, self.import_rate(when), window, key
+
+    def tier(self, start: datetime, end: datetime) -> Tier | None:
+        """The limited period inside a stretch of time, with its whole limit left."""
+        if not self.limited:
+            return None
+        inside: dict[str, tuple[float, Window]] = {}
+        whole = end.timestamp() - start.timestamp()
+        for a, b, _, window, key in self.segments(start, end):
+            if key is not None and window is not None:
+                inside[key] = (inside.get(key, (0.0, window))[0] + b - a, window)
+        if not inside or whole <= 0:
+            return None
+        key, (seconds, window) = max(inside.items(), key=lambda item: item[1][0])
+        limit = window.limit or 0.0
+        return Tier(
+            key,
+            min(seconds / whole, 1.0),
+            self.after_rate(window) - window.rate,
+            limit,
+            limit,
+        )
+
+    def price_past_limit(self, when: datetime) -> float:
+        """Price to buy once any daily limit at this time is used up."""
+        window = self._window(when) if self.limited else None
+        if window is None or window.limit is None:
+            return self.import_rate(when)
+        return self.price_now(when, {f"{when.date().isoformat()}|{window.name}"})
+
+    def price_now(self, when: datetime, spent: Collection[str] = ()) -> float:
+        """Price to buy now, when these days' limits are used up."""
+        if spent:
+            window = self._window(when)
+            if (
+                window is not None
+                and window.limit is not None
+                and f"{when.date().isoformat()}|{window.name}" in spent
+                and self._lookup(self.events, when) is None
+                and self._lookup(self.dynamic_import, when) is None
+            ):
+                return self.after_rate(window)
+        return self.import_rate(when)
 
     def export_price(self, when: datetime) -> float:
         """Price paid for one exported kWh at this local time."""
@@ -154,6 +249,26 @@ class Tariff:
         end: datetime,
     ) -> float:
         zone = start.tzinfo
+        *cuts, end = Tariff._cuts(tables, windows, start, end)
+        start = cuts[0]
+        if len(cuts) == 1:
+            return rate(start if zone is None else start.astimezone(zone))
+        cuts.append(end)
+        paid = sum(
+            # Live price edges may be in UTC; the windows must read the local clock.
+            rate(a if zone is None else a.astimezone(zone)) * (b - a).total_seconds()
+            for a, b in pairwise(cuts)
+        )
+        return paid / (end - start).total_seconds()
+
+    @staticmethod
+    def _cuts(
+        tables: Iterable[Iterable[tuple[datetime, datetime, float]]],
+        windows: Iterable[Window],
+        start: datetime,
+        end: datetime,
+    ) -> list[datetime]:
+        """The start, every moment a price can change, and the end."""
         edges = []
         offset = start.utcoffset()
         if offset is not None:
@@ -180,15 +295,7 @@ class Tariff:
             for edge in row[:2]
         ]
         cuts = sorted({start, *(edge for edge in edges if start < edge < end)})
-        if len(cuts) == 1:
-            return rate(start if zone is None else start.astimezone(zone))
-        cuts.append(end)
-        paid = sum(
-            # Live price edges may be in UTC; the windows must read the local clock.
-            rate(a if zone is None else a.astimezone(zone)) * (b - a).total_seconds()
-            for a, b in pairwise(cuts)
-        )
-        return paid / (end - start).total_seconds()
+        return [*cuts, end]
 
     def period_name(self, when: datetime) -> str:
         """Name of the price period in force."""
@@ -202,9 +309,11 @@ class Tariff:
                 return window.name
         return "Base rate"
 
-    def next_change(self, when: datetime, limit_hours: int = 36) -> datetime | None:
+    def next_change(
+        self, when: datetime, limit_hours: int = 36, spent: Collection[str] = ()
+    ) -> datetime | None:
         """Next time the import price changes, to the minute."""
-        now_rate = self.import_rate(when)
+        now_rate = self.price_now(when, spent)
         zone = when.tzinfo
         probe = when.replace(second=0, microsecond=0)
         if zone is not None:  # step in real minutes, also when the clocks change
@@ -212,6 +321,6 @@ class Tariff:
         for _ in range(limit_hours * 60):
             probe += timedelta(minutes=1)
             here = probe if zone is None else probe.astimezone(zone)
-            if self.import_rate(here) != now_rate:
+            if self.price_now(here, spent) != now_rate:
                 return here
         return None

@@ -22,6 +22,7 @@ from datetime import date, datetime
 from math import isfinite, nan
 from typing import Any
 
+from .allowance import Tier, Used
 from .battery import BatterySpec, one_way
 from .ewma import clamp, saved_number
 from .ledger import FULL_HOUR_S, HourRow
@@ -102,6 +103,7 @@ class Shadow:
     _capacity: float | None = field(default=None, init=False)
     _round_trip: float | None = field(default=None, init=False)
     last_ts: float | None = None
+    bought: Used = field(default_factory=Used)  # what HECS would have used today
     last_action: str = SELF_USE  # what HECS chose at last_ts
     last_kw: float = 0.0
     days: list[ShadowDay] = field(default_factory=list)
@@ -157,6 +159,7 @@ class Shadow:
         start_soc: float | None,
         spec: BatterySpec,
         limits: Limits,
+        tier: Tier | None = None,
     ) -> ShadowDay | None:
         """Play one finished hour. Returns a day when this hour began a new one."""
         finished = None
@@ -206,9 +209,14 @@ class Shadow:
                 slot, 0.0, energy, action, fraction, spec, limits
             )
             cost += grid_in * buy - grid_out * sell
+            cost += self.bought.charge(tier, grid_in)
         self.energy = energy
         self.hecs += cost
-        self.paid += row.grid_in * buy - row.grid_out * sell
+        if tier:  # the meter's money already has the limit in it
+            self.paid += row.cost - row.grid_out * sell
+            buy += max(tier.extra, 0.0)
+        else:
+            self.paid += row.grid_in * buy - row.grid_out * sell
         self.hours += 1
         self.cheapest = buy if self.cheapest is None else min(self.cheapest, buy)
         self.real_end = (
@@ -221,6 +229,7 @@ class Shadow:
     def _start(self, day: str, start_soc: float | None, spec: BatterySpec) -> None:
         self.day = day
         self.paid = self.hecs = 0.0
+        self.bought = Used()
         self.hours = 0
         self._ended = False
         self._capacity, self._round_trip = spec.capacity, spec.round_trip

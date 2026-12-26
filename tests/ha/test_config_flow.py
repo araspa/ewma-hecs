@@ -1480,3 +1480,47 @@ async def test_charger_groups_keep_input_when_showing_an_error(
     await walk.answer("charger", min_amps=6)
     assert walk.result["data"]["grid_soc"] == 55
     assert "charging" not in walk.result["data"]
+
+
+async def test_daily_limit_of_a_period(hass: HomeAssistant, place: str) -> None:
+    """A limit is checked, saved with its period and left out when blank."""
+    walk = await to_plan(hass)
+    await walk.answer("plan", template="own", price_unit="small")
+    await walk.answer("plan_rates", base_rate=30)
+    free = {"name": "Free", "rate": 0, "start": "11:00", "end": "14:00"}
+    await walk.answer("plan_window", **free, after_rate=25)
+    assert walk.errors == {"limit_kwh": "limit_needed"}
+    await walk.answer("plan_window", limit_kwh=0)
+    assert walk.errors == {"limit_kwh": "limit_range"}
+    await walk.answer("plan_window", limit_kwh=5000)
+    assert walk.errors == {"limit_kwh": "limit_range"}
+    await walk.answer("plan_window", limit_kwh=24, direction="export")
+    assert walk.errors == {"limit_kwh": "limit_buying"}
+    await walk.answer("plan_window", direction="import", after_rate=0.25)
+    assert walk.errors == {"after_rate": "price_too_small"}
+    await walk.answer("plan_window", after_rate=25, another=True)
+    await walk.answer("plan_window", name="Night", rate=12, start="01:00", end="06:00")
+    await walk.answer("house")
+    await walk.answer("alerts")
+    await walk.answer("ai")
+    first, second = walk.done["plan"]["windows"]
+    assert (first["limit"], first["after"]) == (24, 0.25)
+    assert "limit" not in second
+    assert "after" not in second
+
+
+async def test_editing_a_plan_keeps_its_daily_limit(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    free = {**TOU["windows"][0], "rate": 0.0, "limit": 24.0, "after": 0.25}
+    plan = {**TOU, "windows": [free, TOU["windows"][1]]}
+    hass.config_entries.async_update_entry(entry, options={**BASE, "plan": plan})
+    walk = await (await settings(hass, entry)).choose("init", "plan")
+    await walk.answer("plan")
+    await walk.answer("plan_rates")
+    assert walk.offered()["limit_kwh"] == 24
+    assert walk.offered()["after_rate"] == 25
+    await walk.answer("plan_window")
+    await walk.answer("plan_window")
+    assert entry.options["plan"]["windows"][0] == free
+    assert "limit" not in entry.options["plan"]["windows"][1]
