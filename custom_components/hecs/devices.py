@@ -83,6 +83,7 @@ from .const import (
 from .core.carcare import MARGIN, DepartLearner, SocCarry, TimerWriter
 from .core.ev import (
     NOW,
+    OFF,
     CarCommand,
     CarController,
     CarSpec,
@@ -96,6 +97,7 @@ from .core.pool import PoolNeed
 from .core.raised import Raised
 from .core.session import Sessions
 from .core.tariff import parse_time
+from .core.timed import Ask
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -316,6 +318,7 @@ class Car:
     reset_at: float = float("-inf")  # not again before this
     problem: str | None = None
     before: str | None = None  # the mode to go back to after "charge now"
+    ask: Ask | None = None  # a "charge now" with an end
     pack: PackLearner = field(default_factory=PackLearner)
     match: MeterMatch = field(default_factory=MeterMatch)
     grid_soc: float = 100.0  # bought power fills it no higher than this
@@ -718,6 +721,7 @@ class Car:
                 f"Cannot confirm {self.name} is plugged in with fresh readings"
             )
         self.control.asked_again()
+        self.ask, self.control.ended = None, False  # open ended, until told
         if self.mode != NOW:
             self.before, self.mode = self.mode, NOW
 
@@ -728,6 +732,58 @@ class Car:
         """
         if self.mode == NOW and self.before and not self.gap:
             self.mode, self.before = self.before, None
+
+    def follow_ask(self, ts: float) -> bool:
+        """Count a charge with an end, and end it when its time has come.
+
+        True when it has just gone, whichever way it went.
+        """
+        ask = self.ask
+        if ask is None:
+            return False
+        if self.mode != NOW:  # unplugged, away, or somebody chose something else
+            self.ask = None
+            return True
+        ask.add(ts, self.home_charge_power())
+        soc = self.state.soc
+        idle = self.state.charging is False and (
+            self.command.on is True or self.control.outside_stops >= 2
+        )
+        full = ask.full(ts, idle)
+        if full or ask.done(ts) or (soc is not None and soc >= self.target_soc):
+            self.end_ask()
+            return True
+        return False
+
+    def end_ask(self) -> None:
+        """Finish a charge with an end now, and go back to the mode from before."""
+        if self.ask is None:
+            return
+        self.ask = None
+        if self.mode == NOW:
+            self.mode, self.before = self.before or OFF, None
+            self.control.ended = True
+            # A car that stopped by itself leaves our switch on. Still ours to end.
+            if self._left_on() or self.control.outside_stops:
+                self.control.ours = True
+
+    def ask_note(self) -> str | None:
+        """When a charge with an end will end, in a few words."""
+        if self.ask is None:
+            return None
+        if self.ask.until is None:
+            return f"{self.ask.left_kwh:.1f} kWh to go"
+        moment = dt_util.as_local(dt_util.utc_from_timestamp(self.ask.until))
+        return f"until {moment.strftime('%H:%M')}"
+
+    def status_line(self) -> str:
+        """The reason for the status, with the end of a charge that has one.
+
+        The command keeps its own words: the battery rules compare them.
+        """
+        note = self.ask_note()
+        reason = self.command.reason
+        return f"{reason[: 253 - len(note)]}, {note}" if note else reason[:255]
 
     def _session(self) -> dict[str, float] | None:
         """Identity and change times of the live charging controls on reload."""
@@ -773,6 +829,9 @@ class Car:
         self.timer.load(data.get("timer"))
         self.sessions.load(data.get("sessions"))
         self.control.power_fault = data.get("power_fault") is True
+        self.ask = Ask.restore(data.get("ask"), dt_util.utcnow().timestamp())
+        if self.ask and self.mode != NOW:  # saved as the mode from before
+            self.before, self.mode = self.mode, NOW
         self._owe(data)
         # Not touched since our start, as its time of change shows. A full restart
         # gives every switch a new time. Nobody knows then, so it is left alone.
@@ -998,6 +1057,7 @@ class Car:
         since = self.on_since
         return {
             **charge,
+            **({"ask": self.ask.dump()} if self.ask else {}),
             **self._stop_owed(),
             "switched_on": since and {self.data.get(CONF_SWITCH): since.timestamp()},
             "power_fault": self.control.power_fault,

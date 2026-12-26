@@ -1934,6 +1934,22 @@
       }
     },
     "select": {
+      "charge_for": {
+        "name": "Charge now for",
+        "state": {
+          "10kwh": "10 kWh",
+          "1h": "1 hour",
+          "20kwh": "20 kWh",
+          "2h": "2 hours",
+          "30kwh": "30 kWh",
+          "3h": "3 hours",
+          "40kwh": "40 kWh",
+          "4h": "4 hours",
+          "6h": "6 hours",
+          "off": "Off",
+          "other": "Another amount"
+        }
+      },
       "car_mode": {
         "name": "Charging mode",
         "state": {
@@ -2845,6 +2861,14 @@
         "target": {
           "name": "Charge up to",
           "description": "Stops at this level. Also becomes the car's new target. Leave empty to keep the target it has."
+        },
+        "hours": {
+          "name": "For this many hours",
+          "description": "Charges for this long by the clock, then goes back to the mode from before. Give hours or energy, not both."
+        },
+        "kwh": {
+          "name": "Add this much energy",
+          "description": "Counts the energy into the car from its power reading, then goes back to the mode from before. Give hours or energy, not both."
         }
       }
     },
