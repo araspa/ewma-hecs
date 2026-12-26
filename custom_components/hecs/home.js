@@ -19,6 +19,16 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
 @media(hover:hover){button:hover{background:color-mix(in srgb,var(--sea) 8%,transparent)}}
 .overview{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:16px;padding-bottom:24px}
 .notice button{color:var(--sea);text-decoration:underline}
+.support{max-width:760px;margin:8px auto 24px;padding:0 16px;overflow-wrap:anywhere}
+.support summary,.support a,.support button{cursor:pointer;color:var(--sea);font-weight:650;
+  min-height:46px;padding:12px 0;box-sizing:border-box}
+.support a{display:inline-block;text-decoration:underline}
+.support summary:focus-visible,.support a:focus-visible,.support textarea:focus-visible{outline:3px solid var(--focus)}
+.support p{margin:0 0 8px}
+.support button{padding-inline:12px;border:1px solid;border-radius:10px;margin-bottom:12px}
+.support textarea{display:block;width:100%;max-width:100%;background:inherit;color:inherit;
+  font:1rem/1.45 monospace;border:1px solid;border-radius:8px;padding:10px;resize:vertical}
+.support [hidden]{display:none!important}
 @container(max-width:860px){
   nav,.overview,.notice{max-width:680px;padding:10px 12px 0}
   .overview{grid-template-columns:1fr;gap:12px;padding-bottom:16px}
@@ -30,8 +40,10 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
   // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
   let shared = null;
   try {
-    shared = new CSSStyleSheet();
-    shared.replaceSync(css);
+    if ("adoptedStyleSheets" in ShadowRoot.prototype && typeof CSSStyleSheet === "function") {
+      shared = new CSSStyleSheet();
+      shared.replaceSync(plain(css));
+    }
   } catch {
     shared = null;
   }
@@ -55,8 +67,15 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
     }
     return text;
   }
-  function styles() {
-    if (shared) return [];
+  function styles(root) {
+    if (shared) {
+      try {
+        root.adoptedStyleSheets = [shared];
+        return [];
+      } catch {
+        // Some embedded browsers expose the setter but reject the sheet.
+      }
+    }
     const element = document.createElement("style");
     element.textContent = plain(css);
     return [element];
@@ -95,7 +114,6 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
     constructor() {
       super();
       this.attachShadow({ mode: "open" });
-      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
       this.active = "overview";
       this.cards = [];
       this.request = 0;
@@ -147,11 +165,84 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.notice.append(this.message, this.retry);
       this.status("Waiting for Home Assistant…");
       this.shadowRoot.append(
-        ...styles(),
+        ...styles(this.shadowRoot),
         this.notice,
         this.nav,
         ...Object.values(this.panels),
+        this.supportPanel(),
       );
+    }
+    // The report is requested only by an admin gesture. An open tab must
+    // discard it on disconnect, navigation, user change or permission loss.
+    supportPanel() {
+      this.reportId = 0;
+      this.support = element("details");
+      this.support.className = "support";
+      this.support.hidden = true;
+      const title = element("summary", "Help and diagnostics");
+      const privacy = element("p",
+        "Create a private file for troubleshooting. It includes recent HECS warnings, " +
+        "decisions, meter values, rates and 24 hours of energy readings. " +
+        "It can reveal routines. Review before sharing privately. Nothing is uploaded.");
+      this.createReport = element("button", "Prepare support report");
+      this.createReport.type = "button";
+      this.createReport.addEventListener("click", () => this.prepareReport());
+      this.reportStatus = element("p");
+      this.reportStatus.setAttribute("role", "status");
+      this.file = element("a", "Download JSON");
+      this.file.download = "hecs-support.json";
+      this.preview = element("textarea");
+      this.preview.readOnly = true;
+      this.preview.setAttribute("aria-label", "Support report preview. Select text to copy.");
+      this.preview.rows = 9;
+      this.file.hidden = this.preview.hidden = true;
+      this.support.append(title, privacy, this.createReport, this.reportStatus, this.file, this.preview);
+      this.support.addEventListener("toggle", () => {
+        if (!this.support.open) this.discardReport();
+      });
+      return this.support;
+    }
+    discardReport() {
+      ++this.reportId;
+      if (this.file.hasAttribute("href")) URL.revokeObjectURL(this.file.href);
+      this.file.removeAttribute("href");
+      this.file.hidden = this.preview.hidden = true;
+      this.preview.value = "";
+      this.reportStatus.textContent = "";
+      this.createReport.disabled = false;
+    }
+    async prepareReport() {
+      if (!this.ha?.user?.is_admin || !this.ha.connected || !this.support.open) return;
+      this.discardReport();
+      const id = this.reportId;
+      this.createReport.disabled = true;
+      this.reportStatus.textContent = "Preparing the report…";
+      let timer;
+      try {
+        const report = await Promise.race([
+          this.ha.callWS({ type: "hecs/support" }),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("timeout")), 15000);
+          }),
+        ]);
+        if (id !== this.reportId || !this.ha.user?.is_admin || !this.support.open) return;
+        if (report?.schema !== "hecs-support/1") throw new Error("Unknown report");
+        const text = JSON.stringify(report, null, 2);
+        this.preview.value = text;
+        this.preview.hidden = false;
+        this.file.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        this.file.hidden = false;
+        this.reportStatus.textContent =
+          "Review the snapshot below. Download the file or copy its text. " +
+          "Include what happened and when. The log resets when HECS reloads.";
+      } catch {
+        if (id === this.reportId) this.reportStatus.textContent = this.preview.hidden
+          ? "Could not prepare the report. Check HECS is loaded and try again."
+          : "This browser cannot download the file. Select the text below to copy it.";
+      } finally {
+        clearTimeout(timer);
+        if (id === this.reportId) this.createReport.disabled = false;
+      }
     }
     getCardSize() {
       return 14;
@@ -190,6 +281,12 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         this.clear();
         this.active = "overview";
       }
+      const allowed = ha.connected && ha.user?.is_admin === true;
+      if (!allowed && !this.support.hidden) {
+        this.discardReport();
+        this.support.open = false;
+      }
+      this.support.hidden = !allowed;
       this.ha = ha;
       this.toggleAttribute("dark", !!ha.themes?.darkMode);
       for (const card of this.cards) card.hass = ha;
@@ -214,6 +311,8 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.away = away;
     }
     cancel() {
+      this.discardReport();
+      this.support.open = false;
       ++this.request;
       clearTimeout(this.timer);
       this.pending = false;
@@ -302,6 +401,10 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         });
         this.panels[this.active].replaceChildren();
         this.panels[this.active].hidden = true;
+        if (this.active !== key && this.support.open) {
+          this.discardReport();
+          this.support.open = false;
+        }
         this.active = key;
         this.cards = cards;
         this.panels[key].replaceChildren(...cards);

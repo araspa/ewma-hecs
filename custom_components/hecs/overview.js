@@ -154,8 +154,13 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
   // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
   let shared = null;
   try {
-    shared = new CSSStyleSheet();
-    shared.replaceSync(css);
+    if (
+      "adoptedStyleSheets" in ShadowRoot.prototype &&
+      typeof CSSStyleSheet === "function"
+    ) {
+      shared = new CSSStyleSheet();
+      shared.replaceSync(plain(css));
+    }
   } catch {
     shared = null;
   }
@@ -181,8 +186,15 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     }
     return text;
   }
-  function styles() {
-    if (shared) return [];
+  function styles(root) {
+    if (shared) {
+      try {
+        root.adoptedStyleSheets = [shared];
+        return [];
+      } catch {
+        // Some web views can construct a sheet but cannot adopt it.
+      }
+    }
     const element = document.createElement("style");
     element.textContent = plain(css);
     return [element];
@@ -231,7 +243,6 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     constructor() {
       super();
       this.attachShadow({ mode: "open" });
-      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
     }
     setConfig(config) {
       if (!config.entities || !config.groups?.length)
@@ -625,7 +636,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
             ? "Plan updated " +
               this.time(stamp, true) +
               " · " +
-              this.ha.config.time_zone.replaceAll("_", " ")
+              this.ha.config.time_zone.replace(/_/g, " ")
             : "",
         ]
           .filter(Boolean)
@@ -658,7 +669,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         this.refresh();
       };
       main.append(heading, fault, lead, body);
-      this.shadowRoot.replaceChildren(...styles(), main);
+      this.shadowRoot.replaceChildren(...styles(this.shadowRoot), main);
       select(current);
     }
     category(group) {
@@ -938,7 +949,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         const rows = this.attr("why").plan;
         const hours = Array.isArray(rows)
           ? Math.floor(
-              (Date.parse(rows.at(-1)?.end) - Date.parse(rows[0]?.start)) /
+              (Date.parse(rows[rows.length - 1]?.end) - Date.parse(rows[0]?.start)) /
                 3600000,
             )
           : 0;
@@ -1624,7 +1635,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
     }
     charging() {
       const groups = this.cfg.groups;
-      const guide = groups.at(-1);
+      const guide = groups[groups.length - 1];
       const cars = groups.slice(0, -1).map((g, n) => {
         const k = this.cfg.cars[n];
         const shortcut = this.chargeMeter(k, k + "_soc", k + "_car_target");

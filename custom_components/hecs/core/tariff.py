@@ -78,7 +78,12 @@ class Tariff:
     def _lookup(
         table: Iterable[tuple[datetime, datetime, float]], when: datetime
     ) -> float | None:
-        return next((rate for start, end, rate in table if start <= when < end), None)
+        # Datetimes with the same zone object compare by wall time. During a
+        # clock rollback that would give both occurrences the same price.
+        instant = when.astimezone(UTC) if when.tzinfo else when
+        return next(
+            (rate for start, end, rate in table if start <= instant < end), None
+        )
 
     def is_known(self, when: datetime) -> bool:
         """Whether this price is the real one and not a fallback."""
@@ -91,7 +96,9 @@ class Tariff:
         """Whether the plan alone cannot tell later what this hour cost."""
         if self.live:
             return self.is_known(when)
-        hour = when.replace(minute=0, second=0, microsecond=0)
+        # The ledger closes on UTC hours, including in fractional-offset zones.
+        instant = when.astimezone(UTC) if when.tzinfo else when
+        hour = instant.replace(minute=0, second=0, microsecond=0)
         until = hour + timedelta(hours=1)
         return any(start < until and end > hour for start, end, _ in self.events)
 
@@ -165,7 +172,13 @@ class Tariff:
         while day < end:
             edges += [day + timedelta(minutes=m) for m in minutes]
             day += timedelta(days=1)
-        edges += [edge for table in tables for row in table for edge in row[:2]]
+        # Distinct edges can have the same local minute in a repeated hour.
+        edges += [
+            edge.astimezone(UTC) if edge.tzinfo else edge
+            for table in tables
+            for row in table
+            for edge in row[:2]
+        ]
         cuts = sorted({start, *(edge for edge in edges if start < edge < end)})
         if len(cuts) == 1:
             return rate(start if zone is None else start.astimezone(zone))

@@ -66,8 +66,13 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
   // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
   let shared = null;
   try {
-    shared = new CSSStyleSheet();
-    shared.replaceSync(css);
+    if (
+      "adoptedStyleSheets" in ShadowRoot.prototype &&
+      typeof CSSStyleSheet === "function"
+    ) {
+      shared = new CSSStyleSheet();
+      shared.replaceSync(plain(css));
+    }
   } catch {
     shared = null;
   }
@@ -91,8 +96,15 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     }
     return text;
   }
-  function styles() {
-    if (shared) return [];
+  function styles(root) {
+    if (shared) {
+      try {
+        root.adoptedStyleSheets = [shared];
+        return [];
+      } catch {
+        // Some web views can construct a sheet but cannot adopt it.
+      }
+    }
     const element = document.createElement("style");
     element.textContent = plain(css);
     return [element];
@@ -195,7 +207,6 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
     constructor() {
       super();
       this.attachShadow({ mode: "open" });
-      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
       this.observer = new ResizeObserver(() => this.draw());
     }
     connectedCallback() {
@@ -315,7 +326,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
       for (const it of this.nodes.values()) this.observer.observe(it.ring);
     }
     node(key, title, kind, cell) {
-      if (!Object.hasOwn(symbols, kind)) kind = "load";
+      if (!Object.prototype.hasOwnProperty.call(symbols, kind)) kind = "load";
       const button = el("button", "node");
       button.type = "button";
       button.dataset.key = key;
@@ -454,7 +465,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         }
       }
       root.append(header, this.alert, this.map, this.more, details);
-      this.shadowRoot.replaceChildren(...styles(), root);
+      this.shadowRoot.replaceChildren(...styles(this.shadowRoot), root);
       if (this.isConnected) this.observe();
     }
     route(a, b, kind) {
@@ -641,13 +652,17 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         // left. HECS counts power here only once plug and meter reported at home.
         else if (power > 0 && d.plugged && hecs?.plugged === null)
           reason = "Plug unknown";
-        else if (
-          power > 0 &&
-          d.plugged &&
-          d.home_power &&
-          !valid(raw("home_power"))
-        )
-          reason = "Power unknown";
+        else if (power > 0 && d.home_power) {
+          // The raw charger can report before HECS validates its latest
+          // value. A previous home reading cannot confirm a different one.
+          const home = watts(state("home_power"));
+          if (
+            home === null ||
+            home === 0 ||
+            Math.abs(home - power) > Math.max(5, home * 0.01)
+          )
+            reason = "Power unknown";
+        }
       }
       if (reason) power = null;
       if (climate && valid(climate.state)) {
@@ -709,7 +724,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         "flow_power_kw",
         "flow_power_valid",
         "flow_sample_time",
-      ].some((key) => Object.hasOwn(attrs, key));
+      ].some((key) => Object.prototype.hasOwnProperty.call(attrs, key));
       const required = ["grid_in", "grid_out"];
       if (this.cfg.solar) required.push("solar");
       if (this.cfg.battery) required.push("battery_in", "battery_out");

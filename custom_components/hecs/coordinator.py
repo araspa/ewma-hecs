@@ -920,15 +920,25 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def _restore_events(self, data: Any) -> None:
         """Special prices that are not over yet."""
         for item in data if isinstance(data, list) else ():
+            if (
+                not isinstance(item, list)
+                or len(item) != 3
+                or not all(isinstance(x, str) for x in item[:2])
+                or isinstance(item[2], bool)
+            ):
+                continue
             try:
                 start, end = (dt_util.parse_datetime(x) for x in item[:2])
                 price = float(item[2])
-            except (IndexError, TypeError, ValueError):
+                if not (
+                    start and end and start.tzinfo and end.tzinfo and -5 <= price <= 50
+                ):
+                    continue
+                start, end = start.astimezone(UTC), end.astimezone(UTC)
+            except (TypeError, ValueError, OverflowError):
                 continue
-            if start and end and end > dt_util.utcnow():
-                self.tariff.events.append(
-                    (dt_util.as_local(start), dt_util.as_local(end), price)
-                )
+            if start < end and end > dt_util.utcnow():
+                self.tariff.events.append((start, end, price))
 
     @callback
     def forget_bills(self) -> None:
@@ -1450,8 +1460,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 (buy_leads, sell_leads),
             )
         old = self.guard.check_prices(here)
-        # An event stays until its hour is over, so that hour is billed right.
-        hour = here.replace(minute=0, second=0, microsecond=0)
+        # Keep the offer until the UTC ledger hour closes, including when
+        # the local clock moves or the time zone has a fractional offset.
+        hour = here.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         self.tariff.events = [e for e in self.tariff.events if e[1] > hour]
         if self.tariff.is_known(here):
             data.problems.pop("price", None)
@@ -3419,8 +3430,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             return f"{WATCHING_ONLY}: charging outside HECS"
         if car.mode == ev.OFF:
             return WATCHING_ONLY
+        if car.control.power_fault:
+            return f"{WATCHING_ONLY}: check charger power and reconnect the car"
+        if state.soc is not None and state.soc >= state.target_soc:
+            return f"{WATCHING_ONLY}: charge target reached"
         least = spec.min_amps if spec.adjustable else spec.max_amps
-        if booked or (car.mode == ev.CHEAP and cheap):
+        grid_ok = state.soc is None or state.soc < state.grid_soc
+        if grid_ok and (booked or (car.mode == ev.CHEAP and cheap)):
             return f"{WATCHING_ONLY}: would charge now"
         if spare >= spec.kw(least):
             return f"{WATCHING_ONLY}: spare sun could charge it now"
@@ -4292,11 +4308,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
 
     def set_event(self, start: datetime, end: datetime, price: float) -> None:
         """Use a special price for a while, such as a free-power hour."""
+        # Offers refer to unique instants. Local clock windows, in contrast,
+        # apply on both occurrences of a repeated time.
+        start, end = dt_util.as_utc(start), dt_util.as_utc(end)
         kept = [e for e in self.tariff.events if e[1] <= start or e[0] >= end]
-        self.tariff.events = [
-            *kept,
-            (dt_util.as_local(start), dt_util.as_local(end), price),
-        ]
+        self.tariff.events = [*kept, (start, end, price)]
         self.data.next_change = None
         self.save_soon()
         self.replan()

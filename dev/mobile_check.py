@@ -486,6 +486,50 @@ async def no_error(page: Page, reason: str = "") -> None:
         )
 
 
+async def stylesheet_fallbacks(browser: Browser) -> None:
+    """A partial CSSStyleSheet implementation must not break any of the three cards."""
+    for failure in ("absent", "constructor", "adoption", "setter"):
+        async with phone(browser, 390) as seen:
+            page = seen.page
+            await page.evaluate(
+                """failure => {
+                CSS.supports = (key, value) => !/container|color-mix/.test(key + value);
+                if (failure === "absent") delete window.CSSStyleSheet;
+                if (failure === "constructor")
+                    window.CSSStyleSheet = function () {throw new TypeError("Illegal constructor")};
+                if (failure === "adoption") delete ShadowRoot.prototype.adoptedStyleSheets;
+                if (failure === "setter")
+                    Object.defineProperty(ShadowRoot.prototype, "adoptedStyleSheets", {
+                        configurable: true, set() {throw new TypeError("Unsupported setter")}
+                    });
+            }""",
+                failure,
+            )
+            await modules(page, *ASSETS)
+            await connect(page)
+            await registered(page, *ASSETS)
+            await page.evaluate("mount(true)")
+            await inspect(page, 390, home=True)
+            for tag in ("hecs-home", "hecs-power-flow", "hecs-overview"):
+                # Playwright's locator traverses all nested shadow roots.
+                # Each element must carry its own fallback style.
+                text = await page.locator(tag).first.evaluate(
+                    """e => {
+                      const sheets = e.shadowRoot.querySelectorAll("style");
+                      return sheets.length === 1 ? sheets[0].textContent : "";
+                    }"""
+                )
+                require(
+                    bool(text) and not re.search(r"cq[iw]|@container|color-mix", text),
+                    f"Missing fallback styles in {tag} after {failure}",
+                )
+            await page.get_by_role("tab", name="Energy").click()
+            await expect(page.locator("hecs-overview main").first).to_be_visible()
+            await page.get_by_role("tab", name="Overview").click()
+            await inspect(page, 390, home=True)
+            print(f"Stylesheet fallback passed with {failure}")
+
+
 async def slow_start(browser: Browser) -> None:
     """The card appears however long Home Assistant takes to start on a phone."""
     for seconds in (5, 30, 40, 120):
@@ -673,6 +717,7 @@ async def main() -> None:
                 print(name, browser.version)
                 await exercise(browser, late=False)
                 await exercise(browser, late=True)
+                await stylesheet_fallbacks(browser)
                 await slow_start(browser)
                 await late_script(browser)
                 await turned_off(browser)

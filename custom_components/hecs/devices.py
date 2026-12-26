@@ -432,6 +432,19 @@ class Car:
             return None
         return power
 
+    def _unmetered_charging(self) -> bool | None:
+        """A cable sensor alone does not identify a running or idle charger."""
+        charging = readings.is_charging(self.hass, self.data.get(CONF_PLUGGED))
+        if charging is not None:
+            return charging
+        switch_id = self.data.get(CONF_SWITCH) or ""
+        if not switch_id.startswith(("switch.", "input_boolean.")):
+            return None
+        state = self.hass.states.get(switch_id)
+        if not state or state.attributes.get("restored"):
+            return None
+        return {"on": True, "off": False}.get(state.state)
+
     def home_charge_power(self) -> float | None:
         """Return only confirmed home metering, using the same limits as read()."""
         if not self.location_ok:
@@ -456,7 +469,11 @@ class Car:
             and self.state.ready
             and _plugged(self.hass, self.data.get(CONF_PLUGGED), since) is True
             and (not self.data.get(CONF_SOC) or self._level(since) is not None)
-            and (not self.data.get(CONF_POWER) or self._power(since) is not None)
+            and (
+                self._power(since) is not None
+                if self.data.get(CONF_POWER)
+                else self._unmetered_charging() is not None
+            )
         )
 
     @property
@@ -543,11 +560,9 @@ class Car:
         if kw is not None:
             charging = kw >= CHARGING_KW
         elif not data.get(CONF_POWER) and plugged is True:
-            charging = readings.is_charging(hass, plug)
-            if charging is None and switch_id.startswith(("switch.", "input_boolean.")):
-                charging = readings.on(hass, switch_id)
+            charging = self._unmetered_charging()
             estimate = amps or self.control.amps or spec.max_amps
-            if 0 < estimate <= spec.max_amps:
+            if charging is not None and 0 < estimate <= spec.max_amps:
                 kw = spec.kw(estimate) if charging else 0.0
         self.raw_soc = soc = self._level(since)
         ready = kw is not None and (not data.get(CONF_SOC) or soc is not None)

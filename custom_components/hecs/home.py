@@ -19,8 +19,11 @@ from homeassistant.components.websocket_api.decorators import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
 from homeassistant.util.hass_dict import HassKey
 
+from . import support
+from .const import DOMAIN
 from .dashboard import APP_PATH, build, build_cars, power_flow_card, visual
 from .services import _hub
 
@@ -113,6 +116,22 @@ def _home(
     )
 
 
+@websocket_command({"type": "hecs/support"})
+@require_admin
+@async_response
+async def _support(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Only an administrator can request the local file, including in Watch only."""
+    version = (await async_get_integration(hass, DOMAIN)).version
+    try:
+        hub = _hub(hass)
+    except ServiceValidationError:
+        connection.send_error(msg["id"], "not_running", "HECS is not ready")
+        return
+    connection.send_result(msg["id"], support.report(hub, str(version)))
+
+
 _NAVIGATION_SCHEMA: dict[Any, Any] = {
     vol.Required("type"): "hecs/navigation",
     vol.Required("action"): vol.In(("claim", "retry", "overview", "standalone")),
@@ -144,3 +163,4 @@ async def async_install(hass: HomeAssistant) -> None:
     hass.data[NAV] = navigation
     websocket_api.async_register_command(hass, _home)
     websocket_api.async_register_command(hass, _navigation)
+    websocket_api.async_register_command(hass, _support)

@@ -16,7 +16,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
-from . import assist, dashboard, home
+from . import assist, dashboard, home, support
 from .alerts import Alerts
 from .bootstrap import async_backfill
 from .care import NOT_BACK
@@ -73,6 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, stop))
     entry.async_on_unload(entry.add_update_listener(_reload))
+    support.install(coordinator)
     Alerts(coordinator).start()
     entry.async_on_unload(assist.async_start(hass))
     coordinator.offer_ai_setup()

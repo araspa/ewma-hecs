@@ -288,13 +288,31 @@ answer. See [House physics](physics.md).
 
 ## Report a problem
 
-1. Go to **Settings > Devices & services > EWMA + HECS**, open the three-dot menu and choose
-   **Download diagnostics**.
-2. Open the file and **read it**. It is cleaned, but you are the best judge of what may be shared. See [Privacy](privacy.md#posting-a-bug-report).
-3. [Open an issue](https://github.com/araspa/ewma-hecs/issues/new/choose). Say what you expected,
-   what happened, and the time it happened.
+### Prepare a support file
 
-For more detail, turn on debug logging from the same three-dot menu, wait until it happens again,
-and turn it off. Logs are **not** cleaned, so check them for names and addresses first.
+1. As a Home Assistant administrator, open the **HECS** tab. At the end of the page, expand **Help and diagnostics**. This also works in Watch only.
+2. Choose **Prepare support report** soon after the problem. If it is safe to leave the system as it is, collect this **before** reloading HECS. There is no need to start a device or repeat an unsafe action.
+3. Review the preview. Choose **Download JSON** for `hecs-support.json`, or select and copy the text if the app cannot download files. The report is a snapshot. Prepare a new one to update it.
+4. For a private review, describe the symptom, what you expected, the affected tab or setting and approximately how many minutes before the export it happened. Mention any manual overrides. **Keep the file private.** It contains energy use, rates and charging activity that can reveal a routine.
+
+HECS never uploads the report. Closing the section clears the preview. You remain responsible for any file you save or text you copy.
+
+### What to look for
+
+| Section | What it tells you |
+| --- | --- |
+| `status` and `configuration` | Watch only, control permission, battery ownership, active problem categories, basic equipment and limits |
+| `sources` and `meters` | Meter roles in configuration order, unit, availability and age since last report, plus combined power in kW. A recent report does not guarantee a correct meter. |
+| `log` | Up to 100 HECS warning or error locations and 60 decision samples since setup. Times are seconds before export. A change of decision can add a sample between the regular five-minute samples. Omission counts identify older entries that rolled out. |
+| `hours` | The previous 24 closed UTC hours, oldest first. An age of 1 means the last closed hour. Incomplete hours show coverage without presenting missing energy as zero. |
+| `cars`, `forecast` and `plan` | Numbered vehicle evidence, tomorrow's estimates and up to 12 upcoming planning intervals. A proposed action does not establish a physical result. |
+
+The support log uses severity, module, line and an exception flag. Match the line to the integration version in the file. No raw log text or traceback is included. A blank log can mean there were no warnings since a reload. It says nothing about older events or errors reported only by a different integration.
+
+### If the HECS tab will not open
+
+In **Settings → Devices & services → EWMA + HECS**, use the entry's three-dot menu and **Download diagnostics** if available. Home Assistant adds its own environment details. This is a broader file with partial redaction. If the integration failed to start, check **Settings → System → Logs** for HECS instead. Debug logs may include personal information. Turn debug logging off again when finished.
+
+For a [public issue](https://github.com/araspa/ewma-hecs/issues/new/choose), supply a minimal simulated example, versions and steps to reproduce. Do not attach a real report, debug log, address or live screenshot. See [Privacy](privacy.md#posting-a-bug-report).
 
 Something dangerous, or a security problem? Follow [SECURITY.md](../SECURITY.md) instead.

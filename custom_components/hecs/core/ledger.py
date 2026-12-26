@@ -8,6 +8,7 @@ hour. Gaps are left as gaps: a missing reading is never treated as zero.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, fields
+from math import isfinite, nan
 from typing import Any
 
 from .ewma import saved_number
@@ -97,9 +98,18 @@ class HourRow:
             optional = name in ("t_out", "soc", "price_in", "price_out")
             if value is None and optional:
                 continue
-            if isinstance(value, bool) or not isinstance(value, int | float):
+            if not isfinite(saved_number(value, nan)):
                 return None
-        return cls(**dict(zip(names, data, strict=False)))
+        row = cls(**dict(zip(names, data, strict=False)))
+        # Reject a damaged row before it can become a key, a complete day or
+        # a non-finite bill. Money, prices and temperatures may be negative.
+        if (
+            not -62_135_596_800 <= row.ts < 253_402_300_800
+            or not 0 <= row.seconds <= 3600
+            or (row.soc is not None and not 0 <= row.soc <= 100)
+        ):
+            return None
+        return row
 
 
 def dump_rows(rows: list[HourRow]) -> list[list[float | None]]:
@@ -145,12 +155,18 @@ class Ledger:
         while start < b.ts:
             hour = int(start // 3600) * 3600
             end = min(b.ts, hour + 3600)
-            seconds = end - start
             row = self.rows.setdefault(hour, HourRow(ts=hour))
+            # A restored hour may already cover this interval (clock rollback,
+            # rounded storage, or backfill). Integrate only the uncovered tail.
+            # Work in seconds from the hour to preserve sub-second precision.
+            seconds = (end - hour) - max(start - hour, row.seconds)
+            if seconds <= 0:
+                start = end
+                continue
             hours = seconds / 3600
             # A linear ramp crossing the hour has a different mean on each
             # side. The price, unlike power, changes in a step at the boundary.
-            midpoint = ((start - a.ts) + seconds / 2) / (b.ts - a.ts)
+            midpoint = ((end - a.ts) - seconds / 2) / (b.ts - a.ts)
             rate = a if start == a.ts else b
             for name in (
                 "pv",

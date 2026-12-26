@@ -467,6 +467,12 @@ async def reading_from_elsewhere(page: Page) -> None:
     # stays unknown. A real 420 W at home is part of the 600 W and must show.
     for plugged, home_power, power, seen in (
         (True, "0.42", "420", "420 W"),
+        # The raw meter can update before HECS validates a new reading. A
+        # previous zero or unrelated numeric value is no proof of this charge.
+        (True, "0", "50000", "Power unknown"),
+        (True, "0.42", "50000", "Power unknown"),
+        (True, "0.42", "421", "421 W"),
+        (True, "NaN", "50000", "Power unknown"),
         (True, None, "420", "420 W"),
         (None, "0", "0", "0 W"),
         (None, None, "50000", "Plug unknown"),
@@ -504,7 +510,9 @@ async def reading_from_elsewhere(page: Page) -> None:
                 .filter(a => getComputedStyle(a).visibility === "visible").length"""
         )
         # Grid to Home always flows here. The car adds an arrow only with power.
-        require(arrows == 1 + (seen == "420 W"), f"{arrows} arrows with {case}")
+        require(
+            arrows == 1 + (seen in ("420 W", "421 W")), f"{arrows} arrows with {case}"
+        )
         await watts(card, "home", 600)
         # The raw meter stays in the details, wherever the car is.
         row = card.locator("button.line", has_text="charger reading (any location)")
