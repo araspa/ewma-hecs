@@ -22,9 +22,12 @@ async def test_lead_108_no_whole_day_comparison_starts_after_a_stop(
     await house.start({**BARE, "plan": FLAT}, [offer("Offer", 0.25)])
     hub = house.hub
     compare, seasonal = hub.compare, hub._seasonal
+    compared = 0
     asked = 0
 
     def stopped_during(*args: Any) -> Any:
+        nonlocal compared
+        compared += 1
         if stops:
             hub._closing = True  # as async_close does before anything else
         return compare(*args)
@@ -38,7 +41,12 @@ async def test_lead_108_no_whole_day_comparison_starts_after_a_stop(
     monkeypatch.setattr(hub, "_seasonal", spy)
     house.freezer.move_to(at("2026-06-11T01:00"))
     house.report()
-    await hub._tick(at("2026-06-11T01:00").timestamp())
+    # Moving the clock also makes the scheduled refresh due. A direct _tick
+    # can return while that other refresh still owns the tariff comparison.
+    # Use the coordinator to cancel the timer and await a single update.
+    await hub.async_refresh()
     hub._closing = False
+    assert hub.last_update_success
+    assert compared == 1
     assert asked == (0 if stops else 1)
     assert house.written() == []
