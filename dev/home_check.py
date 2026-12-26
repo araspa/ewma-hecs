@@ -660,6 +660,44 @@ async def made_by_hecs(browser: Browser) -> None:
     print("The cards open the pages that HECS makes")
 
 
+async def older_safari(browser: Browser) -> None:
+    """An iPad on iPadOS 15 or 16.3 cannot make a style sheet in a script."""
+    page = await browser.new_page(
+        offline=True, service_workers="block", reduced_motion="reduce"
+    )
+    page.set_default_timeout(5000)
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    await page.goto("about:blank")
+    await page.evaluate("""() => {
+        window.CSSStyleSheet = function () { throw new TypeError("Illegal constructor"); };
+        delete Document.prototype.adoptedStyleSheets;
+        delete ShadowRoot.prototype.adoptedStyleSheets;
+    }""")
+    await prepare(page)
+    await exercise(page)
+    styled: dict[str, str] = {}
+    for tab in await page.locator("hecs-home").get_by_role("tab").all():
+        await tab.click()
+        styled |= await page.evaluate("""() => {
+          const all = root => [...root.querySelectorAll("*")].flatMap(
+            e => e.shadowRoot ? [e, ...all(e.shadowRoot)] : [e]);
+          const parts = {"hecs-home": "nav", "hecs-power-flow": ".map",
+            "hecs-overview": ".track"};
+          return Object.fromEntries(all(document).filter(e => parts[e.localName]).map(e => {
+            const one = e.shadowRoot.querySelector(parts[e.localName]);
+            const text = e.shadowRoot.querySelector("style")?.textContent;
+            const old = text && !text.includes("cqw");
+            return [e.localName, old && one && getComputedStyle(one).display];
+          }));
+        }""")
+    wanted = {"hecs-home": "flex", "hecs-power-flow": "grid", "hecs-overview": "block"}
+    require(styled == wanted, f"Cards without a style on an older Safari: {styled}")
+    require(not errors, f"Browser errors: {errors}")
+    await page.close()
+    print("Every HECS card works on an older Safari")
+
+
 async def main() -> None:
     """Run without HA or network access."""
     async with async_playwright() as pw:
@@ -679,6 +717,7 @@ async def main() -> None:
             await restart(page)
             await options(page)
             require(not errors, f"Browser errors: {errors}")
+            await older_safari(browser)
             await half_loaded(browser)
             await slow_start(browser)
             await made_by_hecs(browser)

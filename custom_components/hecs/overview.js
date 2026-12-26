@@ -5,8 +5,7 @@
 // final registry so a cold load works just as it does after opening a dashboard.
 function install() {
   if (customElements.get("hecs-overview")) return;
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
+  const css = `
 :host {
   container-type:inline-size;display:block;min-width:0;
   color:var(--primary-text-color);font:400 1rem/1.48 var(--primary-font-family,Roboto,sans-serif);
@@ -151,7 +150,21 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
 @container(max-width:290px){.readings,.totals,nav{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none;animation:none}}
 @media(forced-colors:active){nav [aria-pressed=true],.track,.warn{outline:2px solid CanvasText}.fill,.tick{background:Highlight;forced-color-adjust:none}}
-`);
+`;
+  // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
+  let shared = null;
+  try {
+    shared = new CSSStyleSheet();
+    shared.replaceSync(css);
+  } catch {
+    shared = null;
+  }
+  function styles() {
+    if (shared) return [];
+    const element = document.createElement("style");
+    element.textContent = css;
+    return [element];
+  }
 
   // Avoid interpreting entity names, translations or sensor values as markup.
   function el(tag, cls = "", text) {
@@ -195,7 +208,8 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
   class HecsOverview extends HTMLElement {
     constructor() {
       super();
-      this.attachShadow({ mode: "open" }).adoptedStyleSheets = [style];
+      this.attachShadow({ mode: "open" });
+      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
     }
     setConfig(config) {
       if (!config.entities || !config.groups?.length)
@@ -622,7 +636,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         this.refresh();
       };
       main.append(heading, fault, lead, body);
-      this.shadowRoot.replaceChildren(main);
+      this.shadowRoot.replaceChildren(...styles(), main);
       select(current);
     }
     category(group) {

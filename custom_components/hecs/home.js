@@ -3,8 +3,7 @@
 // HA supplies the current user's layout. Only the visible cards receive state.
 function installHecsHome() {
   if (customElements.get("hecs-home")) return;
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
+  const css = `
 :host{display:block;min-width:0;container-type:inline-size;color:var(--primary-text-color,#172334);
   font:400 1rem/1.45 var(--primary-font-family,Roboto,sans-serif);
   --sea:#006b64;--focus:#265ea9}
@@ -27,7 +26,21 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
 }
 @container(max-width:400px){nav,.overview,.notice{padding-inline:4px}}
 @media(forced-colors:active){button[aria-selected=true]{border-color:Highlight}}
-`);
+`;
+  // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
+  let shared = null;
+  try {
+    shared = new CSSStyleSheet();
+    shared.replaceSync(css);
+  } catch {
+    shared = null;
+  }
+  function styles() {
+    if (shared) return [];
+    const element = document.createElement("style");
+    element.textContent = css;
+    return [element];
+  }
 
   function element(tag, text) {
     const node = document.createElement(tag);
@@ -61,7 +74,8 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
   class HecsHome extends HTMLElement {
     constructor() {
       super();
-      this.attachShadow({ mode: "open" }).adoptedStyleSheets = [style];
+      this.attachShadow({ mode: "open" });
+      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
       this.active = "overview";
       this.cards = [];
       this.request = 0;
@@ -113,6 +127,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.notice.append(this.message, this.retry);
       this.status("Waiting for Home Assistant…");
       this.shadowRoot.append(
+        ...styles(),
         this.notice,
         this.nav,
         ...Object.values(this.panels),

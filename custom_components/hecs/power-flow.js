@@ -4,8 +4,7 @@
 function installPowerFlow() {
   const tag = "hecs-power-flow";
   if (customElements.get(tag)) return;
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
+  const css = `
 :host{display:block;container-type:inline-size;color:var(--primary-text-color,#172b39);
  font:400 1rem/1.35 var(--primary-font-family,Roboto,system-ui,sans-serif);--paper:var(--ha-card-background,var(--card-background-color,#fff));
  --rule:color-mix(in srgb,currentColor 18%,transparent);--muted:color-mix(in srgb,currentColor 76%,var(--paper));
@@ -63,7 +62,22 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
 .note{margin:8px 0;font-size:.88rem;color:var(--muted)}
 @container(max-width:310px){.ring{width:94%}.name{font-size:.75rem}.icon{width:17px}.value.minor{font-size:.68rem}}
 @media(forced-colors:active){.route{stroke:CanvasText}.signal{display:none}.arrow{fill:CanvasText}.ring{border-color:ButtonText}}
-`);
+`;
+  // Safari before 16.4 cannot make a style sheet in a script: it gets a style element.
+  let shared = null;
+  try {
+    shared = new CSSStyleSheet();
+    shared.replaceSync(css);
+  } catch {
+    shared = null;
+  }
+  function styles() {
+    if (shared) return [];
+    const element = document.createElement("style");
+    // It may not know sizes in "cqw" either: without them an icon has no width.
+    element.textContent = css.replace(/clamp\(([^,]+),[^,]*cqw,[^)]*\)/g, "$1");
+    return [element];
+  }
   function el(name, cls = "", label = "") {
     const e = document.createElement(name);
     e.className = cls;
@@ -161,7 +175,8 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
   class HecsPowerFlow extends HTMLElement {
     constructor() {
       super();
-      this.attachShadow({ mode: "open" }).adoptedStyleSheets = [style];
+      this.attachShadow({ mode: "open" });
+      if (shared) this.shadowRoot.adoptedStyleSheets = [shared];
       this.observer = new ResizeObserver(() => this.draw());
     }
     connectedCallback() {
@@ -420,7 +435,7 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
         }
       }
       root.append(header, this.alert, this.map, this.more, details);
-      this.shadowRoot.replaceChildren(root);
+      this.shadowRoot.replaceChildren(...styles(), root);
       if (this.isConnected) this.observe();
     }
     route(a, b, kind) {

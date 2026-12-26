@@ -313,6 +313,8 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
   has. A battery home without solar now gets an **Energy sold** total.
 - The plan cost is now named with battery wear, and the **Energy** heading
   gives the real length of the plan.
+- The HECS tab and cards now also open on an iPad or iPhone with iOS 15.4 to
+  16.3. They look plainer there. Before, they stayed empty.
 - The power flow card now shows when **House usage now** is turned off. It
   reads more power units and writes numbers in your style.
 - The card now handles a wrong device clock, an unknown car location, a public
