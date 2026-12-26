@@ -39,7 +39,8 @@ The two mean absolute errors are in °C. Lower is better. Skill is
 against 0.4 °C gives 25% skill. A negative number favours persistence.
 If persistence has zero error or no pairs have been scored, skill is unknown.
 After at least eight pairs, HECS shows persistence whenever it has equalled
-or beaten the model. The model continues to be scored in the background.
+or beaten the model. The room model keeps learning. If it has lately done no better
+than no change, HECS makes no model forecast and adds no new pairs until it improves.
 Check the sample count before drawing conclusions.
 
 ## Measuring comfort

@@ -33,17 +33,21 @@ settings. Living areas are best. Bathrooms, garages and sensors in the sun teach
 
 **Holds its temperature** estimates the time constant in hours. Under fixed
 conditions about 63% of the initial gap to equilibrium closes in that time.
-It starts at 40 hours. Air leakage, thermal mass and sensor location all affect
+HECS starts from a guess of 40 hours. The sensor stays unknown until HECS has
+learned enough about your house. Air leakage, thermal mass and sensor location all affect
 the estimate. It cannot measure insulation separately.
 
 **Stays comfortable for** estimates how long the house can coast with the air
 conditioning off, within the available forecast of up to twelve hours.
+It needs an air conditioner added to HECS and enough learning about your house.
 Missing weather leaves the advice blank.
 
 ## The advice
 
-For each air conditioner you add, HECS gives one of these. You set the comfort limits: *cool down
-to*, *too hot*, *warm up to* and *too cold*.
+For each air conditioner you add, HECS gives one sentence of advice. You set the comfort limits:
+*cool down to*, *too hot*, *warm up to* and *too cold*. The table shows the common ones. Others tell
+you, for example, that there is no weather forecast yet, or that the target cannot be reached in
+this weather.
 
 | Advice | What it says | Meaning |
 | --- | --- | --- |
@@ -81,8 +85,10 @@ for the lead time, allowing at least half an hour of operation.
 
 ## Advice or control?
 
-That is up to you. Set the air conditioner's mode to **Solar**, **Cheap** or **Smart** and HECS
-follows its own advice. Leave it **Off** and you only get the sentence.
+That is up to you. With **Control** on, set the air conditioner's mode to **Spare sun only**,
+**Spare sun and cheap power** or **Enough every day, at the best time**, and HECS
+follows its own advice. With Control off, in **Watch only**, or with the mode **Off**, you only get
+the sentence.
 
 HECS will never switch off air conditioning that you turned on yourself.
 

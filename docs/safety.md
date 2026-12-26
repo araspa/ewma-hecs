@@ -180,7 +180,8 @@ sends a notification that counts the orders it gave and the ones the battery did
 HECS steps aside when it sees the battery being steered by something it did not ask. That is
 one of these:
 
-- For ten minutes the house buys or sells more than 1 kW, steadily, and HECS did not ask for it.
+- For ten minutes the battery charges from the grid, or sells to it, steadily at more than 1 kW,
+  and HECS did not ask for it.
 - Three of HECS's orders are ignored in one day.
 
 **Stepped aside** then turns on and **Health** says: "Something else was steering the battery, so

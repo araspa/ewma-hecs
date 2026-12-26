@@ -49,7 +49,7 @@ suggests the right entity for each part. Check every one before you go on.
 | Victron ESS | Victron GX (built in) | Charge, hold | Yes | Grid setpoint, maximum charge power, ESS minimum charge |
 | Growatt MIN, MOD, MIC | Growatt Server (built in, cloud) | Charge, hold | No | The inverter device, AC charge switch |
 | Something else | Anything | Whatever you write | If you use it | [Your own actions](#custom-actions) |
-| No control | None | None | | Nothing. HECS only advises. |
+| Just watch: do not control my battery | None | None | | Nothing. HECS only advises. |
 
 Export only appears when the entities that set the export power are there too. Selling without
 a power setting could empty the battery by surprise.
@@ -65,7 +65,8 @@ house can look a little hungrier than it is.
 When HECS or Home Assistant stops in the normal way, HECS gives the battery back first. A
 power cut or a crash gives it no chance. What happens then depends on the brand:
 
-- **Goes back by itself:** Huawei charge and export orders last 30 minutes. SolaX orders are
+- **Goes back by itself:** Huawei charge and export orders last 30 minutes. A Huawei
+  hold stays until something changes it. SolaX orders are
   sent with a repeat time of 30 minutes. HECS renews orders about every ten minutes. A battery level that the inverter already reports is not written again.
 - **Stays where it was:** the others keep the last setting until something changes it. When
   Home Assistant is back, HECS remembers what it ordered and carries on or lets go.
@@ -185,7 +186,7 @@ If your inverter is not in the list, but you can control it from Home Assistant,
 **Something else: I will choose the actions**. You then build a small list of actions for each
 mode, in the same editor as any automation.
 
-- **Self-use is required.** HECS will not take the battery if it cannot give it back.
+- **Back to normal is required.** HECS will not take the battery if it cannot give it back.
 - Fill in only the modes you want. HECS plans with those.
 - HECS sends an order again about every ten minutes, so it must be safe to repeat.
 - **Your actions must reach the end.** If a condition is not met, a wait runs out or a stop

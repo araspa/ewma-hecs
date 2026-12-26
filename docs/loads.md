@@ -32,11 +32,11 @@ What the form suggests:
 | Mode | What it does |
 | --- | --- |
 | **Off** | HECS leaves it alone |
-| **Solar** | Runs on sun that would otherwise be sold |
-| **Cheap** | Runs on spare sun, and when power is cheap |
-| **Smart** | Takes spare sun, and books the rest of its daily minutes in the cheapest hours |
+| **Spare sun only** | Runs on sun that would otherwise be sold |
+| **Spare sun and cheap power** | Runs on spare sun, and when power is cheap |
+| **Enough every day, at the best time** | Takes spare sun, and books the rest of its daily minutes in the cheapest hours |
 
-A new load starts in **Solar** mode.
+A new load starts in **Spare sun only** mode.
 
 **Run now** runs it straight away, whatever the price: for its daily minutes, or an hour if it has
 none. **Control** must be on.
@@ -133,8 +133,8 @@ A device you do not tell HECS about counts as use of the house. If it runs at ni
 ## Pool pump
 
 Pools need a certain number of hours a day, more in summer. Set the minutes to what your pool
-needs and choose **Smart**. On a sunny day it all runs on spare sun. On a grey day the cheapest
-hours do the job.
+needs and choose **Enough every day, at the best time**. On a sunny day it all runs on spare
+sun. On a grey day the cheapest hours do the job.
 
 If your pool runs its own timer as well, turn that off, or HECS will think a person did it.
 
@@ -169,8 +169,8 @@ A tank of hot water is the cheapest battery you can own.
   made for it, put in by an electrician. A small smart plug can catch fire.
 - Set the daily minutes to what a cold tank needs. The tank's thermostat stops it earlier.
 - If you have a tank temperature sensor, make a *done* sensor from it, such as *above 60 °C*.
-- In **Solar** mode there is no promise: after three grey days you may have a cold shower. Use
-  **Smart** to be sure of the minutes.
+- In **Spare sun only** mode there is no promise: after three grey days you may have a cold
+  shower. Use **Enough every day, at the best time** to be sure of the minutes.
 - A solar diverter (a box that sends spare sun to the element in small steps) does this job by
   itself. Do not use both.
 
@@ -193,9 +193,9 @@ more you can save.
 | Mode | What it does with the advice |
 | --- | --- |
 | **Off** | Shows the advice and does nothing |
-| **Solar** | Runs on spare sun when the house can use it |
-| **Cheap** | Also runs ahead of time, but only while power is cheap |
-| **Smart** | Also runs ahead of time whenever that beats running later |
+| **Spare sun only** | Runs on spare sun when the house can use it |
+| **Spare sun and cheap power** | Also runs ahead of time, but only while power is cheap |
+| **Enough every day, at the best time** | Also runs ahead of time whenever that beats running later |
 
 [House physics](physics.md) explains the advice.
 
@@ -216,10 +216,10 @@ more you can save.
 
 ## Other ideas
 
-- **A dehumidifier** in Solar mode, with its *tank full* sensor as the done sensor
-- **A heated towel rail**: 60 minutes, Smart, from 04:00 to 07:00
-- **Underfloor heating in a slab**: Cheap mode overnight
-- **An e-bike or tool charger** on a smart plug in Solar mode
+- **A dehumidifier** in **Spare sun only** mode, with its *tank full* sensor as the done sensor
+- **A heated towel rail**: 60 minutes, **Enough every day, at the best time**, from 04:00 to 07:00
+- **Underfloor heating in a slab**: **Spare sun and cheap power** mode overnight
+- **An e-bike or tool charger** on a smart plug in **Spare sun only** mode
 
 ## What should not go here
 

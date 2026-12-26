@@ -128,10 +128,14 @@ direction separately.
 
 ### Learning the battery
 
-The label says 10 kWh. The truth is often less, and falls with age. HECS counts the energy that
-comes out while the level falls by at least a fifth. After seven deep, steady discharges that
-agree, it trusts its own number and uses it. Until then it uses the label. The **Battery size estimate** sensor
-says which.
+The label says 10 kWh. The truth is often less, and falls with age. HECS measures it from long
+charges and discharges that each move the level by at least 40 points, over the last 60 days. It
+needs at least seven of each that agree, and three of each that move 55 points or more. Each
+direction must cover at least five different days and varied conditions.
+
+Until then HECS plans with the size you gave it. The **Battery size estimate** sensor shows the
+measurement so far, and its `confirmed` attribute says whether HECS uses it. See
+[how HECS measures the battery](battery-calibration.md).
 
 ### How charging slows near full
 
@@ -305,7 +309,8 @@ On a flat price there is nothing to win by planning, so no score is given.
 
 ### Cars and pumps
 
-Cars and loads in **Smart** mode become jobs: so many kWh, done by this time. HECS books the most
+A car set to **Ready by a set time**, and a load set to
+**Enough every day, at the best time**, become jobs: so many kWh, done by this time. HECS books the most
 urgent first into its cheapest half hours, counting spare sun at what you would have been paid for
 it. A car is booked at full power, so a half hour with a little sun and a lot of grid power counts
 as dear. Then it plans the battery again around them, so that your battery does not empty itself

@@ -40,8 +40,10 @@ common types.
 Anything that runs Home Assistant well. HECS has no heavy software inside.
 
 **Does it need the internet?**
-Only for the forecast, and for **Find my plan** if you use it. Without it, HECS keeps the last
-forecast for a while. It sends nothing about you anywhere. See [privacy](privacy.md).
+For the forecast, and for **Find my plan**, live prices or an AI second opinion if you use them.
+Without it, HECS keeps the last forecast for a while. HECS has no account and no tracking. The
+weather forecast gets your position rounded to about a kilometre. An AI gets your energy figures,
+and calendar event names or bill lines if you give it those. See [privacy](privacy.md).
 
 **What does it cost?**
 Nothing for personal use at home. [PolyForm Noncommercial 1.0.0](../LICENSE)
@@ -98,8 +100,9 @@ sensor says *Ready for control* after 7 learned days and 3 days of watching. The
 
 **How do I know it can really steer my battery?**
 Press **Test the battery control** on the HECS device, after dark if you can. It asks the battery
-to hold, charge and sell for two minutes each, checks each on the meters, and puts everything
-back. Then **Try control for 24 hours** turns **Control** on for one day only. See
+to hold and then charge for two minutes each. It also tries selling, but only if you allow selling
+and the battery level is recent. It checks each step on the meters and puts everything back. The
+test does not run in **Watch only**. Then **Try control for 24 hours** turns **Control** on for one day only. See
 [the battery test](safety.md#the-battery-test).
 
 **Why does it say it stepped aside?**
