@@ -149,6 +149,9 @@ class Walk:
     async def _go(self, data: dict[str, Any] | None) -> Walk:
         self.result = await self.manager.async_configure(self.result["flow_id"], data)
         _words_fit(self.texts, self.result)
+        if self.result["type"] is FlowResultType.CREATE_ENTRY:
+            # A saved answer restarts HECS: no test may end halfway through that.
+            await self.manager.hass.async_block_till_done(wait_background_tasks=True)
         return self
 
     @property
