@@ -171,6 +171,10 @@ the price now and uses your normal price for the hours ahead.
 
 If the price sensor goes missing, HECS uses your normal price and tells you.
 
+HECS also keeps a record of
+[how far out the price forecast is](forecasts.md#how-far-out-the-live-price-forecast-is). It is
+for you to read and changes nothing.
+
 ### Amber Electric
 
 Amber's price changes every 5 minutes, and the half hour after that is a forecast. HECS keeps up

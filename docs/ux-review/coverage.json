@@ -4187,6 +4187,37 @@
     "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
    ],
    "notes": ""
+  },
+  {
+   "id": "error:grid_state_needed",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:grid_state_on_off",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_on_off",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.price_forecast_error",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_price_record.py::test_the_record_is_shown_after_enough_half_hours",
+    "tests/ha/test_price_record.py::test_the_sensor_is_off_until_it_is_switched_on"
+   ],
+   "notes": ""
   }
  ],
  "scope_sha256": "7567bb052c72fd855c61cc35e6e8a25e5d33d135209aab3585a7616a617645b8",

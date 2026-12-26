@@ -70,6 +70,7 @@ _PROBLEMS = frozenset(
         "forecast",
         "solar",
         "grid",
+        "grid_sensor",
         "load",
         "readings",
     }
@@ -439,6 +440,11 @@ def report(hub: HecsCoordinator, version: str) -> dict[str, Any]:
             "tomorrow_base_kwh": _number(data.load_tomorrow),
             "stored_forecast_pairs": len(hub.comparison.results),
         },
+        **(
+            {"price_forecast_record": hub.price_record.figures()}
+            if hub.price_record
+            else {}
+        ),
         "plan": [
             {
                 "offset": i,

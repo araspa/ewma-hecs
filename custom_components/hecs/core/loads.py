@@ -147,6 +147,24 @@ class LoadController:
             return LoadCommand(None, "Not available")
         return self._switch(False, is_on, ts, reason)
 
+    def wait_out(self, ts: float, is_on: bool | None, reason: str) -> LoadCommand:
+        """Start nothing. What HECS started stops after its shortest run."""
+        self._may_wait, self._seen_at = self._seen_at == ts, None
+        self.enough_since = self.short_since = None
+        if is_on is None:
+            return LoadCommand(None, "Not available")
+        if self.run_until is not None and ts >= self.run_until:
+            self.run_until = None
+        if self.hands_off:
+            return LoadCommand(None, "Switched off by hand, so leaving it off today")
+        if not is_on:
+            return LoadCommand(None, reason)
+        if not self.ours:
+            return LoadCommand(None, "Switched on by hand, so leaving it on")
+        if ts - self.on_since < self.spec.min_on_s:
+            return LoadCommand(None, "The grid is off. Finishing its shortest run")
+        return self._switch(False, is_on, ts, reason)
+
     def decide(
         self,
         mode: str,

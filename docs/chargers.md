@@ -267,6 +267,10 @@ See [troubleshooting](troubleshooting.md).
 - When the house is close to its breaker limit, the car slows down first.
 - After a confirmed stop, HECS can restore the previous current if its setting is still unchanged.
 
+If you chose a [grid outage sensor](safety.md#grid-outage-sensor), HECS stops a charge it started
+while the grid is off, and every start waits, also **Charge now**. A charge you started yourself is
+left alone.
+
 ### If the car does not start
 
 HECS tries three times, about a minute and a half apart, and presses the wake button from the
