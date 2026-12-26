@@ -60,8 +60,9 @@ PATTERNS = {
     ),
 }
 SAFE_EMAIL = re.compile(
-    r"@2x\.png$|@(?:users\.noreply\.github\.com|example\.(?:com|org|net))$|^noreply@github\.com$"
-    r"|^git@github\.com$"
+    r"@2x\.png$|@(?:users\.noreply\.github\.com|example\.(?:com|org|net))$"
+    # GitHub's own: the web editor, the update robot's sign-off, and a clone address.
+    r"|^(?:noreply|support|git)@github\.com$"
 )
 # The house in the tests is made up, and so are its addresses.
 TEST_ADDRESS = re.compile(r"^10\.0\.0\.\d+$")
