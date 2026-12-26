@@ -4144,9 +4144,40 @@
     "docs/chargers.md#phase-monitoring"
    ],
    "notes": ""
+  },
+  {
+   "id": "error:grid_state_needed",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:grid_state_on_off",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_on_off",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.price_forecast_error",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_price_record.py::test_the_record_is_shown_after_enough_half_hours",
+    "tests/ha/test_price_record.py::test_the_sensor_is_off_until_it_is_switched_on"
+   ],
+   "notes": ""
   }
  ],
- "scope_sha256": "804a1bd307a700c4505be67abf3306d7099ddb149a5ab6a24a50523767bb97c9",
+ "scope_sha256": "4daeae8d4ae8c8188d4bec40fdbfe9742aab9a2901b4b7a895919a1493f804b4",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

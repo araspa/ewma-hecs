@@ -223,6 +223,31 @@ to **Storm reserve** and kept there, so you have power if the grid goes down.
 The watch cannot know about a storm that your warning source does not report. It is a help, not
 a promise of backup power.
 
+## Grid outage sensor
+
+Some inverters and battery systems have a sensor that shows whether the grid is on. You can give
+HECS that sensor under **Your house**, in **Is the grid on**. Then say which state means the grid
+is off. Sensors differ. Some say `on` while the grid is fine, others say `on` while the house runs
+off the grid. Both fields are empty until you fill them in.
+
+While the sensor says the grid is off:
+
+- HECS starts no car and no appliance, books no time for them, and **Charge now** waits.
+- It stops a car charge that it started itself.
+- An appliance that HECS started finishes its shortest run and then stops.
+- A charge or an appliance that somebody else started is left alone.
+- HECS does not raise a car's own charge limit.
+- The status of each car and appliance, and the home page, say **Waiting: the grid is off**.
+
+Off counts at once. On counts again after the sensor has said so for 5 minutes. A sensor that
+gives no answer is neither off nor on, so nothing changes. After 15 minutes without an answer,
+**Health** says so. An outage is remembered over a restart.
+
+This is not backup protection. HECS does not manage the backup of your inverter, and the outage is
+not part of the plan. The orders to the home battery stay as they are. A car timer that HECS has
+already written stays in the car. HECS has no rule of its own for pool frost or for hot water
+hygiene, so keep those protections in the equipment itself.
+
 ## Negative prices
 
 If you chose the **Setting that limits selling** under **Your house** and turned on **Stop selling
