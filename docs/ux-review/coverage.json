@@ -4144,9 +4144,39 @@
     "docs/chargers.md#phase-monitoring"
    ],
    "notes": ""
+  },
+  {
+   "id": "error:limit_range",
+   "kind": "message",
+   "source": "translations/en.json error.limit_range",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_needed",
+   "kind": "message",
+   "source": "translations/en.json error.limit_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_buying",
+   "kind": "message",
+   "source": "translations/en.json error.limit_buying",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
   }
  ],
- "scope_sha256": "804a1bd307a700c4505be67abf3306d7099ddb149a5ab6a24a50523767bb97c9",
+ "scope_sha256": "bcb95b67b530c0f3a2f81fdfc7f31ebf0177a8f4f6b261329834bdf950060f9d",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

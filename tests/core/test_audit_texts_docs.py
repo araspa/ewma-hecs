@@ -34,6 +34,7 @@ def _row(name: str, start: str) -> str:
 # ---- money-04
 class _Prices:
     live = False
+    limited = False
 
     def __init__(self, dear: float, other: float) -> None:
         self.dear, self.other = dear, other
