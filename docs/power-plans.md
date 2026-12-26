@@ -119,10 +119,8 @@ Use the **Free midday power** template and change the hours for South Australia.
 In Victoria, also add a period from 14:00 to 16:00 with its own price, and start the peak at 16:00,
 not 15:00.
 
-**The free power has a daily limit of 24 kWh. HECS does not know about limits.** It plans as if
-everything in those hours is free. A big battery and a car together can go past the limit. If
-that happens to you, lower the car's highest amps, or leave the car in
-**Spare sun only** mode.
+**The free power has a daily limit of 24 kWh.** Enter it, as below, or HECS takes everything in
+those hours as free. The template does not set it for you.
 
 Read more: [Energy Bill Guide](https://energybillguide.com.au/free-electricity/),
 [SolarQuotes](https://www.solarquotes.com.au/blog/regulator-details-solar-sharer-offer/).
@@ -247,12 +245,44 @@ in the window still counts, and HECS cannot stop the oven.
 
 The demand charge is part of your own plan. A plan you add to compare has no demand charge.
 
+## Daily limits on free or cheap power
+
+Some plans give a free or cheap price for the first so many kWh of a day. Example: 0c from 11:00
+to 14:00 for the first 24 kWh, then your normal price.
+
+Go to **Configure > Power plan and prices**. On the page of that price period, fill in:
+
+- **Daily limit (kWh).** Above 0 and at most 1000. Empty means no limit.
+- **Price after the limit.** Empty means your normal price, the one that applies outside every
+  period.
+
+How HECS counts it:
+
+- Only power you buy counts. The house, the battery and the cars share the limit.
+- A limit belongs to one day, midnight to midnight by your clock. A period from 22:00 to 02:00
+  counts what you buy before midnight on one day, and after midnight on the next.
+- Periods with the same name share one limit for the day. Different names have their own.
+- A special price, such as a free session, does not use the limit.
+- Selling has no limit. Live prices have no limit.
+
+The **Price** sensor has a `daily_limits` attribute with the kWh used and left today. After the
+limit, the price it shows is the price after the limit.
+
+If Home Assistant restarts, or a meter stops reporting during the period, HECS does not know all
+you used. `used_kwh` is then the least you bought, and `all_measured` is `false`. To be careful,
+HECS takes it that the missed time used its share of the limit. So it may treat you as past the
+limit a little early.
+
+The plan is worked out by trying a few ways to share the limit between half hours and keeping
+the cheapest. It is never dearer than a plan that ignores the limit. It may not be the very best.
+Money for past days uses the limit as your plan has it now.
+
 ## What HECS cannot model
 
 | Your plan has | What happens |
 | --- | --- |
 | **Tiers** (the first 10 kWh cheaper, the rest dearer) | Use the price you pay for the last kWh of a normal day |
-| **Daily limits** on free or cheap power | Ignored. See above. |
+| **Limits by month or bill** on free or cheap power | Ignored. A daily limit can be entered. |
 | **Discounts for paying on time** | Type the price after the discount if you always get it |
 
 The plan will still be sensible. The money shown will be a little off.

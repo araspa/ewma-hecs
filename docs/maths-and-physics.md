@@ -268,8 +268,21 @@ or a car on **Charge now**.
 Other price plans are priced on the grid use you already had, without moving your habits. HECS also
 shows a best case with the battery timed again for a plan, where it can price one.
 
-**What this leaves out.** Tiered prices and daily limits on free power. Your retailer's bill is the
-one that counts.
+A price period can have a daily limit. The first kWh of the day up to the limit cost the period's
+price, the rest the price after it:
+
+```
+cost of a period in a day = kWh up to the limit x period price + kWh past it x price after
+```
+
+**Example.** A limit of 24 kWh, free, then 30 cents. Buying 40 kWh in the period costs 16 x 30 =
+480 cents.
+
+Past days, the bill without solar or battery, and other price plans each count their own use of
+the limit, in time order.
+
+**What this leaves out.** Tiered prices over a month or a bill. Your retailer's bill is the one that
+counts.
 
 ## The plan
 
@@ -291,6 +304,10 @@ HECS makes this cost as small as it can. It also counts a small margin on buying
 penalties for passing the breaker limit, for a missed charge level, for time below the storm
 reserve while a storm warning is on, and for a new monthly peak. Energy left at the end counts in
 its favour, at the cheapest buy price in the plan after the loss on the way out.
+
+With a daily limit, HECS also shares the limit between the half hours in a few ways, plans each,
+and keeps the plan that costs least when the limit is counted properly. One of the ways ignores the
+limit, so the kept plan is never worse than that.
 
 It starts at the far end and works back, and finds the best move at each of 41 battery levels. This
 is called dynamic programming. To save money, it buys when:
