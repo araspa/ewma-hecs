@@ -34,7 +34,9 @@ Solar that is unavailable at night is fine. HECS counts it as zero.
 
 *grid export* means that you chose separate grid sensors but none for the power you sell. With
 solar or a battery HECS needs it. Open **Configure**, go to the grid meter and fill in **Power you
-sell**. If your home never sells, choose a sensor that always reads 0.
+sell**. If your system is set so that nothing goes out to the grid, turn on **No power ever goes
+out to the grid** on the same page instead. Do not use a sensor that you made yourself and that always
+says 0: it never reports again, so HECS takes the meter for silent.
 
 ### ... did not answer
 

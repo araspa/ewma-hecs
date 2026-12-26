@@ -13,8 +13,9 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
   sell** sensor, HECS stops running your battery, cars and loads about five
   minutes after the update. Choose **Power you sell** to start it again.
 - Until you do, **House usage now** reads unknown and **Health** says that
-  there is no reading from "grid export". If you never sell power, choose a
-  sensor that always reads 0.
+  there is no reading from "grid export". If nothing ever goes out to the
+  grid, turn on **No power ever goes out to the grid** under the grid meter
+  instead.
 - With several direct inverter links, HECS may now need the size of all your
   batteries together. If **Health** asks for it, type it in the battery
   settings. Until then the battery level is unknown and HECS stops control.

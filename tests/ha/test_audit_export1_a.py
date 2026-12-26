@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+"""A home from which no power ever goes out, with separate grid meters (lead-340)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from custom_components.hecs.bootstrap import build_rows
+from custom_components.hecs.meters import read_meters
+from homeassistant.core import HomeAssistant
+
+from .common import House
+from .test_audit_boot_a import BATTERY_ONLY, BOUGHT, KW, SOLD, SUN_ONLY, split
+from .test_audit_flow2_c import _split, _split_meters, start
+
+NONE_OUT = {**split(False), "no_export": True}
+
+
+async def _hour(house: House) -> None:
+    """Let 30 minutes pass. The meter for buying keeps reporting."""
+    for _ in range(30):
+        house.hass.states.async_set(BOUGHT, "0.3", KW)
+        await house.minutes(1)
+    house.hass.states.async_set(BOUGHT, "0.3", KW)
+    await house.tick()
+
+
+@pytest.mark.parametrize("home", [SUN_ONLY, BATTERY_ONLY], ids=["sun", "battery"])
+async def test_no_export_needs_no_sensor_and_stays_known(
+    house: House, home: dict[str, Any]
+) -> None:
+    """The grid stays known, and nothing is sold, when the owner says so."""
+    house.load = 0.3
+    house.hass.states.async_set(BOUGHT, "0.3", KW)
+    await house.start({**home, **NONE_OUT})
+    house.hub.allow_export = True
+    await _hour(house)
+    meters = house.hub.data.meters
+    assert (meters.grid_in, meters.grid_out) == (pytest.approx(0.3), 0.0)
+    assert meters.missing == ()
+    assert house.hub.data.ok
+    limits = house.hub.limits()
+    assert limits.export_kw == 0.0
+    assert not limits.allow_export
+    assert not house.hub.guard._may_sell()
+
+
+async def test_control_a_made_up_zero_goes_silent(house: House) -> None:
+    """Why the setting is there: a sensor that always says 0 never reports again."""
+    house.load = 0.3
+    house.hass.states.async_set(SOLD, "0", KW)
+    house.hass.states.async_set(BOUGHT, "0.3", KW)
+    await house.start({**SUN_ONLY, **split(True)})
+    await _hour(house)
+    assert "grid" in " ".join(house.hub.data.meters.missing)
+
+
+async def test_a_chosen_sensor_wins_over_the_setting(house: House) -> None:
+    """The setting only fills in for a sensor that is not there."""
+    house.load, house.pv = 0.8, 5.0
+    house.hass.states.async_set(BOUGHT, "0", KW)
+    house.hass.states.async_set(SOLD, "4.2", KW)
+    await house.start({**SUN_ONLY, **split(True), "no_export": True})
+    await house.tick()
+    assert house.hub.data.meters.grid_out == pytest.approx(4.2)
+    assert house.hub.export_limit > 0
+
+
+async def test_the_setting_says_nothing_about_the_battery(house: House) -> None:
+    """A battery with only a charge sensor stays unknown."""
+    house.hass.states.async_set(BOUGHT, "0.3", KW)
+    house.hass.states.async_set("sensor.batt_charge", "1", KW)
+    options = {
+        **BATTERY_ONLY,
+        **NONE_OUT,
+        "has_battery": True,
+        "battery_layout": "split",
+        "battery_power": [],
+        "battery_charge": ["sensor.batt_charge"],
+    }
+    meters = read_meters(house.hass, options)
+    assert meters.grid_out == 0.0
+    assert meters.batt_out is None
+    means = {BOUGHT: {0: 0.3}, "sensor.batt_charge": {0: 1.0}}
+    assert build_rows(means, options, [], []) == []
+
+
+@pytest.mark.parametrize("said", [True, False], ids=["said", "control"])
+def test_past_hours_teach_when_nothing_went_out(said: bool) -> None:
+    """By hand: 2.0 kW of sun and 0.5 kW bought is a house of 2.5 kW."""
+    options = {**SUN_ONLY, "has_solar": True, **NONE_OUT, "no_export": said}
+    means = {BOUGHT: {0: 0.5}, SUN_ONLY["solar_power"][0]: {0: 2.0}}
+    rows = build_rows(means, options, [], [])
+    assert [row.load for row in rows] == ([pytest.approx(2.5)] if said else [])
+
+
+@pytest.mark.parametrize("said", [True, False], ids=["said", "control"])
+async def test_the_form_takes_the_setting_for_the_sensor(
+    hass: HomeAssistant, place: str, said: bool
+) -> None:
+    """With solar, the grid page wants the sensor or the setting."""
+    _split_meters(hass)
+    walk = await start(hass, solar=True, battery=False)
+    if walk.step == "connect":
+        await walk.choose("connect", "connect_done")
+    await walk.answer("extras")
+    await walk.answer("grid", **_split(None), no_export=said)
+    assert (walk.step == "grid") is not said

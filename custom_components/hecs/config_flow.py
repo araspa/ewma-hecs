@@ -123,6 +123,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_MIN_ON,
     CONF_MIN_SOC,
     CONF_NAME,
+    CONF_NO_EXPORT,
     CONF_NOTIFY,
     CONF_OPEN_METEO,
     CONF_OUTDOOR,
@@ -1573,6 +1574,7 @@ class HouseSteps(PlanSteps):
                 vol.Optional(CONF_GRID_POWER): _power(),
                 vol.Optional(CONF_GRID_IMPORT): _power(),
                 vol.Optional(CONF_GRID_EXPORT): _power(),
+                vol.Optional(CONF_NO_EXPORT, default=False): sel.BooleanSelector(),
                 vol.Optional(CONF_LOAD_POWER): _power(),
             }
         )
@@ -1586,6 +1588,7 @@ class HouseSteps(PlanSteps):
                 split
                 and user_input.get(CONF_GRID_IMPORT)
                 and not user_input.get(CONF_GRID_EXPORT)
+                and not user_input.get(CONF_NO_EXPORT)
                 and makes_power(self.options)
             ):
                 errors[CONF_GRID_EXPORT] = "meter_needed"
@@ -2632,6 +2635,7 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
             saved(CONF_GRID_LAYOUT) == LAYOUT_SPLIT
             and saved(CONF_GRID_IMPORT)
             and not saved(CONF_GRID_EXPORT)
+            and not saved(CONF_NO_EXPORT)
         ):
             # The grid page clears the queue when no check follows it.
             if "check" not in self.queue:

@@ -223,4 +223,7 @@ def test_cardsflow_02_the_export_field_says_when_it_is_needed() -> None:
     for flow in ("config", "options"):
         words = EN[flow]["step"]["grid"]["data_description"]["grid_export"]
         assert "solar or a battery" in words
-        assert "reads 0" in words
+        assert (
+            "nothing goes out"
+            in EN[flow]["step"]["grid"]["data_description"]["no_export"]
+        )

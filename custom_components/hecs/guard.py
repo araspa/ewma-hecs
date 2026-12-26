@@ -91,7 +91,7 @@ from .core.selftest import STOPPED, Reading, SelfTest
 from .core.storm import StormWatch, gust_ahead, storm_in, warning_texts
 from .devices import NO_ANSWER, REFUSED
 from .inverters import Step, match_option
-from .meters import Meters
+from .meters import Meters, no_export
 from .prices import END_KEYS, START_KEYS, moment
 from .text import clock, money
 
@@ -943,7 +943,11 @@ class Guard:
 
     def _may_sell(self) -> bool:
         """Whether the battery test may sell: allowed, and the level is not old."""
-        return self.hub.allow_export and "soc" not in self.stale_slow
+        return (
+            self.hub.allow_export
+            and not no_export(self.hub.options)
+            and "soc" not in self.stale_slow
+        )
 
     def _modes(self) -> list[str]:
         hub = self.hub

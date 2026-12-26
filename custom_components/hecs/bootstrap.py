@@ -35,7 +35,7 @@ from .const import (
 )
 from .core.ledger import HourRow
 from .core.savings import hour_rates
-from .meters import makes_power
+from .meters import makes_power, no_export
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -103,7 +103,10 @@ def build_rows(
         if options.get(layout) == LAYOUT_SPLIT:
             a = _total(means, options.get(first), hour)
             b = _total(means, options.get(second), hour)
-            if not options.get(second) and not makes_power(options):
+            if not options.get(second) and (
+                not makes_power(options)
+                or (second == CONF_GRID_EXPORT and no_export(options))
+            ):
                 b = 0.0
             return None if a is None or b is None else (abs(a), abs(b))
         value = _total(means, options.get(net), hour)

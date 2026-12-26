@@ -172,7 +172,7 @@ from .guard import PRICE_OLD, Guard
 from .insight import Insight
 from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
 from .links import Links
-from .meters import Meters, read_meters
+from .meters import Meters, no_export, read_meters
 from .plans import company_plans
 from .price_feed import (
     PriceFeed,
@@ -1121,8 +1121,10 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
     def _throttled(self, m: Meters) -> bool:
         """Whether the panels could make more than they are allowed to."""
         o = self.options
-        limited = o.get(CONF_EXPORT_LIMIT) is not None or o.get(
-            CONF_EXPORT_LIMIT_ENTITY
+        limited = (
+            o.get(CONF_EXPORT_LIMIT) is not None
+            or o.get(CONF_EXPORT_LIMIT_ENTITY)
+            or no_export(o)
         )
         # HECS itself holds the panels back while it has stopped selling at a loss,
         # and until the owner's limit is really back.
@@ -1210,6 +1212,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         does not read, with no fixed number behind it, is not "no limit": see
         `_export_limit_unknown`.
         """
+        if no_export(self.options):
+            return 0.0
         fixed = self.options.get(CONF_EXPORT_LIMIT)
         live = self._export_limit_now()
         if live is not None:
@@ -1268,6 +1272,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             export_kw=self.export_limit,
             allow_grid_charge=self.allow_grid_charge and (none or inverter.can(CHARGE)),
             allow_export=self.allow_export
+            and not no_export(self.options)
             and inverter.can(EXPORT)
             and not self._export_limit_unknown,
             allow_hold=none or inverter.can(HOLD),

@@ -88,13 +88,15 @@
           "grid_power": "Grid power",
           "grid_import": "Power you buy",
           "grid_export": "Power you sell",
+          "no_export": "No power ever goes out to the grid",
           "load_power": "House power"
         },
         "data_description": {
           "grid_layout": "One, if a single number goes above and below zero.",
           "grid_power": "Use a single reading that changes sign.",
           "grid_import": "For separate meters, select the import sensor here.",
-          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If you never sell, use a sensor that reads 0.",
+          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If no power ever goes out, turn on the setting below instead.",
+          "no_export": "Only for separate meters without an export sensor. Turn this on only if your system is set so that nothing goes out to the grid. HECS then never sells from the battery. If power goes out without being paid for, choose the sensor instead.",
           "load_power": "Optional. HECS can calculate household use from the other meters."
         }
       },
@@ -694,13 +696,15 @@
           "grid_power": "Grid power",
           "grid_import": "Power you buy",
           "grid_export": "Power you sell",
+          "no_export": "No power ever goes out to the grid",
           "load_power": "House power"
         },
         "data_description": {
           "grid_layout": "One, if a single number goes above and below zero.",
           "grid_power": "Use a single reading that changes sign.",
           "grid_import": "For separate meters, select the import sensor here.",
-          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If you never sell, use a sensor that reads 0.",
+          "grid_export": "For separate meters, select the export sensor here. Needed when you have solar or a battery. If no power ever goes out, turn on the setting below instead.",
+          "no_export": "Only for separate meters without an export sensor. Turn this on only if your system is set so that nothing goes out to the grid. HECS then never sells from the battery. If power goes out without being paid for, choose the sensor instead.",
           "load_power": "Optional. HECS can calculate household use from the other meters."
         }
       },
