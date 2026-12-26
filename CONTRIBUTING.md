@@ -14,7 +14,8 @@ Please test in this order and stop at the first surprise:
 
 1. Leave **Control** off for a day and read the **Plan and reason** sensor.
 2. Check that the house, grid, solar and battery numbers match the inverter's own app.
-3. Turn **Control** on while you are at home, and press **Charge battery now**.
+3. While you are at home, after dark, turn **Watch only** off and press **Test the battery control**.
+   When **Battery control test** says *Passed*, turn **Control** on and press **Charge battery now**.
 4. Watch the inverter's own app. Did it charge? At about the right power?
 5. Press **Back to automatic**. Did the battery go back to normal?
 

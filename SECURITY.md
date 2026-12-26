@@ -20,7 +20,8 @@ the old text stays in its history. Then report it privately so the issue can be 
 - If you connect your inverter directly, it keeps the inverter's address, and the user name
   and password if it needs them, in Home Assistant's own settings. It sends them to nothing
   but that inverter. Most inverters have no password on this connection, so anyone on your
-  home network can use it. Never open port 502 or 6607 to the internet.
+  home network can use it. Never open port 502, 1502 or 6607 to the
+  internet.
 - It sends your location, rounded to about a kilometre, to
   [Open-Meteo](https://open-meteo.com) for the weather. You can turn that off.
 - It sends nothing to the authors. There is no tracking.

@@ -67,7 +67,7 @@ theirs too.
 
 HECS does not contain these integrations. With a preset it uses the entities and actions they
 give you, so you install them yourself and their own licences apply. The direct connections were
-written new, from the facts in these projects and in the makers' documents. Each file in
+written new, from the facts in public projects and pages and in the makers' documents. Each file in
 `custom_components/hecs/link` names its sources.
 
 ## Dashboards

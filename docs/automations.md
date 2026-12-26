@@ -313,7 +313,7 @@ normal day.
 
 ### Charge the car before a long drive
 
-Set the car to **Smart** and raise the target. HECS finds the cheap hours.
+Set the car to **Ready by a set time** and raise the target. HECS finds the cheap hours.
 
 ```yaml
 alias: Long drive tomorrow

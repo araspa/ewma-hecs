@@ -72,7 +72,6 @@ unit it is in (`tests/ha/test_setup.py::test_every_number_has_a_unit`).
 | sensor | `missed_saving` | HECS Missed yesterday | 0 | AUD |
 | sensor | `plan_score` | HECS Plan score yesterday | 100 | % |
 | sensor | `review` | HECS Review of yesterday | The plan was close to the best the day allowed |  |
-| sensor | `home_charge_power` | Home charging power | kW | Fresh meter while confirmed home. Charging history excludes public charges. |
 | sensor | `car_status` | My car Status | Learning: control is off |  |
 | sensor | `next_start` | My car Next start | unknown |  |
 | sensor | `load_status` | Pool pump Status | Learning: control is off |  |
@@ -89,9 +88,6 @@ unit it is in (`tests/ha/test_setup.py::test_every_number_has_a_unit`).
 | sensor | `usual_run_energy` | Dishwasher Usual run energy | unknown | kWh |
 | switch | `control` | HECS Control | off |  |
 | switch | `grid_charging` | HECS Charge from the grid | on |  |
-| switch | `evening_solar` | Evening battery top-up | off | Per vehicle, from 15:00 to 23:00 local time when a conservative overnight budget and solar refill are available. Preview and control are separate. |
-| switch | `morning_solar` | Top up before morning solar | off | Separate choice per car with a vehicle tracker and home battery. Watch only can preview a monitored car with plug and charge readings. Control requires its own opt-in and a controllable charger. |
-| switch | `protect_peak` | HECS Protect against peak prices | off | Optional planner setting. Tested in simulated Watch only. |
 | switch | `battery_export` | HECS Sell from the battery | off |  |
 | time | `ready_by` | My car Ready by | 07:00:00 |  |
 
@@ -132,3 +128,12 @@ unknown until HECS has learned how the house holds its heat.
 The original demo table above is a historical snapshot. The new sensors are
 covered by the integration and template tests in `tests/ha/test_field_comparison.py`
 and `tests/ha/test_views.py`.
+
+## Added since that reading
+
+| Platform | Key | Name | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| sensor | `home_charge_power` | Home charging power | kW | Needs a fresh meter while the car is confirmed home. Charging history leaves out public charges. |
+| switch | `evening_solar` | Evening battery top-up |  | Set for each car. Works from 15:00 to 23:00 local time when the overnight budget and the solar refill allow it. |
+| switch | `morning_solar` | Top up before morning solar |  | Set for each car with a vehicle tracker and a home battery. Control needs its own opt-in and a charger HECS can control. |
+| switch | `protect_peak` | HECS Protect against peak prices |  | Optional planner setting. |

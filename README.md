@@ -41,6 +41,49 @@ five minutes it updates a plan, usually for the next 36 hours, coordinating your
 EV charging, hot water, pool pump and air conditioning. You choose what gets
 priority. The dashboard explains each decision in plain English.
 
+## What makes HECS V2 different?
+
+- **It can be tried before it is trusted.** Watch only writes down the battery plan HECS would have
+  used, then compares its estimated cost with what your meter says you paid. If your present
+  system is cheaper, it shows that. The comparison pauses on demand-charge plans.
+- **One order for the whole home.** You decide who gets spare sun first: the battery, each car, hot
+  water, the pool pump or the air conditioning.
+- **Made for Australian bills.** Pick a published plan, choose one of the three Synergy plans in
+  Perth, or type your prices. Then see whether another plan would have cost less with your own use.
+- **It says why.** The battery, each car and each load carry a reason in plain English.
+- **It does not guess at a missing reading.** A gap is shown as unknown and left out of the totals,
+  not counted as zero.
+- **It gives the battery back.** Shut down Home Assistant normally, or disable or delete HECS, and it
+  returns the battery to the inverter. If that fails, it tries again and tells you. A power cut or a
+  crash gives it no chance to.
+- **AI has to earn its place.** It is off at first. When on, it starts by only comparing, and its
+  estimated fees are counted.
+- **It all happens in Home Assistant's own screens.** No settings file, add-on, extra server or HECS
+  account.
+
+### Beside other energy managers
+
+There are other good projects. This is what their public guides said on 26 December 2026. "Not
+found" means we did not find it there; it may still exist. We compared guides, not results: nobody
+has run them all in the same house.
+
+| | HECS | [Predbat](https://springfall2008.github.io/batpred/) | [EMHASS](https://emhass.readthedocs.io/en/latest/) | [HAEO](https://github.com/hass-energy/haeo) | [evcc](https://docs.evcc.io/en/) | [GridIQ](https://github.com/CTRDevelopments/gridiq) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Set-up** | Home Assistant screens | Add-on or Docker, with a [settings file](https://springfall2008.github.io/batpred/install/) and web screens | [Add-on, Docker or Python](https://emhass.readthedocs.io/en/latest/installation_methods.html) | Home Assistant screens | [Add-on or own server](https://docs.evcc.io/en/installation/home-assistant), with web screens | Home Assistant screens |
+| **Watch without control** | Yes, and compares the plan's cost with your meter | [Read-only mode](https://springfall2008.github.io/batpred/what-does-predbat-do/) | Advises; your automations act | Advises; your automations act | [Suggestions only](https://docs.evcc.io/en/features/optimizer), if you choose; experimental, and needs sponsorship or your own server | For cars and heat pumps; not found for the battery |
+| **What it plans** | Battery, cars, pool pump, air conditioning; hot water on spare sun or by daily minutes | Battery, cars, a hot water diverter | Battery, cars, hot water, pool, heat pumps | Battery, cars, loads that can wait | Battery and cars; heaters and sockets on spare sun or cheap power | Battery, cars, hot water, heat pumps |
+| **Learns from your home** | Use, solar error, slow charging near full, room heat | Use, solar error, [battery curves](https://springfall2008.github.io/batpred/apps-yaml-advanced/) | [Use, solar error](https://emhass.readthedocs.io/en/latest/forecasts.html) | Use, through its companion HAFO | Use, heating, solar (experimental) | Use, solar error, battery, house heat |
+| **Compares power plans on your own use** | Plans you add; three Synergy plans built in for Perth | [Plans you add](https://springfall2008.github.io/batpred/compare/) | Not found | Not found | Not found | UK tariffs only |
+| **Storm reserve from weather warnings** | From warning sensors you choose | [Yes](https://springfall2008.github.io/batpred/apps-yaml-advanced/), from a European feed you switch on | Not found | [Reserve for outages](https://github.com/hass-energy/haeo/blob/main/docs/user-guide/alternatives.md), not from warnings | Not found | Not found |
+| **Demand charges** | Priced in the plan; the battery covers whole half hours or none | Not found | [Yes, priced in the plan](https://emhass.readthedocs.io/en/latest/cookbook/tariff_demand_charge.html) | [Not yet](https://github.com/hass-energy/haeo/blob/main/docs/user-guide/alternatives.md) | [Power limits](https://docs.evcc.io/en/features/loadmanagement); price not found | Not found |
+| **Licence** | [Free for non-commercial use](#licence) | [Free for personal use](https://github.com/springfall2008/batpred/blob/main/License.md) | MIT | MIT | MIT; some parts need [sponsorship](https://docs.evcc.io/en/sponsorship) | Apache-2.0 |
+
+**Where another project may suit you better:** Predbat and evcc have been used by many more homes.
+evcc speaks to hundreds of chargers and meters. EMHASS and HAEO work out the lowest-cost plan with
+a mathematical solver. HAEO handles several batteries in
+any wiring. GridIQ models heat pumps in more detail. Most HECS inverter links have been
+[tested in simulation only](docs/inverters.md).
+
 ## Compare before handing over control
 
 **Already using an energy manager? Keep it running.**
@@ -141,7 +184,7 @@ cost less after estimated provider fees.
 [Choose a provider, set limits and read the results](docs/ai-comparison.md) ·
 [Check what leaves Home Assistant](docs/privacy.md)
 
-## What makes HECS V2 different?
+## What HECS does through the day
 
 ### One plan for the whole home
 
@@ -219,8 +262,9 @@ for manual installation and updates.
 1. **[Open HECS in the Marketplace or HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration).**
    You can also open **Settings > Marketplace**, choose **Add from link** and
    paste `https://github.com/araspa/ewma-hecs`.
-2. **Install it.** Press **Install**. Home Assistant takes you straight to the set-up. If it
-   asks for a restart first, restart.
+2. **Install it.** In the Marketplace, press **Install**. Home Assistant takes you straight to the
+   set-up. If it asks for a restart first, restart. In HACS, press **Download** and restart. Then
+   go to **Settings > Devices & services > Add integration** and search for **EWMA + HECS**.
 3. **Answer the questions.** The set-up fills in what it can from your Energy dashboard. For
    your prices, have a bill near you. In Australia you can pick your plan from a list
    instead, except in the Northern Territory (see [Find my plan](#save-money)). In parts of
@@ -302,9 +346,10 @@ device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling 
   about four days in five, and plans on more or less sun as that figure moves.
 - **A battery goal by a time.** "At least 80% by 17:00, every day", or once for a single day.
   If the goal is out of reach, it says how close it will get.
-- **Negative prices.** When selling costs money, HECS sets your inverter's export limit to zero,
-  checks for two minutes that the selling really stopped, and puts your own value back when
-  the price recovers. The house and battery still use all the sun.
+- **Negative prices.** Choose the **Setting that limits selling** and turn on **Stop selling when
+  the price to sell is below zero**. With **Control** on, HECS then sets your inverter's export
+  limit to zero when selling costs money, checks for two minutes that the selling really stopped,
+  and puts your own value back when the price recovers. The house and battery still use all the sun.
 - **Demand charges.** If your network charges for your highest half hour in a window, HECS
   keeps buying low in that window, uses the battery to cover whole half hours of it, and
   pauses cars on cheap or spare-sun charging, and flexible loads, when a half hour is heading
@@ -431,7 +476,8 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   against each real day and shows what it would have paid next to what you paid. No hindsight:
   a day the forecast got wrong counts against it.
 - **Cost today and this month**, what the solar and battery saved, and what you paid above the
-  cheapest price of each day. "Would another plan be cheaper?" answered from your own history.
+  cheapest price of each day. "Would another plan be cheaper?" answered from your own
+  history, for the plans you add and, in Perth, the three Synergy plans.
 - **Energy, Cars and a compact control card**, with a standard Home Assistant layout
   available as a fallback. See [the dashboard guide](docs/dashboard.md).
 

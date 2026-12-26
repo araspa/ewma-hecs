@@ -36,7 +36,7 @@ Check each one.
 | **Let the home battery charge this car** | Optional, off at first | See [below](#from-the-home-battery) |
 
 Without a switch or both actions, HECS cannot directly start or stop the car.
-A compatible vehicle timer can still accept bookings in Smart mode.
+A compatible vehicle timer can still accept bookings in **Ready by a set time** mode.
 
 Charger and car are often two integrations. Mix them freely: the switch and amps from the
 charger, the battery level and location from the car.
@@ -51,7 +51,7 @@ These are on the car's settings page too. Each one is optional.
 | **Start on spare sun when it covers** | At 100 % the car waits until spare sun can run it alone. At 50 % it starts when the sun covers half of its lowest charge speed and the grid gives the rest. |
 | **Be ready for when it usually leaves** | Off at first. HECS learns when the car leaves on each day of the week and aims to finish 15 minutes earlier. Until it knows a day, it uses the ready-by time. See [how it learns](how-it-learns.md#when-the-car-leaves). |
 | **The car's own charge limit** | For a car that stops itself at its own limit. While the car is plugged in at home and HECS looks after it, HECS raises that limit to your target, and can restore your value when unplugged at home. Restoration waits for a confirmed home location before sending any command. |
-| **The car's timer: start** and **end** | For a car that cannot be started and stopped from Home Assistant. Choose both timer fields or neither. In Smart mode HECS writes the first continuous booking only while the car is at home, plugged in and idle. |
+| **The car's timer: start** and **end** | For a car that cannot be started and stopped from Home Assistant. Choose both timer fields or neither. In **Ready by a set time** mode HECS writes the first continuous booking only while the car is at home, plugged in and idle. |
 
 **Last charge** shows the last session: how much came from the sun, the battery and the grid,
 what it cost, and the price per kWh.
@@ -74,9 +74,9 @@ changing any setting. HECS does not treat a missing reading as zero energy.
 - **Current limits.** With a current control, HECS rounds down to a supported
   setting and checks the reported value before starting. If its minimum exceeds the available power,
   HECS waits. It waits for charging to stop before restoring the earlier current.
-- **Manual charging.** Solar, Cheap and Smart leave an outside session alone.
-  Charge now is an explicit request. A manual timer edit pauses timer management.
-  Leave Smart and select it again when you want HECS to resume.
+- **Manual charging.** **Spare sun only**, **Spare sun and cheap power** and
+  **Ready by a set time** leave an outside session alone. **Charge now** is an explicit request. A manual timer edit pauses timer management.
+  Choose another mode, then **Ready by a set time** again, when you want HECS to resume.
 - **Split bookings.** A single timer uses only the first continuous block.
   Two timer fields cannot be changed atomically. A partial update can require
   manual inspection if permission or location is lost between writes.
@@ -95,12 +95,12 @@ Each car gets its own **Charging mode**, **Charge up to** and **Ready by**.
 | Mode | What it does |
 | --- | --- |
 | **Off** | HECS leaves this car alone |
-| **Solar** | Uses spare solar by default. Partial grid support and battery top-ups are separate choices. |
-| **Cheap** | Uses cheap power and spare sun. The optional evening top-up can use the home battery outside cheap periods. |
-| **Smart** | Books low-cost hours to aim for the ready-by target and takes spare sun on the way. It may buy at night although the next day is sunny: **Solar** uses sun only unless you allow more. |
-| **Now** | Starts at the fastest supported rate that fits within the site limit, regardless of price |
+| **Spare sun only** | Uses spare solar by default. Partial grid support and battery top-ups are separate choices. |
+| **Spare sun and cheap power** | Uses cheap power and spare sun. The optional evening top-up can use the home battery outside cheap periods. |
+| **Ready by a set time** | Books low-cost hours to aim for the ready-by target and takes spare sun on the way. It may buy at night although the next day is sunny: **Spare sun only** uses sun only unless you allow more. |
+| **Charge now** | Starts at the fastest supported rate that fits within the site limit, regardless of price |
 
-A new car starts in **Solar** mode with a target of 80 %.
+A new car starts in **Spare sun only** mode with a target of 80 %.
 
 ### How solar charging behaves
 
@@ -135,8 +135,8 @@ the order in use and how much the battery is handing over.
 ### Evening battery top-up
 
 Open **Cars** and enable **Evening battery top-up** for one vehicle. This
-optional rule runs from 15:00 to 23:00 local time in Solar or Cheap mode,
-outside cheap periods. It checks the next departure and whether the household
+optional rule runs from 15:00 to 23:00 local time in **Spare sun only** or
+**Spare sun and cheap power** mode, outside cheap periods. It checks the next departure and whether the household
 can get through the night and refill from solar tomorrow. It uses the same
 reserve, weather, tariff and charger checks as the morning option. It can
 start earlier in the evening when enough energy is available.
@@ -149,7 +149,7 @@ selected windows.
 ## From the home battery
 
 Some evenings the home battery holds more than the house will use before the sun is back. With
-**Let the home battery charge this car** on, a car in **Solar** mode may take that energy.
+**Let the home battery charge this car** on, a car in **Spare sun only** mode may take that energy.
 
 - At most 3 kW, and one car at a time. A car that is already charging keeps its place. After
   that, the emptiest car goes first.
@@ -335,7 +335,7 @@ in place. A timer already stored in a car can run while Home Assistant is offlin
 
 ## Top up before morning solar
 
-Open **Cars**, select **Solar** for the car and turn on **Top up before morning solar**.
+Open **Cars**, select **Spare sun only** for the car and turn on **Top up before morning solar**.
 The switch starts off for every car. Watch only previews the decision without starting
 the charger. Enabling a preview never grants control when you leave Watch only.
 The separate **Let the home battery charge this car** setting allows a broader

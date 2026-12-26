@@ -104,6 +104,9 @@ Look at your inverter's app and compare.
 - If it says the battery is *filling* when it is *giving out*, tick the box that flips the
   battery.
 
+A flip box shows only when one sensor gives both directions. If you picked two sensors, check that
+they are not swapped.
+
 When you change a box, the wizard shows the readings again so that you can check. If the numbers
 do not add up to a house that uses power, it says so.
 
@@ -138,7 +141,7 @@ actions**, or **Just watch: do not control my battery**.
 - **If you choose a brand**, the next page lists the entities it needs, with a guess for each.
   If an entity does not have the options HECS expects, the wizard tells you which ones it looked
   for. That usually means the wrong entity was picked.
-- **If you choose your own actions**, the next page has a box for each mode. *Self-use* must be
+- **If you choose your own actions**, the next page has a box for each mode. *Back to normal* must be
   filled in, because that is the way back.
 - **If your battery is from another maker than your inverter**, such as BYD, LG or Pylontech,
   choose the **inverter** it is wired to. The inverter does the charging. See
@@ -227,7 +230,7 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Outdoor temperature** | Heating and cooling are a big part of most homes. Your own sensor is better than a forecast. |
 | **Indoor temperature** | Needed for the air conditioning advice. Pick a few rooms and HECS uses the average. |
 | **Workday** | Knows your public holidays |
-| **Who is home** | A person, a group, a zone or a switch. HECS does not start the air conditioning in an empty house. |
+| **Who is home** | A person, a group, a zone, a yes/no sensor or an on/off helper. HECS does not start the air conditioning in an empty house. |
 | **Storm warning** | A yes/no sensor. While it is on, HECS keeps the battery at the storm reserve. |
 | **Smoke and gas alarms** | Yes/no sensors. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not pushed through the house. A sensor that is unavailable blocks nothing. |
 | **Most you may take from the grid** | In kW. Your main breaker in amps times 230, divided by 1000, times 3 if you have three phases. A 63 A single-phase breaker is about 14 kW. Go a little lower. |
@@ -378,7 +381,8 @@ Three things to know:
   a few minutes, to see whether it can take more by now.
 - With a hungry car beside it, the battery fills more slowly near the top, because it is
   sharing. Set both levels higher if you want the battery full sooner.
-- The order also guides the plan. A car or load ahead of the battery in **Smart** mode is given
+- The order also guides the plan. A car set to **Ready by a set time**, or a load set
+  to **Enough every day, at the best time**, that is ahead of the battery is given
   its time slots first, and may be planned on sun the battery would otherwise store.
 
 The **Spare sun now** sensor has two attributes: **Order**, the names in the order in use, and

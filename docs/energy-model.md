@@ -90,7 +90,7 @@ minutes off a whole hour, the learning from the hours after the peak is not used
    be `p − w`, with cheap price `c`, peak price `p` and wear `w`. With zero residual
    value, buying is worthwhile when the probability of use exceeds `c / (η × (p − w))`.
    The corresponding demand quantile is `q = 1 − c / (η × (p − w))`. This is the
-   [single-period inventory trade-off](https://personal.utdallas.edu/`metin/SuNet/01inventory.pdf).
+   [single-period inventory trade-off](https://personal.utdallas.edu/~metin/SuNet/01inventory.pdf).
    Skip nonpositive margins. With c = 0.12, p = 0.42, w = 0.02 and η = 0.90,
    q is 2/3. For 14 observations use the 10th smallest, counting from one.
 4. Use rank `min(n, ceil((n + 1) × q))`. The rank convention and the larger of the

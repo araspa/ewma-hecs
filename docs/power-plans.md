@@ -121,7 +121,8 @@ not 15:00.
 
 **The free power has a daily limit of 24 kWh. HECS does not know about limits.** It plans as if
 everything in those hours is free. A big battery and a car together can go past the limit. If
-that happens to you, lower the car's highest amps, or leave the car in *Solar* mode.
+that happens to you, lower the car's highest amps, or leave the car in
+**Spare sun only** mode.
 
 Read more: [Energy Bill Guide](https://energybillguide.com.au/free-electricity/),
 [SolarQuotes](https://www.solarquotes.com.au/blog/regulator-details-solar-sharer-offer/).
