@@ -332,6 +332,7 @@ async def test_without_meters_a_load_hecs_started_still_stops(house: House) -> N
 
 async def test_a_load_hecs_cannot_switch_says_the_grid_is_off(house: House) -> None:
     meter = "sensor.test_pump_power"
+    house.freezer.move_to(at("2026-06-10T11:00:00"))
     house.hass.states.async_set(meter, "0", {"unit_of_measurement": "W"})
     await begin(house, [pump(entity=None, power=meter)], state="off")
     await house.tick()
