@@ -791,6 +791,16 @@ SENSORS: tuple[HecsSensor, ...] = (
         value=_load_error,
     ),
     HecsSensor(
+        key="price_forecast_error",
+        native_unit_of_measurement=PRICE,
+        suggested_display_precision=3,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value=lambda h, _d: h.price_record.shown("buy", 3) if h.price_record else None,
+        attrs=lambda h, _d: h.price_record.figures() if h.price_record else {},
+        when=lambda h: h.price_record is not None,
+    ),
+    HecsSensor(
         key="house_holds",
         native_unit_of_measurement=UnitOfTime.HOURS,
         suggested_display_precision=1,

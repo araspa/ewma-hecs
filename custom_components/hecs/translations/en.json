@@ -2155,6 +2155,9 @@
       "load_error": {
         "name": "House forecast error"
       },
+      "price_forecast_error": {
+        "name": "Price forecast error"
+      },
       "load_status": {
         "name": "Status",
         "state_attributes": {

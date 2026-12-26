@@ -48,6 +48,8 @@ from .const import (
     CONF_ENTITY,
     CONF_EXPORT_LIMIT,
     CONF_EXPORT_LIMIT_ENTITY,
+    CONF_GRID_OFF,
+    CONF_GRID_SENSOR,
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
     CONF_IMPORT_LIMIT,
@@ -99,8 +101,6 @@ from .const import (
     SUB_LOAD,
     SUB_PLAN,
     TICK_S,
-    CONF_GRID_OFF,
-    CONF_GRID_SENSOR,
 )
 from .core import ev, loads, opinion
 from .core.ai_usage import AIUsage
@@ -153,6 +153,7 @@ from .core.planner import (
     spare_energy,
     three_days,
 )
+from .core.price_record import PriceRecord
 from .core.rooms import RoomModels
 from .core.savings import (
     Bill,
@@ -501,6 +502,12 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.options.get(CONF_GRID_SENSOR), self.options.get(CONF_GRID_OFF)
         )
         self.foresight = Foresight(self)
+        plan = self.options.get(CONF_PLAN) or {}
+        self.price_record = (  # to show how far forecasts were out, nothing more
+            PriceRecord(plan.get(CONF_LIVE_IMPORT), plan.get(CONF_LIVE_EXPORT))
+            if plan.get(CONF_PLAN_TYPE) == PLAN_LIVE
+            else None
+        )
 
     # ---------------------------------------------------------------- set-up
 
@@ -604,6 +611,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._restore_settings(saved.get("settings"))
         self.foresight.load(saved.get("foresight"))  # v2 X2
         self.grid.load(saved.get("grid"))
+        if self.price_record:
+            self.price_record.load(saved.get("price_record"))
         self._restore_events(saved.get("events"))
         since = saved.get("since")
         self.since = float(since) if isinstance(since, int | float) else None
@@ -854,6 +863,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             STORE_INSIGHT: self.insight.dump(),  # v2 Y2
             "foresight": self.foresight.dump(),  # v2 X2
             "grid": self.grid.dump(),
+            "price_record": self.price_record and self.price_record.dump(),
             "charge_asked": self.override.target_soc if self.override else None,
         }
 
@@ -1504,6 +1514,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 (buy_leads, sell_leads),
             )
         old = self.guard.check_prices(here)
+        self._note_prices(here.timestamp())
         # Keep the offer until the UTC ledger hour closes, including when
         # the local clock moves or the time zone has a fractional offset.
         hour = here.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
@@ -1547,6 +1558,30 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         low, high = min(prices), max(prices)
         spread = high - low
         data.cheap = spread > 0.01 and data.price <= low + 0.2 * spread
+
+    def _note_prices(self, ts: float) -> None:
+        """Note what a live price is and what it is forecast to be.
+
+        A price that is away or out of date is not compared with anything, and
+        neither is the typed one that stands in for it.
+        """
+        if not self.price_record:
+            return
+        for name, rows, old in (
+            ("buy", self.tariff.dynamic_import, self.guard.price_old),
+            ("sell", self.tariff.dynamic_export, self.guard.sell_old),
+        ):
+            side = self.price_record.sides[name]
+            state = self.hass.states.get(side.source) if side.source else None
+            away = state is None or state.state in ("unknown", "unavailable")
+            known = (
+                []
+                if old or away
+                else [(s.timestamp(), e.timestamp(), p) for s, e, p in rows]
+            )
+            now = next((p for s, e, p in known if s <= ts < e), None)
+            if side.observe(ts, now, known):
+                self.save_soon()
 
     def _sell_problem(self, here: datetime, data: Data) -> None:
         """Say that only the price to sell is missing.
@@ -3376,7 +3411,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         advice = self._morning_request(now, car, site)
         evening = self._evening_window(local(now), car)
         top_up = (
-            advice.kw if advice and mode in (ev.SOLAR, ev.CHEAP) and not (paused or dark) else 0.0
+            advice.kw
+            if advice and mode in (ev.SOLAR, ev.CHEAP) and not (paused or dark)
+            else 0.0
         )
         ended = self._morning_active == car.key and not top_up
         if ended:
@@ -3391,18 +3428,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         if advice:
             permitted = top_up
-        car.command = car.control.decide(
-            ev.OFF if paused or cancel else ev.SOLAR if top_up else mode,
-            car.state,
-            site,
-            spare,
-            cheap=cheap,
-            booked=bool(booking and 0 in booking.slots),
-            feed_kw=permitted,
-            battery_budget_kw=top_up or None,
-            running_kw=running_kw,
-            sun_share=1.0 if advice else self._sun_share(car),
-        ) if not dark else car.control.stand_down(car.state, site, GRID_OFF)
+        car.command = (
+            car.control.decide(
+                ev.OFF if paused or cancel else ev.SOLAR if top_up else mode,
+                car.state,
+                site,
+                spare,
+                cheap=cheap,
+                booked=bool(booking and 0 in booking.slots),
+                feed_kw=permitted,
+                battery_budget_kw=top_up or None,
+                running_kw=running_kw,
+                sun_share=1.0 if advice else self._sun_share(car),
+            )
+            if not dark
+            else car.control.stand_down(car.state, site, GRID_OFF)
+        )
         if car.command.reason == ev.FED:
             if top_up:
                 self._morning_active = car.key

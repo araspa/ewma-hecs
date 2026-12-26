@@ -189,6 +189,9 @@
       "load_error": {
         "default": "mdi:chart-bell-curve"
       },
+      "price_forecast_error": {
+        "default": "mdi:chart-bell-curve"
+      },
       "load_status": {
         "default": "mdi:information-outline"
       },
