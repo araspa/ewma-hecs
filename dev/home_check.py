@@ -159,7 +159,7 @@ async def script(page: Page, name: str) -> None:
     )
 
 
-async def exercise(page: Page) -> None:
+async def exercise(page: Page, narrow: int = 860) -> None:
     """Check responsive layout, keyboard navigation, state updates and private extras."""
     app = page.locator("hecs-home")
     flow = app.locator("hecs-power-flow")
@@ -187,7 +187,7 @@ async def exercise(page: Page) -> None:
         a, b = await flow.bounding_box(), await overview.bounding_box()
         if not a or not b:
             raise RuntimeError(f"Missing card at {width}px")
-        wide = width > 860
+        wide = width > narrow
         require(
             (a["x"] + a["width"] <= b["x"] and abs(a["y"] - b["y"]) < 1)
             if wide
@@ -663,19 +663,24 @@ async def made_by_hecs(browser: Browser) -> None:
 async def older_safari(browser: Browser) -> None:
     """An iPad on iPadOS 15 or 16.3 cannot make a style sheet in a script."""
     page = await browser.new_page(
-        offline=True, service_workers="block", reduced_motion="reduce"
+        offline=True,
+        service_workers="block",
+        reduced_motion="reduce",
+        viewport={"width": 390, "height": 844},
     )
     page.set_default_timeout(5000)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     await page.goto("about:blank")
     await page.evaluate("""() => {
+        CSS.supports = (name, value) => !/container|color-mix/.test(name + value);
         window.CSSStyleSheet = function () { throw new TypeError("Illegal constructor"); };
         delete Document.prototype.adoptedStyleSheets;
         delete ShadowRoot.prototype.adoptedStyleSheets;
     }""")
     await prepare(page)
-    await exercise(page)
+    # The screen's width stands in for the card's, so the limit leaves room for a sidebar.
+    await exercise(page, narrow=1200)
     styled: dict[str, str] = {}
     for tab in await page.locator("hecs-home").get_by_role("tab").all():
         await tab.click()
@@ -687,12 +692,23 @@ async def older_safari(browser: Browser) -> None:
           return Object.fromEntries(all(document).filter(e => parts[e.localName]).map(e => {
             const one = e.shadowRoot.querySelector(parts[e.localName]);
             const text = e.shadowRoot.querySelector("style")?.textContent;
-            const old = text && !text.includes("cqw");
+            const old = text && !/cq[iw]|@container|color-mix/.test(text);
             return [e.localName, old && one && getComputedStyle(one).display];
           }));
         }""")
     wanted = {"hecs-home": "flex", "hecs-power-flow": "grid", "hecs-overview": "block"}
     require(styled == wanted, f"Cards without a style on an older Safari: {styled}")
+    await page.locator("hecs-home").get_by_role("tab").first.click()
+    phone = await page.evaluate("""() => {
+      const home = document.querySelector("hecs-home").shadowRoot;
+      const flow = [...home.querySelectorAll("*")].find(
+        e => e.localName === "hecs-power-flow").shadowRoot;
+      const style = (root, part) => getComputedStyle(root.querySelector(part));
+      return [style(home, ".overview").gridTemplateColumns.split(" ").length,
+        style(flow, ".node[data-key=home] .ring").backgroundColor];
+    }""")
+    require(phone[0] == 1, f"{phone[0]} columns on a phone with an older Safari")
+    require(phone[1] != "rgba(0, 0, 0, 0)", "Lines show through the home circle")
     require(not errors, f"Browser errors: {errors}")
     await page.close()
     print("Every HECS card works on an older Safari")

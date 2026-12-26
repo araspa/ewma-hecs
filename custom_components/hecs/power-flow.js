@@ -71,11 +71,30 @@ summary{color:var(--home);font-size:.94rem;font-weight:600;padding:12px 0 4px}
   } catch {
     shared = null;
   }
+  // What an older Safari does not know: sizes and layouts that follow the card, and
+  // mixed colours. The screen's width and the nearest plain colour stand in for them.
+  function plain(text) {
+    if (!CSS.supports("container-type", "inline-size")) {
+      text = text
+        .replace(/@container ?\(max-width:860px\)/g, "@media (max-width:1200px)")
+        .replace(/@container/g, "@media")
+        .replace(/clamp\(([^,]+),[^,]*cq[iw],[^)]*\)/g, "$1");
+    }
+    if (!CSS.supports("color", "color-mix(in srgb,red,blue)")) {
+      text = text.replace(
+        /color-mix\(in srgb,(.+?) (\d+)%,(var\([^)]*\)|transparent)\)/g,
+        (_, first, share, second) => {
+          if (Number(share) > 50) return first;
+          return second === "transparent" ? "#8886" : second;
+        },
+      );
+    }
+    return text;
+  }
   function styles() {
     if (shared) return [];
     const element = document.createElement("style");
-    // It may not know sizes in "cqw" either: without them an icon has no width.
-    element.textContent = css.replace(/clamp\(([^,]+),[^,]*cqw,[^)]*\)/g, "$1");
+    element.textContent = plain(css);
     return [element];
   }
   function el(name, cls = "", label = "") {
