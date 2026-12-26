@@ -9,6 +9,7 @@ from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant, State
+from homeassistant.loader import async_get_integration
 
 from .const import (
     CONF_FORECAST_ENTRIES,
@@ -20,9 +21,11 @@ from .const import (
     CONF_PLAN_NAME,
     CONF_START,
     CONF_STOP,
+    DOMAIN,
 )
 from .coordinator import HecsConfigEntry
-from .support import LOG
+from .core.replay_file import KEY as REPLAY
+from .support import LOG, planner_replay
 
 # Names people chose, direct connections, and actions that can contain anything.
 SECRET = {
@@ -217,6 +220,10 @@ async def async_get_config_entry_diagnostics(
         "readings_refused": hub.guard.refused(),
     }
     result = {key: mask.clean(value) for key, value in raw.items()}
+    # Numbers and the planner's own words only, so there is nothing to mask. Masking
+    # would break it for somebody who named a car "car".
+    version = str((await async_get_integration(hass, DOMAIN)).version)
+    result[REPLAY] = planner_replay(hub, version)
     if journal := hass.data.get(LOG):
         result["hecs_log"] = journal.snapshot()
     return result

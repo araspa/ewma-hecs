@@ -81,6 +81,25 @@ attributes give tomorrow's figure and the hours when it happens. It needs solar 
 
 Hours in which HECS stops selling because it would cost you money count too: that sun is not made.
 
+### How far out the live price forecast is
+
+On a plan with live prices, HECS notes what the forecast said for each coming half hour about 1,
+3, 6, 12 and 24 hours ahead. It compares that with the price that then applied. For each of these
+it keeps the typical error, which way the forecast leans and the number of half hours compared.
+Buying and selling are kept apart. A plus lean means the forecast was too high.
+
+This is for you to read. It changes nothing in the plan or in what HECS does.
+
+- A price that is away or out of date, and your fallback price, are never compared.
+- Figures show after 48 half hours. The count shows from the start.
+- A price spike counts, but one half hour can weigh at most 5 times the typical error, or 0.10
+  per kWh when that is more.
+
+The sensor is **Price forecast error**. It is switched off to begin with. Turn it on in the
+device's list of entities. Its value is the typical error of the price to buy about 3 hours
+ahead, and its attributes hold the rest. The support report has the same numbers. Fixed plans
+have no such record.
+
 ## If there is no forecast
 
 If every forecast fails or is turned off, HECS uses what your panels made at each hour over the

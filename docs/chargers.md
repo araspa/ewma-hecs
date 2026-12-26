@@ -157,6 +157,33 @@ Each car gets its own **Charging mode**, **Charge up to** and **Ready by**.
 
 A new car starts in **Spare sun only** mode with a target of 80 %.
 
+### Charge now for a time or an amount
+
+Each car HECS can start has **Charge now for**, under **Charge now** on the **Cars** page. Pick
+1, 2, 3, 4 or 6 hours, or 10, 20, 30 or 40 kWh. The car starts at once, under the same rules as
+**Charge now**, including the site limit. Pick **Off** to end it early. The
+[`hecs.charge_car`](automations.md#hecscharge_car) action takes other amounts, and the list then
+shows **Another amount**.
+
+- **Hours** are clock time from the moment you ask. Two hours asked at 19:40 end at 21:40, even
+  if the site limit paused the car in between. The status says **until 21:40**.
+- **Energy** is what the car's charging power sensor measured. A time with no reading adds
+  nothing, so the charge may run a little past the amount. If the sensor stops reading, the
+  amount is never reached and the charge goes on to **Charge up to**. A car with no power sensor
+  has no energy choices. The status says how much is left.
+
+It also ends when the car reaches **Charge up to**, when the car takes no power for ten minutes
+while told to charge, when it is unplugged or leaves home, on **Back to automatic**, when you
+choose a charging mode, and when Control is turned off. Pressing **Charge now** removes the end.
+
+At the end the car goes back to the mode it had before. HECS stops the charge at once unless that
+mode wants it to go on, for example because there is enough spare sun.
+
+A restart keeps the end time and the energy counted so far. If the end time passed while Home
+Assistant was off, the charge ends as soon as HECS can read the car. HECS stops the charger only
+if it can still tell that the charge is its own. After more than half an hour off it may not be
+able to. HECS then leaves the charger alone and sends a notification to check the car.
+
 ### How solar charging behaves
 
 - It starts when there has been enough spare sun for the car's lowest amps for a minute and a
@@ -239,6 +266,11 @@ See [troubleshooting](troubleshooting.md).
 - If the car stops by itself twice, HECS takes the hint until you plug it in again.
 - When the house is close to its breaker limit, the car slows down first.
 - After a confirmed stop, HECS can restore the previous current if its setting is still unchanged.
+
+If you chose a [grid outage sensor](safety.md#grid-outage-sensor), HECS stops a charge it started
+while the grid is off, and every start waits, also **Charge now**. A charge you started yourself is
+left alone. A charge you asked for in kWh goes on when the grid is back. One you asked for in hours
+keeps its end time, so the outage uses up part of it.
 
 ### If the car does not start
 

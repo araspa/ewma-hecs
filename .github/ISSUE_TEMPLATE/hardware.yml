@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+name: Result from real hardware
+description: Share what the battery test showed on your inverter, passed or failed.
+title: "[Hardware] "
+labels: [inverter]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public for good.** Never paste tokens, passwords, your address, serial numbers, a VIN, or the address of your Home Assistant. Check screenshots too.
+
+        Never attach the support report. Only its `battery_test` part is meant for this page.
+  - type: input
+    id: model
+    attributes:
+      label: Inverter and battery
+      placeholder: "Make and exact model. No serial numbers."
+    validations:
+      required: true
+  - type: textarea
+    id: battery_test
+    attributes:
+      label: The battery_test part of the support report
+      description: "HECS tab, Help and diagnostics, Prepare support report. Copy only the part called battery_test."
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: proven
+    attributes:
+      label: What did you see on the real inverter?
+      description: Compare with the inverter's own app.
+      options:
+        - label: The readings in HECS match the app
+        - label: The battery held during the hold step
+        - label: The battery charged during the charge step
+        - label: The battery sold during the sell step
+        - label: The battery went back to normal afterwards
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything odd?

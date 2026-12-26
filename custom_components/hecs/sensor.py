@@ -256,6 +256,25 @@ def _plan(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
     }
 
 
+def _daily_limits(data: Data) -> Mapping[str, Any]:
+    """Today's use of each daily limit on a price period; nothing without one."""
+    if not data.allowance:
+        return {}
+    return {
+        "daily_limits": [
+            {
+                "period": use.name,
+                "limit_kwh": use.limit,
+                "used_kwh": round(use.used, 2),
+                "left_kwh": round(use.left, 2),
+                # False when part of the period was not measured today.
+                "all_measured": use.complete,
+            }
+            for use in data.allowance.values()
+        ]
+    }
+
+
 def _providers(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
     return {
         "providers": {
@@ -584,6 +603,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=3,
         value=lambda _h, d: d.price,
+        attrs=lambda _h, d: _daily_limits(d),
     ),
     HecsSensor(
         key="sell_price",
@@ -789,6 +809,16 @@ SENSORS: tuple[HecsSensor, ...] = (
         suggested_display_precision=0,
         entity_category=EntityCategory.DIAGNOSTIC,
         value=_load_error,
+    ),
+    HecsSensor(
+        key="price_forecast_error",
+        native_unit_of_measurement=PRICE,
+        suggested_display_precision=3,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value=lambda h, _d: h.price_record.shown("buy", 3) if h.price_record else None,
+        attrs=lambda h, _d: h.price_record.figures() if h.price_record else {},
+        when=lambda h: h.price_record is not None,
     ),
     HecsSensor(
         key="house_holds",
@@ -1123,7 +1153,7 @@ CAR_SENSORS: tuple[PartSensor, ...] = (
     ),
     PartSensor(
         key="car_status",
-        value=lambda c: c.command.reason[:255],
+        value=lambda c: c.status_line(),
         attrs=lambda c: {
             "amps": c.command.amps if c.command.on else 0,
             "home_confirmed": c.location_ok,

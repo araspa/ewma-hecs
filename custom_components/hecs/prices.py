@@ -25,6 +25,7 @@ from .const import (
     CONF_WINDOWS,
     PLAN_LIVE,
 )
+from .core.allowance import MOST_LIMIT_KWH
 from .core.tariff import Tariff, Window, parse_time
 
 Table = list[tuple[datetime, datetime, float]]
@@ -61,6 +62,19 @@ KEY_UNITS = {"price_ct_per_kwh": "ct/kWh"}
 AMBER_HOLE = timedelta(seconds=2)
 
 
+def _number(value: Any) -> float | None:
+    """A saved number, or None when there is none that can be used."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if isfinite(value) else None
+
+
+def _limit(item: Mapping[str, Any]) -> float | None:
+    """The daily limit of a saved price period, or None for no limit."""
+    value = _number(item.get("limit"))
+    return value if value is not None and 0 < value <= MOST_LIMIT_KWH else None
+
+
 def build_windows(items: Any, direction: str) -> list[Window]:
     """Windows for one direction ('import' or 'export') from the options."""
     return [
@@ -71,9 +85,12 @@ def build_windows(items: Any, direction: str) -> list[Window]:
             end=parse_time(item["end"]),
             days=item.get("days", "all"),
             months=frozenset(int(m) for m in item.get("months") or ()),
+            limit=limit,
+            after=_number(item.get("after")) if limit is not None else None,
         )
         for item in items or ()
         if item.get("direction", "import") == direction
+        for limit in [_limit(item) if direction == "import" else None]
     ]
 
 

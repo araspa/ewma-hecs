@@ -33,6 +33,7 @@ from .const import DOMAIN
 from .coordinator import local
 from .core.battery import BatterySpec
 from .core.savings import StoppedError, what_if
+from .core.timed import MAX_HOURS, MAX_KWH, MIN_HOURS, MIN_KWH
 from .dashboard import VISUAL, build, build_cars, control_card, power_flow_card, visual
 
 if TYPE_CHECKING:
@@ -87,7 +88,16 @@ RUN_LOAD = vol.Schema(
     {vol.Required(ATTR_DEVICE_ID): cv.string, vol.Optional("minutes"): _MINUTES}
 )
 CHARGE_CAR = vol.Schema(
-    {vol.Required(ATTR_DEVICE_ID): cv.string, vol.Optional("target"): _CAR_TARGET}
+    {
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Optional("target"): _CAR_TARGET,
+        vol.Optional("hours"): vol.All(
+            vol.Coerce(float), vol.Range(min=MIN_HOURS, max=MAX_HOURS)
+        ),
+        vol.Optional("kwh"): vol.All(
+            vol.Coerce(float), vol.Range(min=MIN_KWH, max=MAX_KWH)
+        ),
+    }
 )
 CHARGE_BATTERY = vol.Schema(
     {
@@ -241,7 +251,9 @@ async def _run_load(call: ServiceCall) -> None:
 async def _charge_car(call: ServiceCall) -> None:
     hub = _hub(call.hass)
     key = _part(hub, call.data[ATTR_DEVICE_ID], hub.cars)
-    await hub.async_charge_car(key, call.data.get("target"))
+    await hub.async_charge_car(
+        key, call.data.get("target"), call.data.get("hours"), call.data.get("kwh")
+    )
 
 
 async def _charge_battery(call: ServiceCall) -> None:

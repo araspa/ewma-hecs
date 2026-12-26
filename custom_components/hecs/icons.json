@@ -102,6 +102,9 @@
       }
     },
     "select": {
+      "charge_for": {
+        "default": "mdi:timer-outline"
+      },
       "car_mode": {
         "default": "mdi:car-electric",
         "state": {
@@ -187,6 +190,9 @@
         "default": "mdi:lightning-bolt"
       },
       "load_error": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "price_forecast_error": {
         "default": "mdi:chart-bell-curve"
       },
       "load_status": {

@@ -136,6 +136,7 @@ ONLY_WHEN_KNOWN = (
     "second_opinion",
     "solar_error",
     "load_error",
+    "price_forecast_error",
     "house_holds",
     "plan_score",
     "missed_saving",
@@ -187,6 +188,7 @@ WIDE = (
     "try_control",
     "charge_battery",
     "charge_now",
+    "charge_for",
     "grid_limit",
     "morning_solar",
     "evening_solar",
@@ -306,7 +308,9 @@ def _conditions(key: str, ids: dict[str, str]) -> list[Card]:
 
 def _needs_control(key: str) -> bool:
     """The action itself refuses to run with Control off."""
-    return key == "charge_battery" or key.endswith(("_charge_now", "_run_now"))
+    return key == "charge_battery" or key.endswith(
+        ("_charge_now", "_charge_for", "_run_now")
+    )
 
 
 def _tile(ids: dict[str, str], key: str) -> Card:
@@ -644,7 +648,7 @@ def _ids(hub: HecsCoordinator) -> dict[str, str]:
             key: value
             for key, value in ids.items()
             if key not in ("control", "battery_action")
-            and not key.endswith("_car_mode")
+            and not key.endswith(("_car_mode", "_charge_for"))
             and (not value.startswith("button.") or key == "send_test_alert")
         }
     return ids
@@ -675,6 +679,7 @@ CAR_ROWS = [
     "morning_solar",
     "evening_solar",
     "charge_now",
+    "charge_for",
     "last_charge",
 ]
 
@@ -832,7 +837,7 @@ def _car_tiles(ids: dict[str, str], key: str) -> list[Card]:
         if k not in ids:
             continue
         tile = _tile(ids, k)
-        if name == "car_mode":
+        if name in ("car_mode", "charge_for"):
             tile["features"] = [{"type": "select-options"}]
             tile["grid_options"] = {"columns": "full"}
         elif name == "car_target":
@@ -1143,6 +1148,7 @@ def build(hub: HecsCoordinator, *, advise: bool = True) -> Card:
                 "health",
                 "solar_error",
                 "load_error",
+                "price_forecast_error",
                 "capacity",
                 "round_trip",
                 "charge_slowdown",

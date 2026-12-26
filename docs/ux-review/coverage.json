@@ -4144,9 +4144,83 @@
     "docs/chargers.md#phase-monitoring"
    ],
    "notes": ""
+  },
+  {
+   "id": "entity:select.charge_for",
+   "kind": "entity",
+   "source": "translations/en.json entity.select",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_timed_charge.py::test_two_hours_is_clock_time",
+    "tests/ha/test_timed_charge.py::test_energy_is_counted_from_the_power_reading",
+    "tests/ha/test_timed_charge.py::test_no_power_reading_means_no_kwh",
+    "tests/ha/test_timed_charge.py::test_watch_only_refuses"
+   ],
+   "notes": "Charge now for a time or an amount. Checked by tests; not yet seen on a demo house."
+  },
+  {
+   "id": "error:limit_range",
+   "kind": "message",
+   "source": "translations/en.json error.limit_range",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_needed",
+   "kind": "message",
+   "source": "translations/en.json error.limit_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_buying",
+   "kind": "message",
+   "source": "translations/en.json error.limit_buying",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:grid_state_needed",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:grid_state_on_off",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_on_off",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.price_forecast_error",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_price_record.py::test_the_record_is_shown_after_enough_half_hours",
+    "tests/ha/test_price_record.py::test_the_sensor_is_off_until_it_is_switched_on"
+   ],
+   "notes": ""
   }
  ],
- "scope_sha256": "804a1bd307a700c4505be67abf3306d7099ddb149a5ab6a24a50523767bb97c9",
+ "scope_sha256": "09a25b98c65e33f26d40bf21220127bb3538ff2b2b75ab20e11251d02fd7828d",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

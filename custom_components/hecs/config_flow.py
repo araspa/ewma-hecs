@@ -94,7 +94,9 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_GRID_FLIP,
     CONF_GRID_IMPORT,
     CONF_GRID_LAYOUT,
+    CONF_GRID_OFF,
     CONF_GRID_POWER,
+    CONF_GRID_SENSOR,
     CONF_GRID_SOC,
     CONF_GUST_WEATHER,
     CONF_HAS_BATTERY,
@@ -205,8 +207,10 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     UNIT_WHOLE,
 )
 from .core import bill, ev
+from .core.allowance import MOST_LIMIT_KWH
 from .core.baseload import MIN_HOURS, NIGHT_HOURS
 from .core.cdr import Listed, plans_for, to_plan
+from .core.grid import NO_ANSWER, off_states
 from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
 from .foresight import demand_spec  # v2 X2
 from .inverters import CUSTOM, DIRECT, NONE, PRESETS, Role, Step, match_option
@@ -320,6 +324,19 @@ LIMIT_UNITS: list[str] = [
     UnitOfPower.KILO_WATT,
     UnitOfPower.MEGA_WATT,
 ]
+
+
+def _grid_error(answers: dict[str, Any]) -> str | None:
+    """A grid sensor needs a meaning, one the kind of sensor can actually say."""
+    if not (entity := answers.get(CONF_GRID_SENSOR)):
+        answers.pop(CONF_GRID_OFF, None)
+        return None
+    states = off_states(answers.get(CONF_GRID_OFF))
+    if not states or states.intersection(NO_ANSWER):  # no answer is never off
+        return "grid_state_needed"
+    if not entity.startswith("sensor.") and states not in ({"on"}, {"off"}):
+        return "grid_state_on_off"
+    return None
 
 
 def _power(*, multiple: bool = True) -> sel.EntitySelector:
@@ -500,7 +517,14 @@ _SECTIONS: dict[str, Mapping[str, tuple[str, ...]]] = {
             CONF_WORKDAY,
             CONF_PRESENCE,
         ),
-        "warnings": (CONF_STORM, CONF_WARNING_ENTITIES, CONF_GUST_WEATHER, CONF_ALARMS),
+        "warnings": (
+            CONF_STORM,
+            CONF_WARNING_ENTITIES,
+            CONF_GUST_WEATHER,
+            CONF_ALARMS,
+            CONF_GRID_SENSOR,
+            CONF_GRID_OFF,
+        ),
         "always_on": tuple(_ALWAYS_ON_HOURS),
     },
     "alerts": {
@@ -987,6 +1011,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                     )
                 ):
                     errors["end"] = "same_time"
+                elif limit := self._check_limit(user_input, draft):
+                    errors[limit[0]] = limit[1]
                 else:
                     self._kept.append(
                         {
@@ -997,6 +1023,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                             "days": user_input["days"],
                             "months": [int(m) for m in user_input.get("months") or ()],
                             "direction": user_input["direction"],
+                            **self._limit_kept(user_input),
                         }
                     )
             if not errors:
@@ -1026,6 +1053,11 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 [str(m) for m in range(1, 13)], "months", multiple=True
             ),
         }
+        if self.plan.get(CONF_PLAN_TYPE) != PLAN_LIVE:
+            fields[vol.Optional("limit_kwh")] = _number(0, 100000, unit="kWh")
+            fields[vol.Optional("after_rate")] = _number(
+                -1000, 100000, unit=self._price_unit()
+            )
         if not extra or self._kept:
             fields[vol.Optional("remove", default=False)] = YES
         if len(self._drafts) <= 1:
@@ -1033,6 +1065,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
         shown = {
             **draft,
             "rate": self._shown(draft.get("rate")),
+            "limit_kwh": draft.get("limit"),
+            "after_rate": self._shown(draft.get("after")),
             "months": [str(m) for m in draft.get("months") or ()],
         }
         return self.async_show_form(
@@ -1048,6 +1082,34 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             },
         )
 
+    def _check_limit(
+        self, answers: Mapping[str, Any], draft: Mapping[str, Any]
+    ) -> tuple[str, str] | None:
+        """What is wrong with the daily limit of a price period: box and error."""
+        limit, after = answers.get("limit_kwh"), answers.get("after_rate")
+        if limit is None:
+            return None if after is None else ("limit_kwh", "limit_needed")
+        if not (isfinite(limit) and 0 < limit <= MOST_LIMIT_KWH):
+            return "limit_kwh", "limit_range"
+        if answers["direction"] == "export":
+            return "limit_kwh", "limit_buying"
+        if after is not None and (
+            problem := self._check_rate(
+                after, draft.get("after"), box=f"after {len(self._drafts)}"
+            )
+        ):
+            return "after_rate", problem
+        return None
+
+    def _limit_kept(self, answers: Mapping[str, Any]) -> dict[str, float]:
+        """The daily limit as saved; nothing without a limit."""
+        if answers.get("limit_kwh") is None:
+            return {}
+        kept = {"limit": float(answers["limit_kwh"])}
+        if answers.get("after_rate") is not None:
+            kept["after"] = self._stored(answers["after_rate"])
+        return kept
+
     def _periods(self) -> str:
         """What has been entered so far, as a Markdown list."""
         # 52c per kWh, or 0.52 per kWh: the way the price was typed, with its unit.
@@ -1059,6 +1121,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             f"- {w['name']}: {'selling' if w.get('direction') == 'export' else 'buying'}, "
             f"{w['start']} to {w['end']}, "
             f"{self._shown(w['rate']):.10g}{unit}"
+            + (f", for the first {w['limit']:g} kWh a day" if "limit" in w else "")
+            + (f", then {self._shown(w['after']):.10g}{unit}" if "after" in w else "")
             for w in self._kept
         )
         return "\n".join(["So far:", *rows]) + "\n\n"
@@ -2065,6 +2129,17 @@ class HouseSteps(PlanSteps):
                 vol.Optional(CONF_ALARMS): _entity(
                     "binary_sensor", "input_boolean", multiple=True
                 ),
+                vol.Optional(CONF_GRID_SENSOR): _entity(
+                    "binary_sensor", "sensor", "switch", "input_boolean"
+                ),
+                vol.Optional(CONF_GRID_OFF): sel.SelectSelector(
+                    sel.SelectSelectorConfig(
+                        options=["on", "off"],
+                        custom_value=True,
+                        translation_key=CONF_GRID_OFF,
+                        mode=sel.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
                 vol.Optional(CONF_IMPORT_LIMIT): _number(1, 500, unit="kW"),
                 vol.Optional(CONF_EXPORT_LIMIT): _number(0, 500, unit="kW"),
                 vol.Optional(CONF_EXPORT_LIMIT_ENTITY): _entity(
@@ -2104,6 +2179,8 @@ class HouseSteps(PlanSteps):
                 if CONF_OPEN_METEO in user_input:  # only on the page without solar
                     self.options[CONF_OPEN_METEO] = user_input[CONF_OPEN_METEO]
                 return await self._next()
+            if error := _grid_error(user_input):
+                return self._form("house", schema, user_input, {CONF_GRID_OFF: error})
             if not first:
                 start, end = (user_input[key] for key in _ALWAYS_ON_HOURS)
                 if start % 1 or end % 1 or end - start < MIN_HOURS:

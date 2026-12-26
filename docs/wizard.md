@@ -201,6 +201,8 @@ Then the wizard goes through the special periods one at a time:
 | **Days** | Every day, weekdays or weekends. Public holidays count as weekend if you have Workday. |
 | **Buying or selling** | Choose selling for a better feed-in price in some hours |
 | **Months** | Leave empty for the whole year. Pick months for summer and winter prices. |
+| **Daily limit (kWh)** (optional) | For free or cheap power with a cap each day. See [daily limits](power-plans.md#daily-limits-on-free-or-cheap-power). |
+| **Price after the limit** (optional) | Only with a limit. Empty means your normal price. |
 | **My plan does not have this period** | If the template has one that your plan does not |
 | **Add another** | If your plan has more |
 

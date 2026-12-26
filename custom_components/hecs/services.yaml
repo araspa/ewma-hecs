@@ -116,6 +116,24 @@ charge_car:
           max: 100
           step: 1
           unit_of_measurement: "%"
+    hours:
+      example: 2
+      selector:
+        number:
+          min: 0.25
+          max: 24
+          step: 0.25
+          unit_of_measurement: h
+          mode: box
+    kwh:
+      example: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          unit_of_measurement: kWh
+          mode: box
 
 charge_battery:
   fields:

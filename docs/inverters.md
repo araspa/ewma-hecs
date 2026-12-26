@@ -16,6 +16,72 @@ the battery.
 > and integration documentation. Tests use simulated equipment. Follow
 > [Test it safely](#test-it-safely) to verify compatibility with your inverter.
 
+## What has been tested on real equipment
+
+So far no connection has been confirmed on a real inverter. **Simulation** means a pretend
+inverter, or pretend Home Assistant entities, inside the automatic tests. It shows that HECS
+sends what it means to send. It cannot show that your inverter obeys. **In HECS since** is
+the version that first had the connection. The battery test is in HECS since 2.0.0.
+
+| Connection | Tested in simulation | Tested on a real inverter | Reading proven there | Battery test passed there | In HECS since |
+| --- | --- | --- | --- | --- | --- |
+| Direct: SolaX generation 4 and later | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: SolaX generation 3 | Reading | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: iStore and Huawei | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: Fronius GEN24 | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: Sungrow SH | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: Sigenergy | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: Victron with a GX device | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: GoodWe ET, EH, BT, BH | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: SolarEdge, SMA and other SunSpec | Reading | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Fronius GEN24 or Verto | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Fronius GEN24, hold only | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Sungrow SH | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Sigenergy | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: SolaX | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Huawei SUN2000 with LUNA2000 | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: SolarEdge StorEdge | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Tesla Powerwall | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Enphase IQ Battery | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: GoodWe ET, EH, ES | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Fox ESS H1, H3, KH | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Deye, Sunsynk, Sol-Ark | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Victron ESS | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Preset: Growatt MIN, MOD, MIC | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+
+Your own [custom actions](#custom-actions) depend on what you write, so they are not listed.
+
+### Add yours
+
+The battery test shows whether your battery really follows HECS. It does not need
+**Control** on.
+
+1. First turn off everything else that controls the battery. See [Only one boss](#only-one-boss).
+2. Turn **Watch only** off. The test is refused while it is on.
+3. After dark, press **Test the battery control** on the HECS device.
+
+The test moves the battery. It asks it to hold, then to charge from the grid, then to sell.
+Selling is only tried if you allow selling and the battery level has reported in the last six
+hours. Each step asks for at most 1 kW and lasts about two minutes, with a short rest before
+it. The whole test takes about eight minutes at most. Then the battery goes back to normal.
+**Stop the battery test** ends it at once. [The battery test](safety.md#the-battery-test) has
+the details.
+
+To share the result:
+
+1. Open the **HECS** tab, expand **Help and diagnostics** and choose **Prepare support
+   report**.
+2. Copy only the part called `battery_test`. It holds the HECS version, the kind of
+   connection, the maker where HECS knows it, and how each step went. It has no serial
+   numbers and no addresses. It is the only part that is meant for a public page. If its
+   result is `unknown`, HECS cannot tell whether the last test ran on the settings you have
+   now. Run the test again.
+3. Keep the rest of the report private. It shows your energy use, your prices and the hours
+   ahead.
+4. Paste it in a
+   [hardware result](https://github.com/araspa/ewma-hecs/issues/new?template=hardware.yml)
+   and add the make and model. A failed test is as useful as a passed one.
+
 ## The four things HECS can ask for
 
 | Mode | What it means | When HECS uses it |
@@ -408,7 +474,7 @@ Do this in daylight, while you are home and have half an hour.
    too. If the battery did not react, the *Health* sensor says so after a few tries.
 6. Press **Back to automatic**. The battery should return to normal.
 7. Look in your inverter's own app and check that everything is back as it was.
-8. If your inverter works, or does not, please open an issue and say so.
+8. If your inverter works, or does not, please [share the result](#add-yours).
 
 **Test the battery control** on the HECS device does steps 4 to 6 for you, without **Control** on,
 at no more than 1 kW. Run it after dark. See [The battery test](safety.md#the-battery-test).

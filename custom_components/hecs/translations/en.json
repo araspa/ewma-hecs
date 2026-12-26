@@ -293,13 +293,17 @@
               "storm": "Storm warning",
               "warning_entities": "Weather warnings",
               "gust_weather": "Forecast for strong wind",
-              "alarms": "Smoke and gas alarms"
+              "alarms": "Smoke and gas alarms",
+              "grid_sensor": "Is the grid on (optional)",
+              "grid_off_state": "The state that means the grid is off"
             },
             "data_description": {
               "storm": "While it is on, HECS keeps the battery at the storm reserve.",
               "warning_entities": "Pick warning sensors from your weather service. HECS reads the words. It keeps the storm reserve when a warning names thunderstorms, hail, a cyclone or damaging winds.",
               "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
-              "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
+              "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
+              "grid_sensor": "A sensor or switch that shows a grid outage. While it says off, HECS starts no car or appliance and stops car charging it started. This is not backup protection.",
+              "grid_off_state": "Sensors differ. Some say on while the grid is fine, others say on while the house runs off the grid. Pick on or off, or type the states of your sensor with commas between them."
             }
           },
           "always_on": {
@@ -450,6 +454,8 @@
           "end": "To",
           "days": "Days",
           "direction": "Buying or selling",
+          "limit_kwh": "Daily limit (kWh)",
+          "after_rate": "Price after the limit",
           "months": "Only in these months",
           "remove": "My plan does not have this period",
           "another": "Add another period after this one"
@@ -460,7 +466,9 @@
           "days": "Public holidays count as weekend if you have Workday.",
           "direction": "Selling sets a feed-in rate. Only buying is available if you selected no export credit.",
           "months": "Leave empty for the whole year.",
-          "remove": "Exclude this period when you save."
+          "remove": "Exclude this period when you save.",
+          "limit_kwh": "Only the first kWh of each day in this period cost the price above. Leave empty for no limit. Periods with the same name share one limit. A day runs from midnight to midnight.",
+          "after_rate": "What each kWh costs once the daily limit is used. Leave empty for your normal price."
         }
       },
       "plan_find": {
@@ -584,7 +592,12 @@
       "ai_consent": "Allow recurring requests to save, or return to task selection.",
       "ai_price": "Enter a non-negative cost. If requests are free, enter zero.",
       "ai_budget": "Enter an estimated cost per request before setting a spending limit, or confirm requests are free.",
-      "ai_calls": "Enter a whole number from 0 to 100."
+      "ai_calls": "Enter a whole number from 0 to 100.",
+      "limit_range": "Enter a daily limit above 0 and at most 1000 kWh, or leave it empty.",
+      "limit_needed": "Enter a daily limit too, or leave the price after the limit empty.",
+      "limit_buying": "Only a period where you buy power can have a daily limit.",
+      "grid_state_needed": "Say which state means the grid is off.",
+      "grid_state_on_off": "This entity can only be on or off."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -902,13 +915,17 @@
               "storm": "Storm warning",
               "warning_entities": "Weather warnings",
               "gust_weather": "Forecast for strong wind",
-              "alarms": "Smoke and gas alarms"
+              "alarms": "Smoke and gas alarms",
+              "grid_sensor": "Is the grid on (optional)",
+              "grid_off_state": "The state that means the grid is off"
             },
             "data_description": {
               "storm": "While it is on, HECS keeps the battery at the storm reserve.",
               "warning_entities": "Pick warning sensors from your weather service. HECS reads the words. It keeps the storm reserve when a warning names thunderstorms, hail, a cyclone or damaging winds.",
               "gust_weather": "A weather service with an hourly forecast. HECS keeps the storm reserve when gusts of 90 km/h or more, thunderstorms or hail are forecast in the next 36 hours.",
-              "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house."
+              "alarms": "Optional. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not spread through the house.",
+              "grid_sensor": "A sensor or switch that shows a grid outage. While it says off, HECS starts no car or appliance and stops car charging it started. This is not backup protection.",
+              "grid_off_state": "Sensors differ. Some say on while the grid is fine, others say on while the house runs off the grid. Pick on or off, or type the states of your sensor with commas between them."
             }
           },
           "always_on": {
@@ -1085,6 +1102,8 @@
           "end": "To",
           "days": "Days",
           "direction": "Buying or selling",
+          "limit_kwh": "Daily limit (kWh)",
+          "after_rate": "Price after the limit",
           "months": "Only in these months",
           "remove": "My plan does not have this period",
           "another": "Add another period after this one"
@@ -1095,7 +1114,9 @@
           "days": "Public holidays count as weekend if you have Workday.",
           "direction": "Selling sets a feed-in rate. Only buying is available if you selected no export credit.",
           "months": "Leave empty for the whole year.",
-          "remove": "Exclude this period when you save."
+          "remove": "Exclude this period when you save.",
+          "limit_kwh": "Only the first kWh of each day in this period cost the price above. Leave empty for no limit. Periods with the same name share one limit. A day runs from midnight to midnight.",
+          "after_rate": "What each kWh costs once the daily limit is used. Leave empty for your normal price."
         }
       },
       "plan_find": {
@@ -1257,7 +1278,12 @@
       "phase_needs_current": "Select the current for this phase or clear its voltage and power.",
       "phase_duplicate": "Use a different sensor for each reading.",
       "phase_reading": "Select an enabled sensor with a live number in the units shown. Voltage must be positive.",
-      "phase_limit": "Choose at least one current sensor and a verified limit between 1 and 1,000 A, or clear the limit."
+      "phase_limit": "Choose at least one current sensor and a verified limit between 1 and 1,000 A, or clear the limit.",
+      "limit_range": "Enter a daily limit above 0 and at most 1000 kWh, or leave it empty.",
+      "limit_needed": "Enter a daily limit too, or leave the price after the limit empty.",
+      "limit_buying": "Only a period where you buy power can have a daily limit.",
+      "grid_state_needed": "Say which state means the grid is off.",
+      "grid_state_on_off": "This entity can only be on or off."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -1599,6 +1625,8 @@
             "end": "To",
             "days": "Days",
             "direction": "Buying or selling",
+            "limit_kwh": "Daily limit (kWh)",
+            "after_rate": "Price after the limit",
             "months": "Only in these months",
             "remove": "My plan does not have this period",
             "another": "Add another period after this one"
@@ -1609,7 +1637,9 @@
             "days": "Public holidays count as weekend if you have Workday.",
             "direction": "Selling sets a feed-in rate. Only buying is available if you selected no export credit.",
             "months": "Leave empty for the whole year.",
-            "remove": "Exclude this period when you save."
+            "remove": "Exclude this period when you save.",
+            "limit_kwh": "Only the first kWh of each day in this period cost the price above. Leave empty for no limit. Periods with the same name share one limit. A day runs from midnight to midnight.",
+            "after_rate": "What each kWh costs once the daily limit is used. Leave empty for your normal price."
           }
         },
         "plan_find": {
@@ -1793,6 +1823,12 @@
         "2": "L2",
         "3": "L3"
       }
+    },
+    "grid_off_state": {
+      "options": {
+        "on": "On",
+        "off": "Off"
+      }
     }
   },
   "entity": {
@@ -1934,6 +1970,22 @@
       }
     },
     "select": {
+      "charge_for": {
+        "name": "Charge now for",
+        "state": {
+          "10kwh": "10 kWh",
+          "1h": "1 hour",
+          "20kwh": "20 kWh",
+          "2h": "2 hours",
+          "30kwh": "30 kWh",
+          "3h": "3 hours",
+          "40kwh": "40 kWh",
+          "4h": "4 hours",
+          "6h": "6 hours",
+          "off": "Off",
+          "other": "Another amount"
+        }
+      },
       "car_mode": {
         "name": "Charging mode",
         "state": {
@@ -2136,6 +2188,9 @@
       },
       "load_error": {
         "name": "House forecast error"
+      },
+      "price_forecast_error": {
+        "name": "Price forecast error"
       },
       "load_status": {
         "name": "Status",
@@ -2845,6 +2900,14 @@
         "target": {
           "name": "Charge up to",
           "description": "Stops at this level. Also becomes the car's new target. Leave empty to keep the target it has."
+        },
+        "hours": {
+          "name": "For this many hours",
+          "description": "Charges for this long by the clock, then goes back to the mode from before. Give hours or energy, not both."
+        },
+        "kwh": {
+          "name": "Add this much energy",
+          "description": "Counts the energy into the car from its power reading, then goes back to the mode from before. Give hours or energy, not both."
         }
       }
     },

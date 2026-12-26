@@ -60,6 +60,9 @@ none. **Control** must be on.
   switched on or off by hand are never touched. See
   [Demand charges](power-plans.md#demand-charges).
 
+If you chose a [grid outage sensor](safety.md#grid-outage-sensor), nothing starts while the grid
+is off, and what HECS started stops after its shortest run.
+
 ### Extra heat on spare sun
 
 A hot water system or a thermostat can store more sun if it is set a little hotter while the sun

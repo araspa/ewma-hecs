@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .core.hindsight import totals
-from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE
+from .core.planner import CHARGE, EXPORT, HOLD, SELF_USE, next_prices
 
 if TYPE_CHECKING:
     from .coordinator import HecsCoordinator
@@ -176,7 +176,8 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
     # when either end of the requested run coincides with a price boundary.
     spans: list[tuple[float, float, float, bool]] = []
     starts = {now, stop - duration}
-    for slot in hub.data.plan.slots:
+    plan = hub.data.plan
+    for slot, price in zip(plan.slots, next_prices(hub.slots, plan), strict=True):
         start = max(now, slot.start.timestamp())
         end = min(stop, slot.start.timestamp() + slot.hours * 3600)
         if end <= start:
@@ -185,7 +186,7 @@ def cheapest_hours(hub: HecsCoordinator, hours: float = 2.0) -> dict[str, Any]:
         # More use takes the lost sun first, and that costs nothing.
         spare = slot.grid_out + slot.lost
         sun = spare > 0.05 and slot.pv > slot.load + slot.flex
-        rate = slot.buy
+        rate = price
         if sun:
             rate = 0.0 if slot.lost > 0.05 else slot.sell
         spans.append((start, end, rate, sun))
@@ -268,6 +269,7 @@ def cars(hub: HecsCoordinator) -> dict[str, Any]:
                 "charging_kw": round(car.state.home_kw, 1) if car.location_ok else None,
                 "reason": car.command.reason,
                 "problem": car.problem,
+                **({"asked_to_charge": note} if (note := car.ask_note()) else {}),
             }
             for car in hub.cars.values()
         ]

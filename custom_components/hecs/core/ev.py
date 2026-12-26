@@ -360,6 +360,7 @@ class CarController:
     interrupted: bool = False
     power_fault: bool = False
     unsure: bool = False  # ours before a restart, and not known since
+    ended: bool = False  # a charge with an end has ended: stop, unless wanted
     left_behind: bool = False  # our switch stayed on while the car was away
     home_idle_since: float | None = None  # and it is back, but does not charge
 
@@ -524,7 +525,7 @@ class CarController:
                 # Watch-only completion alerts still need a measured charge.
                 # Observing a manual session never makes it ours.
                 self.seen_charging = True
-            if car.charging is False:
+            if car.charging is False and not self.ended:
                 self.ours = self.seen_charging = False
                 self.amps = 0
             return self._release(charging, site, "Charging control is off")
@@ -639,8 +640,23 @@ class CarController:
         self.amps = 0
         return CarCommand(False, 0, reason)
 
+    def stand_down(self, car: CarState, site: SiteState, reason: str) -> CarCommand:
+        """Stop the charge HECS started, and start nothing. Others are left alone."""
+        ours = self.ours
+        command = self.decide(OFF, car, site, 0.0)
+        if command.on is not None or not car.location_ok or self.gap(car, site.ts):
+            return command
+        if car.plugged is False and car.left_on:
+            return CarCommand(False, 0, reason)  # or it starts the next charge
+        # Our switch must not stay on. It also starts a charge by itself when the
+        # car comes home to it, and that charge is ours to stop.
+        idle = car.charging is False and (ours or car.left_on)
+        if car.plugged is True and (idle or (self.left_behind and car.left_on)):
+            return self._stop(site, reason)
+        return command
+
     def _release(self, charging: bool, site: SiteState, reason: str) -> CarCommand:
-        if charging and self.ours:
+        if self.ours and (charging or self.ended):
             return self._stop(site, reason)
         self.above_since = self.short_since = None
         return CarCommand(None, 0, reason)
@@ -675,6 +691,9 @@ class CarController:
         least = self.spec.min_amps if self.spec.adjustable else self.spec.max_amps
         full_kw = self.spec.kw(least)
         need_kw = full_kw * share
+        if self.ended and self.ours and spare_kw < need_kw - 0.15:
+            # No wait for a cloud: nothing but the ended charge wanted grid power.
+            return self._stop(site, "Stopped: the charge you asked for has ended")
         if not charging:
             return self._solar_start(
                 spare_kw, need_kw, least, ceiling, site, bounded=bounded
