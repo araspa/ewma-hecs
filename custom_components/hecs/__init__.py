@@ -55,6 +55,9 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> bool:
     """Start running the house."""
     coordinator = HecsCoordinator(hass, entry)
+    for car in coordinator.cars.values():
+        if unwatch := car.watch_arrival():
+            entry.async_on_unload(unwatch)
     has_history = await coordinator.async_load()
     try:
         await coordinator.async_config_entry_first_refresh()

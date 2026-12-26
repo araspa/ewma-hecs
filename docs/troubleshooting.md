@@ -127,6 +127,15 @@ time-aligned readings. On a multi-phase supply, use
 [Phase monitoring](chargers.md#phase-monitoring) to look for another load,
 generation or battery response on a different line.
 
+### The car is connected but its plug status is unknown
+
+Check the vehicle tracker and cable readings together. Some trackers repeat
+the same home state on every update. HECS now follows an uninterrupted chain
+of home reports. An actual trip, a missing tracker or a gap longer than
+15 minutes breaks that chain. Wait for fresh cable and configured power
+and level readings at home before expecting a start. A tracker by itself
+cannot establish a connection.
+
 ### The phase monitor is missing or shows gaps
 
 Save at least one grid current under **Configure > Phase monitoring**. Check

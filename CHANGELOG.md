@@ -23,6 +23,9 @@ total can hide a busy line.
 - Watch only uses the configured minimum for a car with no charger controls.
   On/off chargers still budget full current. Fixed the support preview
   conflicting with Home Assistant's dashboard preview flag.
+- Repeated home updates from a vehicle tracker no longer make a fresh plug
+  reading look older than the visit. A trip, location gap or loss of
+  confirmation still requires fresh evidence on return.
 - The private support download now includes a numerical phase snapshot when
   configured. It omits car names, sensor identifiers and free text.
 
