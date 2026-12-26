@@ -168,8 +168,9 @@ shows **Another amount**.
 - **Hours** are clock time from the moment you ask. Two hours asked at 19:40 end at 21:40, even
   if the site limit paused the car in between. The status says **until 21:40**.
 - **Energy** is what the car's charging power sensor measured. A time with no reading adds
-  nothing, so the charge may run a little past the amount. A car with no power sensor has no
-  energy choices. The status says how much is left.
+  nothing, so the charge may run a little past the amount. If the sensor stops reading, the
+  amount is never reached and the charge goes on to **Charge up to**. A car with no power sensor
+  has no energy choices. The status says how much is left.
 
 It also ends when the car reaches **Charge up to**, when the car takes no power for ten minutes
 while told to charge, when it is unplugged or leaves home, on **Back to automatic**, when you
@@ -181,7 +182,7 @@ mode wants it to go on, for example because there is enough spare sun.
 A restart keeps the end time and the energy counted so far. If the end time passed while Home
 Assistant was off, the charge ends as soon as HECS can read the car. HECS stops the charger only
 if it can still tell that the charge is its own. After more than half an hour off it may not be
-able to, so check the car.
+able to. HECS then leaves the charger alone and sends a notification to check the car.
 
 ### How solar charging behaves
 

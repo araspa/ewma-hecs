@@ -13,6 +13,7 @@ from typing import Any
 
 import probatio as vol
 from aiohttp import ClientError
+from homeassistant.components import persistent_notification
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -750,7 +751,9 @@ class Car:
             self.command.on is True or self.control.outside_stops >= 2
         )
         full = ask.full(ts, idle)
-        if full or ask.done(ts) or (soc is not None and soc >= self.target_soc):
+        # With its power sensor taken away, an amount could never be counted.
+        lost = ask.kwh is not None and not self.data.get(CONF_POWER)
+        if full or lost or ask.done(ts) or (soc is not None and soc >= self.target_soc):
             self.end_ask()
             return True
         return False
@@ -860,6 +863,8 @@ class Car:
             self._take_back(data)
         else:  # its entities may only be on their way, see _resume
             self.returning = {key: data.get(key) for key in CHARGE_KEYS}
+            if self.ask and self.ask.until is not None:
+                self.returning["end"] = self.ask.until  # to speak up if it is left
 
     def _owe(self, data: Mapping[str, Any]) -> None:
         """Remember the owner's own current, if this charger still lacks it."""
@@ -923,6 +928,25 @@ class Car:
         if charging is False and switch_id.startswith(("switch.", "input_boolean.")):
             # Asked just before the restart, it may still have to start.
             off = readings.on(self.hass, switch_id) is False
+        end = data.get("end")
+        if (
+            not self.control.ours
+            and isinstance(end, int | float)
+            and isinstance(saved_at, int | float)
+            and ts >= end
+            and ts - saved_at > RESUME_WITHIN_S
+            and home is not False
+            and _plugged(self.hass, self.data.get(CONF_PLUGGED)) is not False
+            and not off
+        ):
+            persistent_notification.async_create(
+                self.hass,
+                f"The charge you asked for on {self.name} ended while Home Assistant "
+                "was off. It was off too long for HECS to be sure the charge is still "
+                "its own, so HECS did not stop it. Please check the car.",
+                "Check whether the car is still charging",
+                f"hecs_charge_past_end_{self.key}",
+            )
         if (
             self.control.ours
             or not isinstance(saved_at, int | float)

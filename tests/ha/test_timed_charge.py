@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import voluptuous as vol
+from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -16,8 +17,17 @@ from homeassistant.helpers import device_registry as dr
 from custom_components.hecs import assist
 from custom_components.hecs.const import DOMAIN
 
-from .common import FLAT, House, at, part
-from .test_cars import CAR, POWER, Charger, begin, car, choose  # noqa: F401
+from .common import FLAT, GRID, House, at, part
+from .test_cars import (  # noqa: F401
+    AMPS,
+    CAR,
+    POWER,
+    SWITCH,
+    Charger,
+    begin,
+    car,
+    choose,
+)
 
 NIGHT = "2026-06-10T19:40"
 
@@ -384,3 +394,70 @@ async def test_control_off_ends_it(house: House, car: Charger) -> None:
     assert not car.on
     assert chosen(house) == "off"
     assert mode(house) == "solar"
+
+
+async def test_the_end_still_stops_the_car_while_the_meters_are_gone(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    """Without meters HECS waits five minutes to let go. An end does not wait."""
+    car.soc = 20
+    await begin(house, NIGHT, "off")
+    await pick(house, "1h")
+    await house.tick(59, seconds=60)
+    report = house.report
+
+    def no_grid(seconds: float = 0.0) -> None:
+        report(seconds)
+        hass.states.async_set(GRID, "unavailable")
+
+    house.report = no_grid
+    await house.tick(2, seconds=60)
+    assert chosen(house) == "off"
+    assert not car.on
+
+
+async def test_an_amount_ends_when_its_power_sensor_is_taken_away(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    """Nothing could ever count it again, so it would charge on to the target."""
+    car.soc = 20
+    await begin(house, NIGHT, "off")
+    await pick(house, "10kwh")
+    await house.minutes(3)
+    assert car.on
+    assert house.entry
+    part_ = house.entry.subentries["car"]
+    data = {k: v for k, v in part_.data.items() if k != "power"}
+    hass.config_entries.async_update_subentry(house.entry, part_, data=data)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await house.minutes(3)
+    assert chosen(house) == "off"
+    assert mode(house) == "off"
+    assert not car.on
+
+
+async def test_an_end_passed_in_a_long_stop_is_said_out_loud(
+    hass: HomeAssistant, house: House, car: Charger
+) -> None:
+    """After half an hour off the charge may be somebody else's: say so."""
+    car.soc = 20
+    await begin(house, NIGHT, "off")
+    await pick(house, "1h")
+    await house.tick(20, seconds=60)
+    assert car.on
+    assert house.entry
+    await hass.config_entries.async_unload(house.entry.entry_id)
+    house.freezer.tick(2 * 3600)
+    # A full restart makes every state anew.
+    for entity_id in (SWITCH, AMPS):
+        state = hass.states.get(entity_id)
+        assert state
+        hass.states.async_remove(entity_id)
+        hass.states.async_set(entity_id, state.state, state.attributes)
+    house.report()
+    await hass.config_entries.async_setup(house.entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await house.minutes(2)
+    assert car.on  # not proven to be ours, so not touched
+    notes = persistent_notification._async_get_or_create_notifications(hass)
+    assert "did not stop" in notes["hecs_charge_past_end_car"]["message"]

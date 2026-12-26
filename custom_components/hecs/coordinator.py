@@ -2721,7 +2721,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         """No meters: finish what people asked for, and stop the rest after a while."""
         site = ev.SiteState(now, 0.0, 0.0)
         for car in self.cars.values():
-            if (let_go or self._morning_active == car.key) and (
+            # A charge asked for with an end stops at its end, meters or not.
+            due = let_go or car.control.ended or self._morning_active == car.key
+            if due and (
                 car.mode != ev.NOW
                 or not car.can_start  # its own readings are missing too
                 or not self.control
