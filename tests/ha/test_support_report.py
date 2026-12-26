@@ -188,6 +188,7 @@ async def test_the_battery_test_can_be_posted(house: House) -> None:
             ]
         }
     )
+    hub.guard.tested_for = hub.guard.settings_print()
     hub.inverter.preset = hub.inverter.preset and replace(
         hub.inverter.preset, key="direct"
     )
@@ -218,3 +219,21 @@ async def test_the_battery_test_can_be_posted(house: House) -> None:
             {"mode": "hold", "result": "failed"},
         ],
     }
+
+
+async def test_a_test_of_other_settings_is_not_reported(house: House) -> None:
+    """A failed test stays after the inverter changes. It proves nothing about it."""
+    await house.start(FRONIUS)
+    hub = house.hub
+    await hub.guard.async_test()
+    assert support.battery_test(hub, "1")["result"] == "running"
+    await hub.guard.async_stop_test()
+    await house.tick()
+    found = support.battery_test(hub, "1")
+    assert found["result"] == "unclear"
+    assert found["steps"]
+    for other in ("the settings of another inverter", None):
+        hub.guard.tested_for = other
+        found = support.battery_test(hub, "1")
+        assert found["result"] == "unknown", other
+        assert found["steps"] == []

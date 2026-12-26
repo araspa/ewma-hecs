@@ -308,6 +308,24 @@ def _options(data: Any, notes: set[str]) -> dict[str, Any]:
     return options
 
 
+def _has(data: Any, what: str, names: tuple[str, ...]) -> dict[str, Any]:
+    found = _object(data, what)
+    if missing := [name for name in names if name not in found]:
+        raise ReplayError(f"{what}.{missing[0]} is missing")
+    return found
+
+
+def _whole_result(data: Any) -> dict[str, Any]:
+    """The saved result. With its main parts gone, nothing would be compared."""
+    saved = _has(data, "result", ("plan", "bookings"))
+    plan = _has(saved["plan"], "result.plan", ("action", "cost", "slots"))
+    for slot in _list(plan["slots"], "result.plan.slots", _MOST_SLOTS):
+        _has(slot, "result slot", ("action", "soc", "grid_in", "grid_out"))
+    for booking in _list(saved["bookings"], "result.bookings", _MOST_JOBS):
+        _has(booking, "result booking", ("key", "slots", "short"))
+    return saved
+
+
 def load(document: Any) -> Saved:
     """Read a support report, a diagnostics download or the bare part itself."""
     found = document
@@ -341,7 +359,7 @@ def load(document: Any) -> Saved:
         raise ReplayError("the slots must have a length above nothing")
     return Saved(
         inputs=inputs,
-        result=_object(part.get("result"), "result"),
+        result=_whole_result(part.get("result")),
         version=_text(part.get("version"), "version"),
         blind=_flag(part.get("blind"), "blind"),
         notes=sorted(notes),

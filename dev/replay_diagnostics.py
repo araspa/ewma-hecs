@@ -44,7 +44,10 @@ def read(path: Path, replay: Any) -> Any:
             raw = file.read(MOST_BYTES + 1)
         if len(raw) > MOST_BYTES:
             raise replay.ReplayError(f"the file is over {MOST_BYTES} bytes")
-        document = json.loads(raw.decode("utf-8-sig"), parse_constant=_refuse)
+        # Every number as a float: a very long whole number cannot be compared.
+        document = json.loads(
+            raw.decode("utf-8-sig"), parse_constant=_refuse, parse_int=float
+        )
     except OSError as err:
         raise replay.ReplayError(err.strerror or "it cannot be opened") from None
     except (UnicodeDecodeError, ValueError, RecursionError) as err:
@@ -66,7 +69,7 @@ def table(inputs: Any, plan: Any) -> str:
         level = f"{slot.soc:.0f}%" if inputs.has_battery else "-"
         lines.append(
             f"{day} {slot.start:%H:%M}   {slot.action:<10}{level:>8}"
-            f"{slot.grid_in:>9.2f}{slot.grid_out:>10.2f}{slot.buy:>9.3f}"
+            f"{slot.grid_in:>z9.2f}{slot.grid_out:>z10.2f}{slot.buy:>z9.3f}"
         )
     return "\n".join(lines)
 

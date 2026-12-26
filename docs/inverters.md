@@ -73,7 +73,9 @@ To share the result:
    report**.
 2. Copy only the part called `battery_test`. It holds the HECS version, the kind of
    connection, the maker where HECS knows it, and how each step went. It has no serial
-   numbers and no addresses. It is the only part that is meant for a public page.
+   numbers and no addresses. It is the only part that is meant for a public page. If its
+   result is `unknown`, HECS cannot tell whether the last test ran on the settings you have
+   now. Run the test again.
 3. Keep the rest of the report private. It shows your energy use, your prices and the hours
    ahead.
 4. Paste it in a

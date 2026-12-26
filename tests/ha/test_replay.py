@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -269,6 +269,47 @@ async def test_damaged_files_are_refused(
         assert err.strip(), name
         assert "Traceback" not in err
     assert script.main([str(tmp_path / "nothing.json")]) == 2
+
+
+def test_the_table_shows_no_minus_nothing() -> None:
+    start = at("2026-06-10T01:00:00")
+    slot = SimpleNamespace(
+        start=start, soc=50.0, action="self_use", grid_in=-1e-12, grid_out=0.0, buy=0.3
+    )
+    inputs = SimpleNamespace(slots=[slot], has_battery=True)
+    assert "-0.00" not in script.table(inputs, SimpleNamespace(slots=[slot]))
+
+
+# A result with parts gone or odd must not read as the same plan.
+SPOILT_RESULT: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "empty result": _spoil(lambda p: p.update(result={})),
+    "no plan": _spoil(lambda p: p["result"].pop("plan")),
+    "no bookings": _spoil(lambda p: p["result"].pop("bookings")),
+    "no cost": _spoil(lambda p: p["result"]["plan"].pop("cost")),
+    "empty slots": _spoil(
+        lambda p: p["result"]["plan"].update(
+            slots=[{} for _ in p["result"]["plan"]["slots"]]
+        )
+    ),
+    "empty booking": _spoil(lambda p: p["result"].update(bookings=[{}, {}])),
+}
+
+
+async def test_a_spoilt_result_is_not_called_the_same(
+    house: House,
+    hass_ws_client: WebSocketGenerator,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await _everything(house)
+    good = json.dumps(await _download(house, hass_ws_client))
+    for name, damage in SPOILT_RESULT.items():
+        assert _run(tmp_path, damage(json.loads(good))) == 2, name
+        assert "result" in capsys.readouterr().err, name
+    # A whole number too long for a float is a difference, never a crash.
+    doc = json.loads(good)
+    doc["planner_replay"]["result"]["plan"]["cost"] = 10**400
+    assert _run(tmp_path, doc) in (1, 2)
 
 
 async def test_a_planner_that_cannot_run_says_so(

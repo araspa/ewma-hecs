@@ -47,8 +47,8 @@ The set-up that `--ready` uses is in `hecs_settings.json`.
 ## Replay a plan from a support file
 
 The private support report and the diagnostics download hold what the last plan was made
-from. This plans it again with the code in your copy. It needs Python and nothing else: no
-Home Assistant and no equipment.
+from. This plans it again with the code in your copy. It needs Python 3.12 or newer and
+nothing else: no Home Assistant and no equipment.
 
 ```bash
 python dev/replay_diagnostics.py hecs-support.json

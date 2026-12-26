@@ -349,6 +349,11 @@ def battery_test(hub: HecsCoordinator, version: str) -> dict[str, Any]:
         and str(s.get("model", "")).lower().startswith(maker.lower())
     }
     state = hub.guard.test_state()
+    steps = hub.guard.selftest.results
+    # A failed test is kept when the settings change. It must not be posted under
+    # an inverter it never ran on.
+    if state != NOT_RUN and hub.guard.tested_for != hub.guard.settings_print():
+        state, steps = "unknown", []
     return {
         "integration_version": version,
         "connection": preset
@@ -356,10 +361,9 @@ def battery_test(hub: HecsCoordinator, version: str) -> dict[str, Any]:
         else None,
         "drivers": sorted(drivers & DRIVERS.keys()),
         "makers": sorted(makers),
-        "result": state if state in _VERDICTS else "other",
+        "result": state if state in (*_VERDICTS, "unknown") else "other",
         "steps": [
-            {"mode": _action(step.mode), "result": step.result}
-            for step in hub.guard.selftest.results
+            {"mode": _action(step.mode), "result": step.result} for step in steps
         ],
     }
 

@@ -303,7 +303,7 @@ class Guard:
         self.stopped = False  # the owner stopped the test: no result to tell
         self._put_back = False  # a test ended blind, and its last order may stand
         self.storm_told: str | None = None  # v2 W: the storm message on the phone
-        self.tested_for: str | None = None  # the settings the passed test proved
+        self.tested_for: str | None = None  # the settings of the last test
 
     # ------------------------------------------------------------- saving
 
@@ -975,6 +975,7 @@ class Guard:
         )
         if why:
             raise HomeAssistantError(why)
+        self.tested_for = self.settings_print()  # what this test runs on
         self._was_testing = True
         self.stopped = False  # v2 W
         persistent_notification.async_dismiss(hub.hass, TEST_ID)
