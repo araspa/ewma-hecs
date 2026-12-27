@@ -297,8 +297,14 @@ class FieldTrial:
                         price_out=current.meter.price_out,
                     ),
                 )
+            share = duration / (end - m.ts)
             self._part(
-                applied, when, duration / 3600, slope * duration * s.capacity / 100
+                applied,
+                when,
+                duration / 3600,
+                slope * duration * s.capacity / 100,
+                None if current.meter.bought is None else current.meter.bought * share,
+                None if current.meter.sold is None else current.meter.sold * share,
             )
             if until == t + WINDOW:
                 p = self._pending
@@ -315,7 +321,13 @@ class FieldTrial:
             start = until
 
     def _part(
-        self, d: Decision, when: datetime, hours: float, actual_change: float
+        self,
+        d: Decision,
+        when: datetime,
+        hours: float,
+        actual_change: float,
+        bought: float | None = None,
+        sold: float | None = None,
     ) -> None:
         m, s, p = d.meter, d.spec, self._pending
         energy = self._energy
@@ -335,12 +347,15 @@ class FieldTrial:
             slot, 0.0, energy, d.action, fraction, s, limits
         )
         self._energy = new
-        p.paid += (m.grid_in * m.price_in - m.grid_out * m.price_out) * hours
+        # What was really paid follows the meter's own counters where there are any.
+        bought = m.grid_in * hours if bought is None else bought
+        sold = m.grid_out * hours if sold is None else sold
+        p.paid += bought * m.price_in - sold * m.price_out
         p.simulated += gi * m.price_in - go * m.price_out
         p.credit += (new - energy - actual_change) * self._refill
         p.wear += (out - m.batt_out * hours) * limits.wear
-        p.bought += m.grid_in * hours
-        p.sold += m.grid_out * hours
+        p.bought += bought
+        p.sold += sold
         p.model_import += gi
         p.model_export += go
         p.balance_error += (

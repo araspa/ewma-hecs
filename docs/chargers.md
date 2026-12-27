@@ -191,8 +191,8 @@ able to. HECS then leaves the charger alone and sends a notification to check th
   as much.
 - It can increase current as the sun strengthens and reduce it sooner if the site limit requires it.
 - It rides through clouds. It stops after about five minutes without enough sun, sooner if it is
-  far short, and waits ten minutes before it starts again. Cars do not like being switched on
-  and off all day.
+  far short, and waits ten minutes before it starts again. If clouds stop it twice within an
+  hour, it waits twenty minutes. Cars do not like being switched on and off all day.
 - If your charger cannot change its amps, HECS waits for enough sun to cover full speed. Set
   **Highest current** to a lower number if you want it to start earlier, and set the charger to
   the same number.

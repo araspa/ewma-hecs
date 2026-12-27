@@ -367,6 +367,17 @@ def test_margin_rises_fast_and_falls_slowly():
     assert margin.value <= 3.5
 
 
+def test_margin_keeps_a_small_surplus():
+    """Nothing learned, saved or trimmed takes the last 5% of the battery away."""
+    margin = Margin(10)
+    assert margin.value == pytest.approx(0.5)
+    for _ in range(200):
+        margin.night(90, 10, clean=True)
+    assert margin.value == pytest.approx(0.5)
+    margin.load({"value": 0.0})
+    assert margin.value == pytest.approx(0.5)
+
+
 def test_hour_row_base_load_never_negative():
     assert HourRow(ts=0, load=1, ev=2).base_load == 0
 

@@ -28,11 +28,13 @@ from .const import (
     CONF_CAPACITY,
     CONF_CURRENT,
     CONF_FORECAST_ENTRIES,
+    CONF_GRID_BOUGHT,
     CONF_GRID_EXPORT,
     CONF_GRID_FLIP,
     CONF_GRID_IMPORT,
     CONF_GRID_LAYOUT,
     CONF_GRID_POWER,
+    CONF_GRID_SOLD,
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
     CONF_LIVE_IMPORT,
@@ -97,6 +99,7 @@ def from_energy(hass: HomeAssistant, prefs: dict[str, Any]) -> dict[str, Any]:
     prices: dict[str, set[Any]] = {CONF_BASE_RATE: set(), CONF_LIVE_IMPORT: set()}
     batteries: list[dict[str, Any]] = []
     arrays = 0
+    counters: dict[str, int] = {}
     for source in prefs.get("energy_sources") or ():
         kind = source.get("type")
         if kind == "solar":
@@ -106,6 +109,15 @@ def from_energy(hass: HomeAssistant, prefs: dict[str, Any]) -> dict[str, Any]:
             for entry_id in source.get("config_entry_solar_forecast") or ():
                 lists.setdefault(CONF_FORECAST_ENTRIES, []).append(entry_id)
         elif kind == "grid":
+            # Older versions of Home Assistant keep a list for each way.
+            for key, flows, stat in (
+                (CONF_GRID_BOUGHT, "flow_from", "stat_energy_from"),
+                (CONF_GRID_SOLD, "flow_to", "stat_energy_to"),
+            ):
+                for item in (source, *(source.get(flows) or ())):
+                    if counter := item.get(stat):
+                        counters[key] = counters.get(key, 0) + 1
+                        add(key, counter)
             layout = meter(source, CONF_GRID_POWER, CONF_GRID_IMPORT, CONF_GRID_EXPORT)
             if layout:
                 layouts[kind].add(layout)
@@ -156,6 +168,7 @@ def from_energy(hass: HomeAssistant, prefs: dict[str, Any]) -> dict[str, Any]:
             (CONF_BATTERY_POWER, CONF_BATTERY_DISCHARGE, CONF_BATTERY_CHARGE),
             len(batteries),
         ),
+        *(((key,), number) for key, number in counters.items()),
     ):
         if any(len(lists[key]) < number for key in summed if key in lists):
             for key in summed:

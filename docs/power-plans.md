@@ -145,7 +145,7 @@ Type your own prices: they depend on your region.
 
 ## Live prices
 
-Use this if your price changes every half hour or hour. HECS does not contact your power company.
+Use this if your price changes every hour, half hour, or 5 or 15 minutes. HECS does not contact your power company.
 It gets the prices from an integration you already have.
 
 Pick the entity that shows the price now. HECS also looks through its attributes for a list of
@@ -167,6 +167,8 @@ the price now and uses your normal price for the hours ahead.
 - Prices in cents, pence or öre, and prices for each MWh, are converted for you.
 - Check whether the price includes tax and network charges. If not, put them in **Extra per
   kWh**.
+- The plan uses the average price of each half hour. Turn on **Plan in the steps of my price**
+  if yours changes every 5 or 15 minutes and the battery plan should follow each change.
 - Negative prices work. HECS is happy to be paid to fill the battery.
 
 If the price sensor goes missing, HECS uses your normal price and tells you.

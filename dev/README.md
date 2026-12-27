@@ -132,7 +132,7 @@ python dev/race.py --month 7   # the same in winter
 
 Three identical houses live through the same weather. The controllers are the real ones
 from `custom_components/hecs/core`, and they only see a forecast that is wrong by up to a
-fifth. Cost of 28 days with version 2.1.14, without the daily supply charge:
+fifth. Cost of 28 days with version 2.2.0, without the daily supply charge:
 
 | House | January | July |
 | --- | ---: | ---: |

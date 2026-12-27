@@ -144,7 +144,8 @@ Home Assistant and SmartShift cannot both be on. If your own automations run a c
 [A home that keeps its own automations](loads.md#a-home-that-keeps-its-own-automations).
 
 **Does it work with Amber's 5-minute prices?**
-Yes. See [Amber Electric](power-plans.md#amber-electric).
+Yes. See [Amber Electric](power-plans.md#amber-electric). Turn on **Plan in the steps of my
+price** if the battery plan should follow each price instead of the average of the half hour.
 
 **Which plan would be cheapest for my house?**
 Open the **Cheapest power plan** sensor. It prices your real last 30 days on each plan, and with a

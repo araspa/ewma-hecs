@@ -59,9 +59,9 @@ def test_gapplan_04_the_margin_shrinks_as_slowly_as_the_guide_says() -> None:
     """The first easy nights after a bad one do not shrink the margin."""
     margin = Margin(10.0)
     margin.night(10.0, 10.0, True, [50.0])  # low on cheap power only
-    assert margin.value == 0.0
+    assert margin.value == pytest.approx(0.5)  # the small surplus it starts with
     margin.night(10.0, 10.0, True)  # low on a plan with one price
-    assert margin.value == pytest.approx(0.7)
+    assert margin.value == pytest.approx(1.2)
     steps = [margin.night(60.0, 10.0, True) for _ in range(22)]
     # By hand: the first step comes on night 14, and the next a week later.
     assert [i for i, step in enumerate(steps, 1) if step] == [14, 21]

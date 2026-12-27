@@ -20,6 +20,8 @@ MODES = (OFF, SOLAR, CHEAP, SMART, NOW)
 
 START_HOLD_S = 90.0
 RESTART_WAIT_S = 600.0
+CLOUDY_WAIT_S = 1200.0  # when the last stop was less than CLOUDY_FOR_S ago
+CLOUDY_FOR_S = 3600.0
 CHANGE_WAIT_S = 45.0
 IMPORT_STOP_S = 300.0
 HARD_IMPORT_KW = 2.0
@@ -348,6 +350,7 @@ class CarController:
     above_since: float | None = None
     short_since: float | None = None
     stopped_at: float = float("-inf")
+    restart_wait: float = RESTART_WAIT_S
     changed_at: float = float("-inf")
     amps: int = 0
     mode: str = ""
@@ -605,7 +608,7 @@ class CarController:
             # Keep the priority claim separate from the charge current. A
             # pump may need longer to stop than the car needs to start, and
             # one step of the current ramp may be smaller than the pump.
-            ready = not charging and site.ts - self.stopped_at >= RESTART_WAIT_S
+            ready = not charging and site.ts - self.stopped_at >= self.restart_wait
             if (command.on or ready) and priority >= need + 0.1 and ceiling >= least:
                 claim = max(least, min(self.spec.amps(priority), ceiling))
                 command = replace(command, claim_amps=claim)
@@ -633,8 +636,10 @@ class CarController:
         self.last_home_ts = None
         self.interrupted = self.unsure = False
 
-    def _stop(self, site: SiteState, reason: str) -> CarCommand:
-        self.stopped_at = site.ts
+    def _stop(
+        self, site: SiteState, reason: str, wait: float = RESTART_WAIT_S
+    ) -> CarCommand:
+        self.stopped_at, self.restart_wait = site.ts, wait
         self.above_since = self.short_since = None
         self.ours = self.seen_charging = False
         self.amps = 0
@@ -708,7 +713,10 @@ class CarController:
             hard = spare_kw < need_kw - HARD_IMPORT_KW
             limit = IMPORT_STOP_S / 2 if hard else IMPORT_STOP_S
             if site.ts - self.short_since >= limit:
-                return self._stop(site, "Stopped: not enough spare sun")
+                # Passing clouds should not switch a car on and off all day.
+                again = site.ts - self.stopped_at < CLOUDY_FOR_S
+                wait = CLOUDY_WAIT_S if again else RESTART_WAIT_S
+                return self._stop(site, "Stopped: not enough spare sun", wait)
         now = self.amps or self.spec.amps(car.kw) or least
         if self.spec.adjustable and now > ceiling:
             # Going down protects the breaker, so it is instant, as in `_run`.
@@ -745,7 +753,7 @@ class CarController:
             return CarCommand(None, 0, f"Waiting for {need_kw:.1f} kW of spare sun")
         if self.above_since is None:
             self.above_since = site.ts
-        if site.ts - self.stopped_at < RESTART_WAIT_S:
+        if site.ts - self.stopped_at < self.restart_wait:
             return CarCommand(None, 0, "Waiting a few minutes before restarting")
         if site.ts - self.above_since < START_HOLD_S:
             return CarCommand(None, 0, "Checking that the spare sun lasts")

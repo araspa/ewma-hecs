@@ -189,6 +189,26 @@ def test_part_sun_stops_when_the_sun_falls_under_the_share():
     assert any(c.reason == "Stopped: not enough spare sun" for _ts, c in log)
 
 
+def _minutes_to_restart(controller, car, start):
+    """Take the sun away until the car stops, then give it back at once."""
+    log, car = follow(controller, ev.SOLAR, lambda ts: 0.0, 420, start, car=car)
+    stopped = next(ts for ts, c in log if c.on is False)
+    log, car = follow(controller, ev.SOLAR, lambda ts: 3.0, 1800, start + 420, car=car)
+    began = next(ts for ts, c in log if c.on)
+    return (began - stopped) / 60, car
+
+
+def test_clouds_that_keep_stopping_a_car_make_it_wait_longer():
+    controller = CarController(CAR)
+    _log, car = follow(controller, ev.SOLAR, lambda ts: 3.0, 600)
+    waits = []
+    for start in (600, 3000, 9000):
+        minutes, car = _minutes_to_restart(controller, car, start)
+        waits.append(minutes)
+    # The second stop is 40 minutes after the first, the third 100 after the second.
+    assert waits == [10, 20, 10]
+
+
 def test_a_solar_dip_is_reported_while_charging_waits_to_pause():
     controller = CarController(CAR)
     _log, car = follow(controller, ev.SOLAR, lambda ts: 3.0, 600)

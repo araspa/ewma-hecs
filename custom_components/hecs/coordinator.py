@@ -48,8 +48,10 @@ from .const import (
     CONF_ENTITY,
     CONF_EXPORT_LIMIT,
     CONF_EXPORT_LIMIT_ENTITY,
+    CONF_GRID_BOUGHT,
     CONF_GRID_OFF,
     CONF_GRID_SENSOR,
+    CONF_GRID_SOLD,
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
     CONF_IMPORT_LIMIT,
@@ -74,6 +76,7 @@ from .const import (
     CONF_SHARE_EARLY,
     CONF_SHARE_FROM,
     CONF_SHARE_FULL,
+    CONF_SHORT_STEPS,
     CONF_SOLAR_STRINGS,
     CONF_SPARE_ORDER,
     CONF_STORM,
@@ -116,6 +119,7 @@ from .core.allowance import (
 from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import MIN_DWELL_S, BatteryControl
+from .core.counter import Counter
 from .core.ewma import Ewma, clamp, saved_number
 from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
@@ -218,6 +222,8 @@ RELEASE_PAUSE_S = 2.0
 START_SHOWN_S = 120.0  # a switch that has not gone on by then never took the order
 SETTLE_S = 120.0  # no new battery order this soon after a start
 THERMAL_STEP_S = 1800.0
+SHORT_S = 300  # the shortest price period of any live tariff
+SHORT_SLOTS = 120  # after this many steps the plan goes on in half hours
 COMPARE_EVERY_S = 6 * 3600.0
 UNUSUAL_DAY_S = 3600.0  # more time than this away or with guests spoils a day
 UNCLEAR_S = 120.0  # an hour with more car power nobody can see is not learned
@@ -403,6 +409,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.forecasts = Forecasts(hass, o)
         self.ledger = Ledger()
         self.ledger.bill_import = self._bill_import
+        # What the meter's own counters say, for the energy bought and sold.
+        self.counters = {CONF_GRID_BOUGHT: Counter(), CONF_GRID_SOLD: Counter()}
         self.solar = SolarModel()
         self.load_model = LoadModel()
         self.in_day = InDay()
@@ -1722,6 +1730,64 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 local,
             )
 
+    def _counted(self, snap: Snapshot) -> Snapshot:
+        """Add what the meter's own counters say was bought and sold since then."""
+        before = self.ledger.last
+        gap = snap.ts - before.ts if before else 0.0
+        if before is None or not 0 < gap <= MAX_GAP_S:
+            for key, counter in self.counters.items():
+                counter.pause()
+                counter.settle(0.0, readings.count(self.hass, self.options.get(key)))
+            return snap
+        energy: dict[str, float | None] = {}
+        for key, was, now in (
+            (CONF_GRID_BOUGHT, before.grid_in, snap.grid_in),
+            (CONF_GRID_SOLD, before.grid_out, snap.grid_out),
+        ):
+            counter = self.counters[key]
+            good = counter.trusted
+            kwh = (was + now) / 2 * gap / 3600
+            booked = counter.settle(
+                kwh, readings.count(self.hass, self.options.get(key))
+            )
+            energy[key] = booked if counter.used else None
+            if good and not counter.trusted:
+                _LOGGER.warning(
+                    "The energy counter for %s does not match the grid power, so HECS "
+                    "uses the power readings. Check the counter under Grid meter",
+                    "power you buy" if key == CONF_GRID_BOUGHT else "power you sell",
+                )
+        return replace(
+            snap, bought=energy[CONF_GRID_BOUGHT], sold=energy[CONF_GRID_SOLD]
+        )
+
+    def _price_cuts(self, start: float, end: float) -> list[float]:
+        """Where a live price changes inside a half hour of the plan.
+
+        Rounded to five minutes, because some prices start a second late.
+        """
+        cuts = {
+            round(edge.timestamp() / SHORT_S) * SHORT_S
+            for table in (self.tariff.dynamic_import, self.tariff.dynamic_export)
+            for row in table
+            for edge in row[:2]
+            if start - SHORT_S < edge.timestamp() < end + SHORT_S
+        }
+        return sorted(float(t) for t in cuts if start + 120 <= t < end)
+
+    @property
+    def short_steps(self) -> bool:
+        """Whether the plan may use steps shorter than half an hour.
+
+        A demand charge is counted in half hours, so it keeps those.
+        """
+        plan = self.options.get(CONF_PLAN) or {}
+        return bool(
+            plan.get(CONF_SHORT_STEPS)
+            and self.tariff.live
+            and self.foresight.demand is None
+        )
+
     def _record(self, now: float, here: datetime, m: Meters, data: Data) -> None:
         """Keep history and teach the models that learn all day."""
         o = self.options
@@ -1796,6 +1862,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if m.load is None or not m.ok:
             data.load_kw = data.base_kw = data.spare_kw = data.spare_share = None
             self.ledger.last = None
+            for counter in self.counters.values():
+                counter.pause()
             return
         # The plan books a car it can start or time. Any other car is house use to it.
         booked = [c for c in self.cars.values() if c.controllable or c.has_timer]
@@ -1826,6 +1894,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             keep_price=self.tariff.keep_price(here),
             live_price=self.tariff.live and self._known_prices(here),
         )
+        snap = self._counted(snap)
         unclear, before = self._unclear(m.load), self.ledger.last
         gap = now - before.ts if before else 0.0
         if (unclear or self._was_unclear) and 0 < gap <= MAX_GAP_S:
@@ -2147,7 +2216,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         first_end = (int(now) // length + 1) * length
         if first_end - now < 120:
             first_end += length
-        slots = []
+        slots: list[Slot] = []
         start = now
         end: float = first_end
         # Only extend a fixed-price plan with evidence of solar coverage.
@@ -2159,7 +2228,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             and (not self.has_solar or any(t >= now + 47 * 3600 for t in solar))
         )
         horizon = 48 if extended else HORIZON_HOURS
+        short = self.short_steps
         while start < now + horizon * 3600:
+            half = end
+            if short and len(slots) < SHORT_SLOTS:
+                end = next(iter(self._price_cuts(start, end)), end)
             when = local(start)
             hours = (end - start) / 3600
             key = int(start) // SLOT_S * SLOT_S
@@ -2179,7 +2252,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     sun=outlook[1] if outlook else 0.0,
                 )
             )
-            start, end = end, end + length
+            start, end = end, half if end < half else half + length
         self.today_ratio = self._today_ratio(now)
         if self.in_day.on and self.today_ratio != 1.0:
             # Today is running above or below the forecast, and on this house that
@@ -2412,6 +2485,13 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         An order the owner saved for the spare sun comes before urgency.
         """
         jobs: list[Job] = []
+
+        def steady(need: float, kw: float) -> dict[str, Any]:
+            """With short steps a car still charges in runs, not in bursts."""
+            if not self.short_steps or kw <= 0:
+                return {}
+            return {"even": True, "min_on_s": min(SLOT_S, need / kw * 3600)}
+
         for car in self.cars.values():
             state, spec = car.state, car.control.spec
             if not car.can_start or not state.ready:
@@ -2436,12 +2516,20 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                         need,
                         latest=here + timedelta(hours=need / kw + 1),
                         fixed=not spec.adjustable,
+                        **steady(need, kw),
                     )
                 )
             elif car.mode == ev.SMART:
                 latest = car.learned_ready(here) or self._deadline(here, car.ready_by)
                 jobs.append(
-                    Job(car.key, kw, need, latest=latest, fixed=not spec.adjustable)
+                    Job(
+                        car.key,
+                        kw,
+                        need,
+                        latest=latest,
+                        fixed=not spec.adjustable,
+                        **steady(need, kw),
+                    )
                 )
         for load in self.loads.values():
             target = load.control.spec.daily_minutes
@@ -2455,6 +2543,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             kw = load.control.spec.kw
             start, end = self._window(here, load)
             minimum = load.control.spec.min_on_s
+            if self.short_steps:
+                # Short steps are for the battery. A switch still gets a proper run.
+                minimum = max(minimum, min(SLOT_S, left * 60))
             if load.is_on and load.control.ours:
                 minimum = max(0.0, minimum - (now - load.control.on_since))
             jobs.append(
@@ -3422,7 +3513,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         wait = max(
             0.0,
             ev.START_HOLD_S - (now - since if since is not None else 0.0),
-            ev.RESTART_WAIT_S - (now - car.control.stopped_at),
+            car.control.restart_wait - (now - car.control.stopped_at),
         )
         return morning_budget(
             here,

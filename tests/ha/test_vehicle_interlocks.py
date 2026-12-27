@@ -156,6 +156,7 @@ def test_no_premature_goal():
 @pytest.mark.parametrize("mode", [ev.SOLAR, ev.CHEAP])
 async def test_evening_is_a_separate_opt_in_and_stops_at_deadline(house, parked, mode):
     house.freezer.move_to(dt_util.now().replace(hour=22, minute=54))
+    house.soc = 92  # the night, the reserve and the small surplus, with some over
     await setup_hub(house)
     await house.call("switch.turn_off", house.entity("switch", "car_morning_solar"))
     assert house.state("switch", "car_evening_solar") == "off"
@@ -170,8 +171,22 @@ async def test_evening_is_a_separate_opt_in_and_stops_at_deadline(house, parked,
     assert house.hub._morning_active is None
 
 
+@pytest.mark.parametrize(("soc", "charges"), [(85, False), (91, True)])
+async def test_evening_keeps_the_small_surplus_for_the_house(
+    house, parked, soc, charges
+):
+    """At 85% the car could only charge by using the 5% kept for the house."""
+    house.freezer.move_to(dt_util.now().replace(hour=22, minute=54))
+    house.soc = soc
+    await setup_hub(house)
+    await house.call("switch.turn_on", house.entity("switch", "car_evening_solar"))
+    await house.minutes(3)
+    assert parked.on is charges, house.hub.cars["car"].command
+
+
 async def test_evening_preview_cannot_authorise_control(house, parked):
     house.freezer.move_to(dt_util.now().replace(hour=22, minute=54))
+    house.soc = 92  # the night, the reserve and the small surplus, with some over
     await setup_hub(house, watch=True)
     await house.call("switch.turn_on", house.entity("switch", "car_evening_solar"))
     await house.minutes(1)

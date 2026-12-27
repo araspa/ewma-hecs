@@ -67,7 +67,7 @@ async def nights(house: House, plan: dict[str, Any], week: list[Any]) -> list[fl
     await house.start({"plan": plan})
     hub = house.hub
     hub.reserve_soc = 10.0
-    assert hub.margin.value == 0
+    assert hub.margin.value == 0.5  # the small surplus that is always kept
     seen = []
     for index, levels in enumerate(week):
         morning = at("2026-06-11T09:00:10") + timedelta(days=index)
@@ -82,7 +82,7 @@ async def test_gapplan_02_emptying_on_cheap_power_is_not_running_out(
     """A battery that is used up while power is at its cheapest did not run short."""
     # 45% is left when the dear time ends, 35 points above the reserve of 10%.
     # With nothing learned yet there is also nothing to take back.
-    assert await nights(house, EVENING, [EMPTIED_CHEAP] * 7) == [0] * 7
+    assert await nights(house, EVENING, [EMPTIED_CHEAP] * 7) == [0.5] * 7
 
 
 async def test_gapplan_02_a_weekend_on_one_low_price_is_not_running_out(
@@ -91,23 +91,23 @@ async def test_gapplan_02_a_weekend_on_one_low_price_is_not_running_out(
     """A weekend at the low price of a plan with dear workdays is cheap as well."""
     # The nights end on Thursday 11, Friday 12, Saturday 13, Sunday 14 and Monday 15.
     week = [EMPTIED_CHEAP, EMPTIED_CHEAP, EMPTIED_CHEAP, RAN_OUT, RAN_OUT]
-    assert await nights(house, WORKDAYS, week) == [0] * 5
+    assert await nights(house, WORKDAYS, week) == [0.5] * 5
 
 
 @pytest.mark.parametrize(
     ("plan", "week", "margin"),
     [
         # At the reserve at 20:00, an hour of 45c to go: 7% of 10 kWh each time.
-        pytest.param(EVENING, [RAN_OUT, RAN_OUT], [0.7, 1.4], id="ran-out"),
+        pytest.param(EVENING, [RAN_OUT, RAN_OUT], [1.2, 1.9], id="ran-out"),
         # 15% at 21:00 is 5 points above the reserve: 3.5% of 10 kWh.
-        pytest.param(EVENING, [CLOSE], [0.35], id="close"),
+        pytest.param(EVENING, [CLOSE], [0.85], id="close"),
         # On one price all day the lowest level counts whenever it was.
-        pytest.param(FLAT, [EMPTIED_CHEAP], [0.7], id="one-price"),
+        pytest.param(FLAT, [EMPTIED_CHEAP], [1.2], id="one-price"),
         # A night without readings, then one with only its cheap hours measured.
         pytest.param(
             EVENING,
             [RAN_OUT, None, [None] * 4 + RAN_OUT[4:]],
-            [0.7, 0.7, 0.7],
+            [1.2, 1.2, 1.2],
             id="not-measured",
         ),
     ],

@@ -88,6 +88,26 @@ function demo(initial = overview, options = {}) {
   return { run, board, boards, configs, claim, hass, calls, writes, events };
 }
 
+test("the page survives the `layout` that Home Assistant writes on a card", () => {
+  const home = readFileSync(new URL("../custom_components/hecs/home.js", import.meta.url), "utf8");
+  let Home;
+  class HTMLElement {
+    toggleAttribute() {}
+  }
+  runInNewContext(home, {
+    HTMLElement,
+    customElements: { get: () => undefined, define: (_, type) => { Home = type; }, whenDefined: () => new Promise(() => {}) },
+    document: { querySelector: () => ({ hass: {} }) },
+    window: {},
+  });
+  // Only what an update needs, before the first answer of HECS has come.
+  const page = Object.create(Home.prototype);
+  Object.assign(page, { layout: "panel", support: { hidden: true }, cards: [], status() {}, load() {} });
+  const update = { connected: true, user: { id: "a", is_admin: false }, states: {} };
+  page.hass = update;
+  page.hass = update;
+});
+
 test("append once, retaining every existing view, card and user restriction", async () => {
   const d = demo();
   await d.run();
