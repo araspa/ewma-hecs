@@ -118,7 +118,8 @@ Add it as a second view the same way. You get a page called **Cars**:
 - Who gets the spare sun, first to last. Change the order in HECS's settings.
 - For each car, its status and supported controls, including a mode picker, **Set charge target**, grid limit,
   ready-by time, charge now, last charge, and a graph of its level and power over the last 12
-  hours.
+  hours. A car HECS can start also has [**Charge now for**](chargers.md#charge-now-for-a-time-or-an-amount)
+  a time or an amount.
 
 ## What is on it
 
@@ -136,10 +137,10 @@ for rooms and appliances, and **Control** for choices, safety and learning.
 | **Money** | Cost and savings today and this month, **Missed this month**: what you paid above the cheapest price of each day, whether or not that use could have moved, the demand charge this month, the value of a stored kWh, the top saving, the latest dated test run and a separate replay with hindsight |
 | **Choices** | Household, grid charging, peak price protection, export, reserves, the battery goal and its status, charge now and back to automatic |
 | **Safety** | Stepped aside, storm watch, selling stopped, the battery test and its buttons, the trial of control and its end, take control back, and send a test alert |
-| **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |
+| **Each car** | Status, mode, target, grid limit, ready-by time, charge now, charge now for, last charge |
 | **Each load** | Status, mode, minutes today, run now |
 | **Each appliance** | Running or not, cost and energy of the last run |
-| **How well it knows the house** | Confidence score, health, forecast errors, estimated battery size and measured efficiency, where charging slows near full, how careful it is with the sun, [always-on use](how-it-learns.md#always-on-use) (the house at rest, without the cars and loads that HECS can switch or that have their own power meter), the plan score, the missed saving and the latest review, and the [AI second opinion](ai-comparison.md) if you set one up |
+| **How well it knows the house** | Confidence score, health, forecast errors, estimated battery size and measured efficiency, where charging slows near full, how careful it is with the sun, [always-on use](how-it-learns.md#always-on-use) (the house at rest, without the cars and loads that HECS can switch or that have their own power meter), the plan score, the missed saving and the latest review, **Price forecast error** (live prices, once you [turn it on](forecasts.md)), and the [AI second opinion](ai-comparison.md) if you set one up |
 
 Entities that you have turned off are left out. So is a tile with nothing to say yet: the time the
 battery runs low when it will not run low, or a forecast error before HECS has measured one.
@@ -304,7 +305,7 @@ The compact card uses the same sections as Energy. Select **Control** to review 
 | **Where the power is going** | The flows carrying power right now, in kW |
 | **Now** | The battery command, the price and when it changes, spare sun, forecast battery surplus, when the battery runs low, the battery goal status, forecast curtailment for the rest of today, and the highest half hour this month |
 | **Safety** | The same safety rows as the page, shown by the same rules |
-| **Each car** | Status, mode, target, grid limit, ready-by time, charge now, last charge |
+| **Each car** | Status, mode, target, grid limit, ready-by time, charge now, charge now for, last charge |
 | **Each load** | Status, the advice for air conditioning, minutes today, mode, run now |
 
 It is worked out from your house. A house with no battery has no battery rows and no battery
@@ -313,8 +314,9 @@ energy meter shows its status and minutes, without a mode or a button, because H
 it.
 
 An active problem appears above the readings. The standard layout labels it **Needs you**. Rows with nothing to say stay hidden: a flow carrying no power, or a number HECS
-does not know yet. Three rows use a shorter name on the card so they fit on a small phone. **Reserve** is the
-battery reserve, **12 h battery surplus** is a forecast and **Advice** is the air conditioning advice.
+does not know yet. The standard card shortens some names so they fit on a small phone. For example,
+**Reserve** is the battery reserve, **12 h battery surplus** is a forecast and **Advice** is the air
+conditioning advice.
 
 Run the action again after you add a car or a load.
 
@@ -366,8 +368,8 @@ Home and the grid. You can also use the individual flow sensors in other cards.
 This battery switch is **off** at first. It appears with grid charging on eligible
 systems. Regenerate a saved dashboard to include new controls. Test in Watch only
 first. If enabled on a supported fixed plan, HECS may plan extra grid charging
-before the highest rate starts. It needs grid charging permission, zero export
-prices and at least seven usable earlier days. Switching it off leaves normal
+before the highest rate starts. It needs grid charging permission, **Sell from
+the battery** off, zero export prices and at least seven usable earlier days. Switching it off leaves normal
 battery planning in place.
 
 Open **Plan and reason** in Developer Tools and look for the `peak_protection`

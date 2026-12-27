@@ -321,7 +321,7 @@ while charging.
 
 **A simulated month.** `dev/race.py` runs three identical pretend houses through the same
 weather, with a forecast that is wrong by up to a fifth. The controllers are the real HECS
-code. Cost of 28 days with version 2.1.11, without the daily supply charge:
+code. Cost of 28 days with version 2.1.14, without the daily supply charge:
 
 | House | January | July |
 | --- | ---: | ---: |
@@ -558,10 +558,16 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 
 ### Not in here yet
 
-- Hot water planned as a heat store, beyond the boost on spare sun
-- A grid outage as part of the plan, or running the house from the car
-- Five-minute prices. It plans in half hours.
-- Automatic current limiting by phase. The phase monitor is observational.
+- Hot water planned as a heat store. It can run the heater for a set time each day, in cheap
+  hours or on spare sun, and boost it on spare sun. It does not yet work out how much heat the
+  tank holds, loses or will need.
+- A grid outage as part of the plan, or running the house from the car. If you give it a sensor
+  that shows the grid is off, cars and flexible loads wait. A storm reserve can hold
+  charge back when a warning comes. HECS does not work out how much a likely outage would need.
+- Plans in five-minute steps. It works out a new plan every five minutes, but each step of the
+  plan is half an hour, so a shorter price spike is averaged into its half hour.
+- Automatic current limiting by phase. The phase monitor only watches. Car charging
+  slows for the import limit of the whole house, not for one phase.
 - Languages other than English.
 - Proof on a real inverter for each connection. [None is confirmed
   yet](docs/inverters.md#what-has-been-tested-on-real-equipment), which is why the battery

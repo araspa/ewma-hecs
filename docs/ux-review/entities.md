@@ -138,3 +138,5 @@ and `tests/ha/test_views.py`.
 | switch | `evening_solar` | Evening battery top-up |  | Set for each car. Works from 15:00 to 23:00 local time when the overnight budget and the solar refill allow it. |
 | switch | `morning_solar` | Top up before morning solar |  | Set for each car with a vehicle tracker and a home battery. Control needs its own opt-in and a charger HECS can control. |
 | switch | `protect_peak` | HECS Protect against peak prices |  | Optional planner setting. |
+| sensor | `price_forecast_error` | Price forecast error | Home Assistant currency per kWh | Plans with live prices. Off until you enable it. |
+| select | `charge_for` | Charge now for |  | Set for each car HECS can start. A time or an amount of energy. |

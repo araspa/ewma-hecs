@@ -86,14 +86,14 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 
 | What happens | What HECS does |
 | --- | --- |
-| The grid, solar or battery level cannot be read | After five minutes it gives the battery back to the inverter and stops the cars and loads it started |
+| The grid, solar or battery level cannot be read | After five minutes it gives the battery back to the inverter and stops the cars and loads it started. A car on **Charge now** whose own readings still work, and a load on **Run now**, carry on |
 | A power meter has not reported for 15 minutes | Counts as missing |
 | An indoor temperature has not been reported for one hour | Counts as missing |
 | A battery level or temperature has not reported for six hours | **Health** says which one. HECS does not sell from the battery on an old battery level |
 | The live price is out of date | Does not act on it, and **Health** says so |
 | No new forecast | Keeps the last one, tells you after six hours |
 | You turn **Control** off | Gives the battery back, and stops the cars and loads it started, also the ones you started with **Run now** |
-| HECS itself has a fault or gets stuck | After about five minutes it gives the battery back and stops the cars and loads it started |
+| HECS itself has a fault or gets stuck | After about five minutes it gives the battery back and stops the cars and loads it started. **Charge now** and **Run now** carry on, as above |
 | Home Assistant is shut down or HECS is reloaded | Gives the battery back first. Cars and loads keep running, and HECS finishes them when it is back. **Charge battery now** ends, and HECS leaves a notification that says so. If Home Assistant was off for more than about half an hour, or the car, its cable, current or level changed meanwhile, HECS leaves a running charge alone |
 | You disable or delete HECS | Gives the battery back, stops the cars and loads it started, and puts back the charge limits, temperatures and charger currents it changed. If one cannot be put back, a note names it |
 | You delete a car or load, or give it another switch | Stops what HECS started there, and puts a raised temperature back. This also happens at the next start when you did it while HECS was not running; for a car only while it is at home and the charge is surely the one HECS started. A car that is away, or a charge that somebody else started since, is left alone. If the device does not answer, a note asks you to check it. In **Watch only** HECS sends nothing at the next start and only shows the note |

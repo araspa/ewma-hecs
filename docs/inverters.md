@@ -63,7 +63,7 @@ The battery test shows whether your battery really follows HECS. It does not nee
 The test moves the battery. It asks it to hold, then to charge from the grid, then to sell.
 Selling is only tried if you allow selling and the battery level has reported in the last six
 hours. Each step asks for at most 1 kW and lasts about two minutes, with a short rest before
-it. The whole test takes about eight minutes at most. Then the battery goes back to normal.
+it. The whole test takes about nine minutes at most. Then the battery goes back to normal.
 **Stop the battery test** ends it at once. [The battery test](safety.md#the-battery-test) has
 the details.
 
@@ -364,7 +364,7 @@ in the Fronius table.
 
 The limits are a share of the battery's maximum charging power. A *negative* discharge limit
 forces the battery to charge. In the example the maximum is 10000 W, so watts and register
-numbers happen to be equal. Change `10000` in the first line to your own maximum.
+numbers happen to be equal. Change only the first `10000`, the one after `power_w /`, to your own maximum.
 
 Charge:
 
@@ -468,7 +468,7 @@ Do this in daylight, while you are home and have half an hour.
 2. With your inverter's integration, try a charge **by hand** and put it back. If that does
    not work, HECS cannot do it either.
 3. Turn on **Control**.
-4. Go to **Developer tools > Actions**, choose **HECS: Charge the battery** (`hecs.charge_battery`),
+4. Go to **Developer tools > Actions**, choose **EWMA + HECS: Charge the battery** (`hecs.charge_battery`),
    set the power to 1 kW and the hours to 0.5, and run it.
 5. Watch the battery power. It should start charging within a minute or two. HECS checks this
    too. If the battery did not react, the *Health* sensor says so after a few tries.

@@ -43,8 +43,8 @@ sensor wins.
 
 ## 3. Things worth having first
 
-A checklist of helpful extras. A tick means you have it. A plus sign means it would help, with
-a link to install it. You can leave any of them for later.
+A checklist of helpful extras. Each one says **set up** or **not added**. Most names that are not
+added link to the install page. You can leave any of them for later.
 
 | Extra | What it gives you |
 | --- | --- |
@@ -120,11 +120,11 @@ doing nothing, come back later: **Configure**, then **Battery meters and limits*
 | Question | Where to find the answer |
 | --- | --- |
 | **Use the built-in forecast** | Yes, unless you do not want any request to leave your house. It asks Open-Meteo and needs no account. |
-| **Other forecasts** | Shown if you have any, such as Solcast or Forecast.Solar. Tick as many as you like. HECS scores each one and trusts the good ones more. |
+| **Other forecasts you have** | Shown if you have any, such as Solcast or Forecast.Solar. Tick as many as you like. HECS scores each one and trusts the good ones more. |
 | **Panel size** | In kWp. Number of panels times watts each, divided by 1000. Twenty panels of 400 W are 8 kWp. |
 | **Tilt** | How steep the panels are. Flat is 0, upright is 90. Most roofs are between 15 and 35. |
 | **Direction** | A compass bearing: 0 north, 90 east, 180 south, 270 west. The compass on your phone will do. |
-| **More panels** | Tick this if you have panels that face another way. You can enter up to six groups. |
+| **I have panels that face another way** | Tick this if you have panels that face another way. You can enter up to six groups. |
 
 Close enough is good enough. HECS corrects for your roof within a few weeks, shade included.
 
@@ -185,8 +185,8 @@ or too small. A price read from your bill is asked about once: if it is right, p
 | Question | Where to find the answer |
 | --- | --- |
 | **Plan name** | Anything you like |
-| **Normal price** | What a kWh costs outside the special hours below |
-| **Feed-in price** | What you are paid for a kWh you sell, outside special hours. 0 if nothing. |
+| **Normal price per kWh** | What a kWh costs outside the special hours below |
+| **Feed-in price per kWh** | What you are paid for a kWh you sell, outside special hours. 0 if nothing. |
 | **Daily charge** | The fixed supply or standing charge for each day |
 | **Demand charge per kW per day** (optional) | Only if your bill charges for your highest half hour. Leave it empty if not. |
 | **Demand window from**, **to**, **Demand days**, **Try to stay under** | Only with a demand charge. 16:00 to 21:00, every day and 2 kW unless you change them. See [demand charges](power-plans.md#demand-charges). |
@@ -196,15 +196,15 @@ Then the wizard goes through the special periods one at a time:
 | Question | Notes |
 | --- | --- |
 | **Name** | *Peak*, *Off-peak*, *Free power*. It is shown on the dashboard. |
-| **Price** | For this period |
+| **Price per kWh** | For this period |
 | **From** and **to** | A period can go over midnight, such as 23:00 to 06:00 |
 | **Days** | Every day, weekdays or weekends. Public holidays count as weekend if you have Workday. |
 | **Buying or selling** | Choose selling for a better feed-in price in some hours |
-| **Months** | Leave empty for the whole year. Pick months for summer and winter prices. |
+| **Only in these months** | Leave empty for the whole year. Pick months for summer and winter prices. |
 | **Daily limit (kWh)** (optional) | For free or cheap power with a cap each day. See [daily limits](power-plans.md#daily-limits-on-free-or-cheap-power). |
 | **Price after the limit** (optional) | Only with a limit. Empty means your normal price. |
 | **My plan does not have this period** | If the template has one that your plan does not |
-| **Add another** | If your plan has more |
+| **Add another period after this one** | If your plan has more |
 
 If two periods overlap, the first in the list wins.
 
@@ -215,8 +215,8 @@ If two periods overlap, the first in the list wins.
 | **Price now** | The sensor with your buying price. HECS also reads the list of coming prices if the sensor has one. |
 | **Feed-in price now** (optional) | The same for selling |
 | **Extra per kWh** (optional) | Network charges, fees and tax that the sensor does not include |
-| **Normal price** | Used when the sensor has no price |
-| **Feed-in price** and **daily charge** | As above |
+| **Normal price per kWh** | Used when the sensor has no price |
+| **Feed-in price per kWh** and **Daily charge** | As above |
 | **Demand charge** and its window (optional) | As above |
 
 See [power plans](power-plans.md).
@@ -235,6 +235,8 @@ Everything on this page is optional. Each answer makes the plan a little better.
 | **Who is home** | A person, a group, a zone, a yes/no sensor or an on/off helper. HECS does not start the air conditioning in an empty house. |
 | **Storm warning** | A yes/no sensor. While it is on, HECS keeps the battery at the storm reserve. |
 | **Smoke and gas alarms** | Yes/no sensors. While any of them is on, HECS does not start the air conditioning and stops what it started, so smoke is not pushed through the house. A sensor that is unavailable blocks nothing. |
+| **Is the grid on** (optional) | A sensor or switch that shows a grid outage. While it says the grid is off, HECS starts no car or appliance. See [grid outage sensor](safety.md#grid-outage-sensor). |
+| **The state that means the grid is off** | Only with the sensor above. Usually `off` or `on`. Another sensor can have its own words, separated by commas. |
 | **Most you may take from the grid** | In kW. Your main breaker in amps times 230, divided by 1000, times 3 if you have three phases. A 63 A single-phase breaker is about 14 kW. Go a little lower. |
 | **Most you may send to the grid** | In kW. Many networks allow 5 kW. Your installer's paperwork says. |
 | **Export limit sensor** | Only if your network changes the limit during the day (flexible exports). A sensor or number in W, kW or MW. HECS uses the lower of this and the number above, and the number alone when the sensor is unavailable. A sensor in any other unit, such as %, is left out and **Repairs** says so. |
