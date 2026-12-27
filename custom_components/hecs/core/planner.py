@@ -288,15 +288,21 @@ def _peak_cost(slot: Slot, limits: Limits) -> float:
 def _timing_costs(slots: Sequence[Slot]) -> list[float]:
     """Nudges per bought kWh: not too early, and never in the last cheap hour."""
     costs = []
-    wait = 0  # slots until the price goes up
+    # The first slot is often short. When others are too, the plan follows a price
+    # that changes within the half hour, and time is counted instead of slots. A
+    # short dip is then not passed over for ending in a dearer five minutes.
+    short = any(0 < s.hours < 0.4 for s in slots[1:])
+    wait = 0.0  # slots, or half hours, until the price goes up
     for index in range(len(slots) - 1, -1, -1):
         buy = slots[index].buy
         rises = (
             index + 1 < len(slots)
             and slots[index + 1].buy > buy + abs(buy) * 0.15 + 0.005
         )
-        wait = 0 if rises else wait + 1
-        costs.append({0: LATE_COST, 1: LATE_COST / 2}.get(wait, EARLY_COST * wait))
+        size = min(slots[index].hours / 0.5, 1.0) if short else 1.0
+        wait = 0.0 if rises else wait + size
+        spare = {True: LATE_COST * size, False: LATE_COST / 2 * size}
+        costs.append(spare[wait == 0] if wait <= 1 else EARLY_COST * wait)
     costs.reverse()
     return costs
 
@@ -1178,6 +1184,7 @@ class Job:
     max_price: float | None = None
     fixed: bool = False  # a switch cannot run at a fraction of its rated power
     min_on_s: float = 0.0
+    even: bool = False  # price it by the half hour, so that it does not stop and start
 
 
 @dataclass(frozen=True)
@@ -1297,6 +1304,23 @@ def _blended(
             price += tier.extra * tier.share * over * _bought(kwh, sun[index])
         if job.max_price is None or price <= job.max_price:
             found.append((price, index, kwh))
+    return found
+
+
+def _by_half_hour(
+    allowed: Sequence[tuple[float, int, float]],
+    parts: Sequence[tuple[int, float, float]],
+) -> list[tuple[float, int, float]]:
+    """Give the short steps of one half hour the same, average price."""
+    halves: dict[int, tuple[float, float]] = {}
+    for price, index, kwh in allowed:
+        half = int(parts[index][1] // 1800)
+        cost, whole = halves.get(half, (0.0, 0.0))
+        halves[half] = cost + price * kwh, whole + kwh
+    found = []
+    for _, index, kwh in allowed:
+        cost, whole = halves[int(parts[index][1] // 1800)]
+        found.append((cost / whole, index, kwh))
     return found
 
 
@@ -1440,6 +1464,8 @@ def schedule(
             booked = _cheapest_first(job, allowed, slots, parts, left, spent)
             need -= sum(booked.values())
         else:
+            if job.even:
+                allowed = _by_half_hour(allowed, parts)
             for _, index, kwh in sorted(allowed):
                 if need <= 1e-6:
                     break

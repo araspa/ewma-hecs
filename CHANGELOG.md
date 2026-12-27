@@ -2,6 +2,41 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.2.0
+
+### A small surplus, always
+
+HECS now keeps at least 5% of the battery as a safety margin. Before, a new or very quiet
+home could start with none. A little too much costs less than buying the shortfall at the
+dear price. The margin still grows by itself, up to 35%, after a night that ran short.
+
+### Fixed: "Configuration error" on a slow connection
+
+The HECS pages could show a red **Configuration error** card when opened from outside the
+house or over a slow connection, while they worked at home. Home Assistant gives every card
+a value with the same name HECS used for its own. Reload the page once after the update.
+
+### Costs from the meter's own counters
+
+Under **Configure**, next to your grid power sensor, you can choose the sensors that count
+the energy you bought and sold. HECS then takes the day's energy from the meter instead of
+adding up power readings, so costs come closer to your bill.
+
+- A meter with one total for each rate can have several sensors.
+- Leave both empty and nothing changes.
+
+### Prices that change every 5 or 15 minutes
+
+**Plan in the steps of my price** makes the battery plan follow each price instead of the
+average of the half hour. It is off until you turn it on. Appliances still run for at least
+half an hour.
+
+### Fewer stops on a cloudy day
+
+When clouds stop a car twice within an hour, HECS waits 20 minutes before it starts again,
+not 10. The idea comes from
+[ha-ev-opticharge](https://github.com/adkulik/ha-ev-opticharge).
+
 ## 2.1.14
 
 ### Charge a car for two hours, or add 20 kWh

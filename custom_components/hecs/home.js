@@ -266,7 +266,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       if (key === this.key) return;
       this.key = key;
       this.extras = extras;
-      if (this.layout) this.select(this.active, true);
+      if (this.page) this.select(this.active, true);
       else this.load();
     }
     connectedCallback() {
@@ -295,15 +295,15 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       if (!ha.connected) {
         this.cancel();
         this.wait = 0;
-        this.status(this.layout ? "" : "Waiting for Home Assistant…");
-      } else if (reconnect || (!this.layout && !this.failed)) this.load();
-      else if (this.layout) this.follow();
+        this.status(this.page ? "" : "Waiting for Home Assistant…");
+      } else if (reconnect || (!this.page && !this.failed)) this.load();
+      else if (this.page) this.follow();
     }
     // HECS stops and starts again when its options change, and then the page can
     // be another one. Home Assistant marks the entities of a stopped integration
     // "restored". Ask again shortly after the last of them has returned.
     follow() {
-      const away = Object.values(this.layout.compact.entities || {}).filter(
+      const away = Object.values(this.page.compact.entities || {}).filter(
         (id) => this.ha.states[id]?.attributes?.restored,
       ).length;
       if (away < this.away && !this.pending) {
@@ -323,7 +323,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       this.panels[this.active].replaceChildren();
       this.panels[this.active].hidden = true;
       this.cards = [];
-      this.layout = null;
+      this.page = null;
       this.failed = false;
       this.nav.hidden = true;
     }
@@ -359,7 +359,7 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
       const request = ++this.request;
       this.pending = true;
       this.failed = false;
-      if (!quiet) this.status(this.layout ? "" : "Loading HECS…");
+      if (!quiet) this.status(this.page ? "" : "Loading HECS…");
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.fail(true), 15000);
       try {
@@ -374,26 +374,27 @@ button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
         this.cancel();
         this.away = 0;
         this.status("");
-        if (JSON.stringify(layout) === JSON.stringify(this.layout)) return;
-        this.layout = layout;
+        if (JSON.stringify(layout) === JSON.stringify(this.page)) return;
+        // Not `this.layout`: Home Assistant writes its own `layout` on every card.
+        this.page = layout;
         this.nav.lastElementChild.hidden = !layout.cars;
         this.select(
           this.active === "cars" && !layout.cars ? "overview" : this.active,
           true,
         );
-        if (this.layout) this.wait = 0;
+        if (this.page) this.wait = 0;
       } catch {
         if (request === this.request) this.fail();
       }
     }
     select(key, refresh = false) {
-      if (!this.layout || (key === this.active && !refresh)) return;
+      if (!this.page || (key === this.active && !refresh)) return;
       try {
-        const { power, compact } = this.layout;
+        const { power, compact } = this.page;
         const configs =
           key === "overview"
             ? [withExtras(power, this.extras), compact]
-            : [this.layout[key]];
+            : [this.page[key]];
         const cards = configs.map((config, i) => {
           const flow = key === "overview" && !i;
           const card = element(flow ? "hecs-power-flow" : "hecs-overview");

@@ -282,9 +282,9 @@ Before version 1.2, HECS planned for one day that was worse than normal. Tried o
 pretend house, the three-day way was never worse and was a little better in most. The numbers and
 their limits are in the [developer notes](../dev/README.md#which-way-of-being-careful-is-best).
 
-On top comes the safety margin from last night. If the battery came close to its reserve while
-power was dear, the margin grows at once. On a plan with one price any low level counts. It
-shrinks slowly: only after two weeks without growing, at most once a week, and only when the last
+On top comes the safety margin, which is never under 5% of the battery. If the battery
+came close to its reserve while power was dear, the margin grows at once. On a plan with one
+price any low level counts. It shrinks slowly: only after two weeks without growing, at most once a week, and only when the last
 five nights were all easy.
 
 ### Hindsight

@@ -42,6 +42,10 @@ class Snapshot:
     usual: bool = True  # nobody away, no guests
     keep_price: bool = False  # the plan alone cannot tell this price later
     live_price: bool = False  # live import and any required export price verified
+    # kWh since the reading before this one, by the meter's own counters. None
+    # leaves it to the power readings.
+    bought: float | None = None
+    sold: float | None = None
 
     @property
     def base_load(self) -> float:
@@ -188,14 +192,21 @@ class Ledger:
                 "batt_out",
             ):
                 mean = getattr(a, name) * (1 - midpoint) + getattr(b, name) * midpoint
-                setattr(row, name, getattr(row, name) + mean * hours)
+                kwh = mean * hours
+                counted = {"grid_in": b.bought, "grid_out": b.sold}.get(name)
+                if counted is not None:
+                    # Shared out over the clock hours as the readings say.
+                    whole = (getattr(a, name) + getattr(b, name)) / 2 * (b.ts - a.ts)
+                    share = mean * seconds / whole if whole else seconds / (b.ts - a.ts)
+                    kwh = counted * share
+                setattr(row, name, getattr(row, name) + kwh)
                 if name == "grid_in":
                     paid = None
                     if self.bill_import is not None:
-                        paid = self.bill_import(hour, end - seconds, end, mean * hours)
-                    row.cost += mean * hours * rate.price_in if paid is None else paid
+                        paid = self.bill_import(hour, end - seconds, end, kwh)
+                    row.cost += kwh * rate.price_in if paid is None else paid
                 elif name == "grid_out":
-                    row.credit += mean * hours * rate.price_out
+                    row.credit += kwh * rate.price_out
             if b.t_out is not None:
                 # Only the time the temperature was known has a weight. That time is
                 # not saved, so after a restart the measured time stands in for it.

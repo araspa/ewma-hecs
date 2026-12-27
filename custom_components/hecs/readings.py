@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from decimal import Decimal
 from math import isfinite
 
 from homeassistant.const import (
@@ -24,6 +25,8 @@ from homeassistant.util.unit_conversion import (
     PowerConverter,
     TemperatureConverter,
 )
+
+from .core.counter import Count
 
 NOT_PLUGGED = {
     "available",
@@ -128,6 +131,26 @@ def energy(hass: HomeAssistant, entity_id: str | None) -> float | None:
     if unit in EnergyConverter.VALID_UNITS:
         return EnergyConverter.convert(value, unit, UnitOfEnergy.KILO_WATT_HOUR)
     return value
+
+
+def count(hass: HomeAssistant, entity_ids: Iterable[str] | None) -> Count | None:
+    """What the energy counters show together. One that is away hides the sum."""
+    kwh = step = 0.0
+    reported = 0.0
+    for entity_id in dict.fromkeys(entity_ids or ()):
+        value, raw = energy(hass, entity_id), text(hass, entity_id)
+        state = hass.states.get(entity_id)
+        if value is None or raw is None or state is None:
+            return None
+        unit = _unit(hass, entity_id)
+        if unit not in EnergyConverter.VALID_UNITS:
+            return None
+        places = Decimal(raw).as_tuple().exponent
+        smallest = 10.0 ** min(places, 0) if isinstance(places, int) else 0.0
+        kwh += value
+        step += EnergyConverter.convert(smallest, unit, UnitOfEnergy.KILO_WATT_HOUR)
+        reported = max(reported, state.last_reported.timestamp())
+    return Count(kwh, reported, step) if reported else None
 
 
 def temperature(

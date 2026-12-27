@@ -491,6 +491,9 @@ def _field(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
         "round_trip_pct": round(spec.round_trip * 100, 2),
         "wear_per_kwh": hub.limits().wear,
         "calibration": hub.calibration().confidence,
+        "measured_by": "energy counters"
+        if all(c.used for c in hub.counters.values())
+        else "power readings",
         "note": "Positive means lower modelled cost. Same loads, measured power, no fixed charges. No bill saving is guaranteed.",
     }
 

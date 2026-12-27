@@ -142,7 +142,7 @@ round trip = kWh got back / kWh to fill
 A safety margin grows by 7% of the battery after a night that came within 2 points of the
 reserve, and by 3.5% within 6 points. Only hours when power was not at its cheapest count, or all
 hours if there is one price. It shrinks by 1.2% after 5 calm nights, no sooner than 14 nights
-after a rise, and is never over 35%. The plan holds this extra energy for the dearest hours.
+after a rise, and stays between 5% and 35%. The plan holds this extra energy for the dearest hours.
 
 **What this leaves out.** Heat, age and standby drain. Wear is a flat price per kWh.
 
@@ -165,9 +165,10 @@ The spare figure is the total. Buying, or draining the battery, makes it smaller
 order the home battery takes its part first. Between two battery levels the car's share grows
 evenly. With levels of 80% and 100%, a battery at 90% hands over half.
 
-A car starts after 90 seconds of enough sun, and not within 10 minutes of a stop. "Enough" means
-the lowest current in full. You can lower that to a quarter, and the rest then comes from the grid
-or the battery. On spare sun the current moves at most every 45 seconds, up to 4 A up or 6 A down.
+A car starts after 90 seconds of enough sun, and not within 10 minutes of a stop, or
+20 minutes when clouds stopped it less than an hour after its last stop. "Enough" means the
+lowest current in full. You can lower that to a quarter, and the rest then comes from the grid or
+the battery. On spare sun the current moves at most every 45 seconds, up to 4 A up or 6 A down.
 On bought power there is no step limit: it goes to what the breaker limit allows. When a reading
 shows the limit is passed, the current is lowered without waiting. This is not a safety device,
 and with no limit given HECS assumes 100 kW.

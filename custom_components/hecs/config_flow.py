@@ -25,6 +25,7 @@ from homeassistant.const import (
     PERCENTAGE,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfEnergy,
     UnitOfPower,
     UnitOfTemperature,
 )
@@ -90,6 +91,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_FORECAST_ENTRIES,
     CONF_FROM,
     CONF_FROM_BATTERY,
+    CONF_GRID_BOUGHT,
     CONF_GRID_EXPORT,
     CONF_GRID_FLIP,
     CONF_GRID_IMPORT,
@@ -98,6 +100,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_GRID_POWER,
     CONF_GRID_SENSOR,
     CONF_GRID_SOC,
+    CONF_GRID_SOLD,
     CONF_GUST_WEATHER,
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
@@ -148,6 +151,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_SHARE_EARLY,
     CONF_SHARE_FROM,
     CONF_SHARE_FULL,
+    CONF_SHORT_STEPS,
     CONF_SKIP,
     CONF_SOC,
     CONF_SOLAR_LIMIT,
@@ -342,6 +346,16 @@ def _grid_error(answers: dict[str, Any]) -> str | None:
 def _power(*, multiple: bool = True) -> sel.EntitySelector:
     units: list[str] = [UnitOfPower.WATT, UnitOfPower.KILO_WATT]
     return _entity("sensor", device_class="power", units=units, multiple=multiple)
+
+
+def _counter() -> sel.EntitySelector:
+    """The meter's own energy counters. A two-rate meter has one for each rate."""
+    units: list[str] = [
+        UnitOfEnergy.WATT_HOUR,
+        UnitOfEnergy.KILO_WATT_HOUR,
+        UnitOfEnergy.MEGA_WATT_HOUR,
+    ]
+    return _entity("sensor", device_class="energy", units=units, multiple=True)
 
 
 def _temperature(other: str, *, multiple: bool = False) -> sel.EntitySelector:
@@ -888,6 +902,8 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 for key in DEMAND_KEYS:
                     data.pop(key, None)
                 data.update(demand)
+                if not data.get(CONF_SHORT_STEPS):
+                    data.pop(CONF_SHORT_STEPS, None)
                 for key in amounts:
                     data[key] = self._stored(data.get(key))
                 self.plan = {
@@ -908,6 +924,7 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
                 vol.Optional(CONF_BASE_RATE): money,
                 vol.Optional(CONF_EXPORT_RATE): money,
                 vol.Optional(CONF_SUPPLY): money,
+                **self._step_fields(),
                 **self._demand_fields(),  # v2 X2
             }
         )
@@ -922,6 +939,10 @@ class PlanSteps(FlowHandler[Any, Any, Any]):
             ),
             errors=errors,
         )
+
+    def _step_fields(self) -> dict[Any, Any]:
+        """Only the home's own plan steers the battery, not one to compare with."""
+        return {vol.Optional(CONF_SHORT_STEPS, default=False): sel.BooleanSelector()}
 
     def _plan_shown(self) -> dict[str, Any]:
         shown = dict(self.plan)
@@ -1653,6 +1674,8 @@ class HouseSteps(PlanSteps):
                 vol.Optional(CONF_GRID_EXPORT): _power(),
                 vol.Optional(CONF_NO_EXPORT, default=False): sel.BooleanSelector(),
                 vol.Optional(CONF_LOAD_POWER): _power(),
+                vol.Optional(CONF_GRID_BOUGHT): _counter(),
+                vol.Optional(CONF_GRID_SOLD): _counter(),
             }
         )
         if user_input is not None:
@@ -1675,6 +1698,8 @@ class HouseSteps(PlanSteps):
                 CONF_GRID_IMPORT,
                 CONF_GRID_EXPORT,
                 CONF_LOAD_POWER,
+                CONF_GRID_BOUGHT,
+                CONF_GRID_SOLD,
             )
             if not errors:
                 if not makes_power(self.options):
@@ -3210,6 +3235,10 @@ class PlanFlow(PlanSteps, _Part):
         """Change an existing plan."""
         self.plan = dict(self._get_reconfigure_subentry().data)
         return cast("SubentryFlowResult", await self.async_step_plan())
+
+    @override
+    def _step_fields(self) -> dict[Any, Any]:
+        return {}
 
     @override
     async def _plan_done(self) -> SubentryFlowResult:

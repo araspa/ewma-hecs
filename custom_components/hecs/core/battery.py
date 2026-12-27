@@ -396,12 +396,16 @@ def round_trip(
     return result if 0.6 <= result <= 1.0 else None
 
 
+LEAST_MARGIN = 0.05  # of the battery: a little too much is cheaper than too little
+
+
 @dataclass
 class Margin:
     """Safety margin in kWh, corrected nightly by how low the battery really got.
 
     Raised fast when the battery ran out, trimmed slowly when it never came close,
-    because buying too little costs far more than buying a little extra.
+    because buying too little costs far more than buying a little extra. It never
+    goes under a small surplus.
     """
 
     capacity: float
@@ -410,6 +414,13 @@ class Margin:
     since_change: int = 99
     since_raise: int = 99
     history: Ewma = field(default_factory=lambda: Ewma(alpha=0.15, low=0, high=100))
+
+    def __post_init__(self) -> None:
+        """Start with the small surplus."""
+        self.value = self._limit(self.value)
+
+    def _limit(self, value: float) -> float:
+        return clamp(value, LEAST_MARGIN * self.capacity, 0.35 * self.capacity)
 
     def night(
         self,
@@ -449,7 +460,7 @@ class Margin:
         else:
             self.calm = 0
         old = self.value
-        self.value = clamp(old + step, 0.0, 0.35 * self.capacity)
+        self.value = self._limit(old + step)
         return self.value - old
 
     def dump(self) -> dict[str, Any]:
@@ -468,7 +479,7 @@ class Margin:
             return
         value = data.get("value")
         if isinstance(value, int | float):
-            self.value = clamp(float(value), 0.0, 0.35 * self.capacity)
+            self.value = self._limit(float(value))
         for key in ("calm", "since_change", "since_raise"):
             if isinstance(data.get(key), int):
                 setattr(self, key, data[key])

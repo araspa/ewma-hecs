@@ -321,7 +321,7 @@ while charging.
 
 **A simulated month.** `dev/race.py` runs three identical pretend houses through the same
 weather, with a forecast that is wrong by up to a fifth. The controllers are the real HECS
-code. Cost of 28 days with version 2.1.14, without the daily supply charge:
+code. Cost of 28 days with version 2.2.0, without the daily supply charge:
 
 | House | January | July |
 | --- | ---: | ---: |
@@ -564,8 +564,9 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - A grid outage as part of the plan, or running the house from the car. If you give it a sensor
   that shows the grid is off, cars and flexible loads wait. A storm reserve can hold
   charge back when a warning comes. HECS does not work out how much a likely outage would need.
-- Plans in five-minute steps. It works out a new plan every five minutes, but each step of the
-  plan is half an hour, so a shorter price spike is averaged into its half hour.
+- Appliances and cars booked in five-minute steps. The battery plan can follow a price that
+  changes every 5 or 15 minutes, if you turn on **Plan in the steps of my price**. Bookings are
+  still for at least half an hour, and a plan with a demand charge keeps half-hour steps.
 - Automatic current limiting by phase. The phase monitor only watches. Car charging
   slows for the import limit of the whole house, not for one phase.
 - Languages other than English.
@@ -773,7 +774,8 @@ estimated energy bill = bought kWh x buy price - sold kWh x sell price + daily c
 demand charge = rate per kW per day x highest kW x days in the month
 ```
 
-**The plan.** HECS plans in half hours, usually 36 hours ahead. It makes the plan again every 5
+**The plan.** HECS plans in half hours, or in the shorter steps of a live price if you choose
+that, usually 36 hours ahead. It makes the plan again every 5
 minutes and acts only on the first step. In each step it can use, hold or charge the battery. It
 sells from the battery only if you switch that on, and it does only what your inverter can do. It
 works backwards from the end to find the lowest likely cost. It tries a day with less sun and more
