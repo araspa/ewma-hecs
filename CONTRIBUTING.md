@@ -46,7 +46,7 @@ Before you open a pull request, run the same checks as the project does:
 ```bash
 ruff format . && ruff check .
 mypy custom_components/hecs
-yamllint .
+yamllint --strict .
 pytest
 python scripts/privacy_check.py
 ```

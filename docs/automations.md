@@ -449,12 +449,13 @@ alerts settings. See [the wizard](wizard.md#12-alerts).
   in the notifications panel in Home Assistant.
 - **Topics.** A message whose topic is off is not sent.
 - **Not too often.** The same message comes again at most every 6 hours for safety, every 3
-  hours for money, and every 20 hours for battery, cars and reports. Advice comes at most once a
+  hours for money, and every 20 hours for battery, cars and reports. The warning about
+  something big running in the evening can come again after 4 hours. Advice comes at most once a
   week.
 - **Quiet hours.** Messages in the quiet hours wait. When the quiet hours end they arrive as one
   message.
-- **Urgent ones do not wait.** HECS stepping aside, a storm watch, a charger with no power
-  and a car limit that could not be put back come at once. On a phone they are marked
+- **Urgent ones do not wait.** HECS stepping aside, a battery that does not follow HECS, a
+  storm watch, a charger with no power and a car limit that could not be put back come at once. On a phone they are marked
   time-sensitive and use the *HECS urgent* channel.
 - **Over is over.** When the thing a message was about is over, HECS takes the message away.
   The messages about weak panels and about a car that will be short can stay until you swipe them

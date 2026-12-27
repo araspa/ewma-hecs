@@ -14,6 +14,7 @@ its `problems` attribute has one line for each problem.
 | A car says *Watching: no charger control* | The car has nothing HECS can switch. Add a switch, a number or actions to it. |
 | A car or load status starts with *Watching only*, or the reason ends with *(advice only: watching only)* | **Watch only** is on, so HECS never controls anything. Turn it off under *Your house* if HECS should run the house. |
 | A load says *There is enough spare solar power to run it now*, *Power is cheap now* or *Off. No spare sun or cheap power right now*, and nothing happens | That load only has an energy meter. HECS tells you. You switch it on. See [loads](loads.md#only-an-energy-meter). |
+| A car or appliance says *Waiting: the grid is off* | Your [grid outage sensor](safety.md#grid-outage-sensor) says the grid is off. HECS carries on after it has said on for 5 minutes. |
 | **Plan and reason** says *waiting a moment after the start* | HECS waits for your meters after a restart. Give it a few minutes. |
 | **Battery command** is *self-use* all day | This is often right. With one price all day, or a lot of sun, there is nothing better to do. |
 | It never charges from the grid | Is **Charge from the grid** on? Is the gap between your prices bigger than the battery's losses? [Power plans](power-plans.md) explains this. |
@@ -155,6 +156,17 @@ Reload the integration behind the sensor.
 One of the alarm sensors you chose says *on*, so the air conditioning is kept off. If there is no
 alarm, the sensor is stuck: fix it, or take it out of **Your house** in the settings.
 
+### The grid sensor gives no answer
+
+The sensor you chose in **Is the grid on** has not answered for 15 minutes. HECS keeps what it
+last knew, so it still waits if the sensor last said the grid is off. Reload the integration behind
+the sensor, or remove it under **Your house**.
+
+### The charge you asked for ended while Home Assistant was off
+
+This notification follows **Charge now for** after a long stop. HECS could not be sure the charge
+was still its own, so it did not stop the charger. Check the car.
+
 ### Could not switch it, or could not reach the charger
 
 The switch or charger did not answer. Reload its integration. Batteries in a remote switch run
@@ -252,11 +264,11 @@ The order went out and the battery did not do it.
 | Problem | Why |
 | --- | --- |
 | No inverter answered, or the login is wrong | See [If it is not found](connect.md#if-it-is-not-found) |
-| A sensor *has no reading* | HECS cannot find it. Is its integration loaded? |
+| *Check that the sensor shows a number in W or kW* | The sensor gave HECS no usable number. Is its integration loaded? |
 | The price is too big or too small | Check the unit you chose: 32 in cents or pence, or 0.32 in dollars, pounds or euros |
 | A period starts and ends at the same time | Choose another end, or 00:00 for both if the price applies all day |
 | The actions are wrong | Each action needs an `action:` line. Copy one from **Developer tools > Actions**, in YAML mode. |
-| *Type a postcode of four digits* | **Find my plan** needs the postcode where the power is used |
+| *Enter a four-digit postcode, including any leading zero* | **Find my plan** needs the postcode where the power is used |
 | *No plans found for this retailer and postcode* | Try another retailer, or type your prices yourself |
 | *The published plans could not be read just now* | The plan register did not answer. Try again later, or type your prices |
 | *HECS could not read this plan* | Pick another plan, or type your prices yourself |

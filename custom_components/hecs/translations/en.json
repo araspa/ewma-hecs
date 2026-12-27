@@ -11,7 +11,7 @@
       },
       "extras": {
         "title": "Things worth having first",
-        "description": "A tick means Home Assistant has found it. You can add any missing integrations later.\n\n{checklist}"
+        "description": "Home Assistant already has the ones marked **set up**. You can add any missing integrations later.\n\n{checklist}"
       },
       "connect": {
         "title": "Connect your inverter",

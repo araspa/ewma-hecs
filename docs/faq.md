@@ -164,7 +164,9 @@ cars and flexible loads near a new high. The planner can only choose inverter mo
 battery covers whole half hours or none. See [demand charges](power-plans.md#demand-charges).
 
 **Can it handle prices that change after so many kWh?**
-Not yet. It treats each kWh at its own price.
+Yes, for a daily limit on a buying period, such as free power up to a set number of kWh a day.
+Limits by the month or quarter, and limits on selling, are not covered. See
+[daily limits](power-plans.md#daily-limits-on-free-or-cheap-power).
 
 **Can it find my plan for me?**
 In Australia, yes, except in the NT. **Find my plan** reads the plans that retailers publish

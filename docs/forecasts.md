@@ -57,8 +57,8 @@ compares that with what your panels made.
 - **Fair scoring.** When the battery is full and the grid takes no more, your panels make less than
   they could. Those days do not count against the forecast.
 
-You can see it all in the attributes of the **Solar forecast today** sensor: for each forecast, what it
-says, its correction and how many days it has been scored. **Solar forecast error** shows how far off the
+You can see it all in the attributes of the **Solar forecast today** sensor: for each forecast, its
+correction, how much say it has in the mix and how many days it has been scored. **Solar forecast error** shows how far off the
 mix has been.
 
 ### How much to trust the sun

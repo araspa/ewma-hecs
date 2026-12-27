@@ -83,6 +83,7 @@ Actions** and watch what HECS does about it.
 | `cloud` | `0.8` | The sky is 80% cloud. At midday the panels make about half as much, and the forecasts see it too. |
 | `plugged` | `false` | The charging cable comes out. The car still counts as at home, and its battery is still read. |
 | `car_soc` | `50` | The car's battery jumps to 50%. |
+| `dark` | `true` | The panels make nothing, as at night. |
 | `meters` | `false` | Every power reading becomes unavailable. Battery levels, temperatures and controls still work, so this is not a whole inverter off the Wi-Fi. |
 
 The helper `input_number.demo_export_limit` stands in for the inverter's export limit, in
@@ -131,7 +132,7 @@ python dev/race.py --month 7   # the same in winter
 
 Three identical houses live through the same weather. The controllers are the real ones
 from `custom_components/hecs/core`, and they only see a forecast that is wrong by up to a
-fifth. Cost of 28 days with version 2.1.11, without the daily supply charge:
+fifth. Cost of 28 days with version 2.1.14, without the daily supply charge:
 
 | House | January | July |
 | --- | ---: | ---: |

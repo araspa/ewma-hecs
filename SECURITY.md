@@ -22,7 +22,7 @@ the old text stays in its history. Then report it privately so the issue can be 
   but that inverter. Most inverters have no password on this connection, so anyone on your
   home network can use it. Never open port 502, 1502 or 6607 to the
   internet.
-- It sends your location, rounded to about a kilometre, to
+- With the built-in forecast on, it sends your location, rounded to about a kilometre, to
   [Open-Meteo](https://open-meteo.com) for the weather. You can turn that off.
 - It sends nothing to the authors. There is no tracking.
 - If you choose an AI Task for a second opinion, it receives your energy totals and forecasts. It

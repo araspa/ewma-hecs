@@ -28,7 +28,8 @@ for no limit.
 - Costs, savings and plan comparisons use the limit. The buy price changes once the limit
   is used, and its sensor shows the kWh used and left today.
 - If part of the period was not measured, HECS assumes some of the limit is used and says so.
-- Cheap power alerts and the yearly rate of a plan still use the price before the limit.
+- The end time in a cheap power alert and the yearly rate of a plan still use the price
+  before the limit. The alert that cheap power has ended follows the limit.
 - It is not for live prices or for selling.
 
 ### Say when the grid is off

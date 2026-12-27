@@ -88,8 +88,8 @@ total kW reading by the phase count again.
 ### When will a car show a line?
 
 Leave the supply phase unknown unless you have verified it. For single-phase
-charging, HECS looks for three consistent starts among up to five recent
-qualifying starts. It needs all three currents, all three signed powers and
+charging, HECS suggests a line after at least three qualifying starts, and only
+when the last five of them, or all there are, point to the same line. It needs all three currents, all three signed powers and
 a separate home charging meter. The car must be home with a confirmed cable
 and power reading during the charge. A steady idle period establishes the
 baseline. Charging must start at 1 kW or more and hold steady for at least
@@ -216,7 +216,8 @@ the order in use and how much the battery is handing over.
 
 ### Evening battery top-up
 
-Open **Cars** and enable **Evening battery top-up** for one vehicle. This
+Open **Cars** and turn on **Evening battery top-up** for a vehicle. Only one car takes a
+top-up at a time. This
 optional rule runs from 15:00 to 23:00 local time in **Spare sun only** or
 **Spare sun and cheap power** mode, outside cheap periods. It checks the next departure and whether the household
 can get through the night and refill from solar tomorrow. It uses the same
