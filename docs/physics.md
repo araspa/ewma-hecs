@@ -23,11 +23,13 @@ Older lessons slowly fade, so it follows the seasons.
 It also learns how many degrees an hour your air conditioning manages, for cooling and heating
 apart. Until it knows, it assumes two.
 
-This takes at least a full day of useful half hours, usually longer. Before that, HECS gives no advice
-to run ahead of time.
+This takes at least a full day of useful half hours, usually longer. Before that, HECS gives no
+advice to run ahead of time. It also stops giving that advice if its forecasts of the indoor
+temperature do no better than assuming nothing will change, until they improve.
 
 **You need an indoor temperature sensor for this.** Pick one or more under **Your house** in the
-settings. Living areas are best. Bathrooms, garages and sensors in the sun teach it nonsense.
+settings. Living areas are best. Avoid bathrooms, garages and sensors in the sun, because their
+readings mislead the model.
 
 ## What you get
 
@@ -57,6 +59,7 @@ this weather.
 | **Idle** | The house stays comfortable by itself | It stays inside your limits for the forecast period with nothing running |
 | **Idle** | Pre-cooling starts closer to the dear period | Something will be needed, but not yet |
 | **Idle** | No cheaper time to run than when it is needed | Running early would save nothing. Use your air conditioning when you need it. |
+| **Idle** | Too little cooling would last until the higher price | The house would warm up again before the dear period, so buying power now would not pay. |
 | **Idle** | The battery covers the dear period, so no need to cool early | The battery already holds enough to run the air conditioning through the dear hours. Buying power now to cool early would only lose heat through the walls. |
 | **Idle** | Still learning this house | HECS does not run ahead of time yet. It only uses spare sun when the house is already past your limit. |
 
@@ -85,7 +88,7 @@ for the lead time, allowing at least half an hour of operation.
 
 ## Advice or control?
 
-That is up to you. With **Control** on, set the air conditioner's mode to **Spare sun only**,
+You choose. With **Control** on, set the air conditioner's mode to **Spare sun only**,
 **Spare sun and cheap power** or **Enough every day, at the best time**, and HECS
 follows its own advice. With Control off, in **Watch only**, or with the mode **Off**, you only get
 the sentence.

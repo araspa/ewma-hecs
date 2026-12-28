@@ -10,7 +10,7 @@ body:
     id: problem
     attributes:
       label: What would you like to happen at your house?
-      description: Tell us what you want to achieve. That helps more than a design.
+      description: Say what you want to achieve. That helps more than a design.
     validations:
       required: true
   - type: textarea

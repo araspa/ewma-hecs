@@ -1,7 +1,6 @@
 # Power plans
 
-HECS can only be as clever as the prices you give it. Ten minutes with your bill is the best
-thing you can do for it.
+HECS plans from the prices you give it, so have your bill to hand when you enter them.
 
 > Check every rate and time window against the current contract. Some templates
 > include prices, while others supply only the hours.
@@ -9,7 +8,7 @@ thing you can do for it.
 ## Find your plan (Australia)
 
 In Australia, every retailer must publish its plans, with every price, under the Consumer Data
-Right. The government comparison site uses the same data. HECS can read it for you, with no
+Right, and the government comparison site uses the same data. HECS can read it with no
 account and no key.
 
 1. In the wizard, at **Your power plan**, pick **Find my plan in the published plans
@@ -18,14 +17,14 @@ account and no key.
 3. Pick your plan from the ones on offer at your postcode. The name is on your bill.
 4. HECS fills in the prices. Check each one against your bill on the next pages.
 
-How it works, and what it does not do:
+How it works and what it leaves out:
 
-- **Your postcode never leaves your house.** HECS downloads the retailer's whole list of plans and
+- Your postcode never leaves your house. HECS downloads the retailer's whole list of plans and
   looks for your postcode on your own computer. See [Privacy](privacy.md#what-leaves-your-house).
 - It asks for three things: the list of retailers, your retailer's list of plans, and the one plan
   you picked. Nothing is fetched before you pick **Find my plan**.
 - Buying prices and the daily charge are published without GST. HECS adds the 10 %.
-- **Western Australia and the Northern Territory are not in the published plans.** On Perth time,
+- Western Australia and the Northern Territory are not in the published plans. On Perth time,
   **Find my plan** shows the [three Synergy plans](#western-australia-synergy) instead and fetches
   nothing. In the Northern Territory, type the prices from your bill. A home on Eucla time also
   gets the Synergy page, but HECS does not compare those plans for it.
@@ -59,9 +58,8 @@ unchecked, enter zero for the normal feed-in price and keep those selling period
 
 ### Companies with prices that change
 
-Pick the company in the wizard. If its integration is already installed, HECS fills in the price
-sensors for you. Check them, then go on. If it is not installed, the wizard asks you to pick the
-sensors yourself.
+Pick the company in the wizard. If its integration is installed, HECS fills in the price
+sensors; check them before you go on. Otherwise the wizard asks you to pick the sensors.
 
 | Template | Integration it looks for |
 | --- | --- |
@@ -139,14 +137,14 @@ Type your own prices: they depend on your region.
 - **Intelligent Octopus Go** can add extra cheap slots when Octopus decides to charge your car.
   HECS does not know about those slots. You can tell it with
   [a price event](automations.md#tell-hecs-about-a-special-price).
-- If Octopus controls your car's charging, set that car to **Off** in HECS. Otherwise the two
-  will argue.
+- If Octopus controls your car's charging, set that car to **Off** in HECS, so that only one of
+  them controls it.
 - For **Agile Octopus**, use live prices.
 
 ## Live prices
 
-Use this if your price changes every hour, half hour, or 5 or 15 minutes. HECS does not contact your power company.
-It gets the prices from an integration you already have.
+Use this if your price changes every hour, half hour, or 5 or 15 minutes. HECS does not contact
+your power company. It gets the prices from an integration you already have.
 
 Pick the entity that shows the price now. HECS also looks through its attributes for a list of
 coming prices with start times, and uses that for the plan. Without such a list, HECS only knows
@@ -167,9 +165,11 @@ the price now and uses your normal price for the hours ahead.
 - Prices in cents, pence or öre, and prices for each MWh, are converted for you.
 - Check whether the price includes tax and network charges. If not, put them in **Extra per
   kWh**.
-- The plan uses the average price of each half hour. Turn on **Plan in the steps of my price**
-  if yours changes every 5 or 15 minutes and the battery plan should follow each change.
-- Negative prices work. HECS is happy to be paid to fill the battery.
+- The plan uses the average price of each half hour. If your price changes every 5 or 15 minutes,
+  you can turn on **Plan in the steps of my price**, which is off until you do. The battery plan
+  then follows each change. Appliances still run at least half an hour. It is not used with a
+  demand charge.
+- Negative prices work, so the plan can fill the battery when you are paid to take power.
 
 If the price sensor goes missing, HECS uses your normal price and tells you.
 
@@ -179,17 +179,16 @@ for you to read and changes nothing.
 
 ### Amber Electric
 
-Amber's price changes every 5 minutes, and the half hour after that is a forecast. HECS keeps up
-with it:
+Amber's price changes every 5 minutes, and the prices ahead are forecasts. This is what HECS
+does with them:
 
-- **Every minute** HECS asks Amber's integration for the coming prices. Amber's own forecast
-  (*advanced price*) is used where Amber gives one, because it is usually closer than the plain
-  forecast.
-- **The price now** comes from Amber's current price sensor, not from the forecast sensor. The
+- HECS asks Amber's integration for the coming prices every minute. It uses Amber's *advanced
+  price* forecast where Amber gives one, because it is usually closer than the plain forecast.
+- The price now comes from Amber's current price sensor, not from the forecast sensor. The
   forecast sensor shows the *next* interval, which can be very different on a spiky day.
-- **Each half hour of the plan** uses the time-weighted average of the 5-minute prices inside it.
+- Each half hour of the plan uses the time-weighted average of the 5-minute prices inside it.
   A 5-minute spike counts for 5 minutes, not for the whole half hour.
-- **Demand window.** While Amber says the demand window is on, HECS does not charge the battery
+- While Amber says the demand window is on, HECS does not charge the battery
   from the grid and does not hold it. The battery runs the house instead. A charge you asked for
   yourself still runs. This needs Home Assistant's own Amber Electric integration.
 - If the demand window sensor stops answering, HECS uses its last answer for 15 minutes. After
@@ -245,7 +244,7 @@ HECS then:
 Settings that do not work, such as a price below zero, are refused in the
 form. If saved settings stop making sense, HECS does not track the charge and **Health** says so.
 
-**The honest limit.** The planner can only choose inverter modes, so on a demand tariff the
+A limit to know about: the planner can only choose inverter modes, so on a demand tariff the
 battery covers whole half hours or none. It cannot shave just the top off a peak. Your own use
 in the window still counts, and HECS cannot stop the oven.
 
@@ -301,8 +300,8 @@ your own automations. On a flat price, nothing is ever cheap.
 
 ## Special prices for a day
 
-Some companies offer a free hour or a saving session. Tell HECS with one action and it plans
-around it. See [automations](automations.md#tell-hecs-about-a-special-price).
+Some companies offer a free hour or a saving session. Tell HECS about it with an action and it
+plans around it. See [automations](automations.md#tell-hecs-about-a-special-price).
 
 ## Would another plan be cheaper?
 
@@ -314,13 +313,13 @@ around it. See [automations](automations.md#tell-hecs-about-a-special-price).
 The sensor stays on your own plan unless another plan would have cost less by more than 2 % of
 your cost and by more than 1.00 in your currency. A smaller gap can turn around next month, so it
 is no reason to switch. The `switch_would_save` attribute shows what the cheapest other plan would
-have saved, even when the gap is too small to name it.
+have saved, even when the gap is too small to name that plan.
 
 Until every hour of one day, from midnight to midnight, is recorded, the sensor is unknown and `waiting_note` says why.
 After that, `days_compared` shows how many full days the costs rest on. A few days say little
 about a whole month.
 
-**Plans HECS adds by itself.** HECS knows the checked plans of some companies. If your house is in
+HECS also adds some plans by itself. It knows the checked plans of some companies. If your house is in
 their area (it reads the time zone in Home Assistant's settings), they are compared without you
 adding them. Today that is the three Synergy plans for houses on Perth time. They are marked
 `added_by_hecs`. A plan with the same name as one of yours is not added twice.
@@ -330,10 +329,10 @@ fixed feed-in price and export periods you configured on your own plan. To compa
 with different buyback terms, add it yourself and enter those terms.
 
 HECS takes what you really bought and sold in each hour and prices it on each plan. It does
-**not** guess how you would change your habits. On a new plan HECS would charge at different
+not guess how you would change your habits. On a new plan HECS would charge at different
 times, so the real saving is often better than shown.
 
-**With a battery, HECS also shows the better case.** `battery_retimed_best_case` is what the same
+With a battery, HECS also shows the better case. `battery_retimed_best_case` is what the same
 30 days would have cost on that plan if the battery had charged and emptied at the best times for
 that plan's prices, with the sun and the use that really came. It is a best case: no plan reaches
 it every day. The true cost on that plan is between the two numbers. Live-price plans you are not

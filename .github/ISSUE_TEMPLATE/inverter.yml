@@ -1,5 +1,5 @@
 name: Add or confirm my inverter
-description: Tell us that your inverter works, or what is missing. No coding needed.
+description: Report that your inverter works, or what is missing. No coding needed.
 title: "[Inverter] "
 labels: [inverter]
 body:
@@ -10,7 +10,7 @@ body:
   - type: dropdown
     id: kind
     attributes:
-      label: What are you telling us?
+      label: What are you reporting?
       options:
         - It works
         - It is in the list but something does not work

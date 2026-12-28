@@ -39,12 +39,12 @@ def test_only_the_northern_territory_is_left_out() -> None:
         assert not together.search(_flat(name)), name
 
 
-def test_the_homepage_says_what_a_home_in_wa_gets() -> None:
+def test_the_feature_list_says_what_a_home_in_wa_gets() -> None:
     """It names Synergy, how many plans, and that prices can be typed by hand."""
     plans = _flat("custom_components/hecs/plans.py")
     assert plans.count("price_pages=_SYNERGY_PAGES") == 3
-    point = " ".join(p for p in _points("README.md") if "Synergy" in p)
-    assert WEST.search(point), "the homepage does not name the Synergy plans for WA"
+    point = " ".join(p for p in _points("docs/features.md") if "Synergy" in p)
+    assert WEST.search(point), "the feature list does not name the Synergy plans for WA"
     assert "Find my plan" in point
     assert "three Synergy plans" in point
     assert "type your own prices" in point
@@ -54,7 +54,7 @@ def test_the_homepage_says_what_a_home_in_wa_gets() -> None:
 
 def test_the_guides_give_both_causes_of_lost_sun() -> None:
     """Sun is lost to a selling limit, and also while HECS stops the selling."""
-    points = _points("README.md")
+    points = _points("docs/features.md")
     home = " ".join(p for p in points if p.startswith("- **Sun") and "kWh of sun" in p)
     rows = (ROOT / "docs/wizard.md").read_text(encoding="utf-8").splitlines()
     row = " ".join(r for r in rows if r.startswith("| **Sun will be thrown away**"))

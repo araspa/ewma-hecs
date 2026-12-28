@@ -1,5 +1,5 @@
 name: Add or confirm my car charger
-description: Tell us that your charger or car works, or what is missing. No coding needed.
+description: Report that your charger or car works, or what is missing. No coding needed.
 title: "[Charger] "
 labels: [charger]
 body:
@@ -10,7 +10,7 @@ body:
   - type: dropdown
     id: kind
     attributes:
-      label: What are you telling us?
+      label: What are you reporting?
       options:
         - It works
         - Something does not work

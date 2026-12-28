@@ -1,12 +1,12 @@
 # How HECS measures the battery
 
-HECS learns while the house runs normally. It never requests a charge or a discharge to collect evidence. The configured capacity and efficiency remain the planning values until both measurements pass the checks below. Reserve, maximum power and the owner's permissions still apply after calibration.
+HECS learns while the house runs normally. It never requests a charge or a discharge to collect evidence. The configured capacity and efficiency remain the planning values until both measurements pass the checks below. Reserve, maximum power and your permissions still apply after calibration.
 
 ## Meter requirements
 
 Use simultaneous battery charge and discharge power in kW at the same AC measurement point and state of charge in percent. The state of charge should describe the same battery bank. A DC cell meter, a mixed AC/DC pair or a state of charge that already excludes the configured reserve changes what these calculations mean. Repeated observations alone cannot detect a consistently wrong scale. Compare the readings with the inverter's own energy registers, especially after replacing equipment.
 
-A run starts above 0.3 kW. HECS integrates power between readings using their average and the actual elapsed seconds. It stops at the last reading in the same direction before power falls below 0.05 kW or reverses. It discards interrupted runs when a reading is missing, both directions exceed 0.05 kW, time runs backwards, a gap exceeds three minutes or charge level jumps implausibly. Restarting discards unfinished runs.
+A run starts above 0.3 kW. HECS integrates power between readings using their average and the actual elapsed seconds. It stops at the last reading in the same direction before power falls below 0.05 kW or reverses. It discards interrupted runs when a reading is missing, both directions exceed 0.05 kW, time runs backwards, a gap exceeds three minutes, or charge level jumps implausibly or moves the wrong way by more than two points. Restarting discards unfinished runs.
 
 ## Why both directions matter
 

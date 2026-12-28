@@ -4,9 +4,10 @@ A cheaper bill for equivalent service is the objective. Count the energy left in
 battery, a car ready when needed, completed appliance work and time outside room
 comfort limits. A smaller import number alone cannot tell you that the house did better.
 
-See also the [five-minute field comparison](field-comparison.md). The examples are synthetic. The project review below
-compares published designs and selected implementations. It does not benchmark one
-product against another on hardware.
+This page is for people who want to check the claim for themselves, or catch me out. It says how to
+measure a saving, where the usual mistakes are and how HECS is tested for each. The examples are made
+up. For the sums HECS uses to plan, start with [maths and physics](maths-and-physics.md). To compare
+HECS with the system you have now, see the [five-minute comparison](field-comparison.md).
 
 ## Start with the meter
 
@@ -74,9 +75,9 @@ buy or operate equipment. A goal can still cause extra buying if control is enab
 
 1. During the lower-price block, find its immediate transition to the highest price
    in the next day. Require a visible end to the peak and consecutive intervals.
-   Use a single local peak day with boundaries on whole hours of the local clock. In a time zone
-between whole hours, an hour of history that lies across a boundary counts in part. In zones 45
-minutes off a whole hour, the learning from the hours after the peak is not used.
+   Use a single local peak day with boundaries on whole hours of the local clock. In a time
+   zone between whole hours, an hour of history that lies across a boundary counts in part.
+   In zones 45 minutes off a whole hour, the learning from the hours after the peak is not used.
    Skip unsupported clock changes and blocks over 12 hours.
 2. From the previous 14 local days keep at least seven matching blocks with every
    hourly row present, meeting the ledger coverage threshold and free of flagged
@@ -153,9 +154,9 @@ protection and owner overrides. A missing goal can be expected. It is possible f
 a goal to be useful on a cloudy evening and waste money the next sunny day.
 Seasonal changes, tiny samples, refill value, taper, scheduled loads and errors in
 solar forecasts all violate the simple inventory assumptions. The rank is not a
-calibrated confidence level. The ledger excludes controllable non-climate flexible loads from peak history. Cars that HECS
-can start, stop or time are also subtracted. A car HECS only watches stays in house use. In Watch only,
-the displayed plan is hypothetical.
+calibrated confidence level. The ledger excludes controllable non-climate flexible loads from
+peak history. Cars that HECS can start, stop or time are also subtracted. A car HECS only
+watches stays in house use. In Watch only, the displayed plan is hypothetical.
 
 ## Heat, cooling and the value of time
 

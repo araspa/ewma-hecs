@@ -1,8 +1,9 @@
 # Room forecasts
 
 Each configured indoor temperature sensor gets a separate forecast for the
-next 30 minutes. These estimates are observational. They never change a
-thermostat, the house model, a schedule or the battery plan.
+next 30 minutes, shown in the **Room forecasts** sensor. The forecasts are for
+reading only. They never change a thermostat, the house model, a schedule or
+the battery plan.
 
 ## Reading the forecast
 
@@ -20,7 +21,7 @@ shown alongside it is the most recent measurement, which can change meanwhile.
   is running or unknown. A mixed heating and cooling state also interrupts
   the observation. Unmonitored equipment can still affect the reading.
 
-The room model needs 48 accepted half-hour samples with cooling and heating
+The room model needs 48 accepted half-hour samples with the air conditioning
 off. This can take longer than a day. A change faster than 3 °C per hour
 is excluded from learning. The next forecast is made only after evaluating
 the previous one. A sensor gap over five minutes, a clock reversal or a restart

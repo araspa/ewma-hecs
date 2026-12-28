@@ -14,7 +14,7 @@ Open **Settings → Devices & services → EWMA + HECS → Configure → AI seco
 
 1. Select **Skip and use local forecasts** to skip, or choose an existing Home Assistant [AI Task](https://www.home-assistant.io/integrations/ai_task/). The list shows available data tasks. A conversation agent or an image generator alone won't work.
 2. If you need a task, choose **Set up Ollama**, **Set up OpenAI**, **Set up Anthropic** or **Set up Google Gemini**. The guide explains what you need. Open its Home Assistant link in another tab. Go to **Settings → Devices & services → Add integration** and follow the provider prompts. Use the local server address or the provider key there. HECS has no API key field. Enable a task that can generate data, then choose **Return and check for AI tasks** in HECS and select it. You can skip from the guide.
-3. Optional **Test the selected task before setup** sends one fictional forecast to the chosen provider. A successful response confirms the provider returned the expected fields. It tells you nothing about its accuracy.
+3. You can also choose **Test the selected task before setup**, which sends one fictional forecast to the chosen provider. A successful response shows the provider returned the expected fields. It tells you nothing about accuracy.
 4. Read **AI permissions and limits**. Explicitly allow recurring requests to start a comparison. Leave forecast adjustments, reviews and calendar access off for a forecast-only comparison.
 5. To stop further scheduled requests, return to **AI second opinion** and choose **Turn off AI**. Requests already sent may have incurred charges.
 

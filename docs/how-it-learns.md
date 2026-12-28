@@ -3,10 +3,14 @@
 You do not need to read this to use HECS. It is here for people who want to know what is in the
 box.
 
+A simple average gets a real house wrong. A holiday wipes out a month of habits, one bad sensor
+reading spoils a week, and a Saturday looks nothing like a Tuesday. Most of what follows is about
+those cases.
+
 ![How EWMA + HECS learns](images/learning.svg)
 
-For the battery cost equations, thermal response and a comparison with other
-energy projects, see [Energy model and validation](energy-model.md).
+The equations are in [maths and physics](maths-and-physics.md). How to test a savings claim is in
+the [energy model](energy-model.md).
 
 ## The average that forgets
 
@@ -67,8 +71,8 @@ Your own automations run a car or a load? See
 
 The **Latest plan score** sensor keeps two averages: `score_when_hecs_ran` with
 `days_hecs_ran`, and `score_when_others_ran` with `days_others_ran`. A day counts for HECS only
-if **Control** was on when the day began and still on when it was scored. So you can run SmartShift for a month, HECS for a month, and
-compare the two scores.
+if **Control** was on when the day began and still on when it was scored. So you can run
+SmartShift for a month, HECS for a month, and compare the two scores.
 
 ## What it learns
 
@@ -102,8 +106,8 @@ counts as a Sunday. The **Forecast confidence score** sensor shows `days_by_week
 ### Today so far
 
 Some days the house runs above its pattern all day: visitors, a sick child at home, a heatwave
-the forecast missed. Other planners scale the rest of the day by how the morning went. Studies on
-real homes found that as likely to hurt as to help, so HECS does not just switch it on.
+the forecast missed. The obvious fix is to scale the rest of the day by how the morning went. That
+can help in one home and hurt in another, so HECS does not just switch it on.
 
 Every evening it tries the idea on the day that just ended: would scaling the afternoon by the
 morning have been closer? Only once that has won on your house, over at least a week, does HECS
@@ -218,28 +222,34 @@ HECS 2.1.10 and older counted the cars and loads that HECS only watches. If you 
 figure starts again after the update, once, and needs three new nights. For a load that runs while
 its switch says off, that happens when HECS first sees it run.
 
-The figure is only as good as the meters. If the meter of a watched car or load gives no reading,
-HECS leaves that hour out. It does the same for a load that it can switch when neither the switch
-nor a meter gives a reading and the house uses enough for that load to run. It does so for one day
-at most, and not at all when the load was off at its last reading. A load that ran in the last week
-while its switch said off is different: when its meter gives no reading and the switch does not say
-on, HECS leaves the hours out until a week after the last such run. When the switch says on and
-only the meter gives no power, it leaves the hours out for a day, counted from the last power it
-read. After that it takes off the power you typed for the load. Many meters report only a change, so
-a quiet meter that last showed next to nothing still counts. It does not when the load was switched
-on after that and the house uses enough for it to run, because the meter may be broken. HECS then
-leaves the hours out for a day. If the meter gives a new reading in that day, HECS takes it that the
-load rests, and doubts the meter again a week later at the earliest. If it gives none, HECS takes
-off the power you typed. Loads without a reading that together use less than a fifth of what the
-house uses do not matter, so HECS keeps those hours. HECS also leaves an hour
-out when those meters show more than the whole house used, because then a meter is wrong or shows
-use from somewhere else. It leaves the hour out too when a watched car charges and HECS cannot tell
-how much it takes, or when the sensor for its plug or its place gives no reading. For a watched car
-without a power meter, HECS leaves out each hour in which the car charges. If the plug sensor of
-such a car does not say whether it charges, HECS leaves out each hour in which the house uses enough
-for a slow charge. Without a sensor for the plug and the place, HECS takes it that the car charges
-at home. A night needs at least three good hours to count. The plan still counts on the cars and
-loads that HECS only watches, because they use power that it cannot move.
+The figure is only as good as the meters. A night needs at least three good hours to count, and HECS
+leaves an hour out when it cannot trust it:
+
+- The meter of a watched car or load gives no reading.
+- The meters of the cars and loads show more than the whole house used. One of them is then wrong,
+  or shows use from somewhere else.
+- A watched car charges and HECS cannot tell how much it takes, or the sensor for its plug or its
+  place gives no reading. Without a power meter, each hour in which the car charges is left out. If
+  the plug sensor does not say whether it charges, each hour with enough use for a slow charge is
+  left out. Without a sensor for the plug and the place, HECS takes it that the car charges at home.
+- A load HECS can switch has no reading from its switch or its meter, and the house uses enough for
+  it to be running. This lasts for one day at most, and does not apply if the load was off at its
+  last reading.
+- A load ran in the last week while its switch said off, and now its meter is silent and the switch
+  does not say on. Those hours stay out until a week after the last such run.
+
+If the switch says on and only the meter gives no power, HECS leaves the hours out for a day, counted
+from the last power it read. After that it takes off the power you typed for the load.
+
+Many meters report only a change, so a quiet meter that last showed next to nothing still counts. If
+the load was switched on after that and the house uses enough for it to run, the meter may be broken,
+and HECS leaves the hours out for a day. A new reading in that day means the load is resting, and HECS
+doubts the meter again a week later at the earliest. No reading means it takes off the power you
+typed. Loads without a reading that together use less than a fifth of what the house uses do not
+matter, so HECS keeps those hours.
+
+The plan still counts on the cars and loads that HECS only watches, because they use power that it
+cannot move.
 
 ## How it plans
 
@@ -284,8 +294,8 @@ their limits are in the [developer notes](../dev/README.md#which-way-of-being-ca
 
 On top comes the safety margin, which is never under 5% of the battery. If the battery
 came close to its reserve while power was dear, the margin grows at once. On a plan with one
-price any low level counts. It shrinks slowly: only after two weeks without growing, at most once a week, and only when the last
-five nights were all easy.
+price any low level counts. It shrinks slowly: only after two weeks without growing, at most once a
+week, and only when the last five nights were all easy.
 
 ### Hindsight
 

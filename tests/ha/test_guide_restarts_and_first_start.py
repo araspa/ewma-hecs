@@ -26,17 +26,15 @@ def _flat(name: str) -> str:
     return " ".join((ROOT / name).read_text(encoding="utf-8").split())
 
 
-# ==== 1
 def test_air_conditioning_stays_in_the_always_on_load() -> None:
-    """The meter of an air conditioner is not taken out, and the README says so."""
+    """The meter of an air conditioner is not taken out, and the feature list says so."""
     aircon = SimpleNamespace(data={CONF_POWER: "sensor.aircon"}, kind=KIND_AC)
     assert Insight._load_kw(None, aircon, 3.0) == 0.0  # type: ignore[arg-type]
-    text = _flat("README.md")
+    text = _flat("docs/features.md")
     start = text.index("**The always-on load.**")
     assert "Air conditioning" in text[start : text.index("**Sun lost", start)]
 
 
-# ==== 2
 @pytest.mark.parametrize("metered", [False, True])
 def test_a_car_without_a_power_sensor_is_learned_as_house_use(
     metered: bool,
@@ -58,7 +56,6 @@ def test_a_car_without_a_power_sensor_is_learned_as_house_use(
     assert "first start" in _flat("docs/chargers.md")
 
 
-# ==== 3
 @pytest.fixture
 def _no_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(coordinator, "RELEASE_PAUSE_S", 0)

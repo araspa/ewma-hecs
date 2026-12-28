@@ -4207,9 +4207,32 @@
     "tests/ha/test_price_record.py::test_the_sensor_is_off_until_it_is_switched_on"
    ],
    "notes": ""
+  },
+  {
+   "id": "doc:features",
+   "kind": "doc",
+   "source": "docs/features.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "tests/test_docs.py::test_links_between_the_guides_work",
+    "tests/core/test_guide_find_my_plan_and_lost_sun.py::test_the_feature_list_says_what_a_home_in_wa_gets"
+   ],
+   "notes": "Moved from the front page and brought up to 2.2.1 from the changelog."
+  },
+  {
+   "id": "doc:other-energy-managers",
+   "kind": "doc",
+   "source": "docs/other-energy-managers.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "tests/test_docs.py::test_links_between_the_guides_work"
+   ],
+   "notes": "Moved from the front page. The public guides were read on 26 December 2026."
   }
  ],
- "scope_sha256": "f8ff86128e52f38b6421d36d3ac89b088e26add1899dd820b426505c87273aba",
+ "scope_sha256": "fec30156ecbf3e9a17d79a89139935305d52f8c95aaf250375e4c412da63df45",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

@@ -1,14 +1,14 @@
 # Helping out
 
-You do not need to write code to help. The most useful thing is telling us that your
-inverter or charger works, or how it does not.
+You do not need to write code to help. The most useful thing you can send is a report
+that your inverter or charger works, or how it does not.
 
-## Tell us about your inverter or charger
+## Report your inverter or charger
 
 Most inverters here were added by reading the source of another integration, not by
 testing on the real thing. If yours works, or nearly works, please open
 [an inverter report](https://github.com/araspa/ewma-hecs/issues/new?template=inverter.yml).
-One evening of testing by you makes it safe for everyone with the same model.
+One evening of testing tells the next owner of the same model what to expect.
 
 Please test in this order and stop at the first surprise:
 
@@ -41,7 +41,7 @@ pytest
 
 On Windows, run this inside WSL. Home Assistant does not support Windows itself.
 
-Before you open a pull request, run the same checks as the project does:
+Before you open a pull request, run the checks the project runs:
 
 ```bash
 ruff format . && ruff check .
