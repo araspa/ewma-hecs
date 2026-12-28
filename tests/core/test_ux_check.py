@@ -29,7 +29,9 @@ ux = _load()
 def _copy(tmp: Path) -> Path:
     """The parts of the repo the check reads, in a folder of its own."""
     shutil.copytree(ROOT / "custom_components/hecs", tmp / "custom_components/hecs")
-    shutil.copytree(ROOT / "docs", tmp / "docs", ignore=shutil.ignore_patterns("*.png"))
+    for name in ("docs", "dev/screen-review"):
+        skip = shutil.ignore_patterns("*.png")
+        shutil.copytree(ROOT / name, tmp / name, ignore=skip)
     (tmp / "tests").mkdir()
     (tmp / "tests/test_a.py").write_text("def test_it():\n    pass\n")
     return tmp
