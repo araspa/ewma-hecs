@@ -24,7 +24,8 @@ its `problems` attribute has one line for each problem.
 
 ### No reading from: ...
 
-A meter gives no number, or has not reported for 15 minutes.
+A meter gives no number, or has not reported for 15 minutes. A power sensor in the wrong unit,
+such as amps, gives no usable number either.
 
 1. Open **Developer tools > States** and look at the sensor.
 2. If it is *unavailable*, the problem is in that integration. Reload it.
@@ -38,6 +39,16 @@ solar or a battery HECS needs it. Open **Configure**, go to the grid meter and f
 sell**. If your system is set so that nothing goes out to the grid, turn on **No power ever goes
 out to the grid** on the same page instead. Do not use a sensor that you made yourself and that always
 says 0: it never reports again, so HECS takes the meter for silent.
+
+### The house power sensor has not reported for ... minutes
+
+The sensor in **House power** has been quiet for more than 15 minutes, so HECS works out the
+house's use from the other meters. Reload the integration behind it.
+
+### One battery does not say how big it is
+
+HECS cannot work out how full several batteries are together without their sizes. In the battery
+settings, type the total size of all of them.
 
 ### ... did not answer
 
@@ -57,6 +68,19 @@ Open-Meteo or your forecast integration did not answer. If you have panels, this
 forecast of the sun: a weather service that still answers does not replace it. The text in
 brackets says why. HECS keeps using the last forecast and tries again by itself. *429* means that
 too many questions came from your internet address, and HECS waits three hours.
+
+### ... there is no built-in forecast
+
+The line reads *Nothing is sent until you say so, so there is no built-in forecast of the sun or
+the temperature*. In a house without solar the built-in forecast stays off until you agree to it.
+Turn on **Use the built-in forecast** under **Configure > Your house and Watch only**, or fill in
+**Weather** there for the temperature.
+
+### The export limit sensor gives no usable reading, or reads in the wrong unit
+
+The sensor in **Export limit sensor** cannot be used. If you also typed a fixed limit, HECS uses
+that. If you did not, HECS does not sell from the battery until the sensor reads again. The
+sensor must give power in W, kW or MW. **Repairs** says the same.
 
 ### The battery level rises when the meter says it is emptying
 
@@ -109,6 +133,18 @@ breaker or a broken part. Look at the inverter's own app before you climb on the
 - Does the car or the charger have its own timer? Turn it off.
 - Some cars fall asleep and need to be woken by their own app.
 - See [Cars and chargers](chargers.md).
+
+### Charging or control is blocked
+
+| Text after the name | What to do |
+| --- | --- |
+| *charging blocked. Check for shared vehicle sensors or controls in settings.* | Two cars or devices use the same sensor or control. Give each its own. |
+| *not controlled. Another car or load in HECS uses the same switch.* | Give each car and load its own switch in settings. |
+| *charging is blocked because its power could not be checked.* | Check the charger, then unplug the car and plug it in again. |
+| *switch is on but pump power is unconfirmed. Runtime paused.* | Check the pool pump and its power sensor. |
+
+A car with a cable sensor and no power meter needs a reliable charging status or switch reading
+before HECS starts it.
 
 ### The house meters see ...% of the power this car reports
 
@@ -167,6 +203,11 @@ the sensor, or remove it under **Your house**.
 This notification follows **Charge now for** after a long stop. HECS could not be sure the charge
 was still its own, so it did not stop the charger. Check the car.
 
+### The battery charge has ended
+
+You asked HECS to charge the battery to a level, and Home Assistant restarted before it got
+there. HECS does not start buying again by itself. Ask again if you still want the charge.
+
 ### Could not switch it, or could not reach the charger
 
 The switch or charger did not answer. Reload its integration. Batteries in a remote switch run
@@ -208,7 +249,8 @@ Open the inverter's setting and check that it is not still at zero.
 
 ### The battery level has not reported for ... hours
 
-The battery level has not reported for six hours. HECS warns you and does not sell from the battery until it reports again. For everything else it still uses the last value.
+The battery level has not reported for six hours. HECS warns you and does not sell from the battery
+until it reports again. For everything else it still uses the last value.
 An indoor temperature gives the same kind of line after six hours, but HECS stops using
 an indoor temperature that has not been reported for one hour. Learning about the house and advice
 for heating and cooling wait until it reports again. A power meter that stops for some minutes
@@ -286,11 +328,12 @@ days, or a heat pump runs, it needs longer. Set **Household** to *Away* or *Gues
 applies, so that odd days do not teach it the wrong thing.
 
 **Cost today does not match my bill.** The bill has things that HECS does not know: levies, card
-fees, tiers. A demand charge has its own sensor and is not part of Cost today. Check that your prices include tax. Compare a whole month, not one
-day.
+fees, tiers. A demand charge has its own sensor and is not part of Cost today. Check that your
+prices include tax. If your meter counts energy bought and sold, choose those counters under
+**Configure > Grid meter**, so that HECS uses its figures. Compare a whole month, not one day.
 
-**Estimated solar and battery saving today is negative.** On a day when HECS buys power for tomorrow, the cost is today and the
-saving is tomorrow. Look at the month.
+**Estimated solar and battery saving today is negative.** On a day when HECS buys power for
+tomorrow, the cost is today and the saving is tomorrow. Look at the month.
 
 **Battery size is smaller than the label.** That is normal. HECS measures what you can really use.
 
@@ -299,8 +342,8 @@ while power is at its cheapest does not count, because then the plan buys cheap 
 
 ## It does strange things
 
-**It buys at night although tomorrow is sunny.** It checked that too. Look at **Plan and reason**. Usually
-tomorrow's sun comes after the expensive morning.
+**It buys at night although tomorrow is sunny.** The plan already counts tomorrow's sun. Look at
+**Plan and reason**. Usually the sun comes after the expensive morning.
 
 **It holds the battery while power is cheap.** It saves the battery for a more expensive hour.
 
@@ -315,7 +358,9 @@ answer. See [House physics](physics.md).
 
 **A special price is gone.** HECS forgets it when it is over. Check the start and end you gave.
 
-**A HECS page looks old after an update.** Reload the open page once.
+**A HECS page looks old after an update, or shows *Configuration error*.** Reload the open page
+once. If the error stays, see
+[If a phone shows Configuration error](dashboard.md#if-a-phone-shows-configuration-error).
 
 ## Start again
 

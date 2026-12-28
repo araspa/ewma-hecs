@@ -43,6 +43,8 @@ Never use HECS for anything that people's lives depend on, such as medical equip
   warranty first.
 - The reserve can never be lower than 5 %.
 - You set the highest charge power, export power and import power, and the plan stays inside them.
+- People in Home Assistant's read-only group cannot use the HECS actions that change things, such
+  as starting a battery charge.
 
 **While it runs**
 
@@ -92,6 +94,8 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 | A battery level or temperature has not reported for six hours | **Health** says which one. HECS does not sell from the battery on an old battery level |
 | The live price is out of date | Does not act on it, and **Health** says so |
 | No new forecast | Keeps the last one, tells you after six hours |
+| The export limit sensor gives no usable reading and you typed no fixed export limit | Does not sell from the battery, and **Repairs** says why |
+| The inverter cannot be reached when HECS has to give the battery back | Remembers it, also over a restart. It tries five times, a minute apart, and then every ten minutes |
 | You turn **Control** off | Gives the battery back, and stops the cars and loads it started, also the ones you started with **Run now** |
 | HECS itself has a fault or gets stuck | After about five minutes it gives the battery back and stops the cars and loads it started. **Charge now** and **Run now** carry on, as above |
 | Home Assistant is shut down or HECS is reloaded | Gives the battery back first. Cars and loads keep running, and HECS finishes them when it is back. **Charge battery now** ends, and HECS leaves a notification that says so. If Home Assistant was off for more than about half an hour, or the car, its cable, current or level changed meanwhile, HECS leaves a running charge alone |
@@ -108,7 +112,8 @@ stop. What happens next depends on your inverter:
 - Some brands forget the order by themselves after a while.
 - Others **keep the last order** until something changes it.
 
-When Home Assistant comes back, HECS picks up where it was and puts things right. If it stays off
+When Home Assistant comes back, HECS picks up where it was and puts things right, including
+your inverter's own limits after a hold. If it stays off
 for a day, look at the battery in the maker's own app. [Inverters](inverters.md) says which
 brands have a time limit of their own.
 
@@ -136,6 +141,7 @@ readings. After the last step the battery always goes back to normal.
 
 - **Stop the battery test** ends it at once, and the battery goes back to normal.
 - A restart in the middle ends the test, and the battery goes back to normal.
+- If the meters drop out, the test ends at once and the battery goes back to normal.
 - The result is on **Battery control test**: *Passed*, *Failed* or *Could not be judged*. Its
   attributes say how each step went, in plain words.
 - The sun can hide the result. While the sun is running the house or charging the battery, the
@@ -296,9 +302,10 @@ To be completely sure, put the inverter in self-use in its own app, and disable 
 
 ## Run one optimiser
 
-Two programs that steer the same battery will fight. Turn off the control part of Predbat, EMHASS,
-evcc's battery control, the inverter maker's AI mode and your own automations before you turn on
-**Control**. They can stay on in read-only mode if you want to compare.
+Two programs that steer the same battery will fight. Before you turn on **Control**, turn off
+the control part of every other energy manager, any battery control in an EV charging program,
+the inverter maker's AI mode and your own automations that steer the battery. The programs can
+stay on in read-only mode if you want to compare.
 
 A virtual power plant, or any contract in which the power company controls your battery, also
 counts. Check with them first.

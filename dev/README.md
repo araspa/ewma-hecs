@@ -142,10 +142,10 @@ fifth. Cost of 28 days with version 2.2.0, without the daily supply charge:
 
 The car got the same energy and the pool pump ran for the same hours in all three. The
 race fails when HECS gives the car or the pool pump clearly less than the timers do, or
-the hot water less than half. On
-these prices, a battery in summer already does well by itself, and moving the big loads
-into the sun is what saves money. This is one made-up house on one made-up plan, so use
-the race to compare two versions of the code, not to predict a bill.
+the hot water less than half. On these prices a battery already does
+well by itself in summer, and the saving comes from moving the big loads into the sun. This is
+one made-up house on one made-up plan, so use the race to compare two versions of the code,
+not to predict a bill.
 
 ## Which way of being careful is best
 
@@ -202,7 +202,7 @@ python dev/visual_check.py --port 8199 --axe /path/to/axe.min.js --images docs/i
 
 This checks the dashboard, car and compact views in Chromium, including
 keyboard access, source details, unavailable readings, narrow screens and
-theme changes. It records the result in `docs/ux-review/rendered.json` and
+theme changes. It records the result in `dev/screen-review/rendered.json` and
 captures eight screenshots.
 
 | File | What to inspect |
@@ -223,8 +223,9 @@ generated images before committing them.
 
 ### Check the shared tab and mobile loading
 
-Run these checks before publishing. They also run in the CI and release
-workflows. The mobile tests use fictional sensors and real card modules.
+Run these checks before publishing. The CI and release workflows run them too, without
+`--gallery`, which rewrites the example pictures in `docs/images`. The mobile tests use
+fictional sensors and real card modules.
 
 ```bash
 python -m playwright install --with-deps chromium webkit
@@ -242,7 +243,7 @@ then `python dev/mobile_check.py --previous old.js`.
 
 `python dev/home_check.py` opens the example pages in `dev/home_layouts.json`.
 After a wanted change of the page, save them again with
-`HECS_SAVE_PAGES=dev/home_layouts.json pytest tests/ha/test_audit_dash3_b.py`
+`HECS_SAVE_PAGES=dev/home_layouts.json pytest tests/ha/test_dashboard_tab_follows_home.py`
 and review the difference.
 
 Include cold and reopened pages at phone widths. Check the card in its own
@@ -250,6 +251,34 @@ view and inside the HECS tab. A visible configuration error, missing module
 or clipped reading is a failure. When checking an upgrade in the simulator,
 verify that the new tab opens, the original views still resolve, and a second
 load creates no duplicate. Check for an explicit location notification.
+
+### Check setup separately
+
+Start the wizard simulator in one terminal and run the capture command in
+another after the simulator is ready.
+
+```bash
+python dev/demo.py --fresh --port 8200 --config dev/.wizard
+python dev/screenshots.py --port 8200 wizard
+```
+
+The capture follows setup through the final save. It writes `wizard.png` to
+`docs/images` and individual step captures to `dev/.steps`. A missing meter
+review or missing saved entry makes the command fail. Stop each simulator
+with Ctrl+C when finished.
+
+### The screen review
+
+[`dev/screen-review`](screen-review/progress.md) holds the review of the screens: its
+notes, pictures, browser results and an index, `coverage.json`, of every screen, message,
+entity and action.
+
+```bash
+python dev/ux_check.py
+```
+
+It compares the index with the code and fails when a part is missing from it or has not
+been verified.
 
 ## Check the power flow card offline
 
@@ -269,18 +298,3 @@ fallback using the seven flow sensors.
 To refresh the synthetic example at twice the display resolution, run
 `python dev/power_flow_check.py --image docs/images/power-flow.png`.
 Inspect the image before committing it.
-
-### Check setup separately
-
-Start the wizard simulator in one terminal and run the capture command in
-another after the simulator is ready.
-
-```bash
-python dev/demo.py --fresh --port 8200 --config dev/.wizard
-python dev/screenshots.py --port 8200 wizard
-```
-
-The capture follows setup through the final save. It writes `wizard.png` to
-`docs/images` and individual step captures to `dev/.steps`. A missing meter
-review or missing saved entry makes the command fail. Stop each simulator
-with Ctrl+C when finished.

@@ -124,17 +124,17 @@ a power setting could empty the battery by surprise.
 
 With a hybrid inverter and no house power sensor, HECS works out the house use from solar, grid
 and battery. What is lost in the inverter and the battery can then count as house use, so the
-house can look a little hungrier than it is.
+house use can read a little high.
 
 ### What happens if Home Assistant stops in the middle
 
 When HECS or Home Assistant stops in the normal way, HECS gives the battery back first. A
 power cut or a crash gives it no chance. What happens then depends on the brand:
 
-- **Goes back by itself:** Huawei charge and export orders last 30 minutes. A Huawei
+- Goes back by itself: Huawei charge and export orders last 30 minutes. A Huawei
   hold stays until something changes it. SolaX orders are
   sent with a repeat time of 30 minutes. HECS renews orders about every ten minutes. A battery level that the inverter already reports is not written again.
-- **Stays where it was:** the others keep the last setting until something changes it. When
+- Stays where it was: the others keep the last setting until something changes it. When
   Home Assistant is back, HECS remembers what it ordered and carries on or lets go.
 
 If your Home Assistant often goes down without warning, fix that before you let anything
@@ -143,16 +143,16 @@ control a battery.
 ### Fronius GEN24 and Verto
 
 - Turn on Modbus TCP in the inverter's own web page, and allow control over Modbus there.
-- This is the full-control choice. **The inverter has no timer in this mode**, so a forced
+- This preset gives full control. **The inverter has no timer in this mode**, so a forced
   charge goes on until something ends it.
 - The power numbers only exist while their mode is selected. HECS picks the mode first and
   then waits up to 20 seconds for the number to appear.
 - Do not use time-of-use battery rules in the inverter's web page at the same time.
-- **Writes.** HECS writes only through the entities you picked, with the integration's own
+- HECS writes only through the entities you picked, with the integration's own
   actions. It changes the storage control mode, then the power. Each order is repeated about
   every ten minutes, so a change made in the Fronius web page while HECS has an order out is
   undone. Turn **Control** off before you change things there.
-- **Export limit.** To stop selling below zero, the export limit has to be turned on in the
+- To stop selling below zero, the export limit has to be turned on in the
   inverter, at your normal value. HECS then changes only the number. It does not turn the limit
   on or off. See [Export limits](#export-limits).
 
@@ -185,6 +185,8 @@ control a battery.
 
 - Use the *mode 1* remote control entities. They are often hidden by default, so you may have
   to enable them on the device page.
+- When a step of an order fails, HECS does not press the integration's send button, which could
+  send the old order again.
 
 ### Huawei
 

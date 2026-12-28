@@ -5,9 +5,10 @@ Time is cut into half-hour slots. For the battery, every slot and every state of
 charge is priced backwards from the end of the horizon (dynamic programming), so the
 choice made now already accounts for tonight's peak and tomorrow's sun.
 
-The prices are certain enough. The weather and the house are not, so the future is
-priced on a deliberately worse day than forecast: less sun, more load. How much
-worse comes from the learned forecast error and from what a mistake costs.
+The prices are certain enough. The weather and the house are not, so every choice is
+priced on three days at once: a poor one (less sun, more load), the expected one and a
+good one. The learned forecast error sets how far apart they are. Their costs are
+averaged before a move is chosen, because the battery cannot know which day it will be.
 """
 
 from __future__ import annotations

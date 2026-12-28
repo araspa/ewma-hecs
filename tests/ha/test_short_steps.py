@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.hecs.coordinator import SHORT_SLOTS
 
 from .common import House, at
-from .test_audit_amber_a import PLAN, amber_home, rows
+from .test_amber_price_shapes import PLAN, amber_home, rows
 from .test_config_flow import to_plan
 
 START = at("2026-06-10T01:00")

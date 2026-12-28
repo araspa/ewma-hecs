@@ -3,8 +3,12 @@
 These are the sums HECS uses, with made-up round numbers. EWMA is how it learns and HECS is how
 it decides. Money is written in cents here, but the same sums work in any currency.
 
-For the forecasting methods, see [how it learns](how-it-learns.md). For the equations behind the
-checks, see the [energy model](energy-model.md).
+Each part starts with the plain version and a worked example. The parts headed "Why" go further
+and assume some school maths. You can skip those and still follow the rest. A test works out the
+examples with the real code, so if the code changes and this page does not, the test fails.
+
+For the forecasting methods, see [how it learns](how-it-learns.md). For how to check a savings
+claim, see the [energy model](energy-model.md).
 
 ## The average that learns
 
@@ -42,6 +46,36 @@ A reading that is not a number, or is out of range, is thrown away. A missing me
 counted as 0: that stretch is left empty. The exception is a solar sensor that sleeps at night,
 which counts as 0.
 
+### Why an average that forgets
+
+Write the rule out for many readings and each one turns out to have its own weight. The reading
+from *j* steps ago counts for
+
+```math
+w_j = \alpha\,(1-\alpha)^{j}
+```
+
+With alpha at 1/7 a reading loses half its say after about 4.5 newer ones, and about a third of it
+is left after 7. Nothing old has to be stored: one number carries the whole history.
+
+Alpha is a trade. If readings scatter around a steady level with variance σ², the learned figure
+still scatters with
+
+```math
+\operatorname{Var} = \frac{\alpha}{2-\alpha}\,\sigma^2
+```
+
+At 1/7 that is σ²/13, as steady as a plain average of the last 13 readings. A smaller alpha would
+be steadier still, and slower to notice the new fridge. This assumes one day's error says nothing
+about the next, which is only roughly true of a house.
+
+The second line of the rule above deals with the start. With weight 1/(n + 1) the average is an
+exact plain mean, so the starting guess drops out instead of lingering for weeks. The limit on one
+step is the only thing that can hold it back.
+
+HECS keeps the usual size of its error beside every figure. It scores a reading against the old
+figure before learning from it. The other way round, every forecast would look better than it is.
+
 **What this leaves out.** HECS allows for heat, cold, holidays and days you mark as Away or
 Guests. It cannot know any other reason why a day was different.
 
@@ -60,7 +94,23 @@ energy (kWh) = average power (kW) x time (seconds) / 3600
 A gap longer than 180 seconds adds nothing. An hour is learned from only if 55 minutes of it
 were measured.
 
-**What this leaves out.** Anything that switches on and off between two readings is not seen.
+### When the meter has its own counter
+
+Many meters count kWh themselves, and that counter misses nothing. Under **Configure**, next to
+your grid power sensor, you can pick the sensors that count what you bought and sold. HECS then uses
+both: the power readings say when the energy moved, and the counter says how much.
+
+```
+correction (kWh) = what the counter moved - what the power readings added up to
+```
+
+The correction goes into the hour being measured, so it is priced at about the right time. It waits
+if it would push that hour below zero. A counter that goes away, starts again at zero or is far from
+the power readings corrects nothing, because then it is more likely to be the wrong sensor than the
+right answer.
+
+**What this leaves out.** Without a counter, anything that switches on and off between two readings
+is not seen.
 
 ## What your house used
 
@@ -102,8 +152,7 @@ What a car or load that HECS only watches used is taken off first, as its own po
 it. An hour is skipped if that use is not known for all of it, for example when a car with a
 plug sensor but no power meter charges. It is also skipped if those meters show more than the
 whole house used. Air conditioners stay in the figure. A rise is flagged when it is a fifth or
-more, and at least 30 W, above the
-three weeks before.
+more, and at least 30 W, above the three weeks before.
 
 **What this leaves out.** It cannot say which appliance it is. Something that runs through all of
 those hours counts too.
@@ -139,10 +188,32 @@ round trip = kWh got back / kWh to fill
 
 **Example.** 12 kWh to fill and 10 kWh back gives about 11 kWh of usable size and 83%.
 
-A safety margin grows by 7% of the battery after a night that came within 2 points of the
+### Why the square roots
+
+A meter outside the battery sees only what goes in and what comes out. Call the true size *U* and
+the share kept each way *η*. Filling an empty battery takes *U*/*η*. Emptying it gives back *U* x *η*.
+
+```math
+\sqrt{\frac{U}{\eta}\cdot U\eta}=U
+\qquad
+\frac{U\eta}{U/\eta}=\eta^{2}
+```
+
+Multiply the two and the loss cancels. Divide them and the size cancels. That is how two meter
+readings give both the size and the round trip without opening the battery. It holds exactly only if
+the loss is the same both ways, which is the simplification above.
+
+### The safety margin
+
+HECS keeps a little more than the plan strictly needs. Buying a bit too much overnight costs the gap
+between the cheap price and what the energy is worth later. Running out at the peak costs the whole
+dear price. The two mistakes do not cost the same, so aiming for exactly enough is the wrong aim.
+
+The margin grows by 7% of the battery after a night that came within 2 points of the
 reserve, and by 3.5% within 6 points. Only hours when power was not at its cheapest count, or all
 hours if there is one price. It shrinks by 1.2% after 5 calm nights, no sooner than 14 nights
-after a rise, and stays between 5% and 35%. The plan holds this extra energy for the dearest hours.
+after a rise, and stays between 5% and 35%. The plan holds this extra energy for the hours when
+buying it back would cost most.
 
 **What this leaves out.** Heat, age and standby drain. Wear is a flat price per kWh.
 
@@ -188,10 +259,18 @@ kW = sunlight (W/m2) / 1000 x panel size (kWp) x 0.82 x heat factor
 heat factor = 1 - 0.004 x (panel temperature C - 25), between 0.75 and 1
 ```
 
+HECS estimates the panel temperature from the weather. Sun heats the glass and wind cools it:
+
+```
+panel temperature C = air temperature C + 0.03125 x sunlight (W/m2) x (1 - 0.025 x wind (m/s))
+```
+
 W/m2 is the sunlight on each square metre (bright sun is about 1000). kWp is the panels' rated
 power, and 0.82 allows for everyday losses.
 
-**Example.** 800 W/m2 on 5 kWp of panels that are at 50 °C gives about 3 kW.
+**Example.** 800 W/m2 on 5 kWp of panels that are at 50 °C gives about 3 kW. On a still day the air
+only has to be 25 °C for that: the sun adds the other 25. The heat takes a tenth off the power,
+which is why a cool, clear spring day can beat a hot one in January.
 
 Every forecast source is scored: what you made divided by what it said. A source that said 20 kWh
 on days you made 16 kWh is scaled by 0.8. This can cut a forecast to 35% of its figure, but raise
@@ -232,6 +311,44 @@ gap to outside closes in that many hours.
 
 **Example.** With k at 0.05, 35 °C outside, 25 °C inside and no sun, the house warms by 0.5 degrees an
 hour at first, and by a little less than 1 degree in 2 hours.
+
+### Why the curve bends
+
+A warm house loses heat to a cold night at a rate that depends on the gap between them. As the gap
+closes, the loss slows. With no air conditioning the inside temperature *T* follows
+
+```math
+\frac{dT}{dt}=k\,(T_{out}-T)+g\,s
+```
+
+where *s* is the sun from 0 to 1. For steady weather this can be solved exactly. The second line of
+the sum above is that solution. A straight line would do for ten minutes, but over an evening it
+would send the house past the outside temperature, which cannot happen.
+
+Turn the same equation around and it says how long the house takes to move *D* degrees when it
+starts out at *v* degrees an hour:
+
+```math
+t=-\frac{1}{k}\ln\left(1-\frac{kD}{v}\right)
+```
+
+When *kD* is as big as *v* the logarithm has no answer. The house would never get there in that
+weather, and HECS says the target cannot be reached.
+
+### How it learns k and g
+
+Every stretch with the air conditioning off gives one equation with two unknowns. One stretch cannot
+settle both, but a warm night (no sun, so only *k*) and a clear cold day (lots of sun) pull them
+apart. HECS solves for the pair that fits all the stretches best, using least squares, and gives
+older stretches less weight:
+
+```math
+\min_{k,\,g}\;\sum_{i}0.998^{\,n-i}\left(r_i-k\,\Delta_i-g\,s_i\right)^2
+```
+
+*r* is the measured change per hour and *Δ* is the average gap to outside over that stretch. The sum
+is kept up to date one stretch at a time, so no history has to be stored for it. A change of more
+than 3 degrees an hour is thrown away: that is an open door, not physics.
 
 The model is used only after 48 observations, and only if it beats guessing "no change".
 
@@ -282,6 +399,15 @@ cost of a period in a day = kWh up to the limit x period price + kWh past it x p
 Past days, the bill without solar or battery, and other price plans each count their own use of
 the limit, in time order.
 
+### Why a demand charge is awkward
+
+Energy costs add up, one half hour at a time. A demand charge does not. It is set by the single worst
+half hour of the month. Once that half hour has happened, any other one up to the same height adds
+nothing to the charge. A planner that looks at one half hour at a time cannot see this.
+
+HECS plans it several times instead. Each time it lets the month's high rise to a different level,
+adds the demand charge for that level once, and then keeps the cheapest of the plans.
+
 **What this leaves out.** Tiered prices over a month or a bill. Your retailer's bill is the one that
 counts.
 
@@ -311,7 +437,39 @@ and keeps the plan that costs least when the limit is counted properly. One of t
 limit, so the kept plan is never worse than that.
 
 It starts at the far end and works back, and finds the best move at each of 41 battery levels. This
-is called dynamic programming. To save money, it buys when:
+is called dynamic programming.
+
+### Why it works backwards
+
+Say *V* is the least the rest of the plan can cost, starting from half hour *t* with *E* kWh in the
+battery. If the best answer for the next half hour is already known, this one is easy: try each move,
+add its cost to the best that can follow, and keep the smallest.
+
+```math
+V_t(E)=\min_{a}\left[\,c_t(E,a)+V_{t+1}(E')\,\right]
+```
+
+*a* is the move, *c* is what it costs in this half hour, and *E'* is what the battery holds after it.
+This is Bellman's equation, from the 1950s. Between two of the 41 levels HECS draws a straight line.
+
+The end needs a value too, or the plan would run the battery flat in its last half hour. Each kWh
+left is worth the cheapest price in the plan, less the loss on the way out:
+
+```math
+V_{end}(E)=-\,p_{min}\;\eta\;E
+```
+
+Working backwards is what keeps this small enough to run at home every five minutes. 36 hours is 72 half hours. With
+five moves in each, trying every combination would take 5^72 plans, a number with 51 digits. Working
+back takes 72 x 41 x 5 sums for a day, so about 44,000 for the three days HECS looks at.
+
+*V* also answers a question people ask: what is a stored kWh worth right now? It is how much *V*
+falls when the battery holds one more kWh. That is the slope of *V* at the present level. The **Value of a
+stored kWh** sensor shows that slope, held to the best price still to come.
+
+### When buying pays
+
+To save money, it buys when:
 
 ```
 round trip x (later price - wear) > price now + margin
@@ -338,6 +496,29 @@ between 5% and 35%, and taken as 25% until 5 days are scored.
 **Example.** A sun forecast of 10 kWh with an error figure of 20% gives days of about 6.5 kWh, 10 kWh
 and 13.5 kWh.
 
+### Why three days, and why those three
+
+The future is a spread of days, not one day. Averaging over hundreds of made-up days would be slow,
+so HECS uses three that stand in for all of them. If the forecast error follows a bell curve with
+spread *σ*, the three days sit at
+
+```math
+-\sqrt{3}\,\sigma,\quad 0,\quad +\sqrt{3}\,\sigma
+\qquad\text{with weights}\qquad
+\tfrac{1}{6},\quad\tfrac{2}{3},\quad\tfrac{1}{6}
+```
+
+Those numbers are not a matter of taste. They are the three points that give the same average and
+the same spread as the bell curve. They also match its fourth moment, which measures how often it
+strays far from the middle. The method is called Gauss-Hermite quadrature. The 1.25 comes from the same curve: its spread is about 1.25
+times its average miss.
+
+The costs of the three days are averaged before a move is chosen, because the battery has to act
+without knowing which one is coming. This is where a little extra gets bought. On the good day it
+costs a few cents. On the poor day it saves a dear evening. **Protect against peak prices**, which is
+off at first, asks the same question of your own last two weeks. That sum is in the
+[energy model](energy-model.md#optional-peak-protection).
+
 After a day that lost clearly more than it had to, HECS moves the weight on the poor day a little,
 between 0.6 and 1.6 times.
 
@@ -360,5 +541,13 @@ planning could not change the cost by 1 cent, as on a flat price, there is no sc
 A replay of past weeks also knows the real sun and use. Its figure is an upper bound: the most the
 plan could have saved, not a promise.
 
-**What this leaves out.** Five-minute prices, and each phase of a three-phase house on its own. A
-simulation is not a bill.
+### Prices that change inside the half hour
+
+Some price plans change every 5 or 15 minutes. HECS uses the average of the half hour unless you turn
+on **Plan in the steps of my price**. The battery plan then follows each price. Appliances are still
+booked for at least half an hour, and a plan with a demand charge keeps half-hour steps.
+
+**What this leaves out.** Inside each of the three days, the plan treats that day's weather as known,
+so it is a little surer of itself than it should be. Planning again every five minutes makes up for
+part of that. Real errors do not follow a bell curve exactly. Each phase of a three-phase house is
+not planned on its own. And a simulation is not a bill.

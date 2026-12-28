@@ -7,16 +7,18 @@ HECS runs on your own Home Assistant. There is no HECS account, no HECS server a
 | What | Where | How long |
 | --- | --- | --- |
 | Your answers from the set-up guide | Home Assistant's own settings | Until you remove HECS |
-| The address of your inverter, and its password if it needs one. Only if you [connect it directly](connect.md). | Home Assistant's own settings | Until you forget the connection or remove HECS |
+| The address of your inverter, and the user name and password if it needs them. Only if you [connect it directly](connect.md). | Home Assistant's own settings | Until you forget the connection or remove HECS |
 | Phase monitoring, when enabled. Up to five line observations per car, rate averages by charge level and the sensor references they belong to | Home Assistant’s local storage | Until monitoring is cleared and saved, the sources change or HECS is removed |
-| What it learned | Home Assistant's `.storage` folder | Until you remove HECS |
+| What it learned, and its working records: special prices, AI request counts and results, which AI task and calendar you picked, and where it put the HECS tab | Home Assistant's `.storage` folder | Until you remove HECS |
 | Energy, price and temperature for each hour | Home Assistant's `.storage` folder | 400 days |
+| Which tab of the HECS card you had open | Your browser | Until you close the browser tab |
 
-All of it is included in Home Assistant's own backups. Remove the integration and HECS deletes what
-it learned and the history.
+What Home Assistant stores is included in its own backups. When you remove the integration, HECS
+deletes what it learned and its history. Home Assistant's own history of the HECS sensors follows
+your recorder settings.
 
-A power history says a lot about people: when they wake up, when they are away. Treat your backups
-like a diary.
+A power history says a lot about people, such as when they wake up and when they are away. Look
+after your backups as you would a diary.
 
 A direct connection talks to the inverter over your home network the way the inverter expects,
 which for Modbus means without encryption. The access code for a SolaX inverter crosses the network
@@ -84,7 +86,13 @@ looks only at the home network that Home Assistant is on. It reads, changes noth
 password that you did not type.
 
 **Everything else goes through integrations that you already have**, such as your car, your
-inverter or your power company. Their own privacy rules apply.
+inverter or your power company. HECS also asks integrations for coming prices (Amber, Nord Pool
+and Tibber), the forecast from your weather entity, the events in the calendar you picked and
+public holidays from Workday. An integration may go to the internet to answer. Their own privacy
+rules apply.
+
+Some set-up screens have links, for example to Home Assistant's help pages or an AI provider's
+terms. A link is opened only when you click it.
 
 **No telemetry.** HECS never reports how it is used, what you have or how it went. There is no
 crash reporting and no usage count. The only way anything about your house reaches the project is
@@ -97,7 +105,17 @@ a summary with equipment types, counts, battery size ranges and performance
 metrics. These details can identify an installation even without a name.
 Use synthetic examples when reporting a problem.
 
-The [HECS support report](troubleshooting.md#report-a-problem) is generated on demand for administrators. It includes power, charging activity, battery settings, prices and a day of hourly readings. If phase monitoring is enabled it includes a numerical snapshot of grid currents, voltage, signed power, meter status, line assignments and charging estimates. The HECS log holds only bounded warning locations and decision samples in memory. Reloading the entry clears that log. The report omits entity IDs, names, locations, keys, raw messages, calendar events and AI text. It also holds the hours ahead: expected use, sun, prices and battery level, with what each car and load still needs, so that the plan can be run again elsewhere. The dates in that part are made up and the clock times are real. It can still reveal household routines. Review it before any private sharing.
+The [HECS support report](troubleshooting.md#report-a-problem) is made when an administrator asks
+for it. It includes power, charging activity, battery settings, prices and a day of hourly
+readings. If phase monitoring is enabled, it also has the grid currents, voltage, signed power,
+meter status, line assignments and charging estimates at that moment. So that the plan can be run
+again elsewhere, it holds the hours ahead: expected use, sun, prices and battery level, with what
+each car and load still needs. The dates in that part are made up and the clock times are real.
+
+The report leaves out entity IDs, names, locations, keys, raw messages, calendar events and AI
+text. It can still reveal household routines, so review it before you share it privately. The
+HECS log in the report is kept in memory only, holds a limited number of warning locations and
+decision samples, and is cleared when the entry is reloaded.
 
 Home Assistant's separate **Download diagnostics** applies some redactions.
 
@@ -105,7 +123,9 @@ Home Assistant's separate **Download diagnostics** applies some redactions.
 - Of what your entities show, only numbers and plain words such as on or off are kept.
 - The names you typed, your notify service, your own inverter actions, the plan name and your
   coordinates are taken out.
-- Where a car or person is, is hidden.
+- What a calendar, person, device tracker, zone or text entity shows is hidden, so where a car or
+  person is does not appear.
+- Web, mail and IP addresses are masked.
 - Everything about a direct connection that could identify you is taken out: address, serial
   number, user name and password.
 

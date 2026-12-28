@@ -5,8 +5,8 @@ charging state and can send direct start and stop commands. Start in Watch only
 and confirm the readings for each vehicle.
 
 > **Tested status.** The notes below come from the documents and source code of each
-> integration. They have not been confirmed on hardware with this version. If you get yours
-> going, please open an issue and tell us what you picked.
+> integration. They have not been confirmed on hardware with this version. If yours works, or
+> does not, please open an issue and say what you picked.
 
 If a running HECS charge loses trustworthy power readings, HECS asks the
 charger to stop only when it can still confirm the same home session. Check
@@ -27,8 +27,8 @@ Check each one.
 | **Actions to start** and **Actions to stop** | Instead of the switch | For chargers that need an action, not a switch |
 | **Plugged in** | Required for control | Confirm the cable at the vehicle. A yes/no sensor or the charger's status text both work. Words such as Preparing, Paused, Finishing and Completed count as plugged in. |
 | **Charging current** | Recommended | A number in amps that HECS can change. This is what makes solar charging smooth. |
-| **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. Without it, HECS estimates power from charging status and current. The history HECS reads on first start cannot show what a car without this sensor took, so that charging is learned as house use at first. |
-| **Charge level of the car** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for about a third of the battery. |
+| **Charging power** | Recommended alongside the plug sensor | Confirms delivery and separates car use from household demand. A meter that reports something else, such as amps, reads unknown and **Health** names it. Without a power sensor, HECS estimates power from charging status and current, and before it starts it needs a reliable reading of the charging status or of the on/off switch. An unknown or restored switch alone is not enough. The history HECS reads on first start cannot show what a car without this sensor took, so that charging is learned as house use at first. |
+| **Charge level of the car** | Recommended | So HECS knows how much the car needs. Without it, HECS asks for a third of the target, about 27 % of the battery at the usual 80 %. |
 | **Where the car is** | Required for control | Use the vehicle tracker or a separate binary sensor that identifies this car at home. |
 | **Wake button** | Optional | Pressed if the car does not answer the first time |
 | **Voltage**, **Phases**, **Lowest current** and **Highest current** | Yes | To turn amps into kilowatts. Defaults are 230 V, 1 phase, 6 to 32 A. Set the highest to what your wiring allows. |
@@ -39,8 +39,10 @@ Check each one.
 Without a switch or both actions, HECS cannot directly start or stop the car.
 A compatible vehicle timer can still accept bookings in **Ready by a set time** mode.
 
-Charger and car are often two integrations. Mix them freely: the switch and amps from the
-charger, the battery level and location from the car.
+The charger and the car often come from two integrations. That is fine: take the switch and
+amps from the charger, and the battery level and location from the car. Two devices saved with
+the same switch are not controlled until each has its own. **Health** names them, and HECS stops
+its own charge there or asks you to check.
 
 ### More settings for a car
 
@@ -128,7 +130,9 @@ changing any setting. HECS does not treat a missing reading as zero energy.
 
 - **Current limits.** With a current control, HECS rounds down to a supported
   setting and checks the reported value before starting. If its minimum exceeds the available power,
-  HECS waits. It waits for charging to stop before restoring the earlier current.
+  HECS waits. It waits for charging to stop before restoring the earlier current. If the charger
+  refuses a higher current, HECS asks five times, a minute apart, and then every ten minutes. It
+  gives your own current back, also after a pulled cable, a restart or a failed try.
 - **Manual charging.** **Spare sun only**, **Spare sun and cheap power** and
   **Ready by a set time** leave an outside session alone. **Charge now** is an explicit request. A manual timer edit pauses timer management.
   Choose another mode, then **Ready by a set time** again, when you want HECS to resume.
@@ -192,7 +196,7 @@ able to. HECS then leaves the charger alone and sends a notification to check th
 - It can increase current as the sun strengthens and reduce it sooner if the site limit requires it.
 - It rides through clouds. It stops after about five minutes without enough sun, sooner if it is
   far short, and waits ten minutes before it starts again. If clouds stop it twice within an
-  hour, it waits twenty minutes. Cars do not like being switched on and off all day.
+  hour, it waits twenty minutes.
 - If your charger cannot change its amps, HECS waits for enough sun to cover full speed. Set
   **Highest current** to a lower number if you want it to start earlier, and set the charger to
   the same number.
@@ -224,6 +228,9 @@ can get through the night and refill from solar tomorrow. It uses the same
 reserve, weather, tariff and charger checks as the morning option. It can
 start earlier in the evening when enough energy is available.
 
+Neither top-up runs while nobody is home, while **Sell from the battery** is on, while another
+car at home is charging, or while the house buys more than 0.05 kW from the grid.
+
 The two timed options start off. A Watch-only preview cannot enable either
 option when you later switch to Control. The separate setting below permits
 battery use outside those times. Leave it off to restrict transfers to the
@@ -237,7 +244,7 @@ Some evenings the home battery holds more than the house will use before the sun
 - At most 3 kW, and one car at a time. A car that is already charging keeps its place. After
   that, the emptiest car goes first.
 - Only energy the plan never touches before the battery is full again, less 2 kWh and the learned
-  safety margin. If the plan does not see the battery filling again, nothing is given.
+  safety margin (at least 5 % of the battery). If the plan does not see the battery filling again, nothing is given.
 - Not while power is cheap, and not while the battery is being held or charged.
 - If the house starts to buy from the grid, the car slows down and then stops.
 
@@ -258,13 +265,14 @@ HECS compares a steady charge with the house reading before it started.
 After six qualifying starts, the car status shows `house_meters_see` in percent.
 Below 50% or above 180% gives a **Health** message. A delay, another load or a
 meter boundary can affect the result. The comparison cannot calibrate a meter.
-Version 2.1.10 archives the old diagnostic score and starts a fresh count.
+Version 2.1.10 started this count afresh.
 See [troubleshooting](troubleshooting.md).
 
 ### Manners
 
-- Automatic modes leave manual charges alone. Charge now explicitly asks HECS to take over.
-- If the car stops by itself twice, HECS takes the hint until you plug it in again.
+- Automatic modes leave manual charges alone. **Charge now** asks HECS to take over.
+- If the car stops by itself twice, HECS leaves it alone until you plug it in again, change its
+  mode or ask for a charge.
 - When the house is close to its breaker limit, the car slows down first.
 - After a confirmed stop, HECS can restore the previous current if its setting is still unchanged.
 
@@ -448,8 +456,8 @@ Use the separate ready-by mode if a departure charge is essential.
 
 ## When location is uncertain
 
-**Upgrading an existing car**. Under the integration's car settings set **Where the
-car is** and **Plugged in** to different sources. A person, a phone or the cable
+If you are upgrading a car you added earlier, set **Where the car is** and **Plugged in**
+to different sources in the integration's car settings. A person, a phone or the cable
 alone cannot establish that this vehicle is parked at home. A vehicle tracker
 must report `home`, or a dedicated at-home binary sensor must report `on`.
 Reports older than 15 minutes, restored values and missing states do not qualify.

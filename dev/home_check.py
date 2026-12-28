@@ -572,7 +572,7 @@ async def visible_words(app: Locator) -> str:
 async def made_by_hecs(browser: Browser) -> None:
     """Open the pages that dashboard.py made, without and then with readings.
 
-    tests/ha/test_audit_dash3_b.py fails when the saved pages are not what HECS
+    tests/ha/test_dashboard_tab_follows_home.py fails when the saved pages are not what HECS
     makes today, and says how to save them again.
     """
     pages = json.loads(PAGES.read_text(encoding="utf-8"))

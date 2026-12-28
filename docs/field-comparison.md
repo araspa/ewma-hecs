@@ -114,7 +114,7 @@ the previous calendar month and the previous 90 days. These reprice the same
 complete local days on each plan. Check the coverage and exclusion reason.
 A daylight-saving transition can have 23 or 25 hours. Incomplete days, missing
 live price evidence, unsupported demand charges and boundaries that cannot
-be represented with hourly rows do not get invented values. Static offers use
+be represented with hourly rows are left without a value. Static offers use
 their configured rates. A retrospective comparison is not an invoice spanning
 changes in tariff, eligibility or equipment.
 

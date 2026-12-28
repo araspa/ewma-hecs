@@ -11,7 +11,7 @@ ways are fine. Do not use both to *control* the battery at the same time.
 > code of well-known open projects, and tested against pretend inverters. They still need
 > reports from real ones. Leave **Control** off for a few days, compare the readings with
 > the maker's app, and follow [Test it safely](inverters.md#test-it-safely). Then please
-> [tell us how it went](https://github.com/araspa/ewma-hecs/issues/new/choose), also when it
+> [report how it went](https://github.com/araspa/ewma-hecs/issues/new/choose), also when it
 > simply works. [What has been tested](inverters.md#what-has-been-tested-on-real-equipment) lists
 > every connection.
 
@@ -43,7 +43,12 @@ Not in the list? Choose **Continue** and use the sensors of any integration that
 inverter. [Inverters and batteries](inverters.md) has presets for more makes.
 
 Several batteries: some inverters do not say how big their battery is. Then HECS does not fill
-in the size. Type the size of all your batteries together in the battery settings.
+in the size. Type the size of all your batteries together in the battery settings. If HECS
+cannot work out the total level without it, the level reads unknown, HECS does not control the
+battery, and **Health** asks for the size.
+
+An inverter saved under two addresses is counted once. After a lost connection HECS checks that
+it has reached the same inverter.
 
 ## SolaX, step by step
 
@@ -56,7 +61,7 @@ in the size. Type the size of all your batteries together in the battery setting
 | What is plugged in | Works? |
 | --- | --- |
 | **Pocket WiFi 3.0**, or a newer dongle | Yes, with firmware V3.005.01 or later (the 3.0 type "SS" needs V3.031.02) |
-| Pocket WiFi 2.0 or Plus, Pocket WiFi+LAN, Pocket WiFi+4G | SolaX lists these as able to speak Modbus TCP with their latest firmware (V3.005.01, V1.001.20, V1.001.23). Not tried here, so tell us how it goes. |
+| Pocket WiFi 2.0 or Plus, Pocket WiFi+LAN, Pocket WiFi+4G | SolaX lists these as able to speak Modbus TCP with their latest firmware (V3.005.01, V1.001.20, V1.001.23). Not tried here, so please report how it goes. |
 | Pocket WiFi 1.0, or a dongle that stays on old firmware | No. Update it in the SolaXCloud app, change it for a newer one, or use an adapter. |
 | An RS485-to-network adapter on the inverter's COM port | Yes. Set it to Modbus TCP, port 502. |
 
@@ -79,13 +84,13 @@ in the size. Type the size of all your batteries together in the battery setting
   order is refused, HECS says so. Then forget the connection, choose **Type an address**, and
   enter the installer's code for the advanced settings as the password.
 - HECS uses the *remote control* registers. They are in the inverter's working memory, so using
-  them often does not wear anything out. Each order has its own end time. Want to be sure on
-  yours? While HECS charges the battery from the grid, take the Home Assistant computer off the
+  them often does not wear anything out. Each order has its own end time. To check this on
+  yours, while HECS charges the battery from the grid, take the Home Assistant computer off the
   network, and check that the inverter is back to normal after 20 minutes. Stopping Home Assistant
   does not test this, because HECS gives the battery back first. If the inverter still charges, set
-  it to **Self use** in the SolaXCloud app. Please tell us what you see.
+  it to **Self use** in the SolaXCloud app. Please report what you see.
 - A model that is newer than the ones HECS knows is read but not controlled. The wizard then
-  shows the first letters of its serial number. Send us those and the model name, never the whole
+  shows the first letters of its serial number. Report those and the model name, never the whole
   number.
 - Leave the inverter's own work mode on **Self use**. That is what it goes back to.
 - Do not run the SolaX Modbus integration with its own automations for the battery at the same
@@ -134,9 +139,8 @@ There are two ways in. HECS tries both.
   at **Maximum discharge power** in the app.
 - HECS tries the slave id 1 first (the dongle) and then 0 (often the inverter's own network).
 - If you use the Huawei Solar integration as well, the inverter may refuse one of the two. Use one.
-- No installer login? Without control you can still use the online account through an integration
-  such as [iStore Solar](https://github.com/opilot87/ha-istore-solar) for the
-  readings, and let HECS advise.
+- Without the installer login HECS cannot control the battery directly. You can still take the
+  readings from a Home Assistant integration for the maker's online account, and let HECS advise.
 
 ## Other makes
 
@@ -156,9 +160,12 @@ If Home Assistant stops in the middle of a hold, the GX device keeps that hold. 
 when it is back. To clear it yourself, switch off **Limit inverter power** on the ESS page of the
 GX device.
 
+If HECS has to allow a Fronius to charge from the grid for an order, it takes that permission
+back afterwards.
+
 ## If it is not found
 
-Work down this list. The first two solve most cases.
+Work down this list from the top.
 
 1. **Modbus is off.** It is off by default on many inverters. See the steps for your make above.
 2. **Something else is connected.** Close the maker's app. Switch off other integrations that use

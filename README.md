@@ -40,87 +40,75 @@
 </p>
 
 <p align="center">
-  <strong>Where is the power going? Would another battery plan cost less?</strong><br>
   Simulated example · <a href="#read-the-dashboard">See the dashboard gallery</a>
 </p>
 
-You charge your battery overnight while power is cheap. By sunrise it's full.
-At midday your panels are producing more than you can use, and you're selling
-that surplus for less than you paid to fill the battery.
+You charge your battery overnight while power is cheap, and by sunrise it is full. At midday the
+panels make more than the house can use, so you sell the rest for less than you paid to fill the
+battery. The next day is cloudy, and that same overnight charge is what gets you through the evening
+peak.
 
-Tomorrow could be cloudy. That same overnight charge could help you avoid
-buying power at the evening peak.
+So how much should you buy tonight? That is the question HECS works on. Every five minutes it takes
+your prices, the solar forecast and what it has learned about your house, and plans the next hours,
+usually 36 of them. The plan covers the battery, the cars, hot water, the pool pump and the air
+conditioning, in the order you set, and it tells you in plain English why it chose what it did.
 
-**How much should you buy tonight?**
+It is free for personal, non-commercial use, and it runs inside your own Home Assistant.
 
-HECS looks at your electricity prices, solar forecast and daily routines. Every
-five minutes it updates a plan, usually for the next 36 hours, coordinating your battery,
-EV charging, hot water, pool pump and air conditioning. You choose what gets
-priority. The dashboard explains each decision in plain English.
+## What HECS does differently
 
-## What makes HECS V2 different?
+- **You can try it before you trust it.** In Watch only it touches nothing. It writes down the battery
+  plan it would have used and puts the estimated cost next to what your meter says you paid. If the
+  system you have now is cheaper, it shows that too.
+- It has one order for the whole home. You decide who gets spare sun first, so the battery and the
+  car do not both chase the same 3 kW.
+- It buys a little more than it thinks you need. Running short at the dear price costs more than a
+  small surplus, so there is a safety margin, and your own nights decide how big it is.
+- It is made for Australian bills. Pick a published plan, one of the three Synergy plans in Perth,
+  or type your prices. Then see whether another plan would have cost less with your own use.
+- A missing reading stays missing. It is shown as unknown and left out of the totals. Counting it
+  as zero would make every figure after it wrong.
+- It gives the battery back. Shut down Home Assistant normally, or disable or delete HECS, and the
+  inverter gets control again. If that fails, HECS tries again and tells you. A power cut or a crash
+  gives it no chance to.
+- AI is off at first. If you turn it on it starts by only comparing, and its estimated fees are
+  counted against it. It never controls the battery.
 
-- **It can be tried before it is trusted.** Watch only writes down the battery plan HECS would have
-  used, then compares its estimated cost with what your meter says you paid. If your present
-  system is cheaper, it shows that. The comparison pauses on demand-charge plans.
-- **One order for the whole home.** You decide who gets spare sun first: the battery, each car, hot
-  water, the pool pump or the air conditioning.
-- **Made for Australian bills.** Pick a published plan, choose one of the three Synergy plans in
-  Perth, or type your prices. Then see whether another plan would have cost less with your own use.
-- **It says why.** The battery, each car and each load carry a reason in plain English.
-- **It does not guess at a missing reading.** A gap is shown as unknown and left out of the totals,
-  not counted as zero.
-- **It gives the battery back.** Shut down Home Assistant normally, or disable or delete HECS, and it
-  returns the battery to the inverter. If that fails, it tries again and tells you. A power cut or a
-  crash gives it no chance to.
-- **AI has to earn its place.** It is off at first. When on, it starts by only comparing, and its
-  estimated fees are counted.
-- **It all happens in Home Assistant's own screens.** No settings file, add-on, extra server or HECS
-  account.
+## Who built it, and how
 
-### Beside other energy managers
+I have been a developer since 1994. HECS started as something I needed at home, where solar, a
+battery and electric cars all have to share one connection to the grid.
 
-There are other good projects. This is what their public guides said on 26 December 2026. "Not
-found" means we did not find it there; it may still exist. We compared guides, not results: nobody
-has run them all in the same house.
+By April 2026 a private version was already running my solar and cars, and it still runs my battery
+today. HECS is that work rebuilt so it can run in somebody else's house, with a set-up, a safety
+guide and none of my own wiring in it. Since 19 December 2026 the public version has been running
+beside the private one at home, in Watch only, in the same house and the same weather. It has not
+taken over yet. It has to show me it is better first, which is the same test I suggest you give it.
 
-| | HECS | Predbat | EMHASS | HAEO | evcc | GridIQ |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Set-up** | Home Assistant screens | Add-on or Docker, with a settings file and web screens | Add-on, Docker or Python | Home Assistant screens | Add-on or own server, with web screens | Home Assistant screens |
-| **Watch without control** | Yes, and compares the plan's cost with your meter | Read-only mode | Advises; your automations act | Advises; your automations act | Suggestions only, if you choose; experimental, and needs sponsorship or your own server | For cars and heat pumps; not found for the battery |
-| **What it plans** | Battery, cars, pool pump, air conditioning; hot water on spare sun or by daily minutes | Battery, cars, a hot water diverter | Battery, cars, hot water, pool, heat pumps | Battery, cars, loads that can wait | Battery and cars; heaters and sockets on spare sun or cheap power | Battery, cars, hot water, heat pumps |
-| **Learns from your home** | Use, solar error, slow charging near full, room heat | Use, solar error, battery curves | Use, solar error | Use, through its companion HAFO | Use, heating, solar (experimental) | Use, solar error, battery, house heat |
-| **Compares power plans on your own use** | Plans you add; three Synergy plans built in for Perth | Plans you add | Not found | Not found | Not found | UK tariffs only |
-| **Storm reserve from weather warnings** | From warning sensors you choose | Yes, from a European feed you switch on | Not found | Reserve for outages, not from warnings | Not found | Not found |
-| **Demand charges** | Priced in the plan; the battery covers whole half hours or none | Not found | Yes, priced in the plan | Not yet | Power limits; price not found | Not found |
-| **Licence** | [Free for non-commercial use](#licence) | Free for personal use | MIT | MIT | MIT; some parts need sponsorship | Apache-2.0 |
+I used AI tools to build it, mostly Claude Code, and some commits carry Codex's name. Very little
+software is purely hand-typed now, and I would rather say so than have you wonder. They made the work
+faster, and they helped most with the slow part: hunting for bugs, checking the sums and writing
+tests. How HECS should behave, what it may touch and what is safe enough to release are my decisions.
 
-**Where another project may suit you better:** Predbat and evcc have been used by many more homes.
-evcc speaks to hundreds of chargers and meters. EMHASS and HAEO work out the lowest-cost plan with
-a mathematical solver. HAEO handles several batteries in
-any wiring. GridIQ models heat pumps in more detail. No HECS inverter link is confirmed on a real
-inverter yet. [See what has been tested](docs/inverters.md#what-has-been-tested-on-real-equipment).
+Please don't take my word for any of it. The code is here, the sums are
+[written out with worked examples](docs/maths-and-physics.md), and at version 2.2.1 there are more
+than 6,700 automated tests in 427 files. What is still unproven is written down too: no inverter
+link has been [confirmed on real equipment](docs/inverters.md#what-has-been-tested-on-real-equipment)
+yet.
 
 ## Compare before handing over control
 
-**Already using an energy manager? Keep it running.**
-
-Choose **Watch only** during setup. HECS leaves control with your existing system
-and records the battery decisions it would make using the forecasts available at
-the time.
+Already using an energy manager? Keep it running. Choose **Watch only** during setup, and HECS leaves
+control with your present system and records the battery decisions it would have made with the
+forecasts it had at the time.
 
 Open **Costs** and find **Metered vs modelled** on the HECS Energy dashboard. For each matched
-five-minute interval, HECS compares your measured energy cost with the estimated
-cost of its battery plan. It accounts for energy left in the battery and any
-wear cost you set.
+five-minute interval, HECS compares your measured energy cost with the estimated cost of its battery
+plan. It accounts for energy left in the battery and any wear cost you set.
 
-**If your current setup comes out cheaper, you'll see that too.**
-
-The comparison holds actual EV and appliance use fixed. It pauses on demand-charge
-plans. Check the matched hours and gaps before drawing conclusions. These are
-[simulated estimates](docs/field-comparison.md), and actual bill savings can vary.
-
-**[Install HECS](#install-in-three-steps). Let it learn. Compare the results. Then decide.**
+The comparison holds actual EV and appliance use fixed, and it pauses on demand-charge plans. Check
+the matched hours and the gaps before you draw a conclusion. These are
+[simulated estimates](docs/field-comparison.md), and what you save on a real bill can differ.
 
 ## Read the dashboard
 
@@ -137,7 +125,7 @@ All screenshots use simulated data. Select a picture to see it at full size.
 </p>
 
 <p align="center">
-  <strong>Power now, by day and by night.</strong> Follow the change from solar export to battery and grid supply.
+  Power now, at midday and in the evening.
 </p>
 
 ### What changes over the next 36 hours?
@@ -192,8 +180,22 @@ needs three consistent starts. Only you can confirm the mapping.
 </p>
 
 [Add a standalone card](docs/dashboard.md#power-flow-card) ·
-[Use the compact controls](docs/dashboard.md#the-control-card) ·
-[Compare the layouts](docs/ux-review/progress.md)
+[Use the compact controls](docs/dashboard.md#the-control-card)
+
+## How HECS works
+
+![How HECS works](docs/images/how-it-works.svg)
+
+**EWMA** is how it learns. It stands for *exponentially weighted moving average*: an average that
+cares more about last week than last winter. One strange day barely moves it. A new fridge, or
+someone working from home, moves it within a week or two.
+
+**HECS** is how it decides. It stands for *home energy control system*. Every five minutes it tries
+the ways the next hours could go (usually 36), half an hour at a time, and picks the cheapest one
+that keeps the house running. It does only the first step, then looks again.
+
+[The maths and physics](#the-maths-and-physics) at the end of this page shows the sums behind both,
+and [how it learns](docs/how-it-learns.md) goes through the learning step by step.
 
 ## Does an AI forecast actually help?
 
@@ -215,41 +217,6 @@ cost less after estimated provider fees.
 [Choose a provider, set limits and read the results](docs/ai-comparison.md) ·
 [Check what leaves Home Assistant](docs/privacy.md)
 
-## What HECS does through the day
-
-### One plan for the whole home
-
-If your battery and EV charger each try to use the same 3 kW of spare solar,
-you could end up buying power from the grid. HECS shares that power in the order
-you choose. Set a departure time for the car, keep a battery reserve for the
-evening and let flexible loads use the solar that's left.
-
-### A plan that learns from yesterday
-
-HECS learns how demand changes through the week and checks its solar forecasts
-against what your panels produced. It measures how charging slows near full and
-can [calibrate battery capacity and efficiency](docs/battery-calibration.md)
-once it has enough reliable observations. [Optional peak protection](docs/energy-model.md#optional-peak-protection)
-checks what happened on recent high-use evenings. Before cheap power ends,
-HECS also checks what happens if the sun falls short. The plan shows the
-battery target, the projected level and any gap.
-
-### Cool the room before prices rise
-
-If a room holds its temperature well, it may cost less to cool it on midday
-solar before electricity prices rise. HECS learns how quickly indoor
-temperatures change. Its [room forecasts](docs/room-forecasts.md) show how well
-each prediction performs against a simple guess that the temperature will stay
-the same.
-
-### Your energy. Your data. Your control.
-
-HECS runs inside Home Assistant. There's no HECS account, subscription, separate
-server or mandatory AI service. HECS sends no telemetry to the project.
-[Privacy](docs/privacy.md) explains what optional services receive.
-
-It's **free for personal, non-commercial use** under the [project licence](#licence).
-
 ## Is it for me?
 
 You can start with a single flexible load, such as an EV or a hot water system.
@@ -264,8 +231,8 @@ card and, if you add a car, a Cars page.
 | A battery, no solar | It buys in the cheap hours to cover the dear ones, when the price gap beats the battery's losses |
 | No solar, no battery, prices that change | The cheapest hours for the car and your loads |
 
-It is probably **not** for you if you have one flat price, no solar and no battery. There is
-nothing to move to a better time.
+It is probably not for you if you have one flat price, no solar and no battery. There is nothing
+to move to a better time.
 
 ## From watching to control
 
@@ -283,6 +250,20 @@ steps issue real commands to supported equipment.
    commands the inverter followed.
 3. **Enable ongoing control** when you're comfortable with the results. Selling
    from the battery requires separate permission.
+
+## Staying safe
+
+- It starts by watching. Nothing is controlled until you turn it on. Selling from the battery
+  is a separate switch, and it is off too.
+- Your inverter stays in charge of its own safety. HECS sends the same kind of requests you
+  could send from Home Assistant.
+- Every setting HECS raises or lowers for a while (your export limit, the car's own charge
+  limit, the hot water temperature) is put back afterwards, also after a restart. If you change
+  one by hand, your value wins.
+- If HECS cannot see, it lets go. If the computer loses power in the middle of a forced charge,
+  some inverters go back to normal by themselves and some do not. Check yours.
+
+Please read [safety](docs/safety.md) before you turn control on.
 
 ## Install in three steps
 
@@ -307,8 +288,9 @@ Use the repository link below. HECS is available by link and is outside the defa
 
 3. **Answer the questions.** The set-up fills in what it can from your Energy dashboard. For
    your prices, have a bill near you. In Australia you can pick your plan from a list
-   instead, except in the Northern Territory (see [Find my plan](#save-money)). In parts of
-   regional Western Australia another company sells the power: type the prices from your bill.
+   instead, except in the Northern Territory (see
+   [Find my plan](docs/features.md#save-money)). In parts of regional Western Australia another
+   company sells the power: type the prices from your bill.
 
 Already set up? This button opens HECS in your Home Assistant:
 
@@ -329,8 +311,8 @@ battery level. If your Energy dashboard works, you very likely have them. If not
 
 ## How HECS is tested
 
-The [automated checks](https://github.com/araspa/ewma-hecs/actions/workflows/ci.yml)
-cover the planner, service responses, settings and safety rules. The
+Every change has to pass ten [automated checks](https://github.com/araspa/ewma-hecs/actions/workflows/ci.yml)
+before it goes in. They cover the planner, service responses, settings and safety rules. The
 [browser checks](dev/visual_check.py) exercise the generated views in Home Assistant. The separate
 [Home Assistant smoke suite](dev/smoke.py) exercises **19 scenarios** with
 simulated equipment, including a missing meter, a manual override and a restart
@@ -368,165 +350,24 @@ using decisions recorded before the outcome was known, use
 and integration documentation. Simulation cannot confirm the behaviour of a physical
 device. See [inverter checks](docs/inverters.md#test-it-safely) before enabling control.
 
-## Compared with a fixed timer
-
-| Decision | Fixed timer | HECS V2 |
-| --- | --- | --- |
-| How much electricity to buy tonight | The same charging window every night | Adjusts the plan as solar, usage and price forecasts change |
-| Who gets the spare solar | Each device follows its own schedule | Shares available power according to your priorities |
-| When to charge the EV | Starts at a set time | Can schedule cheaper slots around a departure target |
-| What to do when export prices turn negative | Follows the schedule | Can limit exports on supported inverters and restore the previous limit afterwards |
-| How to check the result | Compare meter readings by hand | Compare measured costs with simulated battery decisions over matched intervals |
-
 ## What you get
 
-### Save money
+The full list is long, so it has its own page: [everything HECS does](docs/features.md). The short
+version:
 
-- **A 36-hour plan, every five minutes.** It buys only what the sun will not cover, as late in
-  the cheap window as is safe, so a sunny surprise can still do it for free.
-- **It knows your week.** It learns your use for each of the seven days, not just workdays and
-  weekends. Public holidays run like a Sunday.
-- **It learns how far to trust the sun forecast.** It keeps a careful figure that the real sun beats on
-  about four days in five, and plans on more or less sun as that figure moves.
-- **A battery goal by a time.** "At least 80% by 17:00, every day", or once for a single day.
-  If the goal is out of reach, it says how close it will get.
-- **Negative prices.** Choose the **Setting that limits selling** and turn on **Stop selling when
-  the price to sell is below zero**. With **Control** on, HECS then sets your inverter's export
-  limit to zero when selling costs money, checks for two minutes that the selling really stopped,
-  and puts your own value back when the price recovers. The house and battery still use all the sun.
-- **Demand charges.** If your network charges for your highest half hour in a window, HECS
-  keeps buying low in that window, uses the battery to cover whole half hours of it, and
-  pauses cars on cheap or spare-sun charging, and flexible loads, when a half hour is heading
-  for a new high.
-- **Find my plan (Australia).** In the set-up, choose **Find my plan in the published plans
-  (Australia)**. Pick your retailer, type your postcode and choose your plan from
-  the published plan data. The form comes back filled in for you to check. Your postcode stays
-  on your device: HECS downloads the retailer's whole list and filters it at home.
-- **Find my plan in Western Australia.** On Perth time you get three Synergy plans to pick from,
-  with their prices filled in. HECS compares them on your own use once it has recorded every hour
-  of one day, from midnight to midnight. The **Cheapest power plan** sensor and the **Costs** tab
-  show the result. If your power comes from another company, as in parts of regional Western
-  Australia, type your own prices. See [the Synergy plans](docs/power-plans.md#western-australia-synergy).
-- **A stale price is not acted on.** If a live price feed stops updating, HECS plans on your
-  normal rates and says so. It will not react to a "negative" or "spike" price that is hours
-  old.
-
-
-### Protect the battery and the house
-
-- **Self-test before control.** Proves on your own meters that the battery holds, charges and
-  sells when asked, then puts it back to normal. A restart in the middle still puts it back.
-- **Steps aside when something else steers.** If an automation, the inverter's own schedule or
-  a power company's app charges the battery from the grid, or sells from it, for ten minutes, or the battery ignores
-  HECS again and again, HECS goes back to watching for 24 hours and tells you why. One button
-  takes control back.
-- **24-hour trial.** Control for one day, then it lets go by itself and reports.
-- **It learns how the battery slows near full.** Most batteries take less power as they fill.
-  HECS measures that curve on your battery, so the plan does not count on power the battery
-  will refuse, and the car does not wait for a battery that has stopped taking the sun.
-- **Storm watch.** Pick the warning sensors from your weather service and, if you like, a
-  forecast. When a warning names a storm or the forecast shows strong gusts, HECS keeps the
-  storm reserve until an hour after the warning ends.
-- **Bad readings are thrown out.** One reading of 60 kW from a 5 kW house, or a battery level
-  that drops to 0 for one read, does not swing a plan or teach HECS something false.
-- **A dead source is named.** A meter that has not reported for 15 minutes counts as unknown,
-  and HECS tells you which one. It never takes silence to mean everything is fine.
-- **If it cannot see, it lets go.** The battery goes back to the inverter's own self-use mode.
-- **It keeps your reserve** and knows your main breaker. Car and battery charging stay under the
-  limit you give it.
-
-
-### Cars
-
-[See the charging history and controls](docs/images/cars.png) · [Phase monitoring](docs/chargers.md#phase-monitoring)
-
-Give each car its own **Where the car is** and **Plugged in** sensors.
-HECS needs fresh confirmation of both before starting a charge. If the vehicle
-is away or its location is uncertain, HECS sends no commands, even a stop.
-Check both readings in **Watch only** before enabling control.
-
-Choose a mode on the car's tile or use **All cars** to set a shared mode.
-
-| Mode | What it means |
-| --- | --- |
-| **Spare sun only** | Uses spare solar by default. You can separately allow partial grid support or battery top-ups. |
-| **Spare sun and cheap power** | Spare sun all day, plus the cheapest hours on your plan, up to the grid limit you set. |
-| **Ready by a set time** | HECS books low-cost hours to aim for your departure target. |
-| **Charge now** | Requests charging regardless of price. You can give it an end, in hours or kWh. Home, plug, charger and site limits still apply. |
-| **Off** | HECS leaves the car alone. |
-
-- **A Cars page built for you.** One page with every car, its mode, its target as a slider, a
-  12-hour graph of its level and power, and who gets the spare sun first. With two or more cars,
-  **All cars** buttons set every car to one mode at once. Charge now asks before it starts.
-- **Optional battery top-ups.** In **Cars**, turn on **Top up before morning solar**
-  or **Evening battery top-up** for each eligible car. Both start off. HECS checks
-  the household reserve and the forecast solar refill before offering energy.
-  [See the time windows and conditions](docs/chargers.md#evening-battery-top-up).
-- **Charge now for a time or an amount.** Pick 2 hours or 20 kWh, and the car goes back to its
-  usual mode afterwards. An amount needs the car's charging power sensor.
-- **Manual sessions.** Automatic modes leave a charge you started alone. Charge now
-  explicitly asks HECS to manage it.
-- **Two limits per car.** Fill from the grid up to one level, and from the sun up to a higher
-  one. Cheap power gets you to 60%, free sun takes it to 90%.
-- **Start on part sun.** Let a car start when the sun covers, say, half of its lowest charge
-  speed, with the grid giving the rest.
-- **Ready for when you usually leave.** HECS learns the time each car usually leaves in the
-  morning on each day of the week and can plan for an earlier finish.
-- **The car's own charge limit.** If the car stops itself at its own limit, HECS can raise it
-  while the car is plugged in at home. Restoring the earlier setting requires confirmed
-  home location and an unchanged limit.
-- **Cars that charge on their own timer.** For a car Home Assistant cannot start or stop, HECS
-  can write the first continuous booking into its timer. Manual timer edits pause scheduling.
-- **A level that does not freeze.** When a car stops reporting its level while it charges,
-  HECS carries the level on from the energy that went in, and marks it as estimated.
-- **Each charge split three ways.** How much came from the sun, the battery and the grid, and
-  what a kWh in the car really cost.
-- **Shared power budget.** HECS accounts for pending starts when planning car, battery
-  and appliance loads. Keep the charger's own electrical protections in place.
-
-### Spare sun and loads
-
-![How spare sun is shared out](docs/images/spare-sun.svg)
-
-- **You choose who gets the spare sun.** The usual order: the home battery first, then a gentle
-  handover to the cars as the battery nears full, then everything else. Put your house in a
-  different order under [Who gets the spare sun](docs/wizard.md#who-gets-the-spare-sun).
-- **Hot water on spare sun.** While the tank runs on spare sun, HECS can raise its set
-  temperature by an amount you choose (10 °C, for example), up to 75 °C, and put your setting
-  back after. The tank stores the sun as heat.
-- **Pool hours by water temperature.** With a water temperature sensor, the pump runs longer
-  in warm weather and shorter in cold, between half and twice your daily time.
-- **Air-con that cools early on spare sun**, and stops while a smoke or gas alarm you chose is
-  on. Pool pumps and air-con with only an energy meter are watched and advised.
-
-
-### Understand your power
-
-![The plan for the next 36 hours](docs/images/plan.png)
-
-- **What it is doing and why**, in one sentence, all the time.
-- **Your top three savings.** Each finding is plain arithmetic on your own meter history, with a
-  yearly dollar figure and one thing to do about it. For example: the car charged on dear
-  power, sun was sold and bought back the same evening, or the battery sat unused while the
-  house bought at peak. No AI guesses here.
-- **The always-on load.** What the house draws when nobody is using anything, and what that
-  costs over a year. You get at most one alert a week if it rises, because a fridge on its way out or a
-  heater left on can show up there first. Air conditioning
-  that runs every night counts in this figure too.
-- **Sun lost today.** How many kWh of sun will be thrown away today because selling
-  is limited or stopped, and when, so you can run something then.
-- **What a stored kWh is worth right now**, worked out from the plan ahead.
-- **Replay last month on day one.** With a home battery, see what the plan could have saved on
-  your own history.
-- **A fair test run before you hand over.** In **Watch only**, HECS plays its own live decisions
-  against each real day and shows what it would have paid next to what you paid. No hindsight:
-  a day the forecast got wrong counts against it.
-- **Cost today and this month**, what the solar and battery saved, and what you paid above the
-  cheapest price of each day. "Would another plan be cheaper?" answered from your own
-  history, for the plans you add and, in Perth, the three Synergy plans.
-- **Energy, Cars and a compact control card**, with a standard Home Assistant layout
-  available as a fallback. See [the dashboard guide](docs/dashboard.md).
-
+- A plan for the battery that covers the [dear hours at the lowest cost it can find](docs/features.md#save-money),
+  with a goal by a set time if you want one, daily limits on free or cheap power, demand charges,
+  and prices that change every 5 or 15 minutes.
+- [Care for the battery](docs/features.md#protect-the-battery-and-the-house): your reserve, a storm
+  reserve, a self-test before control, and a way to step aside when something else is steering.
+- [Cars](docs/features.md#cars) on spare sun, on cheap power, ready by a time, or charging now for a set
+  number of hours or kWh.
+- [Hot water, the pool pump and air conditioning](docs/features.md#spare-sun-and-loads) on whatever sun
+  is left.
+- [Plain answers](docs/features.md#understand-your-power): what today cost, what you paid above the
+  cheapest price of each day, how much sun was lost, what the always-on load costs a year, and whether
+  another plan would be cheaper.
+- An Energy page, a Cars page and a small control card, set up for you.
 
 ### Privacy
 
@@ -609,39 +450,11 @@ tells me what to build next.
 
 Always compare the prices HECS shows with your own bill.
 
-## How HECS works
-
-![How HECS works](docs/images/how-it-works.svg)
-
-**EWMA** is how it learns. It stands for *exponentially weighted moving average*: an average
-that cares more about last week than last winter. One strange day barely moves it. A new
-fridge or someone working from home moves it within a week or two.
-
-**HECS** is how it decides. It stands for *home energy control system*. Every five minutes it
-tries the ways the next hours could go (usually 36), half an hour at a time, picks the cheapest one that
-keeps the house running, does only the first step, then looks again.
-
-[The maths and physics](#the-maths-and-physics) further down shows the sums behind both. Read
-[how it learns](docs/how-it-learns.md) for the forecasting methods.
-
-## Staying safe
-
-- It starts by watching. Nothing is controlled until you turn it on. Selling from the battery
-  is a separate switch, and it is off too.
-- Your inverter stays in charge of its own safety. HECS sends the same kind of requests you
-  could send from Home Assistant.
-- Every setting HECS raises or lowers for a while (your export limit, the car's own charge
-  limit, the hot water temperature) is put back afterwards, also after a restart. If you change
-  one by hand, your value wins.
-- If HECS cannot see, it lets go. If the computer loses power in the middle of a forced charge,
-  some inverters go back to normal by themselves and some do not. Check yours.
-
-Please read [safety](docs/safety.md) before you turn control on.
-
 ## Documentation
 
 | | |
 | --- | --- |
+| [Everything HECS does](docs/features.md) | The full list, up to date with 2.2.1 |
 | [Install](docs/install.md) | Marketplace, by hand, updating, removing |
 | [Set-up guide](docs/wizard.md) | Every question, why it is asked, where to find the answer |
 | [Connect directly](docs/connect.md) | Find your inverter on the network |
@@ -657,28 +470,28 @@ Please read [safety](docs/safety.md) before you turn control on.
 | [Five-minute comparison](docs/field-comparison.md) | Reading the results, coverage and limitations |
 | [Battery calibration](docs/battery-calibration.md) | Measurements, confidence and wear costs |
 | [Room forecasts](docs/room-forecasts.md) | Temperature predictions and accuracy |
-| [Energy model](docs/energy-model.md) | Equations, assumptions and validation |
+| [Energy model](docs/energy-model.md) | The model behind the comparison, with its assumptions |
 | [Maths and physics](docs/maths-and-physics.md) | Each sum in plain words, with a worked example and what it leaves out |
 | [Safety](docs/safety.md) | What HECS writes, when it puts it back, what happens when things go wrong |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |
 | [Questions](docs/faq.md) | Short answers |
+| [Other energy managers](docs/other-energy-managers.md) | What each one's public guide says it does |
 | [Privacy](docs/privacy.md) | What is stored and every address HECS can contact |
 
 ## Helping
 
-For a private review, open **HECS → Help and diagnostics → Prepare support report**
-as an administrator. Check the preview and download the JSON file. It includes
-recent decisions, warning locations and meter history. It also holds the hours
-ahead: expected use, sun, prices and battery level. Keep it off public issue
-trackers. Only its `battery_test` part is meant for a public page. [How to read the report](docs/troubleshooting.md#report-a-problem)
+Tell me what went wrong and how to make it happen again, using made-up figures. Keep diagnostics,
+bills, screenshots of live systems and installation details out of public issues.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the development instructions.
 
+For a private review, open **HECS → Help and diagnostics → Prepare support report** as an
+administrator. Check the preview and download the JSON file. It includes recent decisions, warning
+locations and meter history. It also holds the hours ahead: expected use, sun, prices and battery
+level. Keep it off public issue trackers. Only its `battery_test` part is meant for a public page.
+[How to read the report](docs/troubleshooting.md#report-a-problem)
 
-If HECS helps you make better use of your energy, star the project on GitHub
-to help other Home Assistant users find it.
-
-Describe the behaviour and steps to reproduce it using simulated inputs. Keep
-diagnostics, bills, screenshots of live systems and installation details private.
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development instructions.
+The most useful thing you can send is a battery test from a real inverter. If HECS works on yours,
+tell me, and it goes on the list. A star on GitHub helps other Home Assistant users find it.
 
 ## Licence
 
@@ -700,37 +513,35 @@ See [NOTICE](NOTICE) for the full statement.
 
 ## AI and code reuse
 
-**Please get written permission before training, fine-tuning or evaluating an
-AI model on HECS, adding it to a dataset or using an AI assistant to copy its
-code into another project.** This request covers every version from v1.0.0.
+Please get written permission before training, fine-tuning or evaluating an AI model on HECS, adding
+it to a dataset, or using an AI assistant to copy its code into another project. That is a
+request about reusing my work, not about how you write yours. HECS is built with the
+same tools. You're welcome to use an assistant to understand HECS, set it up or help fix a bug.
 
-You're welcome to use an assistant to understand HECS, configure it or help fix
-a bug. If the ideas inspire your own work, please link back to this project.
+The [AI policy](AI_POLICY.md) has the details and how to reach me, and there is a
+[machine-readable copy](AI_POLICY.json). These requests cover every version from v1.0.0, are voluntary,
+and leave the licence terms unchanged.
 
-The [AI policy](AI_POLICY.md) explains the request and how to contact the author.
-There is also a [machine-readable copy](AI_POLICY.json). These requests are
-voluntary and leave the licence terms unchanged.
-
-HECS comes without warranty. You are responsible for what it controls.
-The project is independent of the companies named here. Product names belong
-to their owners.
+HECS comes without warranty. You are responsible for what it controls. The project is independent of
+the companies named here. Product names belong to their owners.
 
 ## The maths and physics
 
-EWMA (an average that favours newer readings) is how HECS learns, and the plan is how it decides.
-Underneath both are plain sums. kW is power, how fast energy moves. kWh is energy, how much.
+EWMA is how HECS learns and the plan is how it decides. Underneath both are sums you can check with
+a calculator. kW is power, how fast energy moves. kWh is energy, how much.
 
-**An average that leans to today.** Each new reading moves the learned figure by a share of the
-gap, called alpha, so older days count for less and less. For your use in each hour of the day
-alpha is 1/7. The first few readings count as a plain average, within a limit on each step.
+**An average that leans to today.** Each new reading moves the learned figure by a share of the gap,
+called alpha, so older days count for less and less. For your use in each hour of the day alpha is
+1/7. At that rate a day loses half its say after about four and a half more days, and a whole month
+ago hardly counts. The first few readings count as a plain average, within a limit on each step.
 
 ```
 new figure = old figure + alpha x (reading - old figure)
 ```
 
-**Unknown is not zero.** HECS assumes power changes evenly between two readings, and a gap over
-180 seconds adds nothing. A missing meter is not counted as 0. The exception is a solar sensor
-that sleeps at night: that one reads as 0.
+**Unknown is not zero.** HECS assumes power changes evenly between two readings, and a gap over 180
+seconds adds nothing. A missing meter is not counted as 0. The exception is a solar sensor that
+sleeps at night: that one reads as 0.
 
 **What your house used.** With no usable house meter, HECS works it out from what goes in and out.
 Losses the meters do not see are counted as house use.
@@ -740,9 +551,9 @@ house kW = solar + bought + battery out - sold - battery in
 ```
 
 Before it learns your habits, HECS takes off the cars it can start or time and the appliances it
-controls, but not air conditioning. Always-on use (fridge, router, standby) is judged from 1 am to
-5 am, unless you choose other hours. HECS takes each night's second lowest hour, then the middle
-value of the last 7 nights.
+controls, but not air conditioning. Always-on use (fridge, router, standby) is judged from 1 am to 5
+am, unless you choose other hours. HECS takes each night's second lowest hour, then the middle value
+of the last 7 nights.
 
 **The battery.** The round trip is how much you get back of what you put in. It is 90% unless you
 set another, or a measured one is confirmed. HECS assumes half the loss happens each way, so each
@@ -765,14 +576,21 @@ charger kW = amps x volts x phases / 1000
 ```
 
 **Sun.** HECS compares each forecast with what your panels really made, then corrects it. What the
-panels did in the last half hour also adjusts the next 8 hours. Sun that the house, the battery
-and your export limit cannot take is counted as lost. So is sun held back while the price for
-selling is below zero, if you let HECS stop selling then.
+panels did in the last half hour also adjusts the next 8 hours. When HECS works from a sunlight
+forecast, it allows for heat as well: panels make less as they get hotter, and wind cools them.
 
-**Heat.** Expected house use adds cooling above 24 °C outside and heating below 16 °C outside,
-learned from your own days. A simple model also says how fast the whole house warms or cools with
-the air conditioning off. In it, k is how leaky the house is, g is how much the sun warms it, and
-sun runs from 0 (none) to 1 (full).
+```
+panel temperature C = air temperature C + 0.03125 x sunlight (W/m2) x (1 - 0.025 x wind (m/s))
+```
+
+Sun that the house, the battery and your export limit cannot take is counted as lost. So is sun held
+back while the price for selling is below zero, if you let HECS stop selling then.
+
+**Heat.** A closed house drifts towards the temperature outside, quickly at first and then more
+slowly as the two get closer. Expected house use adds cooling above 24 °C outside and heating below
+16 °C outside, learned from your own days. A simple model also says how fast the whole house warms
+or cools with the air conditioning off. In it, k is how leaky the house is, g is how much the sun
+warms it, and sun runs from 0 (none) to 1 (full).
 
 ```
 degrees per hour = k x (outside C - inside C) + g x sun (0 to 1)
@@ -789,12 +607,13 @@ estimated energy bill = bought kWh x buy price - sold kWh x sell price + daily c
 demand charge = rate per kW per day x highest kW x days in the month
 ```
 
-**The plan.** HECS plans in half hours, or in the shorter steps of a live price if you choose
-that, usually 36 hours ahead. It makes the plan again every 5
-minutes and acts only on the first step. In each step it can use, hold or charge the battery. It
-sells from the battery only if you switch that on, and it does only what your inverter can do. It
-works backwards from the end to find the lowest likely cost. It tries a day with less sun and more
-use than forecast, one as forecast, and one that is better.
+**The plan.** HECS plans in half hours, or in the shorter steps of a live price if you choose that,
+usually 36 hours ahead. It makes the plan again every 5 minutes and acts only on the first step. In
+each step it can use, hold or charge the battery. It sells from the battery only if you switch that
+on, and it does only what your inverter can do. It works backwards from the end, because what a full
+battery is worth now depends on what the later hours will cost. Working back through 41 battery
+levels finds the lowest likely cost without trying every possible day. Each step is judged against
+three days: one with less sun and more use than forecast, one as forecast, and one that is better.
 
 ```
 cost = kWh bought x buy price - kWh sold x sell price + kWh from battery x wear price
@@ -810,8 +629,8 @@ round trip x (later price - wear) > price now + margin
 ```
 
 HECS can also replay past weeks as a simulation. The replay knows the real sun and use in advance,
-which a real plan never does. So its figure is an upper limit. It is not a saving on your bill
-and not a promise.
+which a real plan never does. So its figure is an upper limit. It is not a saving on your bill and
+not a promise.
 
-The fuller guide has worked examples and says what each part leaves out:
-[Maths and physics](docs/maths-and-physics.md).
+[Maths and physics](docs/maths-and-physics.md) goes further. It says why each sum has the shape it
+has, works an example for each, and says what each one leaves out.

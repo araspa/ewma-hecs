@@ -14,13 +14,13 @@ No. Without one, HECS still shares spare sun between cars and loads, finds cheap
 money and tells you when to run things.
 
 **I have a battery and no solar. Is that worth it?**
-Yes, if your prices change through the day. HECS buys in the cheap hours to cover the dear ones,
-when the gap is bigger than the battery's losses.
+Yes, if your prices change through the day by more than the battery loses. HECS then buys in the
+cheap hours to cover the dear ones.
 
 **I only have a grid meter. Is it any use?**
 Yes, for costs, price periods, comparing plans and cheap hours.
 
-**My pool pump or air conditioning has no smart switch. Only an energy meter.**
+**My pool pump or air conditioning has no smart switch, only an energy meter.**
 HECS watches it, counts its hours and tells you when to run it.
 [Loads](loads.md#only-an-energy-meter) shows how.
 
@@ -30,7 +30,7 @@ The inverter it is wired to. See [BYD batteries](inverters.md#byd-batteries).
 **Does it work with my inverter?**
 If Home Assistant can read it, HECS can read it. HECS can also
 [connect to many makes itself](connect.md), SolaX and iStore among them. Controlling it is
-another matter. [Inverters](inverters.md) has the list, and says honestly what has been tested.
+another matter. [Inverters](inverters.md) lists the makes and says what has been tested.
 
 **Which countries?**
 Any. You type your own prices, in your own currency. [Power plans](power-plans.md) covers the
@@ -46,11 +46,10 @@ weather forecast gets your position rounded to about a kilometre. An AI gets you
 and calendar event names or bill lines if you give it those. See [privacy](privacy.md).
 
 **What does it cost?**
-Nothing for personal use at home. [PolyForm Noncommercial 1.0.0](../LICENSE)
-is the only public licence the author now offers for their work from v1.0.0
-onward. For a paid installation or other commercial use outside the licence,
-ask for written permission first. See [NOTICE](../NOTICE) and the
-[AI policy](../AI_POLICY.md).
+Nothing for personal use at home. From v1.0.0 onward,
+[PolyForm Noncommercial 1.0.0](../LICENSE) is the only public licence I offer for my work. For a
+paid installation or other commercial use outside the licence, ask for written permission first.
+See [NOTICE](../NOTICE) and the [AI policy](../AI_POLICY.md).
 
 ## How it thinks
 
@@ -59,23 +58,23 @@ A moving average that trusts recent days more than old ones.
 [How it learns](how-it-learns.md) explains it with a picture.
 
 **Is it artificial intelligence?**
-No. It is averages, physics and a careful search for the cheapest path. You can read all of it. You
-can ask an AI for a second opinion on tomorrow. Its guess moves the forecast only if you allow
-it and only while it is the better guesser, and it never controls the battery.
+No. It is averages, physics and a search for the cheapest path, and you can read all of it. You
+can ask an AI for a second opinion on tomorrow. Its guess moves the forecast only if you allow it
+and only while it is the better guesser, and it never controls the battery.
 
 **How long before it is good?**
 It works on the first day with reasonable guesses. Give it one to three weeks to know your roof and
 your habits, and a year to see every season.
 
 **How much will I save?**
-That depends on your prices, battery and sun, and nobody can promise a number. **Estimated solar and battery saving today**
-compares with the same house without solar or a battery. **Missed this month** shows what you paid above
-the cheapest price of each day. Part of that is use that cannot move, so it is not money you could
-have saved in full.
+I cannot promise a number. It depends on your prices, battery and sun. **Estimated solar and
+battery saving today** compares with the same house without solar or a battery. **Missed this
+month** shows what you paid above the cheapest price of each day. Part of that is use that cannot
+move, so you could not have saved all of it.
 
 **Why does it do nothing so often?**
-Because the normal mode of a battery is already good. HECS steps in when something is clearly
-better, and it leaves a margin for mistakes.
+The normal mode of a battery is already good. HECS steps in when something is clearly better. It
+also leaves room for a wrong forecast, keeping at least 5 % of the battery as a safety margin.
 
 **Does it know my weekends are different?**
 Yes. It learns each of the seven days on its own. A new day borrows from the workday or weekend
@@ -85,7 +84,8 @@ counts as a Sunday.
 **How long would the battery last in a blackout?**
 The **Backup time left** sensor says how many hours the battery would carry the house at the use
 right now. Cars are left out, and so are loads HECS can switch, such as a pool pump or hot water,
-because they can wait. Air-con is counted. Only a battery with backup wiring keeps the lights on.
+because they can wait. Air conditioning is counted. Only a battery with backup wiring keeps the
+lights on.
 
 **Does it wear out the battery?**
 Every kilowatt hour through a battery costs a little of its life. Set a cost for wear in the
@@ -102,8 +102,8 @@ sensor says *Ready for control* after 7 learned days and 3 days of watching. The
 Press **Test the battery control** on the HECS device, after dark if you can. It asks the battery
 to hold and then charge for two minutes each. It also tries selling, but only if you allow selling
 and the battery level is recent. It checks each step on the meters and puts everything back. The
-test does not run in **Watch only**. Then **Try control for 24 hours** turns **Control** on for one day only. See
-[the battery test](safety.md#the-battery-test).
+test does not run in **Watch only**. Then **Try control for 24 hours** turns **Control** on for one
+day only. See [the battery test](safety.md#the-battery-test).
 
 **Why does it say it stepped aside?**
 Something else charged or sold from the battery, or the battery ignored HECS three times in a day.
@@ -124,7 +124,7 @@ Yes. If you switch something on, HECS leaves it on. If you switch off something 
 stays off for the day. **Back to automatic** gives everything back to HECS.
 
 **What if the power goes out?**
-Your inverter handles that, as it always did. HECS can keep a reserve for it, and more when a storm
+Your inverter handles that, as it did before. HECS can keep a reserve for it, and more when a storm
 is coming. It can read your weather warnings and wind forecast itself. See
 [storm watch](safety.md#storm-watch).
 
@@ -132,9 +132,9 @@ is coming. It can read your weather warnings and wind forecast itself. See
 On a normal shutdown HECS gives the battery back first. After a crash it depends on your inverter.
 Please read [Safety](safety.md#the-one-thing-to-check-a-crash).
 
-**Can I use it beside Predbat, EMHASS or evcc?**
-Only one of them may control the battery. HECS can run in learning mode beside the others for as long
-as you like, which is a good way to compare.
+**Can I use it beside another optimiser?**
+Only one of them may control the battery. HECS can run in learning mode beside the other for as
+long as you like, which is a good way to compare.
 
 **Can I use it beside Amber SmartShift or my battery's own app?**
 Yes, in **Watch only** (monitoring mode, under *Your house*). HECS measures, learns, plans and
@@ -182,5 +182,5 @@ It can tell you the best time, and an [automation](automations.md#examples) can 
 ## Contributing
 
 **Can I help?**
-Please do. The most useful thing is to tell us how it went with your inverter or charger, good or
+Please do. The most useful thing is to tell me how it went with your inverter or charger, good or
 bad. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how.

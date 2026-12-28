@@ -5,22 +5,23 @@
 You need:
 
 - **Home Assistant 2026.10 or newer.** Check under **Settings > About**.
-- **Power sensors.** At the very least, one that shows how much power comes from the grid. If
-  you have solar or a battery, you need their sensors too. No sensors yet? HECS can
+- **Power sensors.** At the least, one that shows how much power comes from the grid. With solar
+  or a battery you need their sensors too. If you have no sensors yet, HECS can
   [connect to many inverters itself](connect.md).
 
-It helps a lot to set up Home Assistant's own **Energy dashboard** first, including the power
-sensors. The HECS wizard reads it and fills in most of your meters.
+Set up Home Assistant's own **Energy dashboard** first if you can, including the power sensors.
+The HECS wizard reads it and fills in most of your meters.
 
-If you want HECS to control your battery, look at [Connect your inverter directly](connect.md)
-first. If yours is not there, install the integration for your inverter and make sure you can
-control the battery by hand with it. [Inverters](inverters.md) says which one to use.
+If you want HECS to control your battery, read [Connect your inverter directly](connect.md) first.
+If yours is not there, install the integration for your inverter and make sure you can control the
+battery by hand with it. [Inverters](inverters.md) says which one to use.
 
 ## From the Marketplace or HACS
 
-Home Assistant 2026.11 and newer has the **Marketplace** built in, under **Settings**. It
-took over from [HACS](https://hacs.xyz). On Home Assistant 2026.10 you use HACS. The button
-below opens the right one. HECS is installed by repository link. You do not need to find it in catalogue search.
+Home Assistant 2026.11 and newer has the **Marketplace** built in, under **Settings**. It took
+over from [HACS](https://hacs.xyz). On Home Assistant 2026.10 you use HACS. The button below opens
+the right one. HECS is installed by repository link, so you do not need to find it in a catalogue
+search.
 
 1. Press this button:
 
@@ -59,19 +60,19 @@ Or go to **Settings > Devices & services > Add integration** and search for **EW
 The [set-up guide](wizard.md) goes through every question. Allow about fifteen minutes, and
 have a recent power bill with you.
 
-You can add HECS once per Home Assistant. One house, one plan.
+You can add HECS once per Home Assistant: one house, one plan.
 
 ## What happens first
 
 - HECS reads your meters every 30 seconds and makes a new plan every five minutes.
 - If the recorder has history for your meters, HECS learns from up to 60 past days.
-- **It starts in learning mode.** It controls nothing until you turn on the **Control** switch.
-  The **Mode** sensor says when it is ready. Read [safety](safety.md) first.
+- It starts in learning mode and controls nothing until you turn on the **Control** switch. The
+  **Mode** sensor says when it is ready. Read [safety](safety.md) first.
 
 ## Change your answers
 
-Open **Settings > Devices & services > EWMA + HECS** and press **Configure**. Pick the part
-you want to change. HECS restarts itself with the new answers and keeps what it has learned.
+Open **Settings > Devices & services > EWMA + HECS**, press **Configure** and pick the part you
+want to change. HECS restarts itself with the new answers and keeps what it has learned.
 
 Cars, pool pumps, hot water, air conditioning, appliances and comparison plans are added with
 the buttons on the same page.
@@ -79,8 +80,8 @@ the buttons on the same page.
 ## Update
 
 From the Marketplace or HACS: Home Assistant shows the update under **Settings**. Press
-**Update**, then restart Home Assistant.
-By hand: replace the `hecs` folder with the new one and restart.
+**Update**, then restart Home Assistant. By hand: replace the `hecs` folder with the new one and
+restart. Then reload any open HECS page.
 
 Your settings and everything HECS learned are kept.
 

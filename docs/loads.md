@@ -1,7 +1,7 @@
 # Pool pumps, hot water, air conditioning and other loads
 
-Some things do not care *when* they run, as long as they run. Those are the easiest savings in the
-house.
+A load is something that has to run for a while but not at a fixed time, such as a pool pump or
+hot water. HECS can move it to spare sun or cheap hours.
 
 ## Add one
 
@@ -17,6 +17,9 @@ name and say what it is: pool pump, hot water, air conditioning or something els
 | **Not before** and **Not after** | The hours it may run. The same time twice means all day. |
 | **Shortest run** and **shortest rest** | Protects motors and compressors from being switched on and off all the time |
 | **Finished** (optional) | A yes/no sensor that says there is nothing left to do, such as *water is hot* |
+
+Two devices saved with the same switch are not controlled until each has its own. **Health**
+names them.
 
 What the form suggests:
 
@@ -39,19 +42,20 @@ What the form suggests:
 A new load starts in **Spare sun only** mode.
 
 **Run now** runs it straight away, whatever the price: for its daily minutes, or an hour if it has
-none. **Control** must be on.
+none. **Control** must be on. A restart keeps the request.
 
 ### Good manners
 
 - It starts when spare sun has covered all of its power for two minutes, and rides through a cloud
   for about five.
-- **If you switch it off by hand while HECS runs it, it stays off for the rest of the day.**
+- If you switch it off by hand while HECS runs it, it stays off for the rest of the day.
 - HECS cannot see who switched it off while Home Assistant was down. A load that HECS was running
   and that is off after a restart or a power cut also stays off for the rest of the day. Press
   **Run now** or **Back to automatic** to let it run again.
-- **If you switch it on by hand, HECS does not switch it off.**
+- If you switch it on by hand, HECS does not switch it off.
 - The switch has to show that it is on within two minutes. If it is slower, HECS takes it as
   switched on by hand and leaves it on.
+- If it does not switch off, HECS asks five times, a minute apart, and then every ten minutes.
 - It waits its turn. The usual order is the home battery, then cars, then loads. You can change
   it: see [Who gets the spare sun](wizard.md#who-gets-the-spare-sun).
 - **On a demand charge**, a load HECS started is paused while a half hour in the demand window is
@@ -161,8 +165,6 @@ rounded to five minutes and never more than 23 hours.
 
 ## Hot water
 
-A tank of hot water is the cheapest battery you can own.
-
 > **Safety first.** Stored hot water must get hot enough, often enough, to stop Legionella. Follow
 > your local rules: 60 °C is the usual number. Leave the tank's own thermostat and safety valves
 > alone. HECS decides when the power is on and, with extra heat, may raise the set temperature
@@ -181,7 +183,7 @@ When the house is set to **Away**, HECS does not heat water.
 
 ## Air conditioning
 
-This one is different. HECS asks for comfort limits instead of minutes:
+For air conditioning HECS asks for comfort limits instead of minutes:
 
 | Question | Suggested | Meaning |
 | --- | --- | --- |

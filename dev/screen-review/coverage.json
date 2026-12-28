@@ -1,0 +1,4310 @@
+{
+ "items": [
+  {
+   "id": "wizard:user",
+   "kind": "screen",
+   "source": "translations/en.json config.step.user",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_aircon",
+    "tests/ha/test_config_flow.py::test_add_appliance",
+    "tests/ha/test_config_flow.py::test_add_car",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:extras",
+   "kind": "screen",
+   "source": "translations/en.json config.step.extras",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:connect",
+   "kind": "screen",
+   "source": "translations/en.json config.step.connect",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery",
+    "tests/ha/test_config_flow.py::test_disconnect",
+    "tests/ha/test_config_flow.py::test_login",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:scan",
+   "kind": "screen",
+   "source": "translations/en.json config.step.scan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery",
+    "tests/ha/test_config_flow.py::test_login",
+    "tests/ha/test_config_flow.py::test_nothing_found"
+   ],
+   "notes": "Tested against simulated inverters only, never real hardware."
+  },
+  {
+   "id": "wizard:nothing",
+   "kind": "screen",
+   "source": "translations/en.json config.step.nothing",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_nothing_found",
+    "tests/ha/test_loads.py::test_wrong_device_is_explained",
+    "tests/link/test_link.py::test_probe_says_what_is_wrong"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:devices",
+   "kind": "screen",
+   "source": "translations/en.json config.step.devices",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery",
+    "tests/ha/test_config_flow.py::test_login",
+    "tests/ha/test_config_flow.py::test_scan_connects_and_skips_the_meters"
+   ],
+   "notes": "Tested against simulated inverters only, never real hardware."
+  },
+  {
+   "id": "wizard:login",
+   "kind": "screen",
+   "source": "translations/en.json config.step.login",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_login",
+    "tests/ha/test_config_flow.py::test_skip_login",
+    "tests/link/test_brands.py::test_istore_must_know_the_password_too"
+   ],
+   "notes": "Tested against simulated inverters only, never real hardware."
+  },
+  {
+   "id": "wizard:address",
+   "kind": "screen",
+   "source": "translations/en.json config.step.address",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_nothing_found",
+    "tests/ha/test_links.py::test_networks_are_private_and_small"
+   ],
+   "notes": "Tested against simulated inverters only, never real hardware."
+  },
+  {
+   "id": "wizard:disconnect",
+   "kind": "screen",
+   "source": "translations/en.json config.step.disconnect",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_disconnect"
+   ],
+   "notes": "Tested against simulated inverters only, never real hardware."
+  },
+  {
+   "id": "wizard:grid",
+   "kind": "screen",
+   "source": "translations/en.json config.step.grid",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_disconnect",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:solar",
+   "kind": "screen",
+   "source": "translations/en.json config.step.solar",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_nothing_is_filled_in_with_a_silly_number",
+    "tests/ha/test_config_flow.py::test_settings_add_solar",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:battery",
+   "kind": "screen",
+   "source": "translations/en.json config.step.battery",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_nothing_is_filled_in_with_a_silly_number",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:check",
+   "kind": "screen",
+   "source": "translations/en.json config.step.check",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "dev/screen-review/wizard.jpg",
+    "tests/ha/test_config_flow.py::test_check_shows_zero_and_missing_separately"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:forecast",
+   "kind": "screen",
+   "source": "translations/en.json config.step.forecast",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size",
+    "tests/ha/test_config_flow.py::test_period_can_be_removed",
+    "tests/ha/test_config_flow.py::test_scan_connects_and_skips_the_meters",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:panels",
+   "kind": "screen",
+   "source": "translations/en.json config.step.panels",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_whole_wizard",
+    "tests/ha/test_alerts.py::test_panels"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:inverter",
+   "kind": "screen",
+   "source": "translations/en.json config.step.inverter",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run",
+    "tests/ha/test_config_flow.py::test_disconnect",
+    "tests/ha/test_config_flow.py::test_every_brand_has_words",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:inverter_entities",
+   "kind": "screen",
+   "source": "translations/en.json config.step.inverter_entities",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_every_brand_has_words",
+    "tests/ha/test_config_flow.py::test_wrong_entity_for_a_brand"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:inverter_actions",
+   "kind": "screen",
+   "source": "translations/en.json config.step.inverter_actions",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run",
+    "tests/ha/test_config_flow.py::test_own_actions"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:house",
+   "kind": "screen",
+   "source": "translations/en.json config.step.house",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_live_prices",
+    "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "tests/ha/test_config_flow.py::test_watch_only_is_kept_and_off_is_forgotten",
+    "dev/screen-review/wizard.jpg",
+    "tests/ha/test_config_flow.py::test_watch_only_survives_skipping_optional_details"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:alerts",
+   "kind": "screen",
+   "source": "translations/en.json config.step.alerts",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_live_prices",
+    "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "tests/ha/test_config_flow.py::test_period_can_be_removed",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read",
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_a_company_fills_in_its_own_sensors",
+    "tests/ha/test_config_flow.py::test_a_company_without_its_integration_asks",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_bill",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_bill",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read",
+    "tests/ha/test_config_flow.py::test_plan_from_a_bill"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_live",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_live",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price",
+    "tests/ha/test_config_flow.py::test_live_prices",
+    "tests/ha/test_config_flow.py::test_a_company_fills_in_its_own_sensors",
+    "tests/ha/test_prices.py::test_company_sensors_are_found"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_rates",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_rates",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "dev/screen-review/wizard.jpg",
+    "tests/ha/test_config_flow.py::test_each_price_keeps_its_unit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_window",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_window",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_period_can_be_removed",
+    "tests/ha/test_config_flow.py::test_plan_from_a_bill",
+    "dev/screen-review/wizard.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_find",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_find",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices",
+    "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_pick",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_pick",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices",
+    "tests/ha/test_plan_lookup.py::test_a_plan_without_prices_is_named"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:init",
+   "kind": "screen",
+   "source": "translations/en.json options.step.init",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_disconnect",
+    "tests/ha/test_config_flow.py::test_settings_add_solar",
+    "tests/ha/test_config_flow.py::test_settings_change_one_thing",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:parts",
+   "kind": "screen",
+   "source": "translations/en.json options.step.parts",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_settings_add_solar",
+    "tests/ha/test_diagnostics.py::test_nothing_personal_leaks",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:car:user",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.car",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_aircon",
+    "tests/ha/test_config_flow.py::test_add_appliance",
+    "tests/ha/test_config_flow.py::test_add_car",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:car:charger",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.car",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_car",
+    "tests/ha/test_config_flow.py::test_car_with_one_action",
+    "tests/ha/test_alerts.py::test_car_messages",
+    "dev/screen-review/settings-and-parts.jpg",
+    "tests/ha/test_config_flow.py::test_charger_groups_keep_input_when_showing_an_error"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:load:user",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.load",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_aircon",
+    "tests/ha/test_config_flow.py::test_add_appliance",
+    "tests/ha/test_config_flow.py::test_add_car",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:load:details",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.load",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_load",
+    "tests/ha/test_config_flow.py::test_add_load_with_only_a_meter",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:load:aircon",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.load",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_aircon"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:appliance:user",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.appliance",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_aircon",
+    "tests/ha/test_config_flow.py::test_add_appliance",
+    "tests/ha/test_config_flow.py::test_add_car",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:appliance:reconfigure",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.appliance",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_change_an_appliance"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read",
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_bill",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read",
+    "tests/ha/test_config_flow.py::test_plan_from_a_bill"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_live",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price",
+    "tests/ha/test_config_flow.py::test_live_prices"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_rates",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_no_solar_no_battery",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_window",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_period_can_be_removed",
+    "tests/ha/test_config_flow.py::test_plan_from_a_bill",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_find",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_a_plan_to_compare"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_pick",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_find_a_plan_to_compare"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:price_too_small",
+   "kind": "message",
+   "source": "translations/en.json error.price_too_small",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_price_mistakes"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:price_too_big",
+   "kind": "message",
+   "source": "translations/en.json error.price_too_big",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_price_in_the_wrong_unit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:price_needed",
+   "kind": "message",
+   "source": "translations/en.json error.price_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price",
+    "tests/ha/test_config_flow.py::test_price_mistakes",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:bill_unread",
+   "kind": "message",
+   "source": "translations/en.json error.bill_unread",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:same_time",
+   "kind": "message",
+   "source": "translations/en.json error.same_time",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_price_mistakes"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:meter_needed",
+   "kind": "message",
+   "source": "translations/en.json error.meter_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_nothing_is_filled_in_with_a_silly_number",
+    "tests/ha/test_config_flow.py::test_two_sensors_each"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:no_reading",
+   "kind": "message",
+   "source": "translations/en.json error.no_reading",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_appliance",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:forecast_needed",
+   "kind": "message",
+   "source": "translations/en.json error.forecast_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:size_needed",
+   "kind": "message",
+   "source": "translations/en.json error.size_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:wrong_options",
+   "kind": "message",
+   "source": "translations/en.json error.wrong_options",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_wrong_entity_for_a_brand"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:actions_needed",
+   "kind": "message",
+   "source": "translations/en.json error.actions_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_own_actions"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:way_back_needed",
+   "kind": "message",
+   "source": "translations/en.json error.way_back_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_own_actions"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:bad_actions",
+   "kind": "message",
+   "source": "translations/en.json error.bad_actions",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:wrong_login",
+   "kind": "message",
+   "source": "translations/en.json error.wrong_login",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_login"
+   ],
+   "notes": "Tested against simulated inverters only, never real hardware."
+  },
+  {
+   "id": "error:no_answer",
+   "kind": "message",
+   "source": "translations/en.json error.no_answer",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_nothing_found"
+   ],
+   "notes": "Tested against simulated inverters only, never real hardware."
+  },
+  {
+   "id": "abort:single_instance_allowed",
+   "kind": "message",
+   "source": "translations/en.json abort.single_instance_allowed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_only_one_hecs"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:min_above_max",
+   "kind": "message",
+   "source": "translations/en.json error.min_above_max",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:both_actions",
+   "kind": "message",
+   "source": "translations/en.json error.both_actions",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_car_with_one_action"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:plug_needed",
+   "kind": "message",
+   "source": "translations/en.json error.plug_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "abort:reconfigure_successful",
+   "kind": "message",
+   "source": "translations/en.json abort.reconfigure_successful",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_change_an_appliance"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:comfort_order",
+   "kind": "message",
+   "source": "translations/en.json error.comfort_order",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_aircon"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:switch_or_meter",
+   "kind": "message",
+   "source": "translations/en.json error.switch_or_meter",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_load_with_only_a_meter",
+    "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "issue:battery_sign",
+   "kind": "repair",
+   "source": "translations/en.json issues.battery_sign",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_wrong_sign_is_noticed"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "issue:export_limit",
+   "kind": "repair",
+   "source": "translations/en.json issues.export_limit",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_hindsight.py::test_an_export_limit_in_percent_is_left_out"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "issue:inverter",
+   "kind": "repair",
+   "source": "translations/en.json issues.inverter",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run",
+    "tests/ha/test_config_flow.py::test_disconnect"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "issue:sums",
+   "kind": "repair",
+   "source": "translations/en.json issues.sums",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_wrong_sign_is_noticed",
+    "tests/ha/test_setup.py::test_remove_deletes_what_was_learned"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:binary_sensor.battery_runs_low",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:binary_sensor.cheap_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_prices.py::test_an_event_beats_the_plan_and_ends",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:binary_sensor.panel_fault",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_panels",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:binary_sensor.problem",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
+    "tests/ha/test_battery.py::test_an_inverter_that_is_away",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:binary_sensor.running",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_appliance",
+    "tests/ha/test_loads.py::test_an_appliance_run_is_counted",
+    "tests/ha/test_report.py::test_a_new_house_reports_itself",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:binary_sensor.solar_limited",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:button.back_to_auto",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_run_now",
+    "tests/ha/test_safety_net.py::test_an_inverter_that_hangs_is_a_problem_not_a_crash",
+    "tests/ha/test_services.py::test_actions_without_a_running_house",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:button.charge_battery",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
+    "tests/ha/test_battery.py::test_a_lost_meter_lets_the_battery_go",
+    "tests/ha/test_battery.py::test_an_inverter_that_is_away",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:button.charge_now",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_charge_now_goes_back_to_the_old_mode",
+    "tests/ha/test_cars.py::test_watch_only_never_touches_the_car",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:button.replan",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:button.run_now",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_run_now",
+    "tests/ha/test_loads.py::test_run_now_picks_the_right_direction",
+    "tests/ha/test_variations.py::test_a_pool_pump_with_only_a_meter",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:image.plan",
+   "kind": "entity",
+   "source": "translations/en.json entity.image",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_assist.py::test_the_plan_ahead_is_a_few_steps",
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
+    "tests/ha/test_battery.py::test_a_lost_meter_lets_the_battery_go",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:number.car_target",
+   "kind": "entity",
+   "source": "translations/en.json entity.number",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_charge_car_action",
+    "tests/ha/test_learning.py::test_choices_survive_a_restart",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:number.reserve",
+   "kind": "entity",
+   "source": "translations/en.json entity.number",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_storm_fills_the_battery",
+    "tests/ha/test_battery.py::test_the_reserve_is_kept",
+    "tests/ha/test_inverters.py::test_back_to_normal_undoes_every_other_mode",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:number.storm_reserve",
+   "kind": "entity",
+   "source": "translations/en.json entity.number",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_storm_fills_the_battery",
+    "tests/ha/test_learning.py::test_choices_survive_a_restart",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:select.car_mode",
+   "kind": "entity",
+   "source": "translations/en.json entity.select",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_car_messages",
+    "tests/ha/test_cars.py::test_charge_now_goes_back_to_the_old_mode",
+    "tests/ha/test_cars.py::test_solar_follows_the_sun",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:select.household",
+   "kind": "entity",
+   "source": "translations/en.json entity.select",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_learning.py::test_choices_survive_a_restart",
+    "tests/ha/test_learning.py::test_days_away_teach_nothing_even_after_coming_home",
+    "tests/ha/test_learning.py::test_the_household_mode_is_kept_with_each_hour",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:select.load_mode",
+   "kind": "entity",
+   "source": "translations/en.json entity.select",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_learning.py::test_choices_survive_a_restart",
+    "tests/ha/test_variations.py::test_a_pool_pump_with_only_a_meter",
+    "tests/ha/test_variations.py::test_air_con_with_only_a_meter_gets_advice",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.battery_action",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_night_of_holding_charging_and_back",
+    "tests/ha/test_battery.py::test_selling_needs_permission",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.backup_time",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_hindsight.py::test_backup_time_and_week_attributes",
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "docs/faq.md"
+   ],
+   "notes": "Hours the battery would carry the house at the use right now, cars left out."
+  },
+  {
+   "id": "entity:sensor.capacity",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_config_flow.py::test_disconnect",
+    "tests/ha/test_config_flow.py::test_nothing_is_filled_in_with_a_silly_number",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.car_status",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_a_car_that_is_out",
+    "tests/ha/test_cars.py::test_cheap_waits_for_the_cheap_hours",
+    "tests/ha/test_cars.py::test_now_respects_the_main_breaker",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.cheapest_plan",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_prices.py::test_a_live_plan_without_recorded_prices_says_so",
+    "tests/ha/test_prices.py::test_another_live_plan_cannot_be_compared",
+    "tests/ha/test_prices.py::test_synergy_plans_are_compared_in_perth",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.coast_time",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.comfort_advice",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_air_con_leaves_a_comfortable_house_alone",
+    "tests/ha/test_variations.py::test_air_con_with_only_a_meter_gets_advice",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.cost_gap",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.cost_month",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_backfill.py::test_the_first_start_learns_from_the_recorder",
+    "tests/ha/test_learning.py::test_lessons_survive_a_restart",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.cost_today",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_learning.py::test_clock_changes",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.health",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_a_lasting_problem",
+    "tests/ha/test_alerts.py::test_a_solved_problem_clears_its_note",
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.house_holds",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.house_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_battery.py::test_a_house_without_solar",
+    "tests/ha/test_battery.py::test_a_lost_meter_lets_the_battery_go",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.last_run_cost",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_appliance",
+    "tests/ha/test_loads.py::test_an_appliance_run_is_counted",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.last_run_energy",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_an_appliance_run_is_counted",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.load_error",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.load_status",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_a_person_wins",
+    "tests/ha/test_loads.py::test_air_con_leaves_a_comfortable_house_alone",
+    "tests/ha/test_loads.py::test_air_con_never_runs_blindly",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.load_tomorrow",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_backfill.py::test_the_first_start_learns_from_the_recorder",
+    "tests/ha/test_forecasts.py::test_weather_from_home_assistant",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.margin",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.missed_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_assist.py::test_yesterday_in_words",
+    "tests/ha/test_hindsight.py::test_a_day_with_holes_gets_no_verdict",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.minutes_today",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_pump_runs_on_spare_sun_and_stops",
+    "tests/ha/test_loads.py::test_smart_mode_gets_its_minutes_in_the_cheap_time",
+    "tests/ha/test_variations.py::test_a_pool_pump_with_only_a_meter",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.next_price_change",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_learning.py::test_clock_changes",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.next_start",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_smart_is_ready_on_time",
+    "tests/ha/test_variations.py::test_a_pool_pump_with_only_a_meter",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.plan_cost",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.plan_score",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_hindsight.py::test_a_house_without_a_battery_has_no_verdict",
+    "tests/ha/test_hindsight.py::test_days_it_ran_teach_it_how_careful_to_be",
+    "tests/ha/test_hindsight.py::test_watch_only_never_takes_control",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.price",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price",
+    "tests/ha/test_config_flow.py::test_live_prices",
+    "tests/ha/test_learning.py::test_clock_changes",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.price_period",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_prices.py::test_an_event_beats_the_plan_and_ends",
+    "tests/ha/test_prices.py::test_shapes_people_have",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.review",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_hindsight.py::test_a_house_without_a_battery_has_no_verdict",
+    "tests/ha/test_hindsight.py::test_days_missed_while_it_was_off_are_caught_up",
+    "tests/ha/test_hindsight.py::test_the_verdicts_survive_a_restart",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.round_trip",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.runs_low_at",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.saved_month",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_backfill.py::test_the_first_start_learns_from_the_recorder",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.saved_today",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.second_opinion",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_second_opinion.py::test_a_bad_answer_is_no_answer",
+    "tests/ha/test_second_opinion.py::test_an_earned_vote_moves_the_forecast_a_little",
+    "tests/ha/test_second_opinion.py::test_both_are_scored_the_next_day",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.sell_price",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_prices.py::test_selling_prices_and_negative_prices",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.solar_error",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_learning.py::test_forecasters_are_scored_against_the_day",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.solar_left",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.solar_today",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_forecasts.py::test_open_meteo",
+    "tests/ha/test_learning.py::test_forecasters_are_scored_against_the_day",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.solar_tomorrow",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_forecasts.py::test_a_forecaster_that_is_down_is_named",
+    "tests/ha/test_forecasts.py::test_forecasters_are_averaged",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.spare_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.trust",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.usual_run_energy",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_an_appliance_run_is_counted",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.why",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_a_house_without_a_battery",
+    "tests/ha/test_battery.py::test_a_lost_meter_lets_the_battery_go",
+    "tests/ha/test_battery.py::test_a_storm_fills_the_battery",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.solar_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_separate_meters_and_kilowatts",
+    "tests/ha/test_links.py::test_own_sensor_wins",
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.grid_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_solar_follows_the_sun",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_whole_wizard",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.battery_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_backfill.py::test_the_first_start_learns_from_the_recorder",
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.battery_level",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_links.py::test_no_answer_is_not_zero",
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.solar_energy",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_links.py::test_jump_does_not_add_energy",
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "tests/ha/test_links.py::test_totals_survive_a_restart",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.grid_energy_in",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.grid_energy_out",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.battery_energy_in",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_links.py::test_no_answer_is_not_zero",
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.battery_energy_out",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_links.py::test_read_without_any_entity",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.flow_solar_house",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "tests/ha/test_variations.py::test_flows_add_up_to_the_meters",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.flow_solar_battery",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "tests/ha/test_variations.py::test_flows_add_up_to_the_meters",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.flow_solar_grid",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "tests/ha/test_variations.py::test_flows_add_up_to_the_meters",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.flow_battery_house",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "tests/ha/test_variations.py::test_flows_add_up_to_the_meters",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.flow_battery_grid",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.flow_grid_house",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.flow_grid_battery",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.battery_spare",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:sensor.stage",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_variations.py::test_each_house_gets_only_what_it_has",
+    "tests/ha/test_variations.py::test_learning_mode_then_ready_then_control",
+    "tests/core/test_choices.py::test_watching_never_becomes_ready",
+    "tests/ha/test_hindsight.py::test_watch_only_never_takes_control",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:switch.battery_export",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_selling_needs_permission",
+    "tests/ha/test_battery.py::test_selling_stays_under_the_export_limit",
+    "tests/ha/test_learning.py::test_choices_survive_a_restart",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:switch.control",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_assist.py::test_it_says_when_it_is_only_watching",
+    "tests/ha/test_assist.py::test_why_is_the_battery_doing_that",
+    "tests/ha/test_hindsight.py::test_days_it_ran_teach_it_how_careful_to_be",
+    "tests/ha/test_hindsight.py::test_watch_only_never_takes_control",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:switch.grid_charging",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery.py::test_no_grid_charging_when_it_is_switched_off",
+    "tests/ha/test_inverters.py::test_back_to_normal_undoes_every_other_mode",
+    "tests/ha/test_inverters.py::test_nothing_is_sent_twice_for_the_same_setting",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:switch.morning_solar",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_morning_solar.py::test_morning_solar_per_car",
+    "tests/ha/test_morning_solar.py::test_morning_solar_requires_equipment",
+    "tests/ha/test_morning_solar.py::test_monitor_only_preview",
+    "tests/ha/test_morning_solar.py::test_preview_does_not_authorise_charging",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Home Assistant tests cover eligibility, safe tile actions, per-car opt-in, reload and Watch only."
+  },
+  {
+   "id": "entity:switch.protect_peak",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_peak_protection.py::test_peak_protection_is_opt_in",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Home Assistant fixture checks opt-in, time, persistence, grid permission and Watch only."
+  },
+  {
+   "id": "entity:time.ready_by",
+   "kind": "entity",
+   "source": "translations/en.json entity.time",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_smart_is_ready_on_time",
+    "tests/ha/test_learning.py::test_choices_survive_a_restart",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Read live from the demo house; see entities.md."
+  },
+  {
+   "id": "entity:binary_sensor.selling_stopped",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_curtail.py::test_sales_stop_and_the_limit_comes_back",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:binary_sensor.stepped_aside",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_outside.py::test_hold_then_outside_control_sends_one_release",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:binary_sensor.storm_watch",
+   "kind": "entity",
+   "source": "translations/en.json entity.binary_sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_storm_watch.py::test_a_warning_fills_the_battery_and_says_why",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.end_trial",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_trial.py::test_trial_tests_first_then_runs_a_day",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.send_test_alert",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_the_test_button",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.stop_test",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_selftest.py::test_stop_puts_the_battery_back",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.take_back",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_outside.py::test_take_back_puts_hecs_in_charge_and_survives_a_restart",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.test_control",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_selftest.py::test_the_test_holds_charges_and_lets_go",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:button.try_control",
+   "kind": "entity",
+   "source": "translations/en.json entity.button",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_trial.py::test_trial_tests_first_then_runs_a_day",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:number.battery_goal",
+   "kind": "entity",
+   "source": "translations/en.json entity.number",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_goal.py::test_a_daily_goal_is_planned",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:number.grid_limit",
+   "kind": "entity",
+   "source": "translations/en.json entity.number",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_car_grid_sun.py::test_the_grid_limit_starts_at_100",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.always_on",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_always_on.py::test_unknown_until_three_nights_then_a_real_night_counts",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.battery_goal_status",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_goal.py::test_the_words",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.charge_slowdown",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_taper.py::test_the_slow_down_is_learned_and_planned_on",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.control_test",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_selftest.py::test_the_test_holds_charges_and_lets_go",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.demand_cost",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_demand.py::test_the_peak_is_measured",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.demand_peak",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_demand.py::test_the_peak_is_measured",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.last_charge",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_car_sessions.py::test_a_charge_from_the_grid",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.test_run_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_test_run.py::test_days_show_and_survive_a_restart",
+    "tests/ha/test_views.py::test_money_distinguishes_simulation_from_replay"
+   ],
+   "notes": "The latest qualifying day may be older than yesterday."
+  },
+  {
+   "id": "entity:sensor.replay_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_replay_card.py::test_the_replay_is_told_once",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.solar_caution",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_caution.py::test_a_week_of_poor_days",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.stored_value",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_stored_value.py::test_the_value_of_a_stored_kwh",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.sun_lost_today",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_sun_lost.py::test_sun_lost_today",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.top_saving",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_top_saving.py::test_the_biggest_saving_with_money_written_in",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.trial_ends",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_trial.py::test_trial_tests_first_then_runs_a_day",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:time.battery_goal_by",
+   "kind": "entity",
+   "source": "translations/en.json entity.time",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_goal.py::test_a_daily_goal_is_planned",
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:set_event",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_bad_events_are_refused",
+    "tests/ha/test_services.py::test_events_can_be_cleared",
+    "tests/ha/test_prices.py::test_a_free_hour_is_billed_as_free"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:best_time",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_best_time_before_a_deadline",
+    "tests/ha/test_services.py::test_best_time_counts_spare_sun_in_both_costs",
+    "tests/ha/test_services.py::test_best_time_is_the_cheap_night"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:what_if",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_what_if",
+    "tests/ha/test_prices.py::test_a_live_plan_without_recorded_prices_says_so"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:run_load",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_loads.py::test_run_now",
+    "tests/ha/test_loads.py::test_wrong_device_is_explained",
+    "tests/ha/test_safety_net.py::test_a_battery_that_stays_behind_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:charge_car",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_charge_car_action"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:charge_battery",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_charge_battery",
+    "tests/ha/test_services.py::test_charge_battery_now_and_back",
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:back_to_auto",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_actions_without_a_running_house",
+    "tests/ha/test_services.py::test_charge_battery_now_and_back",
+    "tests/ha/test_loads.py::test_run_now"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:clear_events",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_events_can_be_cleared"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:compare_plans",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_compare_plans",
+    "tests/ha/test_prices.py::test_a_live_plan_without_recorded_prices_says_so",
+    "tests/ha/test_prices.py::test_own_live_plan_is_compared_at_recorded_prices",
+    "tests/ha/test_prices.py::test_synergy_plans_are_compared_in_perth"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:get_dashboard",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_only_uses_entities_that_exist",
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_variations.py::test_each_house_gets_only_what_it_has"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:get_control_card",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_variations.py::test_each_house_gets_only_what_it_has"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:get_power_flow_card",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_power_flow_card.py::test_power_flow_card",
+    "docs/images/power-flow.png"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "action:get_report",
+   "kind": "action",
+   "source": "services.yaml",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_report.py::test_a_new_house_reports_itself",
+    "tests/ha/test_report.py::test_the_report_names_nothing"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "dash:placement",
+   "kind": "dashboard",
+   "source": "navigation.js",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_home.py::test_only_one_browser_installs_and_pushes_use_that_location",
+    "dev/navigation_check.mjs"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "dash:now",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_assist.py::test_it_says_when_it_is_only_watching",
+    "tests/ha/test_assist.py::test_the_cheapest_time_is_in_the_cheap_hours",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:money",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_setup.py::test_every_number_has_a_unit",
+    "tests/ha/test_setup.py::test_the_log_names_no_missing_translation",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:choices",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:where_the_power_is_going",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:how_well_it_knows_the_house",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:plan",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_assist.py::test_the_plan_ahead_is_a_few_steps",
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg",
+    "tests/ha/test_views.py::test_the_picture_of_a_real_plan",
+    "tests/ha/test_plan_chart.py::test_forecast_low_uses_the_end_of_the_slot_and_the_first_minimum"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:car",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/core/test_control.py::test_only_stops_what_it_started",
+    "tests/core/test_planner.py::test_job_reports_what_did_not_fit",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:load",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/core/test_control.py::test_weak_string_found_by_share",
+    "tests/core/test_flows.py::test_a_battery_without_panels",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:appliance",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_alerts.py::test_appliance",
+    "tests/ha/test_config_flow.py::test_add_appliance",
+    "dev/screen-review/dashboard-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "dash:safety",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts",
+    "tests/ha/test_views.py::test_safety_rows_show_only_while_they_apply",
+    "tests/ha/test_views.py::test_parts_the_house_lacks_stay_off_the_page",
+    "tests/ha/test_views.py::test_no_battery_no_battery_safety"
+   ],
+   "notes": "Shown only when the house has the part; checked by the view tests."
+  },
+  {
+   "id": "card:home",
+   "kind": "card",
+   "source": "home.js",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_home.py::test_home_uses_the_installed_cards",
+    "dev/mobile_check.py"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "card:power_flow",
+   "kind": "card",
+   "source": "dashboard.py power_flow_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_power_flow_card.py::test_power_flow_card",
+    "docs/images/power-flow.png"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "card:control",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_assist.py::test_it_says_when_it_is_only_watching",
+    "tests/ha/test_assist.py::test_why_is_the_battery_doing_that",
+    "dev/screen-review/card-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "card:now",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_assist.py::test_it_says_when_it_is_only_watching",
+    "tests/ha/test_assist.py::test_the_cheapest_time_is_in_the_cheap_hours",
+    "dev/screen-review/card-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "card:where_the_power_is_going",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "dev/screen-review/card-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "card:summary",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/ha/test_second_opinion.py::test_the_vote_only_touches_the_day_it_was_for",
+    "dev/screen-review/card-before-after.jpg",
+    "dev/screen-review/phone-320.jpg",
+    "dev/screen-review/needs-you.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "card:car",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/core/test_control.py::test_only_stops_what_it_started",
+    "tests/core/test_planner.py::test_job_reports_what_did_not_fit",
+    "dev/screen-review/card-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "card:load",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_services.py::test_dashboard_shows_what_matters_first",
+    "tests/core/test_control.py::test_weak_string_found_by_share",
+    "tests/core/test_flows.py::test_a_battery_without_panels",
+    "dev/screen-review/card-before-after.jpg",
+    "dev/screen-review/phone-320.jpg"
+   ],
+   "notes": "Looked at in light, dark, desktop, phone and 320 px."
+  },
+  {
+   "id": "card:safety",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_the_page_and_the_card_show_the_v2_parts",
+    "tests/ha/test_views.py::test_safety_rows_show_only_while_they_apply",
+    "tests/ha/test_views.py::test_no_battery_no_battery_safety"
+   ],
+   "notes": "Shown only when the house has the part; checked by the view tests."
+  },
+  {
+   "id": "voice:now",
+   "kind": "voice",
+   "source": "assist.py ANSWERS",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_assist.py::test_it_says_when_it_is_only_watching",
+    "tests/ha/test_assist.py::test_the_cheapest_time_is_in_the_cheap_hours",
+    "tests/ha/test_assist.py::test_why_is_the_battery_doing_that"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "voice:plan",
+   "kind": "voice",
+   "source": "assist.py ANSWERS",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_assist.py::test_the_plan_ahead_is_a_few_steps",
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen",
+    "tests/ha/test_battery.py::test_a_lost_meter_lets_the_battery_go"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "voice:cheapest",
+   "kind": "voice",
+   "source": "assist.py ANSWERS",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_assist.py::test_the_cheapest_time_is_in_the_cheap_hours"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "voice:yesterday",
+   "kind": "voice",
+   "source": "assist.py ANSWERS",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_assist.py::test_yesterday_in_words"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "voice:cars",
+   "kind": "voice",
+   "source": "assist.py ANSWERS",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_assist.py::test_no_car_is_said_plainly",
+    "tests/ha/test_learning.py::test_lessons_survive_a_restart",
+    "tests/ha/test_report.py::test_a_new_house_reports_itself"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:panels",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_panels",
+    "tests/core/test_flows.py::test_a_house_with_no_panels_and_no_battery",
+    "tests/ha/test_battery.py::test_panels_that_sleep_at_night_are_not_a_fault"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:morning",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_morning_and_night",
+    "tests/ha/test_alerts.py::test_no_message_twice_in_the_same_minute",
+    "tests/ha/test_alerts.py::test_notify_entities_and_a_dead_phone"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:night",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_morning_and_night",
+    "tests/ha/test_alerts.py::test_only_what_was_asked_for",
+    "tests/ha/test_alerts.py::test_quiet_hours_hold_messages_back"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:health",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_a_lasting_problem",
+    "tests/ha/test_alerts.py::test_a_solved_problem_clears_its_note",
+    "tests/ha/test_battery.py::test_a_battery_that_does_not_listen"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:battery_low",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_battery_low_comes_before_sunset",
+    "tests/ha/test_alerts.py::test_no_battery_warning_when_it_lasts"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:high_load",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_something_big_in_the_evening"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:full",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_hindsight.py::test_following_the_perfect_plan_scores_full_marks",
+    "tests/core/test_learners.py::test_load_model_needs_a_full_day",
+    "tests/core/test_plain_words.py::test_short_labels_have_no_full_stop"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:stuck",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_a_stop_is_repeated"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:short",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_control.py::test_solar_rides_through_a_short_cloud_but_stops_for_a_long_one",
+    "tests/core/test_plain_words.py::test_short_labels_have_no_full_stop",
+    "tests/ha/test_hindsight.py::test_yesterday_is_judged_at_midnight"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:plug",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_car_messages",
+    "tests/ha/test_cars.py::test_two_cars_share_the_sun",
+    "tests/ha/test_config_flow.py::test_add_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:dead_end",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_ports.py::test_a_car_waiting_for_sun_that_will_not_come"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "doc:automations",
+   "kind": "doc",
+   "source": "docs/automations.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:chargers",
+   "kind": "doc",
+   "source": "docs/chargers.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:connect",
+   "kind": "doc",
+   "source": "docs/connect.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:dashboard",
+   "kind": "doc",
+   "source": "docs/dashboard.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:energy-model",
+   "kind": "doc",
+   "source": "docs/energy-model.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "tests/test_docs.py::test_links_between_the_guides_work",
+    "tests/core/test_peak.py::test_quantile_uses_stored_kwh_and_net_value_after_wear"
+   ],
+   "notes": "Reviewed units, gate conditions, model assumptions, comparison sources and limits on savings claims."
+  },
+  {
+   "id": "doc:faq",
+   "kind": "doc",
+   "source": "docs/faq.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:forecasts",
+   "kind": "doc",
+   "source": "docs/forecasts.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:how-it-learns",
+   "kind": "doc",
+   "source": "docs/how-it-learns.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:install",
+   "kind": "doc",
+   "source": "docs/install.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:inverters",
+   "kind": "doc",
+   "source": "docs/inverters.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:loads",
+   "kind": "doc",
+   "source": "docs/loads.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:physics",
+   "kind": "doc",
+   "source": "docs/physics.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:power-plans",
+   "kind": "doc",
+   "source": "docs/power-plans.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "docs/power-plans.md#amber-electric",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:privacy",
+   "kind": "doc",
+   "source": "docs/privacy.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:safety",
+   "kind": "doc",
+   "source": "docs/safety.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:troubleshooting",
+   "kind": "doc",
+   "source": "docs/troubleshooting.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:wizard",
+   "kind": "doc",
+   "source": "docs/wizard.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "doc:readme",
+   "kind": "doc",
+   "source": "README.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "dev/screen-review/progress.md#docs"
+   ],
+   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
+  },
+  {
+   "id": "alert:run",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_alerts.py::test_appliance",
+    "tests/core/test_control.py::test_appliance_run_and_cost",
+    "tests/core/test_control.py::test_run_now_and_then_off"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:order",
+   "kind": "screen",
+   "source": "translations/en.json options.step.order",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_the_order_starts_as_battery_cars_then_the_rest",
+    "tests/ha/test_config_flow.py::test_an_order_is_kept_and_shown_again",
+    "tests/ha/test_config_flow.py::test_no_battery_no_levels",
+    "tests/ha/test_order.py::test_a_saved_order_puts_the_pump_first"
+   ],
+   "notes": "Every field has words: the walk in the tests fails without them."
+  },
+  {
+   "id": "error:order_twice",
+   "kind": "message",
+   "source": "translations/en.json error.order_twice",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_one_name_twice_is_asked_again"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:share_backwards",
+   "kind": "message",
+   "source": "translations/en.json error.share_backwards",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_the_levels_cannot_be_backwards"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:boost_needs_thermostat",
+   "kind": "message",
+   "source": "translations/en.json error.boost_needs_thermostat",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_care_forms.py::test_extra_heat_needs_a_water_heater"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:both_timers",
+   "kind": "message",
+   "source": "translations/en.json error.both_timers",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_care_forms.py::test_a_timer_needs_both_ends"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:demand_bad",
+   "kind": "message",
+   "source": "translations/en.json error.demand_bad",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_x2_demand.py::test_settings_that_make_no_sense"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:lookup_failed",
+   "kind": "message",
+   "source": "translations/en.json error.lookup_failed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_a_failed_register_changes_nothing",
+    "tests/ha/test_plan_lookup.py::test_a_failed_plan_list_or_plan"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:no_plans",
+   "kind": "message",
+   "source": "translations/en.json error.no_plans",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:plan_unreadable",
+   "kind": "message",
+   "source": "translations/en.json error.plan_unreadable",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_a_plan_without_prices_is_named"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:postcode_needed",
+   "kind": "message",
+   "source": "translations/en.json error.postcode_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_plan_lookup.py::test_no_plans_at_the_postcode"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.field_comparison",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_actual_intervals_and_reload"
+   ],
+   "notes": "Measured power and prospective orders survive reload as matched totals."
+  },
+  {
+   "id": "entity:sensor.room_forecasts",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_room_and_backup_sensor"
+   ],
+   "notes": "A temperature conversion and the passive forecast are checked in Home Assistant."
+  },
+  {
+   "id": "dash:planning_settings",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_watching_explains_saved_settings_and_hides_commands"
+   ],
+   "notes": "The full page separates planning from equipment actions."
+  },
+  {
+   "id": "dash:metered_vs_modelled",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_metered_comparison_renders_the_same_costs_on_both_cards"
+   ],
+   "notes": "The currency, signs, evidence period and missing values agree on both layouts."
+  },
+  {
+   "id": "dash:room_forecasts",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_room_cards_name_the_model_and_missing_readings"
+   ],
+   "notes": "The room forecast includes the source and handles missing data."
+  },
+  {
+   "id": "card:planning_settings",
+   "kind": "card",
+   "source": "dashboard.py control_card()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_watching_explains_saved_settings_and_hides_commands"
+   ],
+   "notes": "Watch only leaves planning settings visible without immediate commands."
+  },
+  {
+   "id": "doc:battery-calibration",
+   "kind": "doc",
+   "source": "docs/battery-calibration.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly"
+   ],
+   "notes": "Checked the calibration thresholds, fallback conditions and units."
+  },
+  {
+   "id": "doc:field-comparison",
+   "kind": "doc",
+   "source": "docs/field-comparison.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_field.py::test_frozen_decisions_stock_wear_and_signed_difference"
+   ],
+   "notes": "Checked costs, sign, metering boundaries and evidence exclusions."
+  },
+  {
+   "id": "doc:room-forecasts",
+   "kind": "doc",
+   "source": "docs/room-forecasts.md",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_field_comparison.py::test_room_and_backup_sensor"
+   ],
+   "notes": "Checked room learning, comfort limits and fallback semantics."
+  },
+  {
+   "id": "options:connect",
+   "kind": "screen",
+   "source": "translations/en.json options.step.connect",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:connect. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:scan",
+   "kind": "screen",
+   "source": "translations/en.json options.step.scan",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:scan. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:nothing",
+   "kind": "screen",
+   "source": "translations/en.json options.step.nothing",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_nothing_found"
+   ],
+   "notes": "Shared prompts and validation with wizard:nothing. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:devices",
+   "kind": "screen",
+   "source": "translations/en.json options.step.devices",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:devices. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:login",
+   "kind": "screen",
+   "source": "translations/en.json options.step.login",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_login"
+   ],
+   "notes": "Shared prompts and validation with wizard:login. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:address",
+   "kind": "screen",
+   "source": "translations/en.json options.step.address",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_nothing_found"
+   ],
+   "notes": "Shared prompts and validation with wizard:address. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:disconnect",
+   "kind": "screen",
+   "source": "translations/en.json options.step.disconnect",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_disconnect"
+   ],
+   "notes": "Shared prompts and validation with wizard:disconnect. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:grid",
+   "kind": "screen",
+   "source": "translations/en.json options.step.grid",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_disconnect",
+    "tests/ha/test_config_flow.py::test_settings_meters_show_the_check"
+   ],
+   "notes": "Shared prompts and validation with wizard:grid. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:solar",
+   "kind": "screen",
+   "source": "translations/en.json options.step.solar",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_meter_must_be_a_number",
+    "tests/ha/test_config_flow.py::test_settings_add_solar"
+   ],
+   "notes": "Shared prompts and validation with wizard:solar. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:battery",
+   "kind": "screen",
+   "source": "translations/en.json options.step.battery",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_connection_adds_a_battery"
+   ],
+   "notes": "Shared prompts and validation with wizard:battery. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:check",
+   "kind": "screen",
+   "source": "translations/en.json options.step.check",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size",
+    "tests/ha/test_config_flow.py::test_settings_meters_show_the_check"
+   ],
+   "notes": "Shared prompts and validation with wizard:check. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:forecast",
+   "kind": "screen",
+   "source": "translations/en.json options.step.forecast",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_forecast_needs_a_source_and_a_size"
+   ],
+   "notes": "Shared prompts and validation with wizard:forecast. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:panels",
+   "kind": "screen",
+   "source": "translations/en.json options.step.panels",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_whole_wizard"
+   ],
+   "notes": "Shared prompts and validation with wizard:panels. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:inverter",
+   "kind": "screen",
+   "source": "translations/en.json options.step.inverter",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run"
+   ],
+   "notes": "Shared prompts and validation with wizard:inverter. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:inverter_entities",
+   "kind": "screen",
+   "source": "translations/en.json options.step.inverter_entities",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_every_brand_has_words"
+   ],
+   "notes": "Shared prompts and validation with wizard:inverter_entities. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:inverter_actions",
+   "kind": "screen",
+   "source": "translations/en.json options.step.inverter_actions",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_actions_home_assistant_cannot_run"
+   ],
+   "notes": "Shared prompts and validation with wizard:inverter_actions. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:house",
+   "kind": "screen",
+   "source": "translations/en.json options.step.house",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_flat_plan_needs_a_price",
+    "tests/ha/test_config_flow.py::test_settings_change_one_thing",
+    "tests/ha/test_config_flow.py::test_watch_only_is_visible_above_optional_fields"
+   ],
+   "notes": "Shared prompts and validation with wizard:house. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:alerts",
+   "kind": "screen",
+   "source": "translations/en.json options.step.alerts",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_live_prices"
+   ],
+   "notes": "Shared prompts and validation with wizard:alerts. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read",
+    "tests/ha/test_config_flow.py::test_settings_keep_the_plan"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_bill",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_bill",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_a_bill_that_cannot_be_read"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_bill. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_live",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_live",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_live. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_rates",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_rates",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_rates. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_window",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_window",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_config_flow.py::test_add_plan_to_compare",
+    "tests/ha/test_config_flow.py::test_settings_keep_a_period_left_alone"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_window. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_find",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_find",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_find. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "options:plan_pick",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_pick",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_ux_check.py::test_shared_options_match_the_wizard",
+    "tests/ha/test_plan_lookup.py::test_find_my_plan_fills_the_prices"
+   ],
+   "notes": "Shared prompts and validation with wizard:plan_pick. Settings saves sampled separately.",
+   "journey": "Change an existing setting"
+  },
+  {
+   "id": "abort:options_changed",
+   "kind": "message",
+   "source": "translations/en.json abort.options_changed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_unfinished_changes_cannot_overwrite_another_save"
+   ],
+   "notes": "A concurrent save survives an older settings form."
+  },
+  {
+   "id": "visual:now",
+   "kind": "visual",
+   "source": "overview.js Energy / Now",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Now",
+   "outcome": "Read the operating state and locate current power and the plan."
+  },
+  {
+   "id": "visual:costs",
+   "kind": "visual",
+   "source": "overview.js Energy / Costs",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Costs",
+   "outcome": "Distinguish measured from modelled costs and check the comparison."
+  },
+  {
+   "id": "visual:devices",
+   "kind": "visual",
+   "source": "overview.js Energy / Devices",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Devices",
+   "outcome": "Find the configured devices and inspect their reported state."
+  },
+  {
+   "id": "visual:control",
+   "kind": "visual",
+   "source": "overview.js Energy / Control",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Energy / Control",
+   "outcome": "Identify the active operating mode before using a control."
+  },
+  {
+   "id": "visual:cars",
+   "kind": "visual",
+   "source": "overview.js Cars / Charging",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Cars / Charging",
+   "outcome": "Find a car and inspect its supported charging choices."
+  },
+  {
+   "id": "visual:control_card",
+   "kind": "visual",
+   "source": "overview.js page === \"control\"",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Control card",
+   "outcome": "Read key information on a dashboard with limited width."
+  },
+  {
+   "id": "visual:intervals",
+   "kind": "visual",
+   "source": "overview.js this.intervals()",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Now / Inspect forecast intervals",
+   "outcome": "Select an interval and read its figures with units."
+  },
+  {
+   "id": "visual:sources",
+   "kind": "visual",
+   "source": "overview.js \"hass-more-info\"",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Reading / Home Assistant details",
+   "outcome": "Inspect the corresponding entity and return to the card."
+  },
+  {
+   "id": "visual:degraded",
+   "kind": "visual",
+   "source": "overview.js this.ha.connected === false",
+   "status": "verified",
+   "evidence": [
+    "dev/screen-review/rendered.json"
+   ],
+   "notes": "Check the matching named result and card fingerprint.",
+   "journey": "Connection or data loss",
+   "outcome": "Recognise unavailable or last known readings and recover."
+  },
+  {
+   "id": "dash:cars",
+   "kind": "dashboard",
+   "source": "dashboard.py build_cars()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_views.py::test_the_cars_page_sets_one_car_or_every_car",
+    "tests/ha/test_views.py::test_one_car_gets_no_every_car_buttons",
+    "tests/ha/test_views.py::test_monitor_only_cars_have_no_spurious_charging_instructions"
+   ],
+   "notes": "Native Cars view. Check single, group and monitor-only paths."
+  },
+  {
+   "id": "entity:sensor.home_charge_power",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_cars.py::test_public_car_power_is_not_home_history"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:vehicle_location",
+   "kind": "message",
+   "source": "translations/en.json error.vehicle_location",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_add_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:vehicle_plug",
+   "kind": "message",
+   "source": "translations/en.json error.vehicle_plug",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_power_alone_cannot_authorise_charging"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:vehicle_mapping",
+   "kind": "message",
+   "source": "translations/en.json error.vehicle_mapping",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_care_forms.py::test_vehicle_entities_are_distinct_across_cars_and_reconfiguration",
+    "tests/ha/test_care_forms.py::test_explicit_action_targets_cannot_bypass_mapping_validation"
+   ],
+   "notes": "Reject ambiguous sensors, controls and action targets before saving."
+  },
+  {
+   "id": "entity:switch.evening_solar",
+   "kind": "entity",
+   "source": "translations/en.json entity.switch",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_vehicle_interlocks.py::test_evening_is_a_separate_opt_in_and_stops_at_deadline",
+    "tests/ha/test_vehicle_interlocks.py::test_evening_preview_cannot_authorise_control",
+    "tests/ha/test_vehicle_interlocks.py::test_evening_conserves_storage_when_refill_is_uncertain",
+    "dev/screen-review/entities.md"
+   ],
+   "notes": "Per-car permission, preview isolation and solar refill checks in simulated Home Assistant."
+  },
+  {
+   "id": "alert:sun",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_ports.py::test_sun_is_sold_past_an_unplugged_car"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:sun_lost",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_messages_lost_or_repeated.py::test_sun_lost_is_said_once_a_day_across_a_restart"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:always_on",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_always_on.py::test_a_rise_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:cheap_start",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_cheap_power_starts_and_ends",
+    "tests/ha/test_amber_price_shapes.py::test_the_cheap_power_message_names_the_end"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:cheap_end",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_cheap_power_starts_and_ends"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:stale",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_messages_lost_or_repeated.py::test_stopped_reading_is_cleared_after_a_restart"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:problem_inverter",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_battery_release_running_house.py::test_letting_go_does_not_take_the_message_away"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:advice",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_advice_once_a_week_and_never_the_same_twice"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_limit_back",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_limit_put_back_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_limit_failed",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_limit_that_will_not_go_back_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:car_ready",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_car_at_its_target_is_ready"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:charger_no_power",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_charger_with_no_power_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:hot_water",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_hot_water_boost_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:negative_price",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_price_below_zero_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:pool",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_warm_pool_water_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:replay",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_the_replay_reaches_the_phone"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:self_test",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_the_test_result_is_told"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:source_silent",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_quiet_battery_level_is_told_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:stepped_aside",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_stepped_aside_is_told_once_and_taken_back"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:storm_seen",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_watch_only_never_claims_the_storm_reserve"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:storm_watch",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push_wiring.py::test_a_storm_is_told_with_its_reason"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "alert:test",
+   "kind": "alert",
+   "source": "push.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_push.py::test_the_test_button"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "doc:ai-comparison",
+   "kind": "doc",
+   "source": "docs/ai-comparison.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly"
+   ],
+   "notes": "Checked for plain words by the test. No picture."
+  },
+  {
+   "id": "doc:maths-and-physics",
+   "kind": "doc",
+   "source": "docs/maths-and-physics.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_guide_maths_figures.py::test_a_guide_explains_the_maths_and_the_physics",
+    "tests/core/test_plain_words.py::test_docs_read_plainly"
+   ],
+   "notes": "Each worked example was done by hand and compared with the code. No picture."
+  },
+  {
+   "id": "error:ai_bad_calendar",
+   "kind": "message",
+   "source": "translations/en.json error.ai_bad_calendar",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_vanished_task_and_wrong_calendar_block_sharing"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_unavailable",
+   "kind": "message",
+   "source": "translations/en.json error.ai_unavailable",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_vanished_task_and_wrong_calendar_block_sharing"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_consent",
+   "kind": "message",
+   "source": "translations/en.json error.ai_consent",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_discovery_and_explicit_permissions"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_test_failed",
+   "kind": "message",
+   "source": "translations/en.json error.ai_test_failed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_test_request_needs_its_own_permission"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_budget",
+   "kind": "message",
+   "source": "translations/en.json error.ai_budget",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_calls",
+   "kind": "message",
+   "source": "translations/en.json error.ai_calls",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:ai_price",
+   "kind": "message",
+   "source": "translations/en.json error.ai_price",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:always_on_hours",
+   "kind": "message",
+   "source": "translations/en.json error.always_on_hours",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_always_on_hours_choice.py::test_the_form_refuses_hours_that_cannot_work"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:not_published",
+   "kind": "message",
+   "source": "translations/en.json error.not_published",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_find_my_plan_synergy.py::test_the_northern_territory_is_told_to_type_its_prices"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:price_from_bill",
+   "kind": "message",
+   "source": "translations/en.json error.price_from_bill",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_settings_bill_prices.py::test_a_price_read_from_a_bill_is_asked_about_once"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:switch_in_use",
+   "kind": "message",
+   "source": "translations/en.json error.switch_in_use",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_setup_refuses_conflicts.py::test_a_load_cannot_share_a_switch",
+    "tests/ha/test_setup_refuses_conflicts.py::test_aircon_cannot_share_a_switch"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:ai",
+   "kind": "screen",
+   "source": "translations/en.json config.step.ai",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_no_ai_setup_and_no_provider_needed"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:ai_guide",
+   "kind": "screen",
+   "source": "translations/en.json config.step.ai_guide",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_provider_guides_and_skipping_never_call_a_provider"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:ai_settings",
+   "kind": "screen",
+   "source": "translations/en.json config.step.ai_settings",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_discovery_and_explicit_permissions"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "wizard:plan_synergy",
+   "kind": "screen",
+   "source": "translations/en.json config.step.plan_synergy",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_find_my_plan_synergy.py::test_find_my_plan_leads_a_new_perth_home_to_synergy",
+    "tests/ha/test_find_my_plan_synergy.py::test_a_perth_home_can_still_type_its_plan_by_hand",
+    "tests/ha/test_find_my_plan_synergy.py::test_a_perth_home_can_go_back_to_the_full_list"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:ai",
+   "kind": "screen",
+   "source": "translations/en.json options.step.ai",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_test_request_needs_its_own_permission",
+    "tests/ha/test_wizard_ai.py::test_old_settings_preserved_until_an_explicit_choice"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:ai_guide",
+   "kind": "screen",
+   "source": "translations/en.json options.step.ai_guide",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_provider_guides_and_skipping_never_call_a_provider"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:ai_settings",
+   "kind": "screen",
+   "source": "translations/en.json options.step.ai_settings",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_wizard_ai.py::test_cost_controls_reject_ambiguous_limits",
+    "tests/ha/test_wizard_ai.py::test_old_settings_preserved_until_an_explicit_choice"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:plan_synergy",
+   "kind": "screen",
+   "source": "translations/en.json options.step.plan_synergy",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_find_my_plan_synergy.py::test_the_settings_show_each_synergy_plan_on_past_use",
+    "tests/ha/test_find_my_plan_synergy.py::test_the_plan_picked_in_the_settings_is_saved",
+    "tests/ha/test_find_my_plan_synergy.py::test_cancelling_in_the_settings_keeps_the_plan"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "sub:plan:plan_synergy",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.plan",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_find_my_plan_synergy.py::test_a_plan_to_compare_is_found_the_same_way"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "options:phase_monitoring",
+   "kind": "screen",
+   "source": "translations/en.json options.step.phase_monitoring",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_confirm_review_edit_clear"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_needs_current",
+   "kind": "message",
+   "source": "translations/en.json error.phase_needs_current",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_duplicate",
+   "kind": "message",
+   "source": "translations/en.json error.phase_duplicate",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_reading",
+   "kind": "message",
+   "source": "translations/en.json error.phase_reading",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_limit",
+   "kind": "message",
+   "source": "translations/en.json error.phase_limit",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_manual_validation_and_no_inferred_limit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:single_phase_only",
+   "kind": "message",
+   "source": "translations/en.json error.single_phase_only",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_options.py::test_one_phase_car_on_three_phase_supply"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.phase_monitor",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_monitor.py::test_mixed_flows_watch_only_and_report",
+    "docs/images/phase-monitor.png",
+    "docs/chargers.md#phase-monitoring"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:select.charge_for",
+   "kind": "entity",
+   "source": "translations/en.json entity.select",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_timed_charge.py::test_two_hours_is_clock_time",
+    "tests/ha/test_timed_charge.py::test_energy_is_counted_from_the_power_reading",
+    "tests/ha/test_timed_charge.py::test_no_power_reading_means_no_kwh",
+    "tests/ha/test_timed_charge.py::test_watch_only_refuses"
+   ],
+   "notes": "Charge now for a time or an amount. Checked by tests; not yet seen on a demo house."
+  },
+  {
+   "id": "error:limit_range",
+   "kind": "message",
+   "source": "translations/en.json error.limit_range",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_needed",
+   "kind": "message",
+   "source": "translations/en.json error.limit_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:limit_buying",
+   "kind": "message",
+   "source": "translations/en.json error.limit_buying",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_daily_limit_of_a_period"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:grid_state_needed",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:grid_state_on_off",
+   "kind": "message",
+   "source": "translations/en.json error.grid_state_on_off",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_grid_off.py::test_the_sensor_is_chosen_in_the_settings"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.price_forecast_error",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_price_record.py::test_the_record_is_shown_after_enough_half_hours",
+    "tests/ha/test_price_record.py::test_the_sensor_is_off_until_it_is_switched_on"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "doc:features",
+   "kind": "doc",
+   "source": "docs/features.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "tests/test_docs.py::test_links_between_the_guides_work",
+    "tests/core/test_guide_find_my_plan_and_lost_sun.py::test_the_feature_list_says_what_a_home_in_wa_gets"
+   ],
+   "notes": "Moved from the front page and brought up to 2.2.1 from the changelog."
+  },
+  {
+   "id": "doc:other-energy-managers",
+   "kind": "doc",
+   "source": "docs/other-energy-managers.md",
+   "status": "verified",
+   "evidence": [
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
+    "tests/test_docs.py::test_links_between_the_guides_work"
+   ],
+   "notes": "Moved from the front page. The public guides were read on 26 December 2026."
+  }
+ ],
+ "scope_sha256": "fec30156ecbf3e9a17d79a89139935305d52f8c95aaf250375e4c412da63df45",
+ "review": {
+  "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
+  "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",
+  "limits": "The nine browser checks compare the saved run with the current overview.js fingerprint. Other evidence references point to the behaviours checked separately by pytest. Older screenshots are historical references. Shared settings use the same form text as setup, with sampled save and recovery paths. The index cannot establish user comprehension, real-device behaviour or accessibility certification.",
+  "recovery": "For a gap, inspect the listed id and its evidence, correct the implementation, rerun the linked check and reconcile the index. A changed scope requires a fresh review of the added or removed ids.",
+  "profiles": {
+   "screen": {
+    "journey": "Setup and settings",
+    "role": "Home Assistant administrator",
+    "outcome": "Open the indicated step, check inputs and continue or recover safely.",
+    "priority": "high"
+   },
+   "message": {
+    "journey": "Form validation and recovery",
+    "role": "Home Assistant administrator",
+    "outcome": "Identify the specific problem and avoid a bad save.",
+    "priority": "high"
+   },
+   "repair": {
+    "journey": "Troubleshooting",
+    "role": "Home Assistant administrator",
+    "outcome": "Recognise the condition and identify the next safe check.",
+    "priority": "high"
+   },
+   "entity": {
+    "journey": "Inspect readings and controls",
+    "role": "Authorised Home Assistant user",
+    "outcome": "Recognise state, unit, purpose and any unavailable value.",
+    "priority": "high"
+   },
+   "action": {
+    "journey": "Home Assistant actions",
+    "role": "Authorised caller",
+    "outcome": "Get an accurate response or a clear reason an action cannot run.",
+    "priority": "high"
+   },
+   "dashboard": {
+    "journey": "Native dashboard",
+    "role": "Authorised dashboard user",
+    "outcome": "Reach the named section and inspect only relevant entities.",
+    "priority": "high"
+   },
+   "card": {
+    "journey": "Native control card",
+    "role": "Authorised dashboard user",
+    "outcome": "Inspect a reading or reach a control supported by the installation.",
+    "priority": "high"
+   },
+   "voice": {
+    "journey": "Assist",
+    "role": "User with Assist access",
+    "outcome": "Get a response grounded in the available data.",
+    "priority": "normal"
+   },
+   "alert": {
+    "journey": "Notifications",
+    "role": "Configured recipient",
+    "outcome": "Recognise the event and an appropriate next step.",
+    "priority": "high"
+   },
+   "doc": {
+    "journey": "Documentation",
+    "role": "Public reader",
+    "outcome": "Find the applicable instructions and their limitations.",
+    "priority": "normal"
+   },
+   "visual": {
+    "journey": "Visual dashboard",
+    "role": "Authorised dashboard user",
+    "outcome": "Open a section, check its values and reach the supporting information.",
+    "priority": "high"
+   }
+  }
+ }
+}

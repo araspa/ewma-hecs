@@ -2,7 +2,7 @@
 """Check that the UX review covers every part of HECS a person can meet.
 
 It finds every screen, message, entity, action, dashboard part, voice answer, alert
-and docs page in the code, then compares them with docs/ux-review/coverage.json.
+and docs page in the code, then compares them with dev/screen-review/coverage.json.
 
     python dev/ux_check.py              # check, and exit 1 on any gap
     python dev/ux_check.py --add-missing  # add newly found parts as "pending"
@@ -32,7 +32,7 @@ from typing import Any
 STATUSES = ("pending", "in progress", "unverified", "failed", "blocked", "verified")
 
 
-RENDERED = "docs/ux-review/rendered.json"
+RENDERED = "dev/screen-review/rendered.json"
 OVERVIEW = "custom_components/hecs/overview.js"
 
 # Keep the set of required journeys independent of discovery and the result
@@ -548,7 +548,7 @@ def main() -> int:
         help="After review, record successful visual checks for the current overview.js",
     )
     args = parser.parse_args()
-    index = args.index or args.root / "docs/ux-review/coverage.json"
+    index = args.index or args.root / "dev/screen-review/coverage.json"
     if args.add_missing:
         print(f"added {add_missing(args.root, index)}")
     by_kind: dict[str, dict[str, int]] = {}

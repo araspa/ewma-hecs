@@ -8,8 +8,8 @@ HECS has thirteen actions. Try them under **Developer tools > Actions**.
 
 ## The actions
 
-Actions that change something need a person who may control HECS. Somebody who may only look gets
-an error. Automations are not affected.
+Actions that change something need a person who may control HECS. A read-only user gets an
+error. Automations are not affected.
 
 ### `hecs.best_time`
 
@@ -19,7 +19,7 @@ nothing.
 | Field | Needed | Meaning |
 | --- | --- | --- |
 | `minutes` | Yes | How long it runs, 1 to 1440 |
-| `power` | Yes | How much it uses, in kW |
+| `power` | Yes | How much it uses, 0.05 to 50 kW |
 | `before` | | It must be finished by this time |
 
 The answer has `start`, `end`, `cost` and `cost_if_started_now`. The plan looks 36 hours ahead,
@@ -31,10 +31,10 @@ Tells HECS about a special buying price.
 
 | Field | Needed | Meaning |
 | --- | --- | --- |
-| `price` | Yes | In dollars, pounds or euros for each kWh, not cents. 0 is free. Negative means you get paid. |
+| `price` | Yes | In dollars, pounds or euros for each kWh, not cents, from -5 to 50. 0 is free. Negative means you get paid. |
 | `start` | | Now, if you leave it out |
 | `end` | | Or give `hours` |
-| `hours` | | One hour if you give neither |
+| `hours` | | 0.1 to 48. One hour if you give neither |
 
 HECS remembers events when Home Assistant restarts, and forgets each one when it is over.
 
@@ -50,14 +50,15 @@ with.
 
 | Field | Meaning |
 | --- | --- |
-| `target` | Stop at this level in percent. 100 if you leave it out. |
+| `target` | Stop at this level, 10 to 100 percent. 100 if you leave it out. |
 | `power` | In kW. As fast as allowed if you leave it out. |
 | `hours` | Stop after this long in any case. 12 if you leave it out. |
 | `by` | A goal time. See below. |
 
-**With `by`, nothing charges now.** HECS sets a goal instead: the battery is to be at least at
-`target` by that time. The plan buys power for it only if it has to. The goal shows in **Battery goal status**. It clears when the time passes or on
-`hecs.back_to_auto`. A goal may buy power even with **Charge from the grid** off. It then buys no more than the goal needs. The action
+With `by`, nothing charges now. HECS sets a goal instead: the battery is to be at least at
+`target` by that time, and the plan buys power for it only if it has to. The goal shows in
+**Battery goal status**. It clears when the time passes or on `hecs.back_to_auto`. A goal may buy
+power even with **Charge from the grid** off; it then buys no more than the goal needs. The action
 gives an error when there is no battery or the time is not after now. A time with no time zone is
 local time.
 
@@ -77,7 +78,10 @@ Charges a car now at full speed. Needs **Control** on and the car plugged in.
 | `hours` | | Charge for this long by the clock, 0.25 to 24, then go back to the mode from before |
 | `kwh` | | Add this much measured energy, 1 to 200, then go back to the mode from before. Needs the car's charging power sensor |
 
-Give `hours` or `kwh`, not both. Without either, the car stays on **Charge now** as before. See
+Give `hours` or `kwh`, not both. Without either, the car stays on **Charge now**. A timed or
+measured charge also ends at the target, when the car is full, unplugged or away, or when you
+choose **Back to automatic** or another mode. If its end time passes while Home Assistant has been
+off for more than 30 minutes, HECS may leave the charger running and tells you to check it. See
 [Charge now for a time or an amount](chargers.md#charge-now-for-a-time-or-an-amount).
 
 ### `hecs.run_load`
@@ -87,7 +91,7 @@ Runs a pump, heater or other load now.
 | Field | Needed | Meaning |
 | --- | --- | --- |
 | `device_id` | Yes | The load's device in HECS |
-| `minutes` | | Its daily minutes if you leave it out, or an hour if it has none |
+| `minutes` | | 1 to 1440. Its daily minutes if you leave it out, or an hour if it has none |
 
 Needs **Control** on.
 
@@ -99,10 +103,10 @@ back to its plan. No fields.
 ### `hecs.compare_plans`
 
 Prices your real use on each plan you added. `days` is 7 to 365, and 30 if you leave it out. The
-answer has `days` and `plans`, a list with `plan`, `cost` and `comparable`, cheapest first. A plan with
-live prices has `comparable: false` and no `cost` when HECS did not record its real prices. Your
-own plan has no `cost` either when its demand charge is not known for all of these days. Its row
-then has a `note` that says so. Each row also has `battery_retimed_best_case` and
+answer has `days` and `plans`, a list with `plan`, `cost` and `comparable`, cheapest first. A plan
+with live prices has `comparable: false` and no `cost` when HECS did not record its real prices.
+Your own plan has no `cost` either when its demand charge is not known for all of these days; its
+row then has a `note` that says so. Each row also has `battery_retimed_best_case` and
 `added_by_hecs`. See
 [power plans](power-plans.md#would-another-plan-be-cheaper).
 
@@ -112,8 +116,8 @@ Replays your history with another battery or more panels. Needs at least a week 
 
 | Field | Meaning |
 | --- | --- |
-| `battery_kwh` | Battery size to try. Your own if you leave it out. 0 is no battery. |
-| `solar_scale` | 1 is your panels now, 2 is twice as many |
+| `battery_kwh` | Battery size to try, up to 200. Your own if you leave it out. 0 is no battery. |
+| `solar_scale` | 0 to 10. 1 is your panels now, 2 is twice as many |
 | `days` | 7 to 365. 30 if you leave it out. |
 
 How to read the answer:
@@ -127,8 +131,8 @@ How to read the answer:
 
 Real life lands between the two costs. The daily charge is left out of both.
 
-**To see what a bigger battery is worth**, run it twice, once with your size and once with the
-bigger one, and compare the same number from each. Use as many days as you have, because a month
+To see what a bigger battery is worth, run it twice, once with your size and once with the bigger
+one, and compare the same number from each. Use as many days as you have, because a month
 of summer says little about winter.
 
 ### `hecs.get_dashboard`
@@ -388,8 +392,7 @@ actions:
 
 ### Ask by voice
 
-HECS answers five questions through Home Assistant's Assist. They only read. None of them changes
-anything.
+HECS answers five questions through Home Assistant's Assist. They only read and change nothing.
 
 | Ask about | Example |
 | --- | --- |
@@ -399,11 +402,11 @@ anything.
 | How yesterday went | *"How did the energy plan do yesterday?"* |
 | The cars | *"Why is the car not charging?"* |
 
-**With an AI assistant.** In **Settings > Voice assistants**, open your assistant's conversation
+With an AI assistant: in **Settings > Voice assistants**, open your assistant's conversation
 agent and tick **HECS energy** in the list of what it may use. The AI then picks the right
 question and puts the answer in its own words.
 
-**Without an AI.** The same five questions exist as intents, named `HecsExplainNow`,
+Without an AI: the same five questions exist as intents, named `HecsExplainNow`,
 `HecsPlanAhead`, `HecsCheapestTime`, `HecsReviewYesterday` and `HecsCarStatus`. Give them
 sentences of your own with
 [custom sentences](https://www.home-assistant.io/voice_control/custom_sentences/). The answer is
@@ -445,24 +448,24 @@ An automation can press them with `button.press`.
 HECS sends its own messages. You choose who gets them, the topics and the quiet hours in the
 alerts settings. See [the wizard](wizard.md#12-alerts).
 
-- **Who gets them.** The phones or other notify targets you chose. With nobody chosen, they show
-  in the notifications panel in Home Assistant.
-- **Topics.** A message whose topic is off is not sent.
-- **Not too often.** The same message comes again at most every 6 hours for safety, every 3
+- Messages go to the phones or other notify targets you chose. With nobody chosen, they show in
+  the notifications panel in Home Assistant.
+- A message whose topic is off is not sent.
+- The same message comes again at most every 6 hours for safety, every 3
   hours for money, and every 20 hours for battery, cars and reports. The warning about
   something big running in the evening can come again after 4 hours. Advice comes at most once a
   week.
-- **Quiet hours.** Messages in the quiet hours wait. When the quiet hours end they arrive as one
-  message.
+- Messages in the quiet hours wait. When the quiet hours end they arrive as one message.
 - **Urgent ones do not wait.** HECS stepping aside, a battery that does not follow HECS, a
-  storm watch, a charger with no power and a car limit that could not be put back come at once. On a phone they are marked
-  time-sensitive and use the *HECS urgent* channel.
-- **Over is over.** When the thing a message was about is over, HECS takes the message away.
+  storm watch, a charger with no power and a car limit that could not be put back come at once.
+  On a phone they are marked time-sensitive and use the *HECS urgent* channel.
+- When the thing a message was about is over, HECS takes the message away.
   The messages about weak panels and about a car that will be short can stay until you swipe them
   away. In a house where nobody ever chose topics, HECS cannot take a message away, so you have
   to do it yourself.
-- **Test.** **Send a test alert** works in **Watch only** too. It ignores topics and quiet hours.
-  With no phone chosen, it shows in the notifications panel. If a chosen phone cannot be reached, a message in Home Assistant names it.
+- **Send a test alert** works in **Watch only** too. It ignores topics and quiet hours.
+  With no phone chosen, it shows in the notifications panel. If a chosen phone cannot be reached,
+  a message in Home Assistant names it.
 
 A house set up before topics existed keeps its old list of alerts, and its messages look as they
 did before.

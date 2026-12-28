@@ -2,6 +2,18 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## Since 2.2.1
+
+The guides only. HECS itself is the same, so there is nothing to install.
+
+- The front page is shorter. It now says who builds HECS, how it is built and what has not been
+  proven yet. The long list of features has [its own page](docs/features.md).
+- [Maths and physics](docs/maths-and-physics.md) now says why each sum has the shape it has: why an
+  average should forget, where the battery's square roots come from, why the plan is worked out
+  backwards, and how the meter counters and shorter price steps of 2.2.0 fit in.
+- Every guide was read again beside the code. Figures and names that had fallen behind are fixed.
+- Each test file is named after what it tests.
+
 ## 2.2.1
 
 - The buttons that open HECS in your own Home Assistant are back on the front page: get it, add
@@ -1084,7 +1096,7 @@ Asked for by people on Amber and Sigenergy.
 ## 1.2.1
 
 A review of everything you see and press, from the first setup screen to the guides. The full
-review, with before and after pictures, is in [docs/ux-review](docs/ux-review/progress.md).
+review, with before and after pictures, is in [dev/screen-review](dev/screen-review/progress.md).
 
 - **Problems show in Home Assistant's own warning box**, titled **Needs you**, and only while
   there is one. Ticks and warning signs drawn with emoji are gone from every screen.

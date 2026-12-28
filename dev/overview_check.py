@@ -242,7 +242,7 @@ async def cardsplan_02(page: Page) -> None:
         states = car_states(stage, control, mode, vehicle_location=where)
         await mount(page, config, states)
         hints = await shown(page, "small.hint")
-        check(f"cardsplan-02 place, {name}", hints[:1], [want])
+        check(f"place, {name}", hints[:1], [want])
 
     # The line under it may not promise a start that HECS will not make.
     starts = "Ready by sets a deadline. Charging may start earlier."
@@ -259,7 +259,7 @@ async def cardsplan_02(page: Page) -> None:
     ):
         await mount(page, config, car_states(stage, control, vehicle_location="home"))
         hints = await shown(page, "small.hint")
-        check(f"cardsplan-02 deadline, {name}", hints[1:], lines)
+        check(f"deadline, {name}", hints[1:], lines)
 
 
 async def cardshome_03(page: Page) -> None:
@@ -267,9 +267,9 @@ async def cardshome_03(page: Page) -> None:
     reason = "Battery runs the house"
     states = running()
     await mount(page, energy(states), states)
-    check("cardshome-03 all on, fault", await shown(page, ".warn"), [])
-    check("cardshome-03 all on, mode", await shown(page, ".stage"), ["Watch only"])
-    check("cardshome-03 all on, reason", await shown(page, ".lead button"), [reason])
+    check("all on, fault", await shown(page, ".warn"), [])
+    check("all on, mode", await shown(page, ".stage"), ["Watch only"])
+    check("all on, reason", await shown(page, ".lead button"), [reason])
 
     # Off before the card was made leaves no id. Off later leaves an id with no state.
     for name, off, mode in (
@@ -280,10 +280,10 @@ async def cardshome_03(page: Page) -> None:
         config = energy(gone, off=off)
         gone.pop("sensor.example_mode", None)
         await mount(page, config, gone)
-        check(f"cardshome-03 {name}, fault", await shown(page, ".warn"), [])
-        check(f"cardshome-03 {name}, mode", await shown(page, ".stage"), mode)
+        check(f"{name}, fault", await shown(page, ".warn"), [])
+        check(f"{name}, mode", await shown(page, ".stage"), mode)
         lead = await shown(page, ".lead button")
-        check(f"cardshome-03 {name}, reason", lead, [reason])
+        check(f"{name}, reason", lead, [reason])
 
     later = "Plan and reason unavailable. It may be turned off in Home Assistant."
     for name, off, text in (
@@ -294,20 +294,20 @@ async def cardshome_03(page: Page) -> None:
         config = energy(gone, off=off)
         gone.pop("sensor.example_why", None)
         await mount(page, config, gone)
-        check(f"cardshome-03 {name}, fault", await shown(page, ".warn"), [])
+        check(f"{name}, fault", await shown(page, ".warn"), [])
         lead = await shown(page, ".lead button")
-        check(f"cardshome-03 {name}, reason", lead, text)
-        check(f"cardshome-03 {name}, picture", len(await shown(page, ".picture")), 1)
+        check(f"{name}, reason", lead, text)
+        check(f"{name}, picture", len(await shown(page, ".picture")), 1)
         folds = await shown(page, "summary")
         check(
-            f"cardshome-03 {name}, intervals",
+            f"{name}, intervals",
             "Inspect forecast intervals" in folds,
             False,
         )
         await mount(page, config, gone, 20)
         warn = " ".join(await shown(page, ".warn"))
         check(
-            f"cardshome-03 {name}, old plan",
+            f"{name}, old plan",
             "Plan data looks over 15 minutes old." in warn,
             True,
         )
@@ -323,9 +323,7 @@ async def cardshome_03(page: Page) -> None:
         tabs = page.locator("hecs-overview nav button")
         await tabs.get_by_text("Control", exact=True).click()
         rows = await shown(page, ".metric")
-        check(
-            f"cardshome-03 command, {name}", rows.count("Battery command hold"), count
-        )
+        check(f"command, {name}", rows.count("Battery command hold"), count)
         await tabs.get_by_text("Now", exact=True).click()
 
     # A real fault still shows, also when one of those entities is off.
@@ -334,16 +332,16 @@ async def cardshome_03(page: Page) -> None:
         await mount(page, energy(down, off=disabled), down)
         name = " and ".join(disabled) or "nothing"
         warnings = await shown(page, ".warn p")
-        check(f"cardshome-03 HECS down, {name} off", warnings, [SILENT])
+        check(f"HECS down, {name} off", warnings, [SILENT])
     down = {k: ("unavailable", {}) for k in running()}
     await mount(page, energy(down), down)
-    check("cardshome-03 down, mode", await shown(page, ".stage"), ["Mode unavailable"])
+    check("down, mode", await shown(page, ".stage"), ["Mode unavailable"])
     await mount(page, energy({}), {})
-    check("cardshome-03 HECS removed", await shown(page, ".warn p"), [SILENT])
+    check("HECS removed", await shown(page, ".warn p"), [SILENT])
     states = {**running(), "sensor.example_why": ("unknown", {})}
     await mount(page, energy(states), states)
     lead = await shown(page, ".lead button")
-    check("cardshome-03 no plan yet", lead, ["Waiting for a plan"])
+    check("no plan yet", lead, ["Waiting for a plan"])
 
 
 async def lead_162(page: Page) -> None:
@@ -378,14 +376,14 @@ async def lead_162(page: Page) -> None:
         await mount(still, config, states, minutes)
         lead = " ".join(await shown(still, ".lead"))
         got = re.findall(r"Plan updated .*?(\d\d:\d\d [AP]M)", lead)
-        check(f"lead-162 {name}, time", got, times)
-        check(f"lead-162 {name}, warning", await shown(still, ".warn p"), warn)
+        check(f"{name}, time", got, times)
+        check(f"{name}, warning", await shown(still, ".warn p"), warn)
     # The hint on the picture speaks of the same time.
     states = running()
     await mount(still, energy(states), states, 20)
     title = await still.locator("hecs-overview .picture").get_attribute("title")
     got = re.findall(r"Updated .*?(\d\d:\d\d [AP]M)", title or "")
-    check("lead-162 picture, time", got, ["10:10 AM"])
+    check("picture, time", got, ["10:10 AM"])
     await still.close()
 
 
@@ -429,8 +427,8 @@ async def lead_181(page: Page) -> None:
         )
         lead = " ".join(await shown(still, ".lead"))
         got = re.findall(r"Plan updated .*?(\d\d:\d\d [AP]M)", lead)
-        check(f"lead-181 {name}, time", got, times)
-        check(f"lead-181 {name}, warning", await shown(still, ".warn p"), warn)
+        check(f"{name}, time", got, times)
+        check(f"{name}, warning", await shown(still, ".warn p"), warn)
     await still.close()
 
 
@@ -448,22 +446,22 @@ async def cardsplan_03(page: Page) -> None:
     plain = ["Estimated plan cost 0.11 AUD"]
     states = running(energy_cost=-0.09, wear_cost=0.2)
     got = await cost_row(page, energy(states), states)
-    check("cardsplan-03 wear", got, ["Estimated plan cost, with battery wear 0.11 AUD"])
+    check("wear", got, ["Estimated plan cost, with battery wear 0.11 AUD"])
     await page.set_viewport_size({"width": 320, "height": 900})
     fits = await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    check("cardsplan-03 fits a phone", fits, True)
+    check("fits a phone", fits, True)
     await page.set_viewport_size({"width": 1000, "height": 900})
     states = running(energy_cost=0.11, wear_cost=0.0)
     got = await cost_row(page, energy(states), states)
-    check("cardsplan-03 no wear", got, plain)
+    check("no wear", got, plain)
     # The wear is an attribute of the reason. With that turned off it is not known.
     states = running()
     got = await cost_row(page, energy(states, off=("why",)), states)
     want = ["Estimated plan cost, with any battery wear 0.11 AUD"]
-    check("cardsplan-03 wear not known", got, want)
+    check("wear not known", got, want)
     states = running()
     got = await cost_row(page, energy(states, off=("why",), battery=False), states)
-    check("cardsplan-03 no battery", got, plain)
+    check("no battery", got, plain)
 
 
 async def cardsplan_05(page: Page) -> None:
@@ -473,7 +471,7 @@ async def cardsplan_05(page: Page) -> None:
         states = running(plan=plan)
         await mount(page, energy(states), states)
         heads = await shown(page, "h2")
-        check(f"cardsplan-05 {name}", heads, ["Power now", want])
+        check(f"{name}", heads, ["Power now", want])
 
     def ends(first: str, last: str) -> list[dict[str, str]]:
         """Only the ends of the plan matter: the first start and the last end."""
@@ -586,8 +584,8 @@ async def cardsplan_06(page: Page) -> None:
     ):
         config, states = flowing(**home)
         await mount(page, config, states)
-        check(f"cardsplan-06 {name}, total", await shown(page, ".origin"), total)
-        check(f"cardsplan-06 {name}, hint", await shown(page, "small.hint"), [hint])
+        check(f"{name}, total", await shown(page, ".origin"), total)
+        check(f"{name}, hint", await shown(page, "small.hint"), [hint])
 
 
 async def cardshome_05(page: Page) -> None:
@@ -629,7 +627,7 @@ async def cardshome_05(page: Page) -> None:
         states = car_states(stage, control, mode, vehicle_location=where)
         await mount(page, config, states)
         hints = await shown(page, "small.hint")
-        check(f"cardshome-05 {name}", hints[1:], want)
+        check(f"{name}", hints[1:], want)
 
 
 def money(
@@ -702,8 +700,8 @@ async def cardsplan_10(page: Page) -> None:
     ):
         await costs(page, money(**home))
         heads = await shown(page, "h2")
-        check(f"cardsplan-10 {name}, tab", heads[:1], ["Energy costs"])
-        check(f"cardsplan-10 {name}", await shown(page, "small.hint"), want)
+        check(f"{name}, tab", heads[:1], ["Energy costs"])
+        check(f"{name}", await shown(page, "small.hint"), want)
 
 
 async def cardshome_02(page: Page) -> None:
@@ -730,14 +728,14 @@ async def cardshome_02(page: Page) -> None:
         await costs(page, (config, states))
         # The note about savings is always there, and comes after this one.
         got = (await shown(page, "small.hint"))[:-1]
-        check(f"cardshome-02 {name}", got, want)
+        check(f"{name}", got, want)
     # With the cost of today turned off, only the month is spoken of.
     config, states = money(off=("cost_today",))
     states["sensor.example_cost_month"][1]["hours_missing"] = 3.2
     await costs(page, (config, states))
     got = (await shown(page, "small.hint"))[:-1]
     want = [f"No readings for 3.2 hours this month. {rest}"]
-    check("cardshome-02 today turned off", got, want)
+    check("today turned off", got, want)
 
 
 def compared(state: str, **figures: Any) -> tuple[Any, States]:
@@ -792,13 +790,13 @@ async def lead_125(page: Page) -> None:
     ):
         await costs(page, home)
         got = [r for r in await shown(page, ".metric") if r.startswith("Cheapest")]
-        check(f"lead-125 {name}, row", got, rows)
-        check(f"lead-125 {name}, note", await plan_notes(page), want)
+        check(f"{name}, row", got, rows)
+        check(f"{name}, note", await plan_notes(page), want)
     figures = {"days_compared": 12, "switch_would_save": 1234.5, "switch_note": ask}
     home = compared("Synergy EV Add-On", **figures)
     await costs(page, home, number_format="decimal_comma")
     want = [f"{estimate} 12 full days, {promise} {less} 1.234,5 AUD less. {ask}."]
-    check("lead-125 number style", await plan_notes(page), want)
+    check("number style", await plan_notes(page), want)
 
 
 async def lead_170(page: Page) -> None:
@@ -816,7 +814,7 @@ async def lead_170(page: Page) -> None:
         ("own plan", "Example plan", None, [f"{rest} {small}"]),
     ):
         await costs(page, compared(plan, **figures, switch_note=note))
-        check(f"lead-170 {name}", await plan_notes(page), want)
+        check(f"{name}", await plan_notes(page), want)
 
 
 async def lead_182(page: Page) -> None:
@@ -835,7 +833,7 @@ async def lead_182(page: Page) -> None:
     ):
         figures = {"days_compared": days, "waiting_note": wait, "own_plan_note": note}
         await costs(page, compared("unknown", **figures, switch_would_save=None))
-        check(f"lead-182 {name}", await plan_notes(page), want)
+        check(f"{name}", await plan_notes(page), want)
 
 
 async def lead_220(page: Page) -> None:
@@ -855,9 +853,9 @@ async def lead_220(page: Page) -> None:
         figures = {"days_compared": 12, "switch_would_save": saves}
         await costs(page, compared(plan, **figures, switch_note=note))
         got = [r for r in await shown(page, ".metric") if r.startswith("Cheapest")]
-        check(f"lead-220 {name}, row", got, [f"Cheapest power plan {plan}"])
+        check(f"{name}, row", got, [f"Cheapest power plan {plan}"])
         notes = [n.partition("next bill.")[2].strip() for n in await plan_notes(page)]
-        check(f"lead-220 {name}, note", notes, [want])
+        check(f"{name}, note", notes, [want])
 
 
 async def cardsplan_09(page: Page) -> None:
@@ -874,13 +872,13 @@ async def cardsplan_09(page: Page) -> None:
         await costs(page, money(matched_intervals=count, hours=hours))
         rows = [r for r in await shown(page, "small") if "matched interval" in r]
         want = [f"{first} · 2 rejected. Fixed charges excluded."]
-        check(f"cardsplan-09 {count} intervals", rows, want)
+        check(f"{count} intervals", rows, want)
         note = " ".join(await shown(page, ".comparison-note"))
-        check(f"cardsplan-09 {count} intervals, hours", second in note, True)
+        check(f"{count} intervals, hours", second in note, True)
     await costs(page, money(matched_intervals=None, hours=None))
     rows = [r for r in await shown(page, "small") if "matched interval" in r]
     want = ["No matched intervals · 2 rejected. Fixed charges excluded."]
-    check("cardsplan-09 no intervals", rows, want)
+    check("no intervals", rows, want)
 
 
 async def cardsplan_08(page: Page) -> None:
@@ -930,7 +928,7 @@ async def cardsplan_08(page: Page) -> None:
         ),
     ):
         await mount(page, *home(utc), **profile)
-        check(f"cardsplan-08 clock, {name}", await clock(), want)
+        check(f"clock, {name}", await clock(), want)
 
     for style, want in (
         ("", "1,234.5"),
@@ -946,24 +944,24 @@ async def cardsplan_08(page: Page) -> None:
         # Browsers write the Swiss separator as a straight or a curly apostrophe.
         bars = [b.replace("\u2019", "'") for b in await shown(page, ".barlabel")]
         name = style or "not set"
-        check(f"cardsplan-08 number, {name}", bars[:1], [f"Metered {want} AUD"])
+        check(f"number, {name}", bars[:1], [f"Metered {want} AUD"])
     for style, want in (("language", "1.234,5"), ("system", "1,234.5")):
         await costs(page, money(), language="de", number_format=style)
         bars = await shown(page, ".barlabel")
-        check(f"cardsplan-08 number, de, {style}", bars[:1], [f"Metered {want} AUD"])
+        check(f"number, de, {style}", bars[:1], [f"Metered {want} AUD"])
 
     # A change of one setting shows at once, also while every reading stays the same.
     await mount(page, *home("10:07"))
     before = {"language": "en", "time_format": "language", "number_format": "language"}
     await page.evaluate("restyle", before)
     await page.evaluate("restyle", {**before, "time_format": "24"})
-    check("cardsplan-08 clock changed", await clock(), "18:07")
+    check("clock changed", await clock(), "18:07")
     # 1234.5 kW to the home, 0.71 to the battery and 1.02 to the grid: 1236.23.
-    check("cardsplan-08 power", await shown(page, ".origin"), ["Solar 1,236.23 kW"])
+    check("power", await shown(page, ".origin"), ["Solar 1,236.23 kW"])
     after = {**before, "time_format": "24", "number_format": "decimal_comma"}
     await page.evaluate("restyle", after)
     check(
-        "cardsplan-08 number changed",
+        "number changed",
         await shown(page, ".origin"),
         ["Solar 1.236,23 kW"],
     )
@@ -1069,17 +1067,17 @@ async def cardsplan_01(page: Page) -> None:
     ):
         await mount(page, *home)
         # The level is the only reading of this home under Power now.
-        check(f"cardsplan-01 {name}, level", await shown(page, ".readings b"), level)
-        check(f"cardsplan-01 {name}, hint", await shown(page, "small.hint"), hints)
+        check(f"{name}, level", await shown(page, ".readings b"), level)
+        check(f"{name}, hint", await shown(page, "small.hint"), hints)
         got = [t for t in await shown(page, "summary") if t.startswith("Peak")]
-        check(f"cardsplan-01 {name}, peak", len(got), peak)
+        check(f"{name}, peak", len(got), peak)
         for fold in await page.locator("hecs-overview summary").all():
             if await fold.is_visible():
                 await fold.click()
         rows = await shown(page, ".metric")
-        check(f"cardsplan-01 {name}, cost", [r for r in rows if "cost" in r], [cost])
+        check(f"{name}, cost", [r for r in rows if "cost" in r], [cost])
         got = [r for r in rows if r.startswith("Stored")]
-        check(f"cardsplan-01 {name}, stored value", got, stored)
+        check(f"{name}, stored value", got, stored)
         for price in ("0.3125", "0.28"):
             want = [
                 f"Buy price {price} AUD/kWh",
@@ -1091,7 +1089,7 @@ async def cardsplan_01(page: Page) -> None:
                 "Grid export 0.88 kW",
             ]
             got = await shown(page, "tr")
-            check(f"cardsplan-01 {name}, slot at {price}", got, want)
+            check(f"{name}, slot at {price}", got, want)
             await page.locator("hecs-overview [aria-label='Next interval']").click(
                 force=True
             )
@@ -1100,7 +1098,7 @@ async def cardsplan_01(page: Page) -> None:
             "document.querySelector('hecs-overview').shadowRoot.innerHTML"
         )
         bad = [w for w in ("NaN", "null", "undefined") if w in page_text]
-        check(f"cardsplan-01 {name}, no code words", bad, [])
+        check(f"{name}, no code words", bad, [])
 
 
 def one_slot(price: float) -> tuple[Any, States]:
@@ -1136,7 +1134,7 @@ async def lead_80(page: Page) -> None:
         # The table is filled just after it opens.
         await page.locator("hecs-overview tr").first.wait_for()
         got = [r for r in await shown(page, "tr") if r.startswith("Buy")]
-        check(f"lead-80 price, {name}", got, [f"Buy price {want} AUD/kWh"])
+        check(f"price, {name}", got, [f"Buy price {want} AUD/kWh"])
 
     # The same rule for the money of the AI comparison, which can be a loss.
     for name, gross, want in (
@@ -1149,7 +1147,7 @@ async def lead_80(page: Page) -> None:
         got = [t for t in lines if "Modelled difference" in t]
         weight = "Current forecast weight 0%."
         full = f"{weight} Modelled difference before fees {want} AUD."
-        check(f"lead-80 AI comparison, {name}", got, [full])
+        check(f"AI comparison, {name}", got, [full])
 
 
 async def ai_lines(page: Page, **figures: Any) -> list[str]:
@@ -1195,7 +1193,7 @@ async def lead_185(page: Page) -> None:
         usage: dict[str, float | None] = {"calls": calls, "call_limit": 31}
         usage |= {"estimated_cost": cost, "cost_limit": 1}
         got = [t for t in await ai_lines(page, usage=usage) if "this month" in t]
-        check(f"lead-185 {name}", got, [want])
+        check(f"{name}", got, [want])
 
 
 async def cards_03(page: Page) -> None:
@@ -1208,7 +1206,7 @@ async def cards_03(page: Page) -> None:
     for minutes, want in ((0, []), (14, []), (16, [f"{looks} {act}"])):
         states = running()
         await mount(page, energy(states), states, minutes)
-        check(f"cards-03 {minutes} minutes", await shown(page, ".warn p"), want)
+        check(f"{minutes} minutes", await shown(page, ".warn p"), want)
 
 
 # What Home Assistant does at its start: the page gets another list of cards.
@@ -1267,8 +1265,8 @@ async def cards_09(page: Page) -> None:
         for wait in (1000, 60000):
             await slow.clock.run_for(wait)
             got = await slow.evaluate("defined")
-            check(f"cards-09 {name}, {wait} ms later", got, ["hecs-overview"])
-        check(f"cards-09 {name}, script errors", errors, [])
+            check(f"{name}, {wait} ms later", got, ["hecs-overview"])
+        check(f"{name}, script errors", errors, [])
         await slow.close()
 
     # Where the page never says that it started, the card still comes.
@@ -1283,7 +1281,7 @@ async def cards_09(page: Page) -> None:
     for seconds, want in ((30, []), (10, ["hecs-overview"]), (60, ["hecs-overview"])):
         await slow.clock.run_for(seconds * 1000)
         got = await slow.evaluate("defined")
-        check(f"cards-09 no sign of a start, {seconds} s more", got, want)
+        check(f"no sign of a start, {seconds} s more", got, want)
     await slow.close()
 
 
