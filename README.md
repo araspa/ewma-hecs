@@ -85,9 +85,9 @@ guide and none of my own wiring in it. Since 19 December 2026 the public version
 beside the private one at home, in Watch only, in the same house and the same weather. It has not
 taken over yet. It has to show me it is better first, which is the same test I suggest you give it.
 
-I used AI tools to build it, mostly Claude Code, and some commits carry Codex's name. Very little
+I build it and  used Claude Code to help me and bug check. Very little
 software is purely hand-typed now, and I would rather say so than have you wonder. They made the work
-faster, and they helped most with the slow part: hunting for bugs, checking the sums and writing
+faster, and they helped most with the slow part: hunting for bugs, checking the sums, maths, physics and writing
 tests. How HECS should behave, what it may touch and what is safe enough to release are my decisions.
 
 Please don't take my word for any of it. The code is here, the sums are
