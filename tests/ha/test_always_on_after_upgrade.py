@@ -64,7 +64,7 @@ async def off_the_house_meters(house: House) -> None:
     await house.tick()
 
 
-# ------------------------------------------------------------------ C1: the upgrade
+# ------------------------------------------------------------------ the upgrade
 
 
 async def test_old_nights_with_watched_use_go_once(
@@ -155,7 +155,7 @@ async def test_control_a_home_without_watched_use_keeps_its_nights(
     assert house.state("sensor", "always_on") == "500.0"
 
 
-# --------------------------------------------------------- C2: a figure that is too old
+# --------------------------------------------------------- a figure that is too old
 
 
 @pytest.mark.parametrize(
@@ -192,7 +192,7 @@ async def test_one_new_night_does_not_bring_old_ones_back(
     assert house.state("sensor", "always_on") == STATE_UNKNOWN
 
 
-# ------------------------------------------------------------------ C3: other hours
+# ------------------------------------------------------------------ other hours
 
 
 async def test_a_new_choice_of_hours_starts_the_figure_again(
@@ -223,7 +223,7 @@ async def test_a_new_choice_of_hours_starts_the_figure_again(
     assert house.state("sensor", "always_on") == "700.0"
 
 
-# ------------------------------------------- C4: a watched car that nothing places
+# ------------------------------------------- a watched car that nothing places
 
 
 BARE = {k: v for k, v in CAR.items() if k not in ("tracker", "plugged")}
@@ -308,7 +308,7 @@ async def test_more_than_the_house_used_is_unknown_not_zero(
     assert night(house) == {}
 
 
-# ------------------------------------------------------------------------ C5: the tip
+# ------------------------------------------------------------------------ the tip
 
 
 def fill_week(house: House, **values: float) -> None:

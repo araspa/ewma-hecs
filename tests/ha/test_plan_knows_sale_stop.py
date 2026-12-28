@@ -21,7 +21,7 @@ from custom_components.hecs.core.planner import (
 from .common import FLAT, FRONIUS, TOU, House, at
 from .test_curtail import LIMIT, WATTS
 
-# ------------------------------------- E1: a peak in the next month has its own days
+# ------------------------------------- a peak in the next month has its own days
 
 # 0.50 for each kW and day: 15.00 per kW in June (30 days), 15.50 in July (31 days).
 MIDNIGHT = {
@@ -40,7 +40,7 @@ MIDNIGHT = {
         pytest.param("2026-06-29T22:30", 1.0, id="control-same-month"),
     ],
 )
-async def test_e1_a_peak_next_month_costs_the_days_of_that_month(
+async def test_a_peak_next_month_costs_the_days_of_that_month(
     house: House, evening: str, bought: float
 ) -> None:
     """A new high is paid for every day of the month it falls in, not of this month.
@@ -65,7 +65,7 @@ async def test_e1_a_peak_next_month_costs_the_days_of_that_month(
     assert plan.slots[1].grid_in == pytest.approx(bought)
 
 
-# -------------------------------- haeo-core-i1: selling stops while it costs money
+# -------------------------------- selling stops while it costs money
 
 
 def loss(start: str, end: str) -> dict[str, Any]:
@@ -137,7 +137,7 @@ def shown(house: House) -> list[float]:
     return [s.sell for s in house.hub.data.plan.slots if first <= s.start <= last]
 
 
-async def test_haeo_core_i1_no_battery_sale_to_make_room_for_sun_that_is_not_sold(
+async def test_no_battery_sale_to_make_room_for_sun_that_is_not_sold(
     hass: HomeAssistant, house: House
 ) -> None:
     """While HECS stops selling below zero, the plan does not count that price."""
@@ -159,7 +159,7 @@ async def test_haeo_core_i1_no_battery_sale_to_make_room_for_sun_that_is_not_sol
         pytest.param({"export_control": None}, True, id="control-no-setting"),
     ],
 )
-async def test_haeo_core_i1_the_plan_stays_when_nothing_stops_the_sales(
+async def test_the_plan_stays_when_nothing_stops_the_sales(
     hass: HomeAssistant, house: House, options: dict[str, Any], control: bool
 ) -> None:
     """Without a working stop, a price below zero is paid, and the plan counts it."""
@@ -171,7 +171,7 @@ async def test_haeo_core_i1_the_plan_stays_when_nothing_stops_the_sales(
     assert shown(house) == [-0.10, 0.02, 0.02, -0.10]
 
 
-async def test_haeo_core_i1_the_plan_stays_after_a_stop_that_failed(
+async def test_the_plan_stays_after_a_stop_that_failed(
     hass: HomeAssistant, house: House
 ) -> None:
     """An inverter that keeps selling at a limit of zero is paid the price below zero."""
@@ -182,7 +182,7 @@ async def test_haeo_core_i1_the_plan_stays_after_a_stop_that_failed(
     assert sales(house) == ["12:30"]
 
 
-async def test_haeo_core_i1_the_plan_stays_after_a_change_by_hand(
+async def test_the_plan_stays_after_a_change_by_hand(
     hass: HomeAssistant, house: House
 ) -> None:
     """The owner's own export limit stands, so the price below zero is paid."""
@@ -195,7 +195,7 @@ async def test_haeo_core_i1_the_plan_stays_after_a_change_by_hand(
     assert sales(house) == ["12:30"]
 
 
-# ------------------------------- haeo-core-i5: a sun forecast shorter than the plan
+# ------------------------------- a sun forecast shorter than the plan
 
 ENDS = "The sun forecast ends at 00:00 on Thursday"
 
@@ -217,7 +217,7 @@ async def forecast_of(house: House, tables: dict[str, dict[int, float]]) -> str:
     return house.state("sensor", "why")
 
 
-async def test_haeo_core_i5_a_forecast_that_ends_before_the_plan_is_said(
+async def test_a_forecast_that_ends_before_the_plan_is_said(
     house: House,
 ) -> None:
     """Sun hours past the end of the forecast are unknown, so the plan says so."""
@@ -232,7 +232,7 @@ async def test_haeo_core_i5_a_forecast_that_ends_before_the_plan_is_said(
     assert set(later) == {0.0}
 
 
-async def test_haeo_core_i5_a_plan_without_any_sun_left_is_said(house: House) -> None:
+async def test_a_plan_without_any_sun_left_is_said(house: House) -> None:
     """A forecast that is nearly over is not used at all, and the plan says so."""
     house.freezer.move_to(at("2026-06-10T09:00:10"))
     await house.start()
@@ -263,7 +263,7 @@ async def test_haeo_core_i5_a_plan_without_any_sun_left_is_said(house: House) ->
     ],
     ids=["nights-left-out", "low-sun", "plan-ends-in-the-dark", "one-is-long", "none"],
 )
-async def test_haeo_core_i5_no_note_when_no_daylight_is_missing(
+async def test_no_note_when_no_daylight_is_missing(
     house: House, now: str, parts: dict[str, list[tuple[str, int]]]
 ) -> None:
     """Only hours with the sun up count, and one long forecast is enough."""
@@ -281,7 +281,7 @@ async def test_haeo_core_i5_no_note_when_no_daylight_is_missing(
     assert hours > 35
 
 
-async def test_haeo_core_i5_no_note_without_panels(house: House) -> None:
+async def test_no_note_without_panels(house: House) -> None:
     """A home without panels has no use for a sun forecast."""
     house.freezer.move_to(at("2026-06-10T09:00:10"))
     await house.start({"has_solar": False, "solar_power": [], "arrays": []})
@@ -289,7 +289,7 @@ async def test_haeo_core_i5_no_note_without_panels(house: House) -> None:
     assert "sun forecast" not in why
 
 
-async def test_haeo_core_i5_no_note_around_the_clock_or_after_a_restart(
+async def test_no_note_around_the_clock_or_after_a_restart(
     hass: HomeAssistant, house: House
 ) -> None:
     """The ordinary forecast is longer than the plan at every hour of the day."""

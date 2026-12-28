@@ -37,7 +37,7 @@ def test_guides_say_when_silent_amber_prices_are_dropped() -> None:
     assert minutes in section("docs/troubleshooting.md", "The price is out of date")
 
 
-def test_text_c5_troubleshooting_has_the_two_health_messages() -> None:
+def test_troubleshooting_has_the_two_health_messages() -> None:
     """A message under Health that HECS can show has its place in the guide."""
     code = read("custom_components/hecs/devices.py")
     guide = read("docs/troubleshooting.md")
@@ -49,7 +49,7 @@ def test_text_c5_troubleshooting_has_the_two_health_messages() -> None:
     assert "could not reset the charger current" in guide
 
 
-def test_text_c7_actions_guide_gives_both_plan_lengths() -> None:
+def test_actions_guide_gives_both_plan_lengths() -> None:
     """The plan is 36 hours, and 48 in one case."""
     short = re.search(
         r"HORIZON_HOURS\b[^=]*= (\d+)", read("custom_components/hecs/const.py")
@@ -60,7 +60,7 @@ def test_text_c7_actions_guide_gives_both_plan_lengths() -> None:
     assert "48" in guide
 
 
-def test_text_c3_faq_names_the_synergy_plans_for_wa() -> None:
+def test_faq_names_the_synergy_plans_for_wa() -> None:
     """Outside the published plans, WA has as many templates as the guide says."""
     plans = read("custom_components/hecs/plans.py")
     assert plans.count("price_pages=_SYNERGY_PAGES") == 3
@@ -68,7 +68,7 @@ def test_text_c3_faq_names_the_synergy_plans_for_wa() -> None:
     assert "three Synergy plans" in answer.split("**Can it start")[0]
 
 
-def test_text_d2_dashboard_guide_names_the_card_labels() -> None:
+def test_dashboard_guide_names_the_card_labels() -> None:
     """The labels the guide explains are the ones the card shows."""
     card = read("custom_components/hecs/power-flow.js")
     guide = read("docs/dashboard.md")
@@ -79,14 +79,14 @@ def test_text_d2_dashboard_guide_names_the_card_labels() -> None:
         assert f"**{label}**" in guide
 
 
-def test_text_d3_wizard_guide_quotes_the_second_submit() -> None:
+def test_wizard_guide_quotes_the_second_submit() -> None:
     """The guide tells what the form says about a price read from a bill."""
     words = "press Submit again"
     assert words in read("custom_components/hecs/translations/en.json")
     assert words in read("docs/wizard.md")
 
 
-def test_text_d6_developer_guide_names_both_page_checks() -> None:
+def test_developer_guide_names_both_page_checks() -> None:
     """The switches the developer guide gives exist in the tools."""
     guide = read("dev/README.md")
     assert "--previous" in read("dev/mobile_check.py")

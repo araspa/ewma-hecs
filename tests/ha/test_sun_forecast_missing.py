@@ -13,7 +13,7 @@ from custom_components.hecs.const import DOMAIN
 from .common import House, at, hours
 from .test_forecasts import flat_day, forecaster
 
-# ------------------------ haeo-core-m4: other weather is not a new forecast of the sun
+# ------------------------ other weather is not a new forecast of the sun
 
 LATE = "No new forecast for over 6 hours"
 WEATHER = {"weather": "weather.test"}
@@ -48,7 +48,7 @@ async def until(house: House, first: int, last: int) -> str:
 
 
 @pytest.mark.usefixtures("weather")
-async def test_haeo_core_m4_weather_does_not_hide_a_missing_sun_forecast(
+async def test_weather_does_not_hide_a_missing_sun_forecast(
     house: House, sky: Any
 ) -> None:
     """The owner is told after six hours without the sun, also when weather comes in.
@@ -73,7 +73,7 @@ async def test_haeo_core_m4_weather_does_not_hide_a_missing_sun_forecast(
         pytest.param({"arrays": []}, id="open-meteo-for-weather-only"),
     ],
 )
-async def test_haeo_core_m4_weather_does_not_hide_a_forecaster_that_is_down(
+async def test_weather_does_not_hide_a_forecaster_that_is_down(
     hass: HomeAssistant, house: House, options: dict[str, Any]
 ) -> None:
     """The only forecaster of the sun is missed, whoever still sends the weather."""
@@ -85,7 +85,7 @@ async def test_haeo_core_m4_weather_does_not_hide_a_forecaster_that_is_down(
     assert f"{LATE} (solar_forecasts: No forecast from roof)" in text
 
 
-async def test_haeo_core_m4_one_forecaster_that_answers_is_enough(
+async def test_one_forecaster_that_answers_is_enough(
     hass: HomeAssistant, house: House
 ) -> None:
     """Two forecasters of the whole roof: while one answers, the sun is known."""
@@ -97,7 +97,7 @@ async def test_haeo_core_m4_one_forecaster_that_answers_is_enough(
     assert LATE not in text
 
 
-async def test_haeo_core_m4_control_half_a_roof_is_not_enough(
+async def test_control_half_a_roof_is_not_enough(
     hass: HomeAssistant, house: House
 ) -> None:
     """Two roofs of one forecaster add up, so without one of them the sun is not known."""
@@ -110,7 +110,7 @@ async def test_haeo_core_m4_control_half_a_roof_is_not_enough(
     assert LATE in await until(house, 2, 8)
 
 
-async def test_haeo_core_m4_control_a_removed_forecast_is_still_told(
+async def test_control_a_removed_forecast_is_still_told(
     hass: HomeAssistant, house: House
 ) -> None:
     """Nobody knows which roof a removed forecast was for, so the owner is told."""
@@ -120,7 +120,7 @@ async def test_haeo_core_m4_control_a_removed_forecast_is_still_told(
 
 
 @pytest.mark.usefixtures("weather")
-async def test_haeo_core_m4_control_another_forecaster_answers_all_night(
+async def test_control_another_forecaster_answers_all_night(
     hass: HomeAssistant, house: House, sky: Any
 ) -> None:
     """In the dark hours too, one sun forecast that comes in is enough."""
@@ -135,7 +135,7 @@ async def test_haeo_core_m4_control_another_forecaster_answers_all_night(
     "roof",
     [pytest.param({"arrays": []}, id="no-roof"), pytest.param({}, id="old-roof")],
 )
-async def test_haeo_core_m4_control_a_home_without_panels_misses_nothing(
+async def test_control_a_home_without_panels_misses_nothing(
     house: House, sky: Any, roof: dict[str, Any]
 ) -> None:
     """Without panels the weather is all there is to wait for, and it comes in."""
@@ -149,7 +149,7 @@ async def test_haeo_core_m4_control_a_home_without_panels_misses_nothing(
 @pytest.mark.parametrize(
     "options", [pytest.param(WEATHER, id="weather"), pytest.param({}, id="no-weather")]
 )
-async def test_haeo_core_m4_a_new_home_has_not_waited_six_hours_yet(
+async def test_a_new_home_has_not_waited_six_hours_yet(
     house: House, sky: Any, options: dict[str, Any]
 ) -> None:
     """The first question was at 01:00, so at 06:10 it is not six hours yet."""
@@ -160,7 +160,7 @@ async def test_haeo_core_m4_a_new_home_has_not_waited_six_hours_yet(
 
 
 @pytest.mark.usefixtures("weather")
-async def test_haeo_core_m4_an_upgrade_counts_from_the_saved_time(
+async def test_an_upgrade_counts_from_the_saved_time(
     house: House, sky: Any, hass_storage: dict[str, Any]
 ) -> None:
     """After an upgrade the six hours start at the time the old version had saved.

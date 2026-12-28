@@ -48,7 +48,7 @@ def may_repeat(home: Wires, target: str) -> bool:
 @pytest.mark.parametrize(
     ("key", "mode"), [case for case in CASES if case[1] != SELF_USE]
 )
-async def test_hardware_i10_writes_of_an_order_that_lasts_all_day(
+async def test_writes_of_an_order_that_lasts_all_day(
     home: Wires, key: str, mode: str
 ) -> None:
     """A lasting setting is written once a day, and a power once for each renewal."""

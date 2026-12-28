@@ -29,7 +29,6 @@ def _program(name: str, *words: str) -> None:
     assert [word for word in words if word not in text] == []
 
 
-# ==== 1
 def test_a_load_status_is_quoted_as_the_program_writes_it() -> None:
     """The troubleshooting guide names the three statuses a waiting load can show."""
     said = (
@@ -42,7 +41,6 @@ def test_a_load_status_is_quoted_as_the_program_writes_it() -> None:
     assert "Spare sun can run it for free now" not in _flat("docs/troubleshooting.md")
 
 
-# ==== 2
 def test_the_careful_figure_moves_all_three_days() -> None:
     """The plan scales a poor, an expected and a good day, and the guides say so."""
     caution = SimpleNamespace(hit_rate=0.8, plan_on=Caution(blend=0.9).plan_on)
@@ -54,7 +52,6 @@ def test_the_careful_figure_moves_all_three_days() -> None:
     assert "plans on a figure the real sun beats" not in _flat("README.md")
 
 
-# ==== 3
 def test_requests_troubleshooting_quotes_the_program() -> None:
     """Names the troubleshooting guide sends an owner to are the program's own."""
     _program("translations/en.json", "Power you sell", "Your house and Watch only")
@@ -76,7 +73,6 @@ def test_requests_troubleshooting_quotes_the_program() -> None:
     assert "tiers, demand charges" not in _flat("docs/troubleshooting.md")
 
 
-# ==== 4
 def test_requests_safety_states_the_program_figures() -> None:
     """The waits and tries in the safety guide are the ones in the program."""
     assert loads.STOP_TRIES == 5
@@ -95,7 +91,6 @@ def test_requests_safety_states_the_program_figures() -> None:
     )
 
 
-# ==== 5
 def test_requests_dashboard_names_what_the_card_shows() -> None:
     """Labels of the power flow card are quoted as the card writes them."""
     _program("power-flow.js", "Check meter", "House usage now")
@@ -108,7 +103,6 @@ def test_requests_dashboard_names_what_the_card_shows() -> None:
     )
 
 
-# ==== 6
 def test_requests_energy_and_automations_match_the_program() -> None:
     """Peak boundaries, watched cars and the charge actions are told as they work."""
     _quotes("docs/energy-model.md", "45 minutes off a whole hour")
@@ -123,7 +117,6 @@ def test_requests_energy_and_automations_match_the_program() -> None:
     _program("translations/en.json", "Charge up to")
 
 
-# ==== 7
 def test_requests_power_plans_say_what_is_counted() -> None:
     """Demand charges, special prices, holidays and repeated names are explained."""
     _quotes(
@@ -138,7 +131,6 @@ def test_requests_power_plans_say_what_is_counted() -> None:
     )
 
 
-# ==== 8
 def test_requests_chargers_say_what_a_power_sensor_and_a_plug_do() -> None:
     """The car guide states the two minutes, the status words and the size rule."""
     _program("readings.py", '"preparing"', '"paused"', '"finishing"', '"completed"')
@@ -152,7 +144,6 @@ def test_requests_chargers_say_what_a_power_sensor_and_a_plug_do() -> None:
     )
 
 
-# ==== 9
 def test_requests_privacy_says_what_leaves_the_home() -> None:
     """The privacy guide lists what a bill and a diagnostics file keep back."""
     _program("second_opinion.py", "at least")
@@ -165,7 +156,6 @@ def test_requests_privacy_says_what_leaves_the_home() -> None:
     )
 
 
-# ==== 10
 def test_requests_ai_comparison_says_which_days_and_requests_count() -> None:
     """Days that judge no forecast, and requests after a change, are explained."""
     _quotes(
@@ -176,7 +166,6 @@ def test_requests_ai_comparison_says_which_days_and_requests_count() -> None:
     )
 
 
-# ==== 11
 def test_requests_setup_guides_match_the_forms() -> None:
     """Inverter, wizard and project guides use the names on the screens."""
     _program("translations/en.json", "Plan and reason", "all of them together")

@@ -55,7 +55,7 @@ LASTING = {
         ("goodwe", 247, brands.goodwe),
     ],
 )
-async def test_hardware_i10_writes_of_a_whole_day(
+async def test_writes_of_a_whole_day(
     start: Start, driver: str, unit: int, build: Callable[[], Fake]
 ) -> None:
     """A lasting setting is only written to change it, all else once for each order.

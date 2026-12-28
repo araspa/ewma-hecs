@@ -15,7 +15,7 @@ from custom_components.hecs.core.planner import Limits, Slot, plan_battery
 # No losses, so that every sum below can be done by hand.
 STEADY = BatterySpec(capacity=10, max_charge=5, max_discharge=5, round_trip=1.0)
 
-# ------------------------------------- E1: a peak in the next month has its own days
+# ------------------------------------- a peak in the next month has its own days
 
 
 @pytest.mark.parametrize(
@@ -31,7 +31,7 @@ STEADY = BatterySpec(capacity=10, max_charge=5, max_discharge=5, round_trip=1.0)
         pytest.param((7, 30), (15.5, 15.5), 16.10, id="control-one-month"),
     ],
 )
-def test_e1_each_month_pays_for_its_own_days(
+def test_each_month_pays_for_its_own_days(
     day: tuple[int, int], costs: tuple[float, float], best: float
 ) -> None:
     """A plan over the end of a month weighs each month by the days it has."""
@@ -61,7 +61,7 @@ def test_e1_each_month_pays_for_its_own_days(
     assert made == pytest.approx(best)
 
 
-# ------------------------ haeo-core-i1: a price below zero counts as 0 once HECS stops
+# ------------------------ a price below zero counts as 0 once HECS stops
 
 
 def _paid(
@@ -102,7 +102,7 @@ def _paid(
         pytest.param(0.20, False, -0.75, 5.0, id="control-a-good-price-first"),
     ],
 )
-def test_haeo_core_i1_the_plan_is_the_best_of_all(
+def test_the_plan_is_the_best_of_all(
     early: float, stopped: bool, best: float, sold: float
 ) -> None:
     """A price below zero counts as 0 while HECS stops the selling, else as it is."""
@@ -126,7 +126,7 @@ def test_haeo_core_i1_the_plan_is_the_best_of_all(
     assert plan.slots[1].sell == -0.10  # the shown price stays
 
 
-def test_haeo_core_i1_no_battery_sale_while_the_selling_is_stopped() -> None:
+def test_no_battery_sale_while_the_selling_is_stopped() -> None:
     """No battery sale is planned in an hour in which nothing can leave the house."""
     start = datetime(2026, 7, 1, 11, tzinfo=UTC)
     # Emptying the battery at -0.02 to fill it again at -0.30 would pay on paper.

@@ -288,7 +288,7 @@ async def test_other_price_sensors_stay_as_they_are(
 
 
 @pytest.mark.parametrize("odd", ["nan", "inf", "-inf"])
-async def test_haeo_ha_m1_a_price_now_that_is_no_number(
+async def test_a_price_now_that_is_no_number(
     hass: HomeAssistant, house: House, odd: str
 ) -> None:
     """The price now is unknown when Amber's sensor does not show a real number."""
@@ -311,7 +311,7 @@ async def test_haeo_ha_m1_a_price_now_that_is_no_number(
 
 
 @pytest.mark.parametrize("odd", [float("nan"), float("inf"), float("-inf")])
-async def test_haeo_ha_m1_a_forecast_that_is_no_number(
+async def test_a_forecast_that_is_no_number(
     hass: HomeAssistant, house: House, odd: float
 ) -> None:
     """A coming price that is not a real number is left out, not planned with."""
@@ -333,7 +333,7 @@ async def test_haeo_ha_m1_a_forecast_that_is_no_number(
 # ------------------------------------------------------- a whole made-up day
 
 
-async def test_amber_i4_both_channels_in_ambers_own_shape(
+async def test_both_channels_in_ambers_own_shape(
     hass: HomeAssistant, house: House
 ) -> None:
     """Both lists, both lengths, long prices, a spike and an estimate are read right."""

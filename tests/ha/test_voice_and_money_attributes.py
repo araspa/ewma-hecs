@@ -19,7 +19,7 @@ from .test_entities_and_voice_are_true import plan
 from .test_plan_knows_sale_stop import between_losses
 from .test_prices import remember
 
-# ----------------------------- haeo-core-i1: sun that is not sold is free to use
+# ----------------------------- sun that is not sold is free to use
 
 
 @pytest.mark.parametrize(
@@ -31,7 +31,7 @@ from .test_prices import remember
         pytest.param({"watch_only": True}, False, -0.10, id="control-watch-only"),
     ],
 )
-async def test_haeo_core_i1_cheapest_hours_counts_sun_that_is_not_sold_as_free(
+async def test_cheapest_hours_counts_sun_that_is_not_sold_as_free(
     hass: HomeAssistant,
     house: House,
     options: dict[str, Any],

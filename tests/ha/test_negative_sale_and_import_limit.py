@@ -25,8 +25,6 @@ from .test_trial import press
 BELOW_ZERO = "The price to sell is below zero now, so the battery runs the house"
 OVER_LIMIT = "The house is above its import limit, so the battery helps"
 
-# ------------------------------------------------------------------ haeo-core-i2
-
 
 def feed_in(house: House, first: float | None) -> None:
     """Ten minutes at the price given, ten below zero, ten very dear, then nothing.
@@ -55,7 +53,7 @@ async def noon(
     await house.start({**FRONIUS, "plan": LIVE, **more})
 
 
-async def test_haeo_core_i2_no_sale_while_the_sell_price_is_below_zero(
+async def test_no_sale_while_the_sell_price_is_below_zero(
     house: House, sky: Any
 ) -> None:
     """A sale stops when the price to sell goes below zero, and starts again after."""
@@ -76,9 +74,7 @@ async def test_haeo_core_i2_no_sale_while_the_sell_price_is_below_zero(
     assert modes(house) == [SELLING, NORMAL, SELLING]
 
 
-async def test_haeo_core_i2_a_sale_does_not_start_below_zero(
-    house: House, sky: Any
-) -> None:
+async def test_a_sale_does_not_start_below_zero(house: House, sky: Any) -> None:
     """A planned sale waits until the price to sell is no longer below zero."""
     await noon(house, sky, -0.02)
     await allow_selling(house)
@@ -89,7 +85,7 @@ async def test_haeo_core_i2_a_sale_does_not_start_below_zero(
     assert modes(house) == [SELLING]
 
 
-async def test_haeo_core_i2_control_an_unknown_sell_price_is_not_below_zero(
+async def test_control_an_unknown_sell_price_is_not_below_zero(
     house: House, sky: Any
 ) -> None:
     """Without a price for now, the plan goes on with the price the owner typed."""
@@ -100,7 +96,7 @@ async def test_haeo_core_i2_control_an_unknown_sell_price_is_not_below_zero(
     assert "below zero" not in house.state("sensor", "why")
 
 
-async def test_haeo_core_i2_control_an_order_of_the_owner_still_sells(
+async def test_control_an_order_of_the_owner_still_sells(
     house: House, sky: Any
 ) -> None:
     """A person who asks for a sale gets it, also while the price is below zero."""
@@ -114,7 +110,7 @@ async def test_haeo_core_i2_control_an_order_of_the_owner_still_sells(
     assert house.state("sensor", "why") == "Because you asked"
 
 
-async def test_haeo_core_i2_control_the_battery_test_still_tries_a_sale(
+async def test_control_the_battery_test_still_tries_a_sale(
     house: House, sky: Any
 ) -> None:
     """The battery test is the owner's order, so its short sale goes on."""
@@ -125,9 +121,7 @@ async def test_haeo_core_i2_control_the_battery_test_still_tries_a_sale(
     assert modes(house) == [HOLDING, NORMAL, CHARGING, NORMAL, SELLING, NORMAL]
 
 
-async def test_haeo_core_i2_control_watch_only_sends_nothing(
-    house: House, sky: Any
-) -> None:
+async def test_control_watch_only_sends_nothing(house: House, sky: Any) -> None:
     """In Watch only the reason is shown and nothing is written."""
     await noon(house, sky, -0.02, watch_only=True)
     await house.call("switch.turn_on", house.entity("switch", "battery_export"))

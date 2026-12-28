@@ -22,7 +22,7 @@ def charge(pack: PackLearner, old: dict[int, float]) -> None:
 
 
 @pytest.mark.parametrize("late", [0, 5, 15])  # 0 is the control
-def test_r3_a_start_level_from_before_the_drive_does_not_change_the_size(
+def test_a_start_level_from_before_the_drive_does_not_change_the_size(
     late: int,
 ) -> None:
     """The car left with 45 % and came home with 40 %, which shows up minutes later.
@@ -37,7 +37,7 @@ def test_r3_a_start_level_from_before_the_drive_does_not_change_the_size(
     assert pack.size.value == pytest.approx(60, rel=0.01)
 
 
-def test_r3_one_odd_level_during_the_charge_does_no_harm() -> None:
+def test_one_odd_level_during_the_charge_does_no_harm() -> None:
     """A single wrong reading of 5 % is no new start level."""
     pack = PackLearner()
     charge(pack, {30: 5.0})

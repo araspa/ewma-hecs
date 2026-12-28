@@ -81,7 +81,7 @@ async def watch(house: House, ticks: int, seconds: int = 30) -> set[tuple[Any, .
 
 
 @pytest.mark.parametrize("action", ["answers", "refuses", "missing"])
-async def test_amber_m1_old_prices_are_dropped_after_15_minutes(
+async def test_old_prices_are_dropped_after_15_minutes(
     hass: HomeAssistant, house: House, action: str
 ) -> None:
     """An outage of 15 minutes ends the old prices, and HECS says so."""
@@ -116,7 +116,7 @@ async def test_amber_m1_old_prices_are_dropped_after_15_minutes(
     assert [call for call in house.written() if call[0] != asked] == []
 
 
-async def test_amber_m1_new_prices_are_used_as_soon_as_they_are_back(
+async def test_new_prices_are_used_as_soon_as_they_are_back(
     hass: HomeAssistant, house: House
 ) -> None:
     """After an outage the first update has the new prices and none of the old."""
@@ -137,7 +137,7 @@ async def test_amber_m1_new_prices_are_used_as_soon_as_they_are_back(
     assert sell(house, at("2026-06-10T04:00")) == -0.02
 
 
-async def test_amber_m1_a_short_gap_starts_the_15_minutes_again(
+async def test_a_short_gap_starts_the_15_minutes_again(
     hass: HomeAssistant, house: House
 ) -> None:
     """Two gaps of 10 minutes with a price in between drop nothing."""
@@ -153,7 +153,7 @@ async def test_amber_m1_a_short_gap_starts_the_15_minutes_again(
 
 
 @pytest.mark.parametrize("gone", [(BUY, SELL), (BUY_NOW, SELL_NOW)])
-async def test_amber_m1_one_working_price_sensor_is_enough(
+async def test_one_working_price_sensor_is_enough(
     hass: HomeAssistant, house: House, gone: tuple[str, str]
 ) -> None:
     """While one of Amber's two price sensors gives a price, the prices stay."""
@@ -167,7 +167,7 @@ async def test_amber_m1_one_working_price_sensor_is_enough(
     ("minutes", "expected"),
     [(10, (0.12, 0.12, None)), (20, (BASE, BASE, NO_PRICE))],
 )
-async def test_amber_m1_a_restart_does_not_bring_old_prices_back(
+async def test_a_restart_does_not_bring_old_prices_back(
     hass: HomeAssistant,
     house: House,
     minutes: int,
@@ -184,7 +184,7 @@ async def test_amber_m1_a_restart_does_not_bring_old_prices_back(
 
 
 @pytest.mark.parametrize("source", ["own list", "nordpool"])
-async def test_amber_m1_other_live_prices_are_kept_as_before(
+async def test_other_live_prices_are_kept_as_before(
     hass: HomeAssistant, house: House, source: str
 ) -> None:
     """Day-ahead prices of others are final, so they stay while the sensor is away."""
@@ -245,7 +245,7 @@ def missing(house: House, plan: dict[str, Any], when: str) -> tuple[bool, bool]:
     )
 
 
-async def test_amber_m1_a_missing_live_price_can_be_asked_for(
+async def test_a_missing_live_price_can_be_asked_for(
     hass: HomeAssistant, house: House
 ) -> None:
     """In an outage both answers turn to yes after 15 minutes, and back again."""
@@ -271,7 +271,7 @@ async def test_amber_m1_a_missing_live_price_can_be_asked_for(
 
 
 @pytest.mark.parametrize("kind", ["live", "flat"])
-async def test_amber_m1_a_home_without_amber_never_misses_its_price(
+async def test_a_home_without_amber_never_misses_its_price(
     hass: HomeAssistant, house: House, kind: str
 ) -> None:
     """A sensor of somebody else, or no live plan, changes nothing."""

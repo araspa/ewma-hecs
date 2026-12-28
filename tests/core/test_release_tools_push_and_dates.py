@@ -102,7 +102,6 @@ def test_branch_and_tag_names_are_read(repo, tmp_path: Path) -> None:
     assert [item for item in found if item.endswith(f"{ADDRESS} (192...)")]
 
 
-# --- tariffs-i4
 def release_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str):
     """Build a release of a copy of the plan templates with one stamp changed."""
     real = build_release.ROOT
@@ -137,7 +136,7 @@ def release_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new:
     ],
     ids=["past-its-last-day", "no-source-page", "no-day-read"],
 )
-def test_tariffs_i4_no_release_with_prices_to_read_again(
+def test_no_release_with_prices_to_read_again(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -150,7 +149,7 @@ def test_tariffs_i4_no_release_with_prices_to_read_again(
     assert "synergy_a1" in capsys.readouterr().out
 
 
-def test_tariffs_i4_current_prices_are_released(
+def test_current_prices_are_released(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Control: stamped prices that are still current do not hold up a release."""

@@ -6,7 +6,7 @@ from __future__ import annotations
 from .test_guide_own_automations import _section
 
 
-def test_hafo_haro_a2_a_watched_car_is_learned_as_house_use() -> None:
+def test_a_watched_car_is_learned_as_house_use() -> None:
     """The guide says that a car which HECS only watches stays in what it learns.
 
     tests/ha/test_always_on_watched_car_unreadable.py shows it: 4.15 kWh of house and car are learned.

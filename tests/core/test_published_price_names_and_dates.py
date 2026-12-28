@@ -123,7 +123,7 @@ def test_selling_prices_keep_the_published_names(all_day: bool) -> None:
     ]
 
 
-def test_tariffs_i2_a_template_with_prices_says_when_and_where_they_were_read() -> None:
+def test_a_template_with_prices_says_when_and_where_they_were_read() -> None:
     """Prices in a template carry their dates and pages, so that old ones can be seen."""
     # Control: the three Synergy plans are the templates that come with prices.
     priced = {key for key, template in TEMPLATES.items() if template.checked}
@@ -146,7 +146,7 @@ def test_tariffs_i2_a_template_with_prices_says_when_and_where_they_were_read() 
 
 
 @pytest.mark.parametrize("key", sorted(TEMPLATES))
-def test_tariffs_i2_a_saved_plan_does_not_carry_the_dates(key: str) -> None:
+def test_a_saved_plan_does_not_carry_the_dates(key: str) -> None:
     """The dates describe the template. What is saved from it stays as it was."""
     assert set(TEMPLATES[key].options()) == {
         "plan_type",
