@@ -3629,7 +3629,7 @@
    "source": "alerts.py",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_notify_a.py::test_entities_10_sun_lost_is_said_once_a_day_across_a_restart"
+    "tests/ha/test_messages_lost_or_repeated.py::test_sun_lost_is_said_once_a_day_across_a_restart"
    ],
    "notes": ""
   },
@@ -3650,7 +3650,7 @@
    "status": "verified",
    "evidence": [
     "tests/ha/test_push.py::test_cheap_power_starts_and_ends",
-    "tests/ha/test_audit_amber_a.py::test_lead_122_the_cheap_power_message_names_the_end"
+    "tests/ha/test_amber_price_shapes.py::test_the_cheap_power_message_names_the_end"
    ],
    "notes": ""
   },
@@ -3670,7 +3670,7 @@
    "source": "alerts.py",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_notify_a.py::test_entities_06_stopped_reading_is_cleared_after_a_restart"
+    "tests/ha/test_messages_lost_or_repeated.py::test_stopped_reading_is_cleared_after_a_restart"
    ],
    "notes": ""
   },
@@ -3680,7 +3680,7 @@
    "source": "alerts.py",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_ctl5_a.py::test_lead_159_letting_go_does_not_take_the_message_away"
+    "tests/ha/test_battery_release_running_house.py::test_letting_go_does_not_take_the_message_away"
    ],
    "notes": ""
   },
@@ -3850,7 +3850,7 @@
    "source": "docs/maths-and-physics.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_audit_txt3_b.py::test_lead_259_a_guide_explains_the_maths_and_the_physics",
+    "tests/core/test_guide_maths_figures.py::test_a_guide_explains_the_maths_and_the_physics",
     "tests/core/test_plain_words.py::test_docs_read_plainly"
    ],
    "notes": "Each worked example was done by hand and compared with the code. No picture."
@@ -3931,7 +3931,7 @@
    "source": "translations/en.json error.always_on_hours",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_base_b.py::test_lead_117_the_form_refuses_hours_that_cannot_work"
+    "tests/ha/test_always_on_hours_choice.py::test_the_form_refuses_hours_that_cannot_work"
    ],
    "notes": ""
   },
@@ -3941,7 +3941,7 @@
    "source": "translations/en.json error.not_published",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_wa_b.py::test_lead_125_the_northern_territory_is_told_to_type_its_prices"
+    "tests/ha/test_find_my_plan_synergy.py::test_the_northern_territory_is_told_to_type_its_prices"
    ],
    "notes": ""
   },
@@ -3951,7 +3951,7 @@
    "source": "translations/en.json error.price_from_bill",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_flow3_a.py::test_lead_146_a_price_read_from_a_bill_is_asked_about_once"
+    "tests/ha/test_settings_bill_prices.py::test_a_price_read_from_a_bill_is_asked_about_once"
    ],
    "notes": ""
   },
@@ -3961,8 +3961,8 @@
    "source": "translations/en.json error.switch_in_use",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_flow2_b.py::test_setup_05_a_load_cannot_share_a_switch",
-    "tests/ha/test_audit_flow2_b.py::test_setup_05_aircon_cannot_share_a_switch"
+    "tests/ha/test_setup_refuses_conflicts.py::test_a_load_cannot_share_a_switch",
+    "tests/ha/test_setup_refuses_conflicts.py::test_aircon_cannot_share_a_switch"
    ],
    "notes": ""
   },
@@ -4002,9 +4002,9 @@
    "source": "translations/en.json config.step.plan_synergy",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_wa_b.py::test_lead_125_find_my_plan_leads_a_new_perth_home_to_synergy",
-    "tests/ha/test_audit_wa_b.py::test_lead_125_a_perth_home_can_still_type_its_plan_by_hand",
-    "tests/ha/test_audit_wa_b.py::test_lead_125_a_perth_home_can_go_back_to_the_full_list"
+    "tests/ha/test_find_my_plan_synergy.py::test_find_my_plan_leads_a_new_perth_home_to_synergy",
+    "tests/ha/test_find_my_plan_synergy.py::test_a_perth_home_can_still_type_its_plan_by_hand",
+    "tests/ha/test_find_my_plan_synergy.py::test_a_perth_home_can_go_back_to_the_full_list"
    ],
    "notes": ""
   },
@@ -4046,9 +4046,9 @@
    "source": "translations/en.json options.step.plan_synergy",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_wa_b.py::test_lead_125_the_settings_show_each_synergy_plan_on_past_use",
-    "tests/ha/test_audit_wa_b.py::test_lead_125_the_plan_picked_in_the_settings_is_saved",
-    "tests/ha/test_audit_wa_b.py::test_lead_125_cancelling_in_the_settings_keeps_the_plan"
+    "tests/ha/test_find_my_plan_synergy.py::test_the_settings_show_each_synergy_plan_on_past_use",
+    "tests/ha/test_find_my_plan_synergy.py::test_the_plan_picked_in_the_settings_is_saved",
+    "tests/ha/test_find_my_plan_synergy.py::test_cancelling_in_the_settings_keeps_the_plan"
    ],
    "notes": ""
   },
@@ -4058,7 +4058,7 @@
    "source": "translations/en.json config_subentries.plan",
    "status": "verified",
    "evidence": [
-    "tests/ha/test_audit_wa_b.py::test_lead_125_a_plan_to_compare_is_found_the_same_way"
+    "tests/ha/test_find_my_plan_synergy.py::test_a_plan_to_compare_is_found_the_same_way"
    ],
    "notes": ""
   },

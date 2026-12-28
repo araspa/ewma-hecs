@@ -242,7 +242,7 @@ then `python dev/mobile_check.py --previous old.js`.
 
 `python dev/home_check.py` opens the example pages in `dev/home_layouts.json`.
 After a wanted change of the page, save them again with
-`HECS_SAVE_PAGES=dev/home_layouts.json pytest tests/ha/test_audit_dash3_b.py`
+`HECS_SAVE_PAGES=dev/home_layouts.json pytest tests/ha/test_dashboard_tab_follows_home.py`
 and review the difference.
 
 Include cold and reopened pages at phone widths. Check the card in its own

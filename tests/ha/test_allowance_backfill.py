@@ -10,8 +10,8 @@ from homeassistant.core import HomeAssistant
 
 from .common import GRID, House, at
 from .test_allowance import FREE
-from .test_audit_clife_b import NO_BATTERY
 from .test_backfill import add_statistics
+from .test_known_after_restart import NO_BATTERY
 
 
 @pytest.fixture(autouse=True)
