@@ -220,25 +220,21 @@ capacity in the peak window. An owner deadline beyond the plan stays
 outside the plan until it comes into view. Both import and export price
 changes trigger a new decision.
 
-## What other projects teach us
+## Design rules and their tests
 
-These are design comparisons. The first four rows use selected source files.
-The remaining rows use documentation and published examples. Branch links may
-change as their maintainers release updates.
-
-| Project and evidence | Applicable design | Consequence for HECS and its tests |
+| Subject | Principle | Consequence for HECS and its tests |
 | --- | --- | --- |
-| [EMHASS optimisation](https://github.com/davidusb-geek/emhass/blob/master/src/emhass/optimization.py) and [thermal modelling](https://emhass.readthedocs.io/en/latest/thermal_model.html) | Cost terms, end constraints and thermal inertia can be considered together. | Include cycle cost and closing charge. Subtract flexible demand once when rescheduling it. Test weather and comfort trajectories alongside money. |
-| [Predbat prediction](https://github.com/springfall2008/batpred/blob/main/apps/predbat/prediction.py) and [forecast outputs](https://springfall2008.github.io/batpred/output-data/) | Distinct charge and discharge losses and alternate solar outcomes. | Check a poor-sun scenario explicitly. Record how a missed charge goal changes expensive imports. A central forecast alone hides this risk. |
-| [evcc loadpoint](https://github.com/evcc-io/evcc/blob/master/core/loadpoint.go) and [modes](https://docs.evcc.io/en/features/modes/) | Minimum current, delays, priorities, session changes and departure plans. | Test unplug, tracker loss, return, current limits and pending retries. A price opportunity must respect the driver's requested departure and manual settings. |
-| [FlexMeasures storage](https://github.com/FlexMeasures/flexmeasures/blob/main/flexmeasures/data/models/planning/storage.py) | Charge constraints at deadlines that fall between solver times. | Test a ten-minute remainder, a deadline just before a price boundary and unreachable targets. Show a projected shortfall. |
-| [HAEO](https://haeo.io/latest/user-guide/) and [battery model](https://github.com/hass-energy/haeo/blob/main/docs/user-guide/elements/battery.md) | A schedule exposed through sensors, configurable efficiency and end value. | Keep planning separate from device permission. Show projected charge, sample count and deadline. Compare terminal values. |
-| [OpenEMS](https://github.com/OpenEMS/openems/blob/develop/io.openems.edge.controller.ess.timeofusetariff/readme.adoc) | Holding energy for later differs from buying energy. | Record hold, grid charge and self-use separately. Compare meter response with the command sent. |
-| [EOS](https://github.com/Akkudoktor-EOS/EOS) | Combining PV, household demand, storage, EV and thermal forecasts. | Freeze loads during a battery-only comparison. Test coordinated schedules separately with the same completed work. |
-| [PV Excess Control](https://github.com/InventoCasa/PV-Excess-Control) | Appliance priorities, battery protection, variable power and deadlines. | Allocate surplus once. Repeat with a cloud transient, a pump minimum run and an EV minimum current. |
-| [Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) | Room control, operating history, open windows, occupancy and power limits. | Treat a house average as a coarse signal. Compare rooms individually and preserve equipment protection. |
-| [Heat Pump Pilot](https://github.com/andox/heat-pump-pilot) | Predictive control with lag and outdoor temperature inputs. | Compare preheating against an unchanged thermostat through the recovery period. Log rebound and comfort. |
-| [BOPTEST](https://github.com/ibpsa/project1-boptest) | Reproducible building test cases and performance metrics. | Hold the weather and starting conditions fixed. Report discomfort and energy alongside cost across seasons. |
+| Whole-house cost | Cost terms, end constraints and thermal inertia can be considered together. | Include cycle cost and closing charge. Subtract flexible demand once when rescheduling it. Test weather and comfort trajectories alongside money. |
+| Losses and a poor day | Distinct charge and discharge losses and alternate solar outcomes. | Check a poor-sun scenario explicitly. Record how a missed charge goal changes expensive imports. A central forecast alone hides this risk. |
+| Driving and unplugging | Minimum current, delays, priorities, session changes and departure plans. | Test unplug, tracker loss, return, current limits and pending retries. A price opportunity must respect the driver's requested departure and manual settings. |
+| Deadlines between steps | Charge constraints at deadlines that fall between solver times. | Test a ten-minute remainder, a deadline just before a price boundary and unreachable targets. Show a projected shortfall. |
+| Plan and permission kept apart | A schedule exposed through sensors, configurable efficiency and end value. | Keep planning separate from device permission. Show projected charge, sample count and deadline. Compare terminal values. |
+| Holding is not buying | Holding energy for later differs from buying energy. | Record hold, grid charge and self-use separately. Compare meter response with the command sent. |
+| Fair comparison | Combining PV, household demand, storage, EV and thermal forecasts. | Freeze loads during a battery-only comparison. Test coordinated schedules separately with the same completed work. |
+| Spare sun | Appliance priorities, battery protection, variable power and deadlines. | Allocate surplus once. Repeat with a cloud transient, a pump minimum run and an EV minimum current. |
+| Rooms | Room control, operating history, open windows, occupancy and power limits. | Treat a house average as a coarse signal. Compare rooms individually and preserve equipment protection. |
+| Preheating | Predictive control with lag and outdoor temperature inputs. | Compare preheating against an unchanged thermostat through the recovery period. Log rebound and comfort. |
+| Repeatable tests | Reproducible building test cases and performance metrics. | Hold the weather and starting conditions fixed. Report discomfort and energy alongside cost across seasons. |
 
 ## How to falsify a savings claim
 

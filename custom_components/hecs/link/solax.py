@@ -5,11 +5,8 @@ Reading works from the X1 and X3 hybrids of the third generation on. Control use
 the remote control registers of the fourth generation and later: they live in the
 memory of the inverter, not in its flash, and every order runs out by itself.
 
-Where the facts come from:
+Maker documents:
 - https://kb.solaxpower.com/solution/detail/828080819a0a88fa019a0a941afc01e7
-- https://github.com/wills106/homeassistant-solax-modbus (Apache-2.0)
-- https://homeassistant-solax-modbus.readthedocs.io
-- https://github.com/evcc-io/evcc (MIT), templates/definition/meter/solax.yaml
 
 Registers used:
 - holding 0x0000 serial number and 0x0007 name of the maker, 7 registers each.

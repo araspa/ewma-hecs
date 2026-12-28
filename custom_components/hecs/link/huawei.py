@@ -8,16 +8,6 @@ inverter itself listens on port 6607, on its own WiFi or on the home network, an
 wants the installer login before it accepts an order. Both serve only one or two
 programs at a time.
 
-Where the facts come from. Only the protocol was taken from the first one, which is
-under the AGPL; no code was copied:
-- https://github.com/wlcrs/huawei-solar-lib
-- https://github.com/wlcrs/huawei_solar, its README: slave id 1 on a dongle, 0 on
-  the inverter's own network
-- https://github.com/evcc-io/evcc (MIT), huawei-sun2000-hybrid.yaml
-- https://www.solarquotes.com.au/inverters/istore-review.html
-- https://community.home-assistant.io/t/731997
-- https://perthsolarwarehouse.com.au/istore-inverter-battery-perth
-
 Registers used, all holding, high word first:
 - 30000 model, 30015 serial number, 30073 rated power.
 - 32064 solar, 32080 power at the inverter, 37100 meter state, 37113 meter (positive

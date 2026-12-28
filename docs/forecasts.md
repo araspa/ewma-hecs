@@ -12,7 +12,8 @@ roof. Nothing to install, no account, no key.
 It asks once an hour. If Open-Meteo has a problem, HECS tries again after a quarter of an hour and
 keeps using the last good forecast.
 
-It is free for private use. Your position is rounded to about one kilometre before it is sent. See
+The data is by [Open-Meteo.com](https://open-meteo.com), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is free for non-commercial use. Your position is rounded to about one kilometre before it is sent. See
 [privacy](privacy.md).
 
 Nothing is sent until you have agreed. With solar, you choose **Use the built-in forecast** on the

@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Victron systems with a GX device, such as a Cerbo GX.
 
-Where the facts come from:
-- https://github.com/victronenergy/dbus_modbustcp (attributes.csv)
+Maker documents:
 - https://www.victronenergy.com/live/ess:ess_mode_2_and_3
-- https://github.com/evcc-io/evcc (MIT), victron-energy.yaml
 
 Registers used, all on unit 100:
 - 800 serial number, 808 to 816 solar on the AC side, 817 to 819 house, 820 to 822 grid

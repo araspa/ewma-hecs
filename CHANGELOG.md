@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## 2.2.1
+
+- The buttons that open HECS in your own Home Assistant are back on the front page: get it, add
+  it, and open it once it is set up.
+- Nothing in how HECS plans or controls has changed.
+
 ## 2.2.0
 
 ### A small surplus, always
@@ -34,8 +40,7 @@ half an hour.
 ### Fewer stops on a cloudy day
 
 When clouds stop a car twice within an hour, HECS waits 20 minutes before it starts again,
-not 10. The idea comes from
-[ha-ev-opticharge](https://github.com/adkulik/ha-ev-opticharge).
+not 10.
 
 ## 2.1.14
 
@@ -1054,8 +1059,7 @@ Asked for: weekends use power differently, so learn every day of the week.
 - Docs: Victoria's free midday offer is the *Midday Power Saver*; a warning for Sigenergy
   owners in a virtual power plant; the list of what HECS does not do yet now names daily limits
   on free power, demand charges, solar clipping, charging that slows near full and one-off
-  changes for a single half hour. The ideas came from reading Predbat, EMHASS, HAEO, evcc,
-  PowerSync and the Australian tariff projects again.
+  changes for a single half hour.
 
 ## 1.3.0
 
@@ -1102,7 +1106,7 @@ review, with before and after pictures, is in [docs/ux-review](docs/ux-review/pr
 - **Yesterday's review is written after a restart** that missed the end of the day.
 - **The inverter repair** now says to turn off the Control switch.
 - New tests for the setup errors that had none, the appliance edit screen, every number's unit,
-  and the plain-words rules from [unslop](https://github.com/heydamir/unslop) (CC BY 4.0).
+  and the plain-words rules.
 - `python dev/ux_check.py` checks that the review still covers every part of HECS.
 
 ## 1.2.0

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""What people read follows the Unslop copy rules that apply to HECS.
+"""What people read in HECS is plain: no emoji, no shouting and no sales talk.
 
-The rules come from unslop by Damir Sokolovsky (https://github.com/heydamir/unslop),
-CC BY 4.0. Browser checks cover the visual cards in dev/visual_check.py.
+Browser checks cover the visual cards in dev/visual_check.py.
 """
 
 from __future__ import annotations
@@ -17,7 +16,9 @@ HECS = REPO / "custom_components" / "hecs"
 DOCS = [*sorted((REPO / "docs").rglob("*.md")), REPO / "README.md"]
 EMOJI = re.compile("[\U0001f300-\U0001faff☀-➿⬜⭐]")
 HYPE = re.compile(
-    r"\b(supercharge|seamless|unlock|magic|revolutioni[sz]e|game.?changing)\b", re.I
+    r"\b(supercharge|seamless|unlock|magic|revolutioni[sz]e|game.?changing|effortless"
+    r"|cutting.?edge|world.?class|next.?level|best.?in.?class|unleash)\b",
+    re.I,
 )
 
 
