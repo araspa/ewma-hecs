@@ -37,11 +37,6 @@ adding up power readings, so costs come closer to your bill.
 average of the half hour. It is off until you turn it on. Appliances still run for at least
 half an hour.
 
-### Fewer stops on a cloudy day
-
-When clouds stop a car twice within an hour, HECS waits 20 minutes before it starts again,
-not 10.
-
 ## 2.1.14
 
 ### Charge a car for two hours, or add 20 kWh
