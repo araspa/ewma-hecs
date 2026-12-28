@@ -36,7 +36,7 @@ def _copy(tmp: Path) -> Path:
 
 
 def _all_verified(tmp: Path) -> dict[str, Any]:
-    index = tmp / "docs/ux-review/coverage.json"
+    index = tmp / "dev/screen-review/coverage.json"
     index.unlink(missing_ok=True)
     ux.add_missing(tmp, index)
     data = json.loads(index.read_text())
@@ -56,11 +56,11 @@ def _all_verified(tmp: Path) -> dict[str, Any]:
 
 
 def _save(tmp: Path, data: dict[str, Any]) -> None:
-    (tmp / "docs/ux-review/coverage.json").write_text(json.dumps(data))
+    (tmp / "dev/screen-review/coverage.json").write_text(json.dumps(data))
 
 
 def _gaps(tmp: Path) -> list[str]:
-    gaps, _ = ux.check(tmp, tmp / "docs/ux-review/coverage.json")
+    gaps, _ = ux.check(tmp, tmp / "dev/screen-review/coverage.json")
     return gaps
 
 
@@ -107,7 +107,7 @@ def test_a_finder_that_finds_nothing_is_a_gap(tmp_path: Path) -> None:
 
 def test_an_empty_or_unreadable_index_is_a_gap(tmp_path: Path) -> None:
     tmp = _copy(tmp_path)
-    index = tmp / "docs/ux-review/coverage.json"
+    index = tmp / "dev/screen-review/coverage.json"
     index.parent.mkdir(exist_ok=True)
     index.write_text('{"items": []}')
     assert "the index lists nothing" in _gaps(tmp)
@@ -141,7 +141,7 @@ def test_required_browser_evidence_is_current_and_complete(tmp_path: Path) -> No
         results.write_text(json.dumps({**original, "checks": checks}))
         by_kind: dict[str, dict[str, int]] = {}
         gaps, counts = ux.check(
-            tmp, tmp / "docs/ux-review/coverage.json", by_kind=by_kind
+            tmp, tmp / "dev/screen-review/coverage.json", by_kind=by_kind
         )
         assert any("visual:now: browser check missing" in g for g in gaps)
         assert counts["unverified"] == 1
@@ -194,7 +194,7 @@ def test_record_requires_a_complete_matching_run(tmp_path: Path) -> None:
         if entry["kind"] == "visual":
             entry["status"] = "unverified"
     _save(tmp, data)
-    index = tmp / "docs/ux-review/coverage.json"
+    index = tmp / "dev/screen-review/coverage.json"
     before = index.read_bytes()
     evidence = tmp / ux.RENDERED
     contents = evidence.read_bytes()

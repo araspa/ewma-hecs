@@ -415,7 +415,7 @@ async def main() -> None:
     parser.add_argument("--axe", type=Path, required=True)
     parser.add_argument("--images", type=Path)
     parser.add_argument(
-        "--result", type=Path, default=ROOT / "docs/ux-review/rendered.json"
+        "--result", type=Path, default=ROOT / "dev/screen-review/rendered.json"
     )
     args = parser.parse_args()
     if args.images:

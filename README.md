@@ -193,7 +193,7 @@ needs three consistent starts. Only you can confirm the mapping.
 
 [Add a standalone card](docs/dashboard.md#power-flow-card) ·
 [Use the compact controls](docs/dashboard.md#the-control-card) ·
-[Compare the layouts](docs/ux-review/progress.md)
+[Compare the layouts](dev/screen-review/progress.md)
 
 ## Does an AI forecast actually help?
 

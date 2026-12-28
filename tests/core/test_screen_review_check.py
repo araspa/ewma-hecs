@@ -118,7 +118,7 @@ def test_a_message_the_finder_cannot_name_is_a_gap(tmp_path: Path) -> None:
 
 def test_the_review_index_lists_every_part_of_the_product() -> None:
     """The index names every part, and each open one says why it is open."""
-    index = ROOT / "docs/ux-review/coverage.json"
+    index = ROOT / "dev/screen-review/coverage.json"
     rows = json.loads(index.read_text(encoding="utf-8"))["items"]
     gaps, counts = ux.check(ROOT, index)
     # Control: the check reads this index and counts its parts.

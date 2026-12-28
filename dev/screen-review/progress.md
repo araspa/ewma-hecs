@@ -11,7 +11,7 @@ grid. Using 5.869 kW as freely available power would count the battery's
 share again. The diagram uses power in kW. A forecast uses average power
 over an interval, so 2 kW for half an hour is 1 kWh.
 
-[See the new views](../dashboard.md) · [Before and after](comparison.png) ·
+[See the new views](../../docs/dashboard.md) · [Before and after](comparison.png) ·
 [Review index](coverage.json) · [Browser results](rendered.json)
 
 ## Decisions and evidence
@@ -71,10 +71,10 @@ For the tested configuration, the first house form went from 16 visible
 fields to two. A fixed tariff went from ten to five, a live tariff from
 twelve to seven, car setup from 22 to twelve and air conditioning from
 fourteen to ten. Expand the relevant group to check all settings. The
-[setup capture](../images/wizard.png) and flow tests cover the main route,
+[setup capture](../../docs/images/wizard.png) and flow tests cover the main route,
 alternative answers, skipped optional steps and outdated edits.
 
-1. Follow the [developer guide](../../dev/README.md) to run a disposable
+1. Follow the [developer guide](../README.md) to run a disposable
    demo, take the setup screenshots and run `dev/visual_check.py`. Only
    simulator images belong here. Review the generated files before committing.
 2. The browser run opens Energy, Cars and the compact card at three sizes.
@@ -109,7 +109,7 @@ screen-reader and magnification users, and people with attention differences.
 The checks above cover software behaviour. They do not establish task success
 rates with people, accessibility conformance, a competitive ranking or a
 household saving. The matched comparison also needs a representative
-[billing period and meter review](../field-comparison.md).
+[billing period and meter review](../../docs/field-comparison.md).
 
 ---
 
@@ -243,5 +243,5 @@ Home Assistant draws the spacing, colour, type and motion, so this part is about
 
 Every guide and the README were checked by `tests/core/test_plain_words.py::test_docs_read_plainly`,
 searched for old names ("Missed savings", "Missed saving yesterday", emoji), and run through the
-privacy check and gitleaks before release. [dashboard.md](../dashboard.md) now describes the
+privacy check and gitleaks before release. [dashboard.md](../../docs/dashboard.md) now describes the
 warning box, the hidden rows and the short names.

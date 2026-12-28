@@ -1084,7 +1084,7 @@ Asked for by people on Amber and Sigenergy.
 ## 1.2.1
 
 A review of everything you see and press, from the first setup screen to the guides. The full
-review, with before and after pictures, is in [docs/ux-review](docs/ux-review/progress.md).
+review, with before and after pictures, is in [dev/screen-review](dev/screen-review/progress.md).
 
 - **Problems show in Home Assistant's own warning box**, titled **Needs you**, and only while
   there is one. Ticks and warning signs drawn with emoji are gone from every screen.

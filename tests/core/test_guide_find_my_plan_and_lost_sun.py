@@ -67,6 +67,6 @@ def test_no_old_version_is_called_the_current_review() -> None:
     """The review page calls no version current that is not the version of HECS."""
     manifest = ROOT / "custom_components/hecs/manifest.json"
     version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
-    page = _flat("docs/ux-review/progress.md")
+    page = _flat("dev/screen-review/progress.md")
     said = re.findall(r"[Cc]urrent [^.]*?(\d+\.\d+\.\d+)", page)
     assert [v for v in said if v != version] == []

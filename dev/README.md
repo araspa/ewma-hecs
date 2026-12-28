@@ -202,7 +202,7 @@ python dev/visual_check.py --port 8199 --axe /path/to/axe.min.js --images docs/i
 
 This checks the dashboard, car and compact views in Chromium, including
 keyboard access, source details, unavailable readings, narrow screens and
-theme changes. It records the result in `docs/ux-review/rendered.json` and
+theme changes. It records the result in `dev/screen-review/rendered.json` and
 captures eight screenshots.
 
 | File | What to inspect |
