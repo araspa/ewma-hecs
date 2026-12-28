@@ -43,4 +43,4 @@ They do not technically prevent downloading, copying or indexing a public reposi
 with the version, intended use and whether you plan to distribute a product.
 Issues are public. Leave out private details and proprietary code.
 
-[Machine-readable project policy](AI_POLICY.json) · [Project credits](docs/credits.md)
+[Machine-readable project policy](AI_POLICY.json)

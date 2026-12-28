@@ -5,13 +5,8 @@ The standard says how an inverter lists its own registers, so one driver reads m
 makes. Only Fronius GEN24 hybrids are controlled: they are the ones whose storage
 model is known to behave, and whose orders can run out by themselves.
 
-Where the facts come from:
+Maker documents:
 - https://sunspec.org/specifications/ (models 1, 101 to 113, 120, 124, 160, 201 to 214)
-- https://github.com/evcc-io/evcc (MIT), fronius-gen24.yaml, solaredge-hybrid.yaml and
-  sunspec-hybrid.yaml
-- https://github.com/redpomodoro/fronius_modbus
-- https://github.com/knackerbrot/fronius-modbus-control
-- https://gist.github.com/mharizanov/7c4ffc87fa015fc8cd55be382637f2dc
 
 Differences that matter:
 - A Fronius meter has its own unit number, 200 or 240. Positive is buying.

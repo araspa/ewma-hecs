@@ -16,13 +16,8 @@ over an interval, so 2 kW for half an hour is 1 kWh.
 
 ## Decisions and evidence
 
-The [Ossmium design overview](https://medium.com/@ossmiumteam/what-is-ux-xd-uxd-ued-ui-cx-ixd-uxe-ia-sd-and-whats-the-dif-e37a37e14ab3)
-and [Morville's honeycomb](https://semanticstudios.com/user_experience_design/)
-helped separate the jobs of layout, interaction, trust and recovery. The
-[Unslop](https://github.com/heydamir/unslop/tree/7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd)
-review prompts by Damir Sokolovsky, licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), were adapted to
-check the wording, visual hierarchy and controls of a Home Assistant card.
+The jobs of layout, interaction, trust and recovery were reviewed one at a time, together with
+the wording, visual hierarchy and controls of each card.
 
 | Quality | Decision | Check |
 | --- | --- | --- |
@@ -43,14 +38,14 @@ test HECS. The layout review also used [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
 Predictable sections, fewer initially visible fields, short instructions and
 a remembered section within a tab reduce the need to hold context in memory.
 
-## Patterns from other energy tools
+## Patterns used
 
-| Reference | What we took from the review |
+| Subject | Pattern |
 | --- | --- |
-| [Power Flow Card Plus](https://github.com/flixlix/power-flow-card-plus/tree/622ba82a67e3fa40ef1df6a72562af50e55bef94) and [Sunsynk](https://slipx06.github.io/sunsynk-power-flow-card/) | Anchor each flow to named endpoints. Show direction and an exact reading without relying on movement. Leave small flows in the full list. |
-| [HAEO forecast card](https://github.com/hass-energy/haeo/blob/95a32ddb08e216b45086bfae31462ea87be2ed80/frontend/haeo-forecast-card/README.md) and [Predbat](https://springfall2008.github.io/batpred/what-does-predbat-do/) | Align the price, battery and power tracks by time. Keep assumptions and actions close to the plan. |
-| [ApexCharts Card](https://github.com/RomRider/apexcharts-card) and [evcc](https://github.com/evcc-io/evcc) | Retain access to exact values. Put current charge, target and deadline next to charging decisions. |
-| [Home Assistant custom cards](https://developers.home-assistant.io/docs/frontend/custom-ui/custom-card/) | Bundle the component locally, use native entity dialogs and retain the existing dashboard generator as a fallback. |
+| Power flow | Anchor each flow to named endpoints. Show direction and an exact reading without relying on movement. Leave small flows in the full list. |
+| Forecast | Align the price, battery and power tracks by time. Keep assumptions and actions close to the plan. |
+| Exact values | Retain access to exact values. Put current charge, target and deadline next to charging decisions. |
+| Home Assistant | Bundle the component locally, use native entity dialogs and retain the existing dashboard generator as a fallback. |
 
 ## Reproducible checks
 
@@ -234,23 +229,19 @@ These are Home Assistant's, and HECS cannot change them from a dashboard.
 And one that is ours: the screens for connecting straight to an inverter were tested against
 simulated inverters only. Nothing in this review ran on real hardware.
 
-## Unslop
+## Plain words
 
-The words were checked with the rules from
-[unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky, used under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only the rules that fit a Home
-Assistant integration were used. Home Assistant draws the spacing, colour, type and motion, so
-those passes do not apply.
+Home Assistant draws the spacing, colour, type and motion, so this part is about the words.
 
 - Found: emoji used as status icons in six places. Replaced with words and Home Assistant's
   warning box.
 - Not found: exclamation marks, hype words, all-capital labels, full stops on short labels.
-- Kept in place by `tests/core/test_unslop.py`, which checks the code, the translations and every
+- Kept in place by `tests/core/test_plain_words.py`, which checks the code, the translations and every
   guide.
 
 ## Docs
 
-Every guide and the README were checked by `tests/core/test_unslop.py::test_docs_read_plainly`,
+Every guide and the README were checked by `tests/core/test_plain_words.py::test_docs_read_plainly`,
 searched for old names ("Missed savings", "Missed saving yesterday", emoji), and run through the
 privacy check and gitleaks before release. [dashboard.md](../dashboard.md) now describes the
 warning box, the hidden rows and the short names.

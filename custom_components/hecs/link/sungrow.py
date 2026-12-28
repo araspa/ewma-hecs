@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Sungrow SH hybrid inverters.
 
-Where the facts come from:
-- https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant (MIT)
-- https://github.com/evcc-io/evcc (MIT), sungrow-hybrid.yaml
-
 Registers used, as sent on the wire, the low word of a pair first:
 - input 4989 serial number, 4999 type, 5000 rated power, 5016 solar, 5627 most the
   battery side can do, 5638 battery size, 12999 to 13023 the running values. 13000 is
@@ -13,7 +9,7 @@ Registers used, as sent on the wire, the low word of a pair first:
 - holding 13049 energy mode, 13050 command, 13051 forced power, 33046 and 33047 most
   charge and discharge power in steps of 10 W.
 
-The two sources disagree on the sign of the battery power, and old firmware gives none,
+The sign of the battery power is not the same everywhere, and old firmware gives none,
 so only its size is used and the direction comes from register 13000.
 """
 

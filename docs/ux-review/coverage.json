@@ -2668,7 +2668,7 @@
    "evidence": [
     "tests/core/test_hindsight.py::test_following_the_perfect_plan_scores_full_marks",
     "tests/core/test_learners.py::test_load_model_needs_a_full_day",
-    "tests/core/test_unslop.py::test_short_labels_have_no_full_stop"
+    "tests/core/test_plain_words.py::test_short_labels_have_no_full_stop"
    ],
    "notes": ""
   },
@@ -2689,7 +2689,7 @@
    "status": "verified",
    "evidence": [
     "tests/core/test_control.py::test_solar_rides_through_a_short_cloud_but_stops_for_a_long_one",
-    "tests/core/test_unslop.py::test_short_labels_have_no_full_stop",
+    "tests/core/test_plain_words.py::test_short_labels_have_no_full_stop",
     "tests/ha/test_hindsight.py::test_yesterday_is_judged_at_midnight"
    ],
    "notes": ""
@@ -2722,7 +2722,7 @@
    "source": "docs/automations.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2733,7 +2733,7 @@
    "source": "docs/chargers.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2744,18 +2744,7 @@
    "source": "docs/connect.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
-    "docs/ux-review/progress.md#docs"
-   ],
-   "notes": "Read for plain words and stale names; privacy check and gitleaks run."
-  },
-  {
-   "id": "doc:credits",
-   "kind": "doc",
-   "source": "docs/credits.md",
-   "status": "verified",
-   "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2766,7 +2755,7 @@
    "source": "docs/dashboard.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2777,7 +2766,7 @@
    "source": "docs/energy-model.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "tests/test_docs.py::test_links_between_the_guides_work",
     "tests/core/test_peak.py::test_quantile_uses_stored_kwh_and_net_value_after_wear"
    ],
@@ -2789,7 +2778,7 @@
    "source": "docs/faq.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2800,7 +2789,7 @@
    "source": "docs/forecasts.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2811,7 +2800,7 @@
    "source": "docs/how-it-learns.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2822,7 +2811,7 @@
    "source": "docs/install.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2833,7 +2822,7 @@
    "source": "docs/inverters.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2844,7 +2833,7 @@
    "source": "docs/loads.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2855,7 +2844,7 @@
    "source": "docs/physics.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2866,7 +2855,7 @@
    "source": "docs/power-plans.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/power-plans.md#amber-electric",
     "docs/ux-review/progress.md#docs"
    ],
@@ -2878,7 +2867,7 @@
    "source": "docs/privacy.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2889,7 +2878,7 @@
    "source": "docs/safety.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2900,7 +2889,7 @@
    "source": "docs/troubleshooting.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2911,7 +2900,7 @@
    "source": "docs/wizard.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -2922,7 +2911,7 @@
    "source": "README.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly",
+    "tests/core/test_plain_words.py::test_docs_read_plainly",
     "docs/ux-review/progress.md#docs"
    ],
    "notes": "Read for plain words and stale names; privacy check and gitleaks run."
@@ -3109,7 +3098,7 @@
    "source": "docs/battery-calibration.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly"
+    "tests/core/test_plain_words.py::test_docs_read_plainly"
    ],
    "notes": "Checked the calibration thresholds, fallback conditions and units."
   },
@@ -3851,7 +3840,7 @@
    "source": "docs/ai-comparison.md",
    "status": "verified",
    "evidence": [
-    "tests/core/test_unslop.py::test_docs_read_plainly"
+    "tests/core/test_plain_words.py::test_docs_read_plainly"
    ],
    "notes": "Checked for plain words by the test. No picture."
   },
@@ -3862,7 +3851,7 @@
    "status": "verified",
    "evidence": [
     "tests/core/test_audit_txt3_b.py::test_lead_259_a_guide_explains_the_maths_and_the_physics",
-    "tests/core/test_unslop.py::test_docs_read_plainly"
+    "tests/core/test_plain_words.py::test_docs_read_plainly"
    ],
    "notes": "Each worked example was done by hand and compared with the code. No picture."
   },
@@ -4220,7 +4209,7 @@
    "notes": ""
   }
  ],
- "scope_sha256": "09a25b98c65e33f26d40bf21220127bb3538ff2b2b75ab20e11251d02fd7828d",
+ "scope_sha256": "f8ff86128e52f38b6421d36d3ac89b088e26add1899dd820b426505c87273aba",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

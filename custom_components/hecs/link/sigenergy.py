@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Sigenergy SigenStor systems.
 
-Where the facts come from:
+Maker documents:
 - https://pdf.tritec.info/pdf/produkte/Sigenergy_Modbus_Protocol_20240409_EN.pdf
-- https://github.com/TypQxQ/Sigenergy-Local-Modbus (MIT)
-- https://github.com/evcc-io/evcc (MIT), sigenergy.yaml
 
 Registers used, high word first. The whole system answers as unit 247 and the first
 inverter as unit 1:

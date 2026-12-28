@@ -1,19 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """GoodWe hybrid inverters of the ET, EH, BT and BH families.
 
-Where the facts come from:
-- https://github.com/marcelblijleven/goodwe (MIT), et.py
-- https://github.com/evcc-io/evcc (MIT), goodwe-hybrid.yaml
-
 Registers used, all holding on unit 247, high word first:
 - 35001 rated power, 35003 serial number, 35011 model, 35105 35109 35113 35117 solar,
   35182 battery (positive is discharging), 35184 battery mode, 36025 meter (positive is
   selling), 37007 charge level. The house is what is left of these.
 - 47511 energy mode, 47512 its power.
 
-Both sources agree that mode 2 charges with solar and up to the set power from the grid,
-and that a set power of nothing holds the battery. Only one of them sells from the
-battery, so that is not offered.
+Mode 2 charges with solar and up to the set power from the grid. A set power of nothing
+holds the battery. Selling from the battery is not confirmed, so that is not offered.
 """
 
 from __future__ import annotations

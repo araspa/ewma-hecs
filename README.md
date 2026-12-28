@@ -25,6 +25,12 @@
 </p>
 
 <p align="center">
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&amp;repository=ewma-hecs&amp;category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open HECS in the Marketplace or HACS on your Home Assistant"></a>
+  <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=hecs"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add the HECS integration to your Home Assistant"></a>
+  <a href="https://my.home-assistant.io/redirect/integration/?domain=hecs"><img src="https://my.home-assistant.io/badges/integration.svg" alt="Open the HECS integration on your Home Assistant"></a>
+</p>
+
+<p align="center">
   <a href="#licence">PolyForm Noncommercial from v1.0.0</a> ·
   <a href="AI_POLICY.md">AI and code reuse</a>
 </p>
@@ -78,16 +84,16 @@ There are other good projects. This is what their public guides said on 26 Decem
 found" means we did not find it there; it may still exist. We compared guides, not results: nobody
 has run them all in the same house.
 
-| | HECS | [Predbat](https://springfall2008.github.io/batpred/) | [EMHASS](https://emhass.readthedocs.io/en/latest/) | [HAEO](https://github.com/hass-energy/haeo) | [evcc](https://docs.evcc.io/en/) | [GridIQ](https://github.com/CTRDevelopments/gridiq) |
+| | HECS | Predbat | EMHASS | HAEO | evcc | GridIQ |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Set-up** | Home Assistant screens | Add-on or Docker, with a [settings file](https://springfall2008.github.io/batpred/install/) and web screens | [Add-on, Docker or Python](https://emhass.readthedocs.io/en/latest/installation_methods.html) | Home Assistant screens | [Add-on or own server](https://docs.evcc.io/en/installation/home-assistant), with web screens | Home Assistant screens |
-| **Watch without control** | Yes, and compares the plan's cost with your meter | [Read-only mode](https://springfall2008.github.io/batpred/what-does-predbat-do/) | Advises; your automations act | Advises; your automations act | [Suggestions only](https://docs.evcc.io/en/features/optimizer), if you choose; experimental, and needs sponsorship or your own server | For cars and heat pumps; not found for the battery |
+| **Set-up** | Home Assistant screens | Add-on or Docker, with a settings file and web screens | Add-on, Docker or Python | Home Assistant screens | Add-on or own server, with web screens | Home Assistant screens |
+| **Watch without control** | Yes, and compares the plan's cost with your meter | Read-only mode | Advises; your automations act | Advises; your automations act | Suggestions only, if you choose; experimental, and needs sponsorship or your own server | For cars and heat pumps; not found for the battery |
 | **What it plans** | Battery, cars, pool pump, air conditioning; hot water on spare sun or by daily minutes | Battery, cars, a hot water diverter | Battery, cars, hot water, pool, heat pumps | Battery, cars, loads that can wait | Battery and cars; heaters and sockets on spare sun or cheap power | Battery, cars, hot water, heat pumps |
-| **Learns from your home** | Use, solar error, slow charging near full, room heat | Use, solar error, [battery curves](https://springfall2008.github.io/batpred/apps-yaml-advanced/) | [Use, solar error](https://emhass.readthedocs.io/en/latest/forecasts.html) | Use, through its companion HAFO | Use, heating, solar (experimental) | Use, solar error, battery, house heat |
-| **Compares power plans on your own use** | Plans you add; three Synergy plans built in for Perth | [Plans you add](https://springfall2008.github.io/batpred/compare/) | Not found | Not found | Not found | UK tariffs only |
-| **Storm reserve from weather warnings** | From warning sensors you choose | [Yes](https://springfall2008.github.io/batpred/apps-yaml-advanced/), from a European feed you switch on | Not found | [Reserve for outages](https://github.com/hass-energy/haeo/blob/main/docs/user-guide/alternatives.md), not from warnings | Not found | Not found |
-| **Demand charges** | Priced in the plan; the battery covers whole half hours or none | Not found | [Yes, priced in the plan](https://emhass.readthedocs.io/en/latest/cookbook/tariff_demand_charge.html) | [Not yet](https://github.com/hass-energy/haeo/blob/main/docs/user-guide/alternatives.md) | [Power limits](https://docs.evcc.io/en/features/loadmanagement); price not found | Not found |
-| **Licence** | [Free for non-commercial use](#licence) | [Free for personal use](https://github.com/springfall2008/batpred/blob/main/License.md) | MIT | MIT | MIT; some parts need [sponsorship](https://docs.evcc.io/en/sponsorship) | Apache-2.0 |
+| **Learns from your home** | Use, solar error, slow charging near full, room heat | Use, solar error, battery curves | Use, solar error | Use, through its companion HAFO | Use, heating, solar (experimental) | Use, solar error, battery, house heat |
+| **Compares power plans on your own use** | Plans you add; three Synergy plans built in for Perth | Plans you add | Not found | Not found | Not found | UK tariffs only |
+| **Storm reserve from weather warnings** | From warning sensors you choose | Yes, from a European feed you switch on | Not found | Reserve for outages, not from warnings | Not found | Not found |
+| **Demand charges** | Priced in the plan; the battery covers whole half hours or none | Not found | Yes, priced in the plan | Not yet | Power limits; price not found | Not found |
+| **Licence** | [Free for non-commercial use](#licence) | Free for personal use | MIT | MIT | MIT; some parts need sponsorship | Apache-2.0 |
 
 **Where another project may suit you better:** Predbat and evcc have been used by many more homes.
 evcc speaks to hundreds of chargers and meters. EMHASS and HAEO work out the lowest-cost plan with
@@ -286,16 +292,27 @@ for manual installation and updates.
 
 Use the repository link below. HECS is available by link and is outside the default catalogue.
 
-1. **[Open HECS in the Marketplace or HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration).**
+1. **Open HECS in the Marketplace or HACS.** Press this button:
+
+   [![Open HECS in the Marketplace or HACS on your Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=araspa&repository=ewma-hecs&category=integration)
+
    You can also open **Settings > Marketplace**, choose **Add from link** and
    paste `https://github.com/araspa/ewma-hecs`.
 2. **Install it.** In the Marketplace, press **Install**. Home Assistant takes you straight to the
    set-up. If it asks for a restart first, restart. In HACS, press **Download** and restart. Then
-   go to **Settings > Devices & services > Add integration** and search for **EWMA + HECS**.
+   press this button, or go to **Settings > Devices & services > Add integration** and search for
+   **EWMA + HECS**.
+
+   [![Add the HECS integration to your Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=hecs)
+
 3. **Answer the questions.** The set-up fills in what it can from your Energy dashboard. For
    your prices, have a bill near you. In Australia you can pick your plan from a list
    instead, except in the Northern Territory (see [Find my plan](#save-money)). In parts of
    regional Western Australia another company sells the power: type the prices from your bill.
+
+Already set up? This button opens HECS in your Home Assistant:
+
+[![Open the HECS integration on your Home Assistant](https://my.home-assistant.io/badges/integration.svg)](https://my.home-assistant.io/redirect/integration/?domain=hecs)
 
 Once setup is complete, open Home Assistant as an administrator and refresh.
 A notification gives the [location of the HECS tab](docs/dashboard.md).
@@ -605,8 +622,7 @@ tries the ways the next hours could go (usually 36), half an hour at a time, pic
 keeps the house running, does only the first step, then looks again.
 
 [The maths and physics](#the-maths-and-physics) further down shows the sums behind both. Read
-[how it learns](docs/how-it-learns.md) for the forecasting methods and
-[credits](docs/credits.md) for related projects.
+[how it learns](docs/how-it-learns.md) for the forecasting methods.
 
 ## Staying safe
 
@@ -647,7 +663,6 @@ Please read [safety](docs/safety.md) before you turn control on.
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do |
 | [Questions](docs/faq.md) | Short answers |
 | [Privacy](docs/privacy.md) | What is stored and every address HECS can contact |
-| [Credits](docs/credits.md) | Related projects |
 
 ## Helping
 
