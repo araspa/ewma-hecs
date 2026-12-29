@@ -92,9 +92,10 @@ tests. How HECS should behave, what it may touch and what is safe enough to rele
 
 Please don't take my word for any of it. The code is here, the sums are
 [written out with worked examples](docs/maths-and-physics.md), and at version 2.2.1 there are more
-than 6,700 automated tests in 427 files. What is still unproven is written down too: no inverter
-link has been [confirmed on real equipment](docs/inverters.md#what-has-been-tested-on-real-equipment)
-yet.
+than 6,700 automated tests in 427 files. What is still unproven is written down too. One inverter link,
+the Fronius GEN24, has passed hold and charge
+[on real equipment](docs/inverters.md#what-has-been-tested-on-real-equipment). Selling, and every other
+make, still has to be shown.
 
 ## Compare before handing over control
 
@@ -428,8 +429,8 @@ version:
 - Automatic current limiting by phase. The phase monitor only watches. Car charging
   slows for the import limit of the whole house, not for one phase.
 - Languages other than English.
-- Proof on a real inverter for each connection. [None is confirmed
-  yet](docs/inverters.md#what-has-been-tested-on-real-equipment), which is why the battery
+- Proof on a real inverter for each connection. [Only the Fronius GEN24 has been
+  tried](docs/inverters.md#what-has-been-tested-on-real-equipment), which is why the battery
   self-test comes first. If yours works, add it to the list.
 
 If one of these matters to you, [open an issue](https://github.com/araspa/ewma-hecs/issues). It

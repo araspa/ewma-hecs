@@ -29,7 +29,7 @@ ways are fine. Do not use both to *control* the battery at the same time.
 | **SolaX** X1 and X3, generation 4 and later | Yes | Charge, hold, sell | The order runs out by itself within 20 minutes |
 | **SolaX** generation 3 | Yes | No | |
 | **iStore** and **Huawei** SUN2000 with a battery | Yes | Charge, hold, sell. Needs the installer login, or the network dongle. | Charging and selling run out within 20 minutes. Hold stays. |
-| **Fronius** GEN24 with a battery | Yes | Charge, hold, sell | Runs out by itself if the inverter supports that. The wizard says which. |
+| **Fronius** GEN24 with a battery | Yes | Charge, hold, sell. Hold and charge are [tested on a real one](inverters.md#fronius-gen24-the-first-real-test). | Runs out by itself if the inverter supports that. The wizard says which. |
 | **Sungrow** SH | Yes | Charge, hold, sell | Stays |
 | **Sigenergy** | Yes | Charge, hold, sell | Stays |
 | **Victron** with a GX device | Yes | Charge, hold, sell | See [Other makes](#other-makes) |
