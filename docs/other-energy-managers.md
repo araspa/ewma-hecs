@@ -18,5 +18,5 @@ compared guides, not results. As far as I know, nobody has run them all in the s
 **Where another project may suit you better:** Predbat and evcc have been used by many more homes.
 evcc speaks to hundreds of chargers and meters. EMHASS and HAEO work out the lowest-cost plan with
 a mathematical solver. HAEO handles several batteries in any wiring. GridIQ models heat pumps in
-more detail. No HECS inverter link is confirmed on a real inverter yet.
+more detail. HECS has been tried on one real inverter so far, a Fronius GEN24, for hold and charge.
 [See what has been tested](inverters.md#what-has-been-tested-on-real-equipment).

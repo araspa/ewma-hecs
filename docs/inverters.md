@@ -13,22 +13,23 @@ If both are possible, use the one that already works for you. Only one of them s
 the battery.
 
 > **Tested status.** These connections are based on manufacturer specifications
-> and integration documentation. Tests use simulated equipment. Follow
+> and integration documentation. Most have only been tested on simulated equipment. Follow
 > [Test it safely](#test-it-safely) to verify compatibility with your inverter.
 
 ## What has been tested on real equipment
 
-So far no connection has been confirmed on a real inverter. **Simulation** means a pretend
-inverter, or pretend Home Assistant entities, inside the automatic tests. It shows that HECS
-sends what it means to send. It cannot show that your inverter obeys. **In HECS since** is
-the version that first had the connection. The battery test is in HECS since 2.0.0.
+So far one connection has been tried on a real inverter: the direct one to a Fronius GEN24.
+**Simulation** means a pretend inverter, or pretend Home Assistant entities, inside the automatic
+tests. It shows that HECS sends what it means to send. It cannot show that your inverter obeys.
+**In HECS since** is the version that first had the connection. The battery test is in HECS since
+2.0.0.
 
 | Connection | Tested in simulation | Tested on a real inverter | Reading proven there | Battery test passed there | In HECS since |
 | --- | --- | --- | --- | --- | --- |
 | Direct: SolaX generation 4 and later | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
 | Direct: SolaX generation 3 | Reading | Not yet | Nothing yet | Nothing yet | 1.0.0 |
 | Direct: iStore and Huawei | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
-| Direct: Fronius GEN24 | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
+| Direct: Fronius GEN24 | Reading and control | Symo GEN24 10.0, with HECS 2.2.1. [What happened](#fronius-gen24-the-first-real-test) | Battery power | Hold and charge. Selling not tried | 1.0.0 |
 | Direct: Sungrow SH | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
 | Direct: Sigenergy | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
 | Direct: Victron with a GX device | Reading and control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
@@ -50,6 +51,24 @@ the version that first had the connection. The battery test is in HECS since 2.0
 | Preset: Growatt MIN, MOD, MIC | Control | Not yet | Nothing yet | Nothing yet | 1.0.0 |
 
 Your own [custom actions](#custom-actions) depend on what you write, so they are not listed.
+
+### Fronius GEN24, the first real test
+
+I ran the battery test once, on a Symo GEN24 10.0, over the direct connection.
+
+Hold and charge both passed. The battery was giving the house 0.9 kW, and when HECS asked it to
+hold, that dropped to 0.0 kW. Then HECS asked for 1.0 kW from the grid and the battery took 0.9 kW.
+Selling was not part of this run. Afterwards I read the inverter's storage settings again, and they
+were the same as before.
+
+There is one thing I can't explain. Within seconds of the end of the test, the inverter stopped
+answering on the network. It came back by itself after about five minutes, with no error. The house
+ran on grid power until the battery took over again, about seven and a half minutes in all. The
+same command had been sent after the hold step without any trouble, and other systems were connected
+to the inverter too. So I can't say whether HECS caused it.
+
+If you test a GEN24, first stop everything else that writes to the inverter. Pick a time when a few
+minutes on grid power don't matter. If yours drops off as well, please tell me.
 
 ### Add yours
 

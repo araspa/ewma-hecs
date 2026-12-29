@@ -13,6 +13,9 @@ The guides only. HECS itself is the same, so there is nothing to install.
   backwards, and how the meter counters and shorter price steps of 2.2.0 fit in.
 - Every guide was read again beside the code. Figures and names that had fallen behind are fixed.
 - Each test file is named after what it tests.
+- First battery test on a real inverter: a Fronius GEN24 held and charged when asked. Selling was not
+  tried, and the inverter dropped off the network for some minutes right after the test.
+  [What happened](docs/inverters.md#fronius-gen24-the-first-real-test).
 
 ## 2.2.1
 
