@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## Next
+
+- **A sensor that stands still is now noticed.** Until now HECS warned when a sensor stopped
+  reporting, but not when it kept reporting the same number. Health and your phone now name a power
+  meter, the battery level or the outside temperature that looks stuck, when something else shows
+  that it had to change. [When it warns](docs/troubleshooting.md#a-sensor-shows-the-same-number-for-hours).
+  It is a warning only: planning and control are the same as before.
+
 ## Since 2.2.1
 
 The guides only. HECS itself is the same, so there is nothing to install.

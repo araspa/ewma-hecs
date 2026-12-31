@@ -45,6 +45,32 @@ says 0: it never reports again, so HECS takes the meter for silent.
 The sensor in **House power** has been quiet for more than 15 minutes, so HECS works out the
 house's use from the other meters. Reload the integration behind it.
 
+### A sensor shows the same number for hours
+
+A sensor that stops reporting is one thing. This is a sensor that keeps reporting, with the same
+number every time. A steady number is often true, so HECS says *looks stuck* or names the sensor
+only when something else shows that the number had to change:
+
+| Sensor | When HECS says so |
+| --- | --- |
+| A power meter (grid, house, solar or battery) | The same number for two hours, not zero, while what comes into the house stops adding up with what it uses |
+| Battery level | The same for two hours or more, while the battery's own power says that at least a tenth of its size went in or out |
+| Outside temperature | The same for twelve hours, while the weather forecast changed by 3 degrees or more |
+
+1. Restart the device, or reload its integration.
+2. If it comes back the same, choose another sensor in the HECS settings.
+
+If more than one power meter stands still, HECS names them all, because it cannot tell which one
+is wrong. This is a warning only. Planning and control do not change.
+
+It stays quiet when it cannot know:
+
+- A power meter is judged only in a home with a **House power** sensor and a sensor for every
+  other flow, and only after those meters have been seen to add up for at least an hour.
+- With meters in whole kilowatts there may never be enough to go on.
+- After a restart it needs two hours again, or twelve for the temperature.
+- The indoor temperature is not judged. A steady room is common.
+
 ### One battery does not say how big it is
 
 HECS cannot work out how full several batteries are together without their sizes. In the battery

@@ -199,5 +199,7 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - **Replay a plan.** The report holds what the last plan was made from. A developer can plan it again
   on another computer, without your Home Assistant.
 - **Health** says in one line whether everything is reporting, and names what is not.
+- **A sensor that stands still** is named too, when something else shows that it had to change.
+  [When it warns](troubleshooting.md#a-sensor-shows-the-same-number-for-hours).
 
 What HECS does not do is on the [front page](../README.md#what-it-will-not-do).

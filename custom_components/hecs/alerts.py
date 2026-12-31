@@ -12,7 +12,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
-from . import readings
+from . import readings, stuck_watch
 from .assist import DOING
 from .const import (
     ALERT_APPLIANCE,
@@ -65,6 +65,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PROBLEM_WAIT = timedelta(minutes=30)
 PROBLEM_REPEAT = timedelta(hours=6)
+ONCE = timedelta(days=3650)
 BATTERY_GIVES_KW = 0.2  # as in core/battery_control.py: less than this is a hold
 HIGH_LOAD_KW = 4.0
 HIGH_LOAD_WAIT = timedelta(minutes=5)
@@ -204,13 +205,24 @@ class Alerts:
         )
         if "inverter" not in data.problems and battery.confirmed and seen:
             self.push.clear("problem_inverter")
+        for key in stuck_watch.KEYS:
+            if key not in data.problems:
+                self.push.clear(key)
         rest = []
         for key, text in lasting.items():
             if key in TOLD_BY_GUARD:
                 continue  # v2 W: guard.py sends its own message, at once
             if key.startswith("stale_") and "meters" in lasting:
                 continue  # the stopped-meters message already says it
-            if key in STALE_PROBLEMS:
+            if key in stuck_watch.KEYS:
+                self.push.say(  # once for each case: cleared when it moves again
+                    TOPIC_SAFETY,
+                    key,
+                    "A reading looks stuck",
+                    _sentence(text),
+                    repeat=ONCE,
+                )
+            elif key in STALE_PROBLEMS:
                 self.push.say(
                     TOPIC_SAFETY,
                     f"{PUSH_STALE}_{key}",
