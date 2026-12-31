@@ -24,6 +24,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import HecsConfigEntry
+from .core import payback
 from .core.replay_file import KEY as REPLAY
 from .support import LOG, planner_replay
 
@@ -40,6 +41,14 @@ SECRET = {
     "latitude",
     "longitude",
     "title",
+    # What was paid and when.
+    payback.SOLAR_COST,
+    payback.SOLAR_SINCE,
+    payback.SOLAR_SAVED,
+    payback.BATTERY_COST,
+    payback.BATTERY_SINCE,
+    payback.BATTERY_SAVED,
+    payback.BOTH_COST,
 }
 # Their states can be the name of a place, a person or an event.
 PRIVATE_DOMAINS = {"calendar", "device_tracker", "input_text", "person", "text", "zone"}

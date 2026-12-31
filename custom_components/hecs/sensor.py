@@ -395,6 +395,43 @@ def _saves(hub: HecsCoordinator) -> bool:
     return hub.has_solar or hub.has_battery
 
 
+def _payback(key: str, name: str) -> HecsSensor:
+    """How far one sum is paid off. Only for a sum the owner typed in."""
+
+    def value(hub: HecsCoordinator, _data: Data) -> float | None:
+        found = hub.payback.get(key)
+        return None if found is None or found.share is None else round(found.share, 1)
+
+    def attrs(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+        if (found := hub.payback.get(key)) is None:
+            return {}
+        item = next(i for i in hub.payback_items if i.key == key)
+        return {
+            "currency": hub.hass.config.currency,
+            "cost": found.cost,
+            "saved": None if found.saved is None else _plain(found.saved, 2),
+            "left": None if found.left is None else _plain(found.left, 2),
+            "saved_before": found.saved_before,
+            "paid_off": found.paid_off,
+            "paid_off_month": found.month,
+            "why_no_month": found.why_no_month,
+            "months_measured": found.months_measured,
+            "days_needed": found.days_needed,
+            "days_measured": found.days_measured,
+            "days_not_measured": found.days_not_measured,
+            "counted_since": item.since.isoformat(),
+        }
+
+    return HecsSensor(
+        key=name,
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        value=value,
+        attrs=attrs,
+        when=lambda hub: any(item.key == key for item in hub.payback_items),
+    )
+
+
 def _both(hub: HecsCoordinator) -> bool:
     return hub.has_solar and hub.has_battery
 
@@ -948,6 +985,9 @@ SENSORS: tuple[HecsSensor, ...] = (
         attrs=_replay,
         when=_battery,
     ),
+    _payback("both", "payback"),
+    _payback("solar", "solar_payback"),
+    _payback("battery", "battery_payback"),
 )
 
 

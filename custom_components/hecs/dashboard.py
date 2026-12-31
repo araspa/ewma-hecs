@@ -581,6 +581,34 @@ $note
 """)
 
 
+PAID_OFF = Template("""{% set e = '$entity' %}
+{% set saved = state_attr(e, 'saved') %}
+{% set unit = state_attr(e, 'currency') %}
+{% set month = state_attr(e, 'paid_off_month') %}
+{% set why = state_attr(e, 'why_no_month') %}
+**$name**
+{% if saved is number %}
+{{ states(e) | float(0) | round(0) | int }}% paid off. {{ '%.0f' | format(saved) }} {{ unit }} saved, {{ '%.0f' | format(state_attr(e, 'left')) }} {{ unit }} to go.
+{% if month %}
+Paid off about {{ as_datetime(month ~ '-01').strftime('%B %Y') }}.
+{% if state_attr(e, 'months_measured') < 12 %}
+Only {{ state_attr(e, 'months_measured') }} of 12 months are measured, so this can be far out.
+{% endif %}
+{% elif why == 'too_little_data' %}
+A month is named after {{ state_attr(e, 'days_needed') }} more measured days.
+{% elif why == 'no_saving' %}
+No month is named, because over a year nothing would be saved.
+{% elif why == 'too_far' %}
+No month is named, because at this rate it takes more than 50 years.
+{% endif %}
+{% if state_attr(e, 'days_not_measured') %}
+Days not fully measured since the start: {{ state_attr(e, 'days_not_measured') }}.
+{% endif %}
+{% else %}
+Nothing is measured yet.
+{% endif %}""")
+
+
 def _comparison(key: str, entity_id: str) -> Card:
     """Show the actual figures, when they were measured and how to read the estimate."""
     if key == "test_run_saving":
@@ -1005,6 +1033,20 @@ def _switch_note(plan: str, own: str) -> Card:
     }
 
 
+def _paid_off(ids: dict[str, str]) -> str:
+    """One short part for each sum the owner typed in."""
+    names = {
+        "payback": "Solar and battery",
+        "solar_payback": "Solar",
+        "battery_payback": "Battery",
+    }
+    return "\n\n".join(
+        PAID_OFF.substitute(entity=ids[key], name=name)
+        for key, name in names.items()
+        if key in ids
+    )
+
+
 def build(hub: HecsCoordinator, *, advise: bool = True) -> Card:
     """One view with the plan, the money, and everything you can press."""
     ids = _ids(hub)
@@ -1087,6 +1129,9 @@ def build(hub: HecsCoordinator, *, advise: bool = True) -> Card:
                 ROOMS.substitute(entity=ids["room_forecasts"]),
             )
         )
+    money_reports: list[Card] = []
+    if paid := _paid_off(ids):
+        money_reports.append(report("Paid off", "mdi:cash-check", paid))
     sections += [
         tiles(
             "Money",
@@ -1097,6 +1142,9 @@ def build(hub: HecsCoordinator, *, advise: bool = True) -> Card:
                 "cost_month",
                 "saved_month",
                 "cost_gap",
+                "payback",
+                "solar_payback",
+                "battery_payback",
                 "cheapest_plan",
                 "demand_cost",
                 "stored_value",
@@ -1105,6 +1153,7 @@ def build(hub: HecsCoordinator, *, advise: bool = True) -> Card:
                 "replay_saving",
             ],
         ),
+        *money_reports,
         tiles(
             "Planning settings" if hub.watch_only else "Choices",
             "mdi:tune",

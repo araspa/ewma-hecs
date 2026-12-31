@@ -411,6 +411,41 @@ adds the demand charge for that level once, and then keeps the cheapest of the p
 **What this leaves out.** Tiered prices over a month or a bill. Your retailer's bill is the one that
 counts.
 
+### Paid off
+
+The saving of a day is the same figure as the saving sensors use:
+
+```
+saved            = bill without solar or battery - bill as paid
+saved by battery = bill without a battery - bill as paid
+saved by solar   = saved - saved by battery
+paid off         = (saved before HECS + saved on each day since the start) / cost
+```
+
+It counts energy bought and feed-in credit. The daily charge is the same in both bills, so it drops
+out. Demand charges, battery wear, upkeep, loan interest and what the money could have earned
+elsewhere are not counted. A day keeps the money of the prices it had when it was written down.
+
+The month in which the cost is met is a forecast. Each month of the year saves what a measured day
+of that month saved on average. A month needs 20 measured days to speak for itself. A month with
+fewer counts like the weakest month that has them. HECS then walks forward from today until what is
+left has been saved.
+
+```
+a year = sum over the 12 months of (saving a day in that month x days in it)
+```
+
+**Example.** January to March are measured: 3 a day in January and February, 1 a day in March. The
+other nine months count at 1 a day, so a year is 484.
+
+No month is named before 90 days are measured, when a year would save nothing, or when it is more
+than 50 years away. A day counts as measured when 95% of it was read. The share of a part-read day
+is added to the total, but the day is shown as not measured and does not set any rate.
+
+**What this leaves out.** Time before HECS began to measure, unless you type what was saved then.
+If only sunny months are measured, the month named is likely too early. Panels and batteries age,
+and prices change.
+
 ## The plan
 
 HECS plans half hours, usually 36 hours ahead. It looks 48 hours ahead only with peak protection

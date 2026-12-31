@@ -361,6 +361,20 @@ readings again.
 To change a car, a load, an appliance or a comparison plan, use the three-dot menu beside it on
 the integration page.
 
+### What solar and battery cost
+
+This is optional and is not asked by the wizard. **Configure**, then **What solar and battery
+cost** appears once you have solar or a battery. Fill in what you paid and the day each started to
+work, in your own currency. If you paid one price for both, use **One sum for solar and battery**.
+
+**Solar savings before HECS** and **Battery savings before HECS** are for what had been saved
+before HECS began to measure. Leave them empty if you do not know. That time is then shown as not
+measured. HECS only counts them when the start day is before its first measured day.
+
+HECS adds a **paid off** sensor for each sum, with what is saved and left, and about which month
+the cost is met. It reads **Unknown** until a day has been measured. Empty a cost to stop. See
+[how it is worked out](maths-and-physics.md#paid-off).
+
 ### Who gets the spare sun
 
 Spare sun is what the panels make and the house does not need. **Configure**, then **Who gets
