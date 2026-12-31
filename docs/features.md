@@ -1,6 +1,6 @@
 # Everything HECS does
 
-This is the long list, up to date with version 2.2.1. Almost all of it is optional. Most homes use a
+This is the long list, up to date with version 2.3.0. Almost all of it is optional. Most homes use a
 handful of these and never open the rest.
 
 [Save money](#save-money) ·
@@ -158,6 +158,9 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   chose is on. It uses what HECS has learned about how fast [your house warms up](physics.md).
 - **Rooms.** [Room forecasts](room-forecasts.md) predict each temperature and show how well the
   prediction does against guessing that nothing will change.
+- **A comfortable room while people are home.** Give an air conditioner its own
+  [temperature and fan speed](loads.md#air-conditioning) for while somebody is home. Both are empty
+  at first.
 - **Watch and advise.** Pool pumps and air conditioners with only an energy meter are watched, and
   you get the advice without the switching.
 
@@ -173,7 +176,10 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - **The always-on load.** What the house draws when nobody is using anything, and what that
   costs over a year. You get at most one alert a week if it rises, because a fridge on its way out or
   a heater left on can show up there first. Air conditioning
-  that runs every night counts in this figure too.
+  that runs every night counts in this figure too. When HECS knows the temperature outside, it
+  compares both periods at the same temperature, so a cold week is not taken for a fault.
+- **Heating and cooling without a meter.** After 40 days HECS can say what use that follows the
+  weather cost. [What it counts](how-it-learns.md#heating-and-cooling-without-a-meter).
 - **Sun lost today.** How many kWh of sun will be thrown away today because selling
   is limited or stopped, and when, so you can run something then.
 - **What a stored kWh is worth right now**, worked out from the plan ahead.

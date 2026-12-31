@@ -4365,7 +4365,7 @@
     "tests/test_docs.py::test_links_between_the_guides_work",
     "tests/core/test_guide_find_my_plan_and_lost_sun.py::test_the_feature_list_says_what_a_home_in_wa_gets"
    ],
-   "notes": "Moved from the front page and brought up to 2.2.1 from the changelog."
+   "notes": "Moved from the front page and brought up to 2.3.0 from the changelog."
   },
   {
    "id": "doc:other-energy-managers",

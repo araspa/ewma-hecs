@@ -690,9 +690,8 @@ class Insight:
         """Hidden heating or cooling in plain words, in the home's own degrees."""
         unit = self.hub.hass.config.units.temperature_unit
         start = TemperatureConverter.convert(item.start, "°C", unit)
-        degree = item.kwh_a_degree * TemperatureConverter.convert_interval(
-            1.0, unit, "°C"
-        )
+        above = TemperatureConverter.convert(item.start + 1, "°C", unit)
+        degree = item.kwh_a_degree / (above - start)  # for one of the home's degrees
         name, side, things = (
             ("cooling", "above", "an air conditioner or an old fridge in a hot place")
             if item.cooling

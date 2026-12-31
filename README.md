@@ -91,8 +91,8 @@ faster, and they helped most with the slow part: hunting for bugs, checking the 
 tests. How HECS should behave, what it may touch and what is safe enough to release are my decisions.
 
 Please don't take my word for any of it. The code is here, the sums are
-[written out with worked examples](docs/maths-and-physics.md), and at version 2.2.1 there are more
-than 6,700 automated tests in 427 files. What is still unproven is written down too. One inverter link,
+[written out with worked examples](docs/maths-and-physics.md), and at version 2.3.0 there are more
+than 6,800 automated tests in 439 files. What is still unproven is written down too. One inverter link,
 the Fronius GEN24, has passed hold and charge
 [on real equipment](docs/inverters.md#what-has-been-tested-on-real-equipment). Selling, and every other
 make, still has to be shown.
@@ -456,7 +456,7 @@ Always compare the prices HECS shows with your own bill.
 
 | | |
 | --- | --- |
-| [Everything HECS does](docs/features.md) | The full list, up to date with 2.2.1 |
+| [Everything HECS does](docs/features.md) | The full list, up to date with 2.3.0 |
 | [Install](docs/install.md) | Marketplace, by hand, updating, removing |
 | [Set-up guide](docs/wizard.md) | Every question, why it is asked, where to find the answer |
 | [Connect directly](docs/connect.md) | Find your inverter on the network |

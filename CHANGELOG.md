@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
-## Next
+## 2.3.0
 
 - **Air conditioning with people at home.** Two new settings for each air conditioner, both empty
   at first: a [temperature and a fan speed](docs/loads.md#air-conditioning) for while somebody is
@@ -38,9 +38,7 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
   pauses a car that it charges, and lets it go up again when there is room. It is not a safety
   device. The breaker is.
 
-## Since 2.2.1
-
-The guides only. HECS itself is the same, so there is nothing to install.
+### The guides
 
 - The front page is shorter. It now says who builds HECS, how it is built and what has not been
   proven yet. The long list of features has [its own page](docs/features.md).
