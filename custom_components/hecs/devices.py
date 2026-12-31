@@ -14,7 +14,7 @@ from typing import Any
 import probatio as vol
 from aiohttp import ClientError
 from homeassistant.components import persistent_notification
-from homeassistant.components.climate import ClimateEntityFeature
+from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -1708,7 +1708,10 @@ class Load:
 
     def dump_care(self) -> dict[str, Any]:
         """State worth keeping on any day, not only the same one."""
-        kept = {"boost": self.boosted.dump(), "pool": self.pool.dump()}
+        kept: dict[str, Any] = {
+            "boost": self.boosted.dump(),
+            "pool": self.pool.dump(),
+        }
         if self.set_for_home is not None:
             kept["set_for_home"] = self.set_for_home
         return kept

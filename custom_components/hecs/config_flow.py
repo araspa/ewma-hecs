@@ -12,7 +12,7 @@ from typing import Any, Literal, cast, override
 
 import probatio as vol
 from homeassistant.components.ai_task.const import AITaskEntityFeature
-from homeassistant.components.climate import ClimateEntityFeature
+from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
