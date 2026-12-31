@@ -65,6 +65,9 @@ _LOGGER = logging.getLogger(__name__)
 
 PROBLEM_WAIT = timedelta(minutes=30)
 PROBLEM_REPEAT = timedelta(hours=6)
+# Shown in Health, never sent: panels have their own message, and a car held back
+# for a phase is HECS doing its job.
+QUIET = ("panels", "phase_limit")
 BATTERY_GIVES_KW = 0.2  # as in core/battery_control.py: less than this is a hold
 HIGH_LOAD_KW = 4.0
 HIGH_LOAD_WAIT = timedelta(minutes=5)
@@ -161,7 +164,8 @@ class Alerts:
         lasting = [
             text
             for key, text in data.problems.items()
-            if key != "panels" and self._held(now, f"problem_{key}", True, PROBLEM_WAIT)
+            if key not in QUIET
+            and self._held(now, f"problem_{key}", True, PROBLEM_WAIT)
         ]
         for key in [k for k in self.since if k.startswith("problem_")]:
             if key.removeprefix("problem_") not in data.problems:
@@ -188,7 +192,8 @@ class Alerts:
         lasting = {
             key: text
             for key, text in data.problems.items()
-            if key != "panels" and self._held(now, f"problem_{key}", True, PROBLEM_WAIT)
+            if key not in QUIET
+            and self._held(now, f"problem_{key}", True, PROBLEM_WAIT)
         }
         # Asked every time, not remembered here: the message may have been
         # sent before a restart and still be on the phone.

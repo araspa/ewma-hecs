@@ -67,6 +67,7 @@ from .const import (
     CONF_MAX_DISCHARGE,
     CONF_MIN_SOC,
     CONF_OUTDOOR,
+    CONF_PHASE_CONTROL,
     CONF_PLAN,
     CONF_PLAN_TYPE,
     CONF_PLUGGED,
@@ -191,6 +192,9 @@ from .insight import Insight
 from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
 from .links import Links
 from .meters import Meters, no_export, read_meters
+from .phase_control import HELD as PHASE_HELD
+from .phase_control import PAUSED as PHASE_PAUSED
+from .phase_control import PhaseControl
 from .phases import PhaseMonitor
 from .plans import company_plans
 from .price_feed import (
@@ -444,6 +448,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.appliances: dict[str, tuple[str, str, ApplianceTracker]] = {}
         self._read_subentries()
         self.phase_monitor = PhaseMonitor(self)
+        self.phase_control = (
+            PhaseControl(self) if self.options.get(CONF_PHASE_CONTROL) is True else None
+        )
 
         # Settings people change from the dashboard. Saved, so a restart keeps them.
         self.control = False
@@ -2672,6 +2679,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 load.next_start = None
                 load.short_kwh = 0.0
             self._replan = True
+        if self.phase_control:
+            self.phase_control.tick(now, self.spare_order(), data.problems)
         if not m.ok:
             if self._bad_since is None:
                 self._bad_since = now
@@ -2954,6 +2963,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 if self._morning_active == car.key and not car.control.ours:
                     self._morning_active = None
                 await self._send(car, car.apply(now, Context()))
+        if self.control and not (dark or self._closing):
+            await self._lower_blind(now)
         alarm = self.alarm
         for load in self.loads.values():
             if alarm and load.kind == KIND_AC and load.controllable:
@@ -2968,6 +2979,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     loads.OFF, now, load.is_on, 0.0, room_kw=0.0
                 )
                 await self._send(load, load.apply(Context()))
+
+    async def _lower_blind(self, now: float) -> None:
+        """Meters lost: a charge that carries on is still lowered for its phase.
+
+        It is not paused here, so the lowest current is as low as it goes.
+        """
+        if (phases := self.phase_control) is None:
+            return
+        for car in self.cars.values():
+            most = phases.bound(car.key)
+            if most is None or not car.state.charging or car.mode == ev.OFF:
+                continue
+            if command := car.control.lower(most, now, PHASE_HELD):
+                car.command = command
+                phases.took(car.key, command)
+                await self._send(car, car.apply(now, Context()))
 
     def _share_levels(self, here: datetime) -> tuple[float, float]:
         """Charge levels between which the home battery hands the sun to the next.
@@ -3574,6 +3601,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         if advice:
             permitted = top_up
+        most = (
+            self.phase_control.bound(car.key)
+            if self.phase_control and mode != ev.OFF
+            else None
+        )
         car.command = (
             car.control.decide(
                 ev.OFF if paused or cancel else ev.SOLAR if top_up else mode,
@@ -3586,6 +3618,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 battery_budget_kw=top_up or None,
                 running_kw=running_kw,
                 sun_share=1.0 if advice else self._sun_share(car),
+                most_amps=most,
             )
             if not dark
             else car.control.stand_down(car.state, site, GRID_OFF)
@@ -3602,6 +3635,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             feed = 0.0  # one car at a time, so the battery is drawn gently
         elif self._morning_active == car.key and not car.command.on:
             self._morning_active = None
+        if most is not None:
+            car.command = self._phase_words(car, car.command, most)
         if self.watch_only and not car.command.on:
             booked = bool(booking and 0 in booking.slots)
             word = self._car_watch(car, booked, spare, cheap)
@@ -3651,11 +3686,28 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._morning_active = car.key
         if self._morning_active != previous_top_up:
             self.save_soon()
+        if self.phase_control:
+            self.phase_control.took(car.key, car.command)
         await self._send(car, car.apply(now, Context()))
         # Keep the car's place in line while a load completes its minimum run.
         sent = car.command.amps if car.command.on else 0
         spare -= car.control.spec.kw(max(sent, car.command.claim_amps))
         return spare, feed
+
+    @staticmethod
+    def _phase_words(car: Car, command: ev.CarCommand, most: int) -> ev.CarCommand:
+        """Say that the phase is why, where the usual words would blame another."""
+        spec = car.control.spec
+        least = spec.min_amps if spec.adjustable else spec.max_amps
+        if command.on and command.amps >= most:
+            return replace(command, reason=PHASE_HELD)
+        reason = command.reason
+        limited = reason in (ev.NEAR_LIMIT, ev.PAUSED_LIMIT) or (
+            reason.startswith("Waiting for ") and reason.endswith("spare sun")
+        )
+        if not command.on and most < least and limited:
+            return replace(command, reason=PHASE_PAUSED)
+        return command
 
     def _grid_words(self, car: Car) -> str | None:
         """Why this car waits in an outage. None keeps the words it has."""

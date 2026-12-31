@@ -1224,15 +1224,19 @@
       },
       "phase_monitoring": {
         "title": "Monitor grid phases",
-        "description": "Optional. Check any suggested channels against your grid meter before saving. Pick the current for each phase you want to monitor and leave the others blank. Clear all fields to turn monitoring off. These readings do not control charging.",
+        "description": "Optional. Check any suggested channels against your grid meter before saving. Pick the current for each phase you want to monitor and leave the others blank. Clear all fields to turn monitoring off. These readings only control charging if you turn on the phase limit below.",
         "data": {
           "phase_current_1": "L1 current (A or mA)",
           "phase_current_2": "L2 current (A or mA)",
           "phase_current_3": "L3 current (A or mA)",
-          "phase_limit": "Current limit per phase"
+          "phase_limit": "Current limit per phase",
+          "phase_control": "Lower the car when a phase is over the limit (not yet tested in a real three-phase home)",
+          "phase_margin": "Safety margin below the limit"
         },
         "data_description": {
-          "phase_limit": "Only enter a verified limit that applies to every monitored phase. Leave blank if unknown or different by phase. This is for comparison only."
+          "phase_limit": "Only enter a verified limit that applies to every monitored phase. Leave blank if unknown or different by phase. It is for comparison only, unless the phase limit is on.",
+          "phase_control": "HECS lowers or pauses only a charge that it controls. This is not a safety device. The breaker is.",
+          "phase_margin": "HECS aims this far below the limit. 3 A when left blank."
         },
         "sections": {
           "voltage": {
@@ -1291,6 +1295,7 @@
       "phase_duplicate": "Use a different sensor for each reading.",
       "phase_reading": "Select an enabled sensor with a live number in the units shown. Voltage must be positive.",
       "phase_limit": "Choose at least one current sensor and a verified limit between 1 and 1,000 A, or clear the limit.",
+      "phase_control": "Enter a current limit that is higher than the safety margin.",
       "limit_range": "Enter a daily limit above 0 and at most 1000 kWh, or leave it empty.",
       "limit_needed": "Enter a daily limit too, or leave the price after the limit empty.",
       "limit_buying": "Only a period where you buy power can have a daily limit.",
