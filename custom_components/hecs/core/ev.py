@@ -45,6 +45,7 @@ NOT_SURE = "Running since before HECS restarted. Not sure it is ours, so leaving
 PART_SUN = "Charging with partial solar cover. Grid power is allowed"
 LOW_SUN = "Spare solar is low. Charging will pause if the shortage continues"
 NEAR_LIMIT = "Waiting: the house is near its power limit"
+PAUSED_LIMIT = "Paused: the house is near its power limit"
 PACK_AGREE = 0.15  # how far apart measured charges may be and still be believed
 LATE_LEVEL_S = 1200.0  # the last level of a charge may come this late
 
@@ -453,6 +454,7 @@ class CarController:
         battery_budget_kw: float | None = None,
         running_kw: float = 0.0,
         sun_share: float = 1.0,
+        most_amps: int | None = None,
     ) -> CarCommand:
         """One decision. spare_kw already includes what this car is using.
 
@@ -462,6 +464,7 @@ class CarController:
         sun_share is how much of the car's lowest charge speed the spare sun has
         to cover before it starts. At 1 it charges on sun alone. At 0.5 it starts
         on half and the grid gives the rest.
+        most_amps is one more upper bound, from the room on the phases.
         """
         # A charge of its own that HECS sees running ends that claim.
         behind = self.left_behind and not (self.ours and car.charging)
@@ -568,6 +571,8 @@ class CarController:
         # faster than the grid room allows.
         held = site.battery_out_kw if site.battery_held else site.battery_to_cars_kw
         bought = min(self.spec.amps(room - held), self.spec.max_amps)
+        if most_amps is not None:
+            ceiling, bought = min(ceiling, most_amps), min(bought, most_amps)
         if mode == NOW:
             return self._run(bought, site, NOW_WORD, car)
         if mode == CHEAP and cheap and grid_ok:
@@ -645,6 +650,14 @@ class CarController:
         self.amps = 0
         return CarCommand(False, 0, reason)
 
+    def lower(self, amps: int, ts: float, reason: str) -> CarCommand | None:
+        """Lower our running charge. It never raises, starts or stops one."""
+        amps = max(amps, self.spec.min_amps)
+        if not (self.ours and self.spec.adjustable and amps < self.amps):
+            return None
+        self.amps, self.changed_at = amps, ts
+        return CarCommand(True, amps, reason)
+
     def stand_down(self, car: CarState, site: SiteState, reason: str) -> CarCommand:
         """Stop the charge HECS started, and start nothing. Others are left alone."""
         ours = self.ours
@@ -673,7 +686,7 @@ class CarController:
         wanted = ceiling if self.spec.adjustable else self.spec.max_amps
         if ceiling < self.spec.min_amps or wanted > ceiling:
             if car.charging and self.ours:
-                return self._stop(site, "Paused: the house is near its power limit")
+                return self._stop(site, PAUSED_LIMIT)
             return CarCommand(None, 0, NEAR_LIMIT)
         # Going down protects the breaker, so it is instant. Going up is gentle.
         settled = site.ts - self.changed_at >= CHANGE_WAIT_S
@@ -704,7 +717,7 @@ class CarController:
                 spare_kw, need_kw, least, ceiling, site, bounded=bounded
             )
         if ceiling < least:
-            return self._stop(site, "Paused: the house is near its power limit")
+            return self._stop(site, PAUSED_LIMIT)
         if spare_kw >= need_kw - 0.15:
             self.short_since = None
         elif self.short_since is None:

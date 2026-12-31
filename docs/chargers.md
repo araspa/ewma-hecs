@@ -80,12 +80,77 @@ total kW reading by the phase count again.
    Choose positive import and negative export. Avoid cumulative energy in kWh,
    apparent power, separate import-only readings and duplicate entities.
 3. Enter a current limit only if a verified value applies to every monitored
-   line. Otherwise leave it blank. This is a chart reference. The monitor
-   cannot protect wiring, enforce a limit or switch a charger between phases.
+   line. Otherwise leave it blank. It is a chart reference, unless you turn on
+   the [phase limit](#phase-limit). HECS cannot protect wiring or switch a
+   charger between phases.
 4. Save and open **Cars** or **Energy > Devices**. The busiest label compares
    the monitored currents. A tie or missing current removes the label. Signed
    powers can cancel in the grid total even while individual currents are high.
    Clear all the phase fields to remove the monitor.
+
+### Phase limit
+
+**Not yet tested in a real three-phase home.** It is off until you turn it on.
+This is not a safety device. The breaker is.
+
+When a phase carries more than you allow, HECS lowers the charge current of a car
+on that phase, and lets it go up again when there is room. It is one more upper
+bound on the current the car would get anyway. It never raises a car above its
+plan, never switches another load and never touches a charge that somebody else
+started. A car in **Charge now** counts as run by HECS, also if the charge was
+already going.
+
+To set it up, on the **Phase monitoring** page:
+
+1. Select the current sensor of every phase your cars use.
+2. Enter the current limit for each line, such as the rating of the main breaker.
+3. Enter the safety margin, or leave it blank for 3 A. HECS aims for the limit
+   less the margin.
+4. Turn on **Lower the car when a phase is over the limit**.
+
+For each car, set **Phases** and, for a car on one phase, the supply phase. When
+the supply phase is not known, HECS counts all three, so the busiest phase sets
+the bound.
+
+**How long it waits.** The further a phase is above the target, the sooner HECS
+acts:
+
+| Above the target | HECS acts |
+| --- | --- |
+| By more than a quarter | At the next update, about 30 seconds |
+| By more than a tenth | After 5 minutes |
+| By any amount | After 7 minutes |
+
+A full kettle takes about four minutes, so most short peaks pass without a
+change. These times are a choice about comfort. They follow no standard and say
+nothing about what your wiring or breaker can take. After a change, HECS waits
+for a newer reading before it lowers again.
+
+**The way back.** HECS wants five minutes with room to spare, then adds 2 A at a
+time, at most once a minute. A paused car starts again at its lowest current. It
+needs 2 A of room more than the step, so it does not swing up and down.
+
+**Lowest current.** When there is not room for the charger's lowest current, the
+car is paused. A charger that only switches on and off is paused or left on.
+
+**Two cars.** The car that comes last in your order gives way first. Room that is
+given to one car is not given to the next.
+
+**When a reading is missing.** A current that has not been reported for two
+minutes, or is not in A or mA, is not used and not guessed. After one more minute
+a car on that phase is held at its lowest current. A paused car stays paused and
+a charger that only switches on and off is not started. **Health** says so.
+
+**When the power meters are lost** HECS can still lower a car that is charging,
+but it cannot pause it. It keeps it at its lowest current and says so.
+
+**Watch only and Control off.** HECS sends nothing. **Health** says what the
+phase limit would do with a car that is charging.
+
+**What it does not cover.** A car in **Off** mode, a car that charges on its own
+timer, a charge HECS did not start, and every other load. What HECS has held back
+is not saved over a restart. A car that takes less than its set current can stay
+held longer than it needs to.
 
 ### When will a car show a line?
 

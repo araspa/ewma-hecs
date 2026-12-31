@@ -16,6 +16,10 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
   the days both years measured, and gives a range for the rest of the year once there is enough
   history.
 - HECS now keeps one line of totals for each past day, for longer than the hours.
+- New, off until you turn it on, and not yet tested in a real three-phase home: a
+  [phase limit](docs/chargers.md#phase-limit). When one phase is over your limit, HECS lowers or
+  pauses a car that it charges, and lets it go up again when there is room. It is not a safety
+  device. The breaker is.
 
 ## Since 2.2.1
 

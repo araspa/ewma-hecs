@@ -133,6 +133,9 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_OPEN_METEO,
     CONF_OUTDOOR,
     CONF_PASSWORD,
+    CONF_PHASE_CONTROL,
+    CONF_PHASE_LIMIT,
+    CONF_PHASE_MARGIN,
     CONF_PHASES,
     CONF_PLAN,
     CONF_PLAN_NAME,
@@ -199,6 +202,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     LAYOUT_NET,
     LAYOUT_SPLIT,
     LEGACY_TOPICS,
+    PHASE_MARGIN_A,
     PLAN_FLAT,
     PLAN_LIVE,
     PLAN_TOU,
@@ -281,7 +285,7 @@ MAX_ARRAYS = 6
 MAX_PLACES = 10  # places in the order of who gets the spare sun
 USUAL_ORDER = "usual"
 SUPPLY_PHASE = "supply_phase"
-PHASE_LIMIT = "phase_limit"
+PHASE_LIMIT = CONF_PHASE_LIMIT
 PHASE_LINES = (1, 2, 3)
 
 
@@ -2650,13 +2654,15 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
     async def async_step_phase_monitoring(
         self, user_input: Input = None
     ) -> ConfigFlowResult:
-        """Review optional grid currents without changing any control limits."""
+        """Grid currents to watch, and the limit per phase when turned on."""
         selectors: dict[Any, Any] = {
             vol.Optional(f"phase_{role}_{n}"): _entity("sensor", units=units)
             for role, units in detect.PHASE_UNITS.items()
             for n in PHASE_LINES
         }
         selectors[vol.Optional(PHASE_LIMIT)] = _number(1, 1000, unit="A")
+        selectors[vol.Optional(CONF_PHASE_CONTROL)] = sel.BooleanSelector()
+        selectors[vol.Optional(CONF_PHASE_MARGIN)] = _number(0, 100, unit="A")
         errors: dict[str, str] = {}
         if user_input is None:
             # Never repopulate channels deliberately omitted from a saved setup.
@@ -2684,6 +2690,12 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
                 if not seen or not isfinite(limit) or not 1 <= limit <= 1000:
                     errors[PHASE_LIMIT] = "phase_limit"
                 data[PHASE_LIMIT] = limit
+            if data.get(CONF_PHASE_CONTROL):
+                margin = float(data.get(CONF_PHASE_MARGIN, PHASE_MARGIN_A))
+                if data.get(PHASE_LIMIT, 0) <= margin:
+                    errors[CONF_PHASE_CONTROL] = "phase_control"
+            else:
+                data.pop(CONF_PHASE_CONTROL, None)  # off is the same as not set
             if not errors:
                 self._keep(selectors, data)
                 return await self._finish()

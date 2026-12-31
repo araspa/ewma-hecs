@@ -343,6 +343,7 @@ class PhaseMonitor:
         else:
             self.label = "Partial readings" if good else "Waiting for readings"
         limit = _number(self.hub.options.get("phase_limit"))
+        control = self.hub.phase_control
         cars = {
             key: self._car(key, c, now)
             for key, c in self.hub.cars.items()
@@ -376,3 +377,5 @@ class PhaseMonitor:
             "cars": [v[0] for v in cars.values()],
             "sample_time": datetime.fromtimestamp(now, UTC).isoformat(),
         }
+        if control:
+            self.attrs.update(observation_only=False, limit_control=control.attrs)

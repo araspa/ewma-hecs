@@ -228,6 +228,8 @@ async def async_get_config_entry_diagnostics(
         "history_hours": len(hub.ledger.rows),
         "readings_refused": hub.guard.refused(),
     }
+    if hub.phase_control:
+        raw["phase_limit"] = hub.phase_control.attrs
     result = {key: mask.clean(value) for key, value in raw.items()}
     # Numbers and the planner's own words only, so there is nothing to mask. Masking
     # would break it for somebody who named a car "car".
