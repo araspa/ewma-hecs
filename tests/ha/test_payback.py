@@ -95,9 +95,9 @@ async def test_the_settings_page_refuses_a_day_ahead_and_two_kinds_of_sum(
     )
     assert result["errors"] == {"solar_since": "payback_date_future"}
     result = await hass.config_entries.options.async_configure(
-        flow, COST | {"payback_cost": 9000}
+        flow, COST | {"both_cost": 9000}
     )
-    assert result["errors"] == {"payback_cost": "payback_one_or_both"}
+    assert result["errors"] == {"both_cost": "payback_one_or_both"}
     assert "solar_cost" not in entry.options
 
 

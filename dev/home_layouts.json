@@ -96,6 +96,7 @@
     "solar_error": "sensor.hecs_solar_forecast_error",
     "solar_left": "sensor.hecs_solar_left_today",
     "solar_limited": "binary_sensor.hecs_solar_held_back",
+    "solar_payback": "sensor.hecs_solar_paid_off",
     "solar_today": "sensor.hecs_solar_forecast_today",
     "solar_tomorrow": "sensor.hecs_solar_forecast_tomorrow",
     "spare_power": "sensor.hecs_spare_sun_now",
@@ -116,7 +117,8 @@
     "trial_ends": "sensor.hecs_trial_of_control_ends",
     "trust": "sensor.hecs_forecast_confidence_score",
     "try_control": "button.hecs_try_control_for_24_hours",
-    "why": "sensor.hecs_plan_and_reason"
+    "why": "sensor.hecs_plan_and_reason",
+    "year_comparison": "sensor.hecs_energy_cost_against_last_year"
    },
    "groups": [
     {
@@ -429,6 +431,7 @@
     "solar_error": "sensor.hecs_solar_forecast_error",
     "solar_left": "sensor.hecs_solar_left_today",
     "solar_limited": "binary_sensor.hecs_solar_held_back",
+    "solar_payback": "sensor.hecs_solar_paid_off",
     "solar_today": "sensor.hecs_solar_forecast_today",
     "solar_tomorrow": "sensor.hecs_solar_forecast_tomorrow",
     "spare_power": "sensor.hecs_spare_sun_now",
@@ -449,7 +452,8 @@
     "trial_ends": "sensor.hecs_trial_of_control_ends",
     "trust": "sensor.hecs_forecast_confidence_score",
     "try_control": "button.hecs_try_control_for_24_hours",
-    "why": "sensor.hecs_plan_and_reason"
+    "why": "sensor.hecs_plan_and_reason",
+    "year_comparison": "sensor.hecs_energy_cost_against_last_year"
    },
    "groups": [
     {
@@ -705,6 +709,23 @@
        ]
       },
       {
+       "key": "solar_payback"
+      },
+      {
+       "key": "year_comparison",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_energy_cost_against_last_year",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
        "key": "stored_value",
        "when": [
         {
@@ -798,6 +819,19 @@
       }
      ],
      "title": "Money"
+    },
+    {
+     "icon": "mdi:cash-check",
+     "items": [
+      {
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       },
+       "type": "markdown"
+      }
+     ],
+     "title": "Paid off"
     },
     {
      "icon": "mdi:tune",
@@ -1465,7 +1499,8 @@
     "stage": "sensor.hecs_mode",
     "top_saving": "sensor.hecs_top_saving",
     "trust": "sensor.hecs_forecast_confidence_score",
-    "why": "sensor.hecs_plan_and_reason"
+    "why": "sensor.hecs_plan_and_reason",
+    "year_comparison": "sensor.hecs_energy_cost_against_last_year"
    },
    "groups": [
     {
@@ -1556,6 +1591,20 @@
         {
          "condition": "state",
          "entity": "sensor.hecs_missed_this_month",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "year_comparison",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_energy_cost_against_last_year",
          "state_not": [
           "unknown",
           "unavailable",
@@ -1749,7 +1798,8 @@
     "top_saving": "sensor.hecs_top_saving",
     "trial_ends": "sensor.hecs_trial_of_control_ends",
     "trust": "sensor.hecs_forecast_confidence_score",
-    "why": "sensor.hecs_plan_and_reason"
+    "why": "sensor.hecs_plan_and_reason",
+    "year_comparison": "sensor.hecs_energy_cost_against_last_year"
    },
    "groups": [
     {
@@ -1923,7 +1973,8 @@
     "top_saving": "sensor.hecs_top_saving",
     "trial_ends": "sensor.hecs_trial_of_control_ends",
     "trust": "sensor.hecs_forecast_confidence_score",
-    "why": "sensor.hecs_plan_and_reason"
+    "why": "sensor.hecs_plan_and_reason",
+    "year_comparison": "sensor.hecs_energy_cost_against_last_year"
    },
    "groups": [
     {
@@ -2131,6 +2182,20 @@
         {
          "condition": "state",
          "entity": "sensor.hecs_missed_this_month",
+         "state_not": [
+          "unknown",
+          "unavailable",
+          ""
+         ]
+        }
+       ]
+      },
+      {
+       "key": "year_comparison",
+       "when": [
+        {
+         "condition": "state",
+         "entity": "sensor.hecs_energy_cost_against_last_year",
          "state_not": [
           "unknown",
           "unavailable",
