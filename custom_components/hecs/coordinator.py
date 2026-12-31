@@ -34,7 +34,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import const, readings
+from . import const, readings, stuck_watch
 from .ai_comparison import Comparison
 from .care import Care, car_mapping_conflicts
 from .const import (
@@ -189,6 +189,7 @@ from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
 from .insight import Insight
 from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
+from .link import Reading
 from .links import Links
 from .meters import Meters, no_export, read_meters
 from .phases import PhaseMonitor
@@ -202,6 +203,7 @@ from .price_feed import (
 from .prices import amber_price_missing, build_tariff, live_table, refresh_live
 from .providers import NOT_ASKED, OPEN_METEO, SLOT_S, Forecasts
 from .push import Push  # v2 N
+from .stuck_watch import StuckWatch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -432,6 +434,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         self._shared_action: str | None = None
         self.links = Links(o)
+        self.stuck = StuckWatch(self)
+        self._linked: Reading | None = None  # the inverter link's last answer
         self.inverter = Inverter(
             hass,
             o.get(CONF_INVERTER) or NONE,
@@ -640,6 +644,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._restore_settings(saved.get("settings"))
         self.foresight.load(saved.get("foresight"))  # v2 X2
         self.grid.load(saved.get("grid"))
+        self.stuck.load(saved.get("stuck"))
         if self.price_record:
             self.price_record.load(saved.get("price_record"))
         self._restore_events(saved.get("events"))
@@ -897,6 +902,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             STORE_INSIGHT: self.insight.dump(),  # v2 Y2
             "foresight": self.foresight.dump(),  # v2 X2
             "grid": self.grid.dump(),
+            "stuck": self.stuck.dump(),
             "price_record": self.price_record and self.price_record.dump(),
             "charge_asked": self.override.target_soc if self.override else None,
         }
@@ -1391,7 +1397,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._remember_morning(here)
 
         self._read_grid()
-        meters = read_meters(self.hass, self.options, await self.links.async_read())
+        self._linked = await self.links.async_read()
+        meters = read_meters(self.hass, self.options, self._linked)
         meters = self.guard.clean(now, meters)
         data = self.data
         data.meters, data.ok = meters, meters.ok
@@ -3455,6 +3462,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         faults = any(
             key != f"car_{car.key}" or not text.startswith(note)
             for key, text in self.data.problems.items()
+            if key not in stuck_watch.KEYS  # a warning only
         )
         if (
             not self.has_solar
@@ -4179,6 +4187,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     f"{load.name}: switch is on but pump power is unconfirmed. Runtime paused."
                 )
         self.guard.problems(now, data)
+        for key in stuck_watch.KEYS:
+            problems.pop(key, None)
+        try:
+            problems.update(self.stuck.problems(now, self._linked))
+        except Exception:
+            # A warning must never interrupt a control tick.
+            self.stuck = StuckWatch(self)
+            _LOGGER.exception("Could not look for stuck sensors")
         self._repairs()
 
     def _stage(self, now: float, data: Data) -> None:
@@ -4193,7 +4209,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             control=self.control,
             days_learned=learned,
             days_watched=watched,
-            healthy=not data.problems,
+            # A sensor that looks stuck is a warning, and decides nothing.
+            healthy=all(k in stuck_watch.KEYS for k in data.problems),
         )
 
     def _friendly(self, entity_id: str) -> str:

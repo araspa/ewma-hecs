@@ -73,6 +73,9 @@ _PROBLEMS = frozenset(
         "grid_sensor",
         "load",
         "readings",
+        "stuck_power",
+        "stuck_soc",
+        "stuck_outdoor",
     }
 )
 _ACTIONS = (CHARGE, HOLD, SELF_USE, EXPORT)

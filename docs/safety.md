@@ -92,6 +92,7 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 | A power meter has not reported for 15 minutes | Counts as missing |
 | An indoor temperature has not been reported for one hour | Counts as missing |
 | A battery level or temperature has not reported for six hours | **Health** says which one. HECS does not sell from the battery on an old battery level |
+| A power meter, the battery level or the outside temperature shows one number for hours, and something else shows that it had to change | **Health** says which one looks stuck. This is a warning only and changes nothing else |
 | The live price is out of date | Does not act on it, and **Health** says so |
 | No new forecast | Keeps the last one, tells you after six hours |
 | The export limit sensor gives no usable reading and you typed no fixed export limit | Does not sell from the battery, and **Repairs** says why |
