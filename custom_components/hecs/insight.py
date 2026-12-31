@@ -9,7 +9,7 @@ when it loads and saves. Nothing here writes to a device.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from functools import partial
@@ -505,6 +505,13 @@ class Insight:
             here = _local(row.ts)
             kw = max(row.base_load - kwh, 0.0) * 3600 / row.seconds
             self.baseload.add(here.date(), here.hour, kw)
+
+    def nights_again(self, days: Iterable[date], rows: Sequence[HourRow]) -> None:
+        """Measure these nights again: the house use in their hours was corrected."""
+        closed = [day for day in days if self.baseload.drop(day)]
+        self.hours_closed(rows)
+        for day in sorted(closed):
+            self.baseload.close(day)
 
     def yearly_cost(self) -> float | None:
         """The always-on use for a year at the plan's average price over a weekday.

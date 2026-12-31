@@ -2451,6 +2451,9 @@
           "days_by_weekday": {
             "name": "Days learned for each weekday, Monday first"
           },
+          "not_learned_yesterday": {
+            "name": "Why yesterday was not learned"
+          },
           "load_vs_simple_guess": {
             "name": "Load forecast against the same day last week"
           },
@@ -2562,6 +2565,9 @@
           },
           "days_needed": {
             "name": "Days needed"
+          },
+          "not_learned_yesterday": {
+            "name": "Why yesterday was not learned"
           },
           "days_watching_needed": {
             "name": "Days of watching needed"

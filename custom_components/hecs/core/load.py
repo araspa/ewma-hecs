@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,6 +21,12 @@ CLOCK_HOURS = frozenset(str(h) for h in range(24))
 # The rest of today is judged from the morning, up to this clock hour.
 SPLIT_HOUR = 13
 MORNING_HOURS = 10  # measured hours before the split that the correction needs
+LEAST_HOURS = 12  # known hours of a day before any of them are learned
+
+
+def most_seen(table: Sequence[Ewma]) -> int:
+    """Days behind the clock hour that was learned most often."""
+    return max(hour.n for hour in table)
 
 
 def day_index(weekday: int, rest_day: bool) -> int:
@@ -185,14 +191,18 @@ class LoadModel:
         rest_day: bool,
         weekday: int | None = None,
     ) -> bool:
-        """Learn from a finished day. Needs at least 20 good hours."""
-        if len(hours) < 20:
+        """Learn from a finished day. Needs at least 12 known hours.
+
+        Each hour is learned by itself, so a car that hides the house for half of
+        every day does not stop the other hours from being learned.
+        """
+        if len(hours) < LEAST_HOURS:
             return False
         predicted = sum(self.predict(h, rest_day, temps.get(h), weekday) for h in hours)
         actual = sum(hours.values())
-        if predicted > 0.5 and self._table(rest_day)[12].n >= 3:
+        if predicted > 0.5 and most_seen(self._table(rest_day)) >= 3:
             self.day_error.update(abs(actual - predicted) / predicted)
-        if len(temps) >= 20:
+        if len(hours) >= 20 and len(temps) >= 20:
             cool = sum(max(t - COOL_FROM_C, 0.0) for t in temps.values())
             heat = sum(max(HEAT_FROM_C - t, 0.0) for t in temps.values())
             # One season at a time, so heating never explains a hot day.
@@ -218,12 +228,14 @@ class LoadModel:
     @property
     def days_learned(self) -> int:
         """Finished days seen so far."""
-        return self.work[12].n + self.rest[12].n
+        return max(
+            work.n + rest.n for work, rest in zip(self.work, self.rest, strict=True)
+        )
 
     @property
     def days_by_weekday(self) -> list[int]:
         """Finished days learned for each day of the week, Monday first."""
-        return [table[12].n for table in self.days]
+        return [most_seen(table) for table in self.days]
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping."""

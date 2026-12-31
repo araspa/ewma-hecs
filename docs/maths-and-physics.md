@@ -33,7 +33,7 @@ Workdays have 24 hourly figures, and so do weekends together with holidays. Ever
 has its own 24. That weekday's figures get more say as they learn: after 4 Mondays they have
 half the say on a Monday, and after 12 they have three quarters.
 
-A day is learned once it is over. At least 20 of its hours must be good and clear, and it must
+A day is learned once it is over. At least 20 of its hours must be good, 12 of them clear, and it must
 not have been set to Away or Guests for more than an hour. Heating and cooling use is taken off
 before the hourly figures learn, and added back for the forecast. For the forecast, Away plans
 on 0.6 of the usual use and Guests on 1.25 times the usual use.

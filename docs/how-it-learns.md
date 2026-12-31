@@ -336,7 +336,7 @@ tonight gets corrected many times before tonight comes.
 
 | Sensor | What it tells you |
 | --- | --- |
-| **Forecast confidence score** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. |
+| **Forecast confidence score** | 0 to 100 %. How much the forecasts have earned, from days learned and how close they were. Expect a low number at first. [It stays at 0%](troubleshooting.md#the-forecast-confidence-score-stays-at-0). |
 | **Estimated solar and battery saving today**, **Estimated solar and battery saving this month** | What the same house would have paid without solar and battery, minus what you paid |
 | **Missed this month** | What you paid above the cheapest price of each day. It counts all power you bought, also use that cannot move, so few homes reach zero on a plan with changing prices. On a plan with one price it is always zero. |
 | **Solar forecast error**, **House forecast error** | How far off a normal day is |

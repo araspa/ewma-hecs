@@ -12,8 +12,8 @@ written down. It is only worked out again when more of the day has been read.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from dataclasses import astuple, dataclass, field, fields
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import astuple, dataclass, field, fields, replace
 from datetime import date, datetime, time, timedelta
 from math import isfinite, nan
 from typing import Any
@@ -125,6 +125,17 @@ class DayBook:
             changed = True
         self._fold()
         return changed
+
+    def again(self, measured: Mapping[date, float]) -> None:
+        """Write these days down again at the next update: their hours were corrected.
+
+        `measured` holds the seconds still saved of each. A day that lost some of its
+        hours since stays as it is.
+        """
+        for day, seconds in measured.items():
+            old = self.days.get(day)
+            if old is not None and seconds >= old.seconds - 1:
+                self.days[day] = replace(old, seconds=0.0)
 
     def _fold(self) -> None:
         for day in sorted(self.days)[: max(len(self.days) - KEEP_DAYS, 0)]:

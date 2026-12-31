@@ -122,11 +122,13 @@ from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, rou
 from .core.battery_control import MIN_DWELL_S, BatteryControl
 from .core.counter import Counter
 from .core.daybook import DayBook
+from .core.direction import turn_round, wrong_way
 from .core.ewma import Ewma, clamp, saved_number
 from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
 from .core.grid import GRID_OFF, GridWatch, with_reason
 from .core.health import (
+    DAY_HOURS,
     LEARNING,
     StringWatch,
     balance_error,
@@ -134,6 +136,7 @@ from .core.health import (
     days_to_go,
     stage,
     trust,
+    why_not_learned,
 )
 from .core.hindsight import (
     HECS_RAN,
@@ -1940,6 +1943,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.unclear_s = {t: s for t, s in self.unclear_s.items() if t > oldest}
         self.insight.watch(snap, before)  # a car that charges all night: not always on
         self.insight.hours_closed([r for r in closed if self.use_known(r)])  # v2 Y2
+        if closed:
+            self.right_direction()
         for row in closed:
             self._shadow_hour(row)
         data.load_kw = m.load
@@ -1951,6 +1956,48 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.lowest_soc = m.soc if low is None else min(low, m.soc)
             elif self.lowest_soc is not None:
                 self._close_night(now)
+
+    def right_direction(self) -> None:
+        """Put saved hours right that had charging and discharging swapped.
+
+        They stay behind when the owner flips the battery direction. Until then the
+        warning would stand for days, and the house would be learned from them.
+        """
+        if not self.has_battery:
+            return
+        rows = self.ledger.rows
+        hours = wrong_way(list(rows.values()), self.rated)
+        if not hours:
+            return
+        # A list: every hour has to be turned round, also after the first that changed.
+        use = [turn_round(rows[ts]) for ts in hours]
+        _LOGGER.info("Put the battery direction right in %s saved hours", len(hours))
+        measured = {local(ts).date(): 0.0 for ts in hours}
+        for ts, row in rows.items():
+            if (day := local(ts).date()) in measured:
+                measured[day] += min(row.seconds, 3600.0)
+        self.daybook.again(measured)
+        self._filed = [{}, {}]  # the long file has the old hours
+        if any(use):
+            self._learn_again(set(measured))
+        self.forget_bills()
+        self.save_soon()
+
+    def _learn_again(self, days: set[date]) -> None:
+        """Learn the house from the saved hours again, after its use was corrected."""
+        self.load_model = LoadModel()
+        self.in_day = InDay()
+        self.load_skill = Skill()
+        by_day: dict[date, list[HourRow]] = {}
+        for row in self.ledger.rows.values():
+            by_day.setdefault(local(row.ts).date(), []).append(row)
+        until = self._day or dt_util.now().date()  # today is learned tonight
+        for day in sorted(d for d in by_day if d < until):
+            self.learn_day(day, by_day[day])
+        self.insight.nights_again(
+            days, [r for d in days for r in by_day[d] if self.use_known(r)]
+        )
+        self._replan = True
 
     def use_known(self, row: HourRow) -> bool:
         """Whether house use in a saved hour is known apart from cars and loads."""
@@ -4246,7 +4293,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if self.has_battery and battery_sign_ok(rows, self.rated) is False:
             problems["battery_sign"] = (
                 "The battery level rises when the meter says it is emptying. "
-                "Flip the battery direction in the settings"
+                "Flip the battery direction in the settings. After that this goes "
+                "away by itself, within a day of normal battery use"
             )
         for car in self.cars.values():
             problems.pop(f"car_{car.key}", None)
@@ -4442,10 +4490,28 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for ts in day_hours(day)
         )
 
+    def not_learned(self) -> str | None:
+        """Why the house model did not learn yesterday, in plain words."""
+        today = dt_util.now().date()
+        start, end = (
+            dt_util.start_of_local_day(day).timestamp()
+            for day in (today - timedelta(days=1), today)
+        )
+        if not self.ledger.rows or min(self.ledger.rows) > start + 3600:
+            return "HECS learns a day once it is over, and has not seen a whole day yet"
+        # A saved hour can start before local midnight and end after it.
+        good = [r for r in self.ledger.between(start, end) if r.complete]
+        return why_not_learned(
+            len(good),
+            sum(self.use_known(r) for r in good),
+            sum(r.unusual_s for r in good) > UNUSUAL_DAY_S,
+            self.data.meters.missing if self.data.meters else (),
+        )
+
     def learn_day(self, day: date, rows: list[HourRow]) -> None:
         """Teach the models one finished day."""
         good = [r for r in rows if r.complete]
-        if len(good) < 20:
+        if len(good) < DAY_HOURS:
             return
         # Only house use is in doubt in an unclear hour. Its sun still counts.
         clear = [r for r in good if self.use_known(r)]

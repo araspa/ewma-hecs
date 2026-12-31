@@ -87,6 +87,11 @@ class Baseload:
         for old in sorted(self.hours)[:-MAX_OPEN]:
             del self.hours[old]
 
+    def drop(self, day: date) -> bool:
+        """Forget one night. Returns whether it was a finished one."""
+        self.hours.pop(day, None)
+        return self.nights.pop(day, None) is not None
+
     def close(self, day: date) -> None:
         """The night of `day` is finished. Any earlier open night is finished too."""
         for open_day in sorted(d for d in self.hours if d <= day):

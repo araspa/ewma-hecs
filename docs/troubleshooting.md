@@ -113,6 +113,11 @@ sensor must give power in W, kW or MW. **Repairs** says the same.
 The battery sensor counts the other way round. Open the HECS settings and flip the battery
 direction. Until then every plan is wrong, so do this first.
 
+After the flip, give the battery about four hours of real use. HECS then finds the hours it saved
+the wrong way round, corrects them, and learns the house again from them. The message goes by
+itself. If it stays for more than two days, the sensor may have changed its own direction: look at
+the level and the power in Home Assistant while the battery charges.
+
 ### Energy in and out differ by ...%
 
 What goes into the house should equal what comes out. When it does not, one meter is wrong. The
@@ -352,6 +357,23 @@ first. After that, leave it. HECS learns your roof in one to three weeks, hour b
 **The house forecast is wrong.** The first week is a guess. If somebody works from home only some
 days, or a heat pump runs, it needs longer. Set **Household** to *Away* or *Guests* when it
 applies, so that odd days do not teach it the wrong thing.
+
+### The forecast confidence score stays at 0%
+
+At 0% HECS has not learned one finished day of the house yet. The first day counts once it is over.
+After that, look at the attribute **Why yesterday was not learned** of the **Forecast confidence
+score** sensor, or at the learning text on the HECS dashboard. It says one of these:
+
+- **Too few fully measured hours.** A day needs 20. A meter that drops out, or a solar sensor that
+  turns unavailable by day, leaves holes. The text names the sensors with no reading right now.
+- **The house was set to Away or Guests.** Set **Household** back to normal.
+- **A car or a switched load may have run without a power reading.** Give it a power meter in its
+  settings, or a sensor that says whether it charges. HECS needs 12 clear hours a day.
+
+The score grows with the days learned and with how close the forecasts were. It is low in the first
+week and needs three weeks to count in full.
+
+### Costs, savings and battery size
 
 **Cost today does not match my bill.** The bill has things that HECS does not know: levies, card
 fees, tiers. A demand charge has its own sensor and is not part of Cost today. Check that your

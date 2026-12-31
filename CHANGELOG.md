@@ -15,6 +15,14 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
 - **This year and last.** A new sensor compares energy bought, sold, used, solar made and money on
   the days both years measured, and gives a range for the rest of the year once there is enough
   history.
+- **Fixed: "The battery level rises when the meter says it is emptying" stayed after the direction was
+  flipped.** Hours saved before the flip still had charging and discharging swapped. HECS now finds
+  them by the battery level, turns them round, and learns the house again from the corrected hours.
+  There is nothing to reset. The warning goes after a few hours of battery use.
+- **Fixed: a confidence score that stayed at 0%.** A car or a switched load without a power reading
+  could keep a whole day from being learned. HECS now learns the hours it does know, from 12 a day.
+  When a day still teaches nothing, the **Learning** card and the **Forecast confidence score** sensor
+  say why. [What to do](docs/troubleshooting.md#the-forecast-confidence-score-stays-at-0).
 - HECS now keeps one line of totals for each past day, for longer than the hours.
 - New, off until you turn it on, and not yet tested in a real three-phase home: a
   [phase limit](docs/chargers.md#phase-limit). When one phase is over your limit, HECS lowers or

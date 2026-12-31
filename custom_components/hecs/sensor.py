@@ -491,6 +491,7 @@ def _stage(hub: HecsCoordinator, data: Data) -> dict[str, Any]:
         "days_to_go": data.days_to_go,
         "days_learned": hub.load_model.days_learned,
         "days_needed": LEARN_DAYS,
+        "not_learned_yesterday": hub.not_learned(),
         "days_watching_needed": WATCH_DAYS,
         "would_do_now": data.action,
     }
@@ -880,6 +881,7 @@ SENSORS: tuple[HecsSensor, ...] = (
         attrs=lambda h, _d: {
             "days_learned": h.load_model.days_learned,
             "days_by_weekday": h.load_model.days_by_weekday,
+            "not_learned_yesterday": h.not_learned(),
             "load_vs_simple_guess": h.load_skill.value,
             "today_so_far_on": h.in_day.on,
             "today_so_far_ratio": round(h.today_ratio, 3),

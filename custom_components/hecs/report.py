@@ -104,6 +104,7 @@ def build(hub: HecsCoordinator, version: str) -> dict[str, Any]:
             "days_installed": days,
             "hours_of_history": len(hub.ledger.rows),
             "days_learned": hub.load_model.days_learned,
+            "not_learned_yesterday": hub.not_learned(),
             "forecast_sources": len(hub.forecasts.solar),
             "problems": _problems(hub),
         },

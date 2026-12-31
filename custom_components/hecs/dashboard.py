@@ -762,6 +762,10 @@ HECS is watching and learning. Automatic control is off.
 {{% set left = state_attr('{stage}', 'days_to_go') | int(none) %}}
 {{% if left is not none and left > 0 %}}About {{{{ left }}}} more day{{{{ 's' if left != 1 }}}} of learning.
 {{% elif left == 0 %}}It has learned enough, but something needs your attention first.{{% endif %}}
+{{% set why = state_attr('{stage}', 'not_learned_yesterday') %}}
+{{% if why %}}
+{{{{ why }}}}.
+{{% endif %}}
 {{% elif is_state('{stage}', 'ready') %}}
 HECS knows this house well enough. Turn on **Control** when you are ready.
 {{% elif is_state('{stage}', 'control') %}}
