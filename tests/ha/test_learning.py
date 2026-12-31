@@ -100,6 +100,37 @@ async def test_a_day_full_of_holes_teaches_nothing(
     await start_with(house, hass_storage, rows)
     await house.minutes(4)
     assert house.hub.load_model.days_learned == 0
+    why = house.attributes("sensor", "trust")["not_learned_yesterday"]
+    assert why == "Yesterday has 18 fully measured hours and a day needs 20"
+
+
+@pytest.mark.parametrize(("hidden", "learned"), [(12, 1), (13, 0)])
+async def test_hours_a_car_hides_do_not_stop_the_other_hours(
+    house: House, hass_storage: dict[str, Any], hidden: int, learned: int
+) -> None:
+    """A car without a power reading charges through noon, every day."""
+    house.freezer.move_to(at("2026-06-10T23:58"))
+    rows = saved_day(date(2026, 6, 10), load=2.0, grid_in=2.0)
+    await start_with(house, hass_storage, rows)
+    for row in rows[8 : 8 + hidden]:
+        house.hub.unclear_s[row.ts] = 3600.0
+    await house.minutes(4)
+    model = house.hub.load_model
+    assert model.days_learned == learned
+    assert sum(model.days_by_weekday) == learned
+    # Noon was never seen and the night was.
+    assert (model.predict(3, False, 20.0, 2) == pytest.approx(2.0)) == bool(learned)
+    assert model.predict(12, False, 20.0, 2) != pytest.approx(2.0)
+    why = house.attributes("sensor", "trust")["not_learned_yesterday"]
+    assert (why is None) == bool(learned)
+    assert (float(house.state("sensor", "trust")) > 0) == bool(learned)
+
+
+async def test_a_new_home_is_told_that_the_first_day_has_to_end(house: House) -> None:
+    await house.start()
+    await house.tick()
+    why = house.attributes("sensor", "stage")["not_learned_yesterday"]
+    assert why.startswith("HECS learns a day once it is over")
 
 
 async def test_forecasters_are_scored_against_the_day(

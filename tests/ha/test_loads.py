@@ -248,15 +248,17 @@ class Air:
         self.mode = "off"
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.current: float | None = None
-        for name in ("set_hvac_mode", "set_temperature", "turn_on"):
+        self.extras: dict[str, Any] = {}  # fan speeds, features, limits
+        self.fan_fails = False
+        for name in ("set_hvac_mode", "set_temperature", "set_fan_mode", "turn_on"):
             hass.services.async_register("climate", name, self._call)
         self.show()
 
     def show(self) -> None:
         """Write the state."""
-        attributes = (
-            {} if self.current is None else {"current_temperature": self.current}
-        )
+        attributes = dict(self.extras)
+        if self.current is not None:
+            attributes["current_temperature"] = self.current
         self.hass.states.async_set(CLIMATE, self.mode, attributes)
 
     async def _call(self, call: ServiceCall) -> None:
@@ -266,6 +268,8 @@ class Air:
             self.mode = data["hvac_mode"]
         if call.service == "turn_on":
             self.mode = "dry"
+        if call.service == "set_fan_mode" and self.fan_fails:
+            raise HomeAssistantError("the fan did not answer")
         self.show()
 
 

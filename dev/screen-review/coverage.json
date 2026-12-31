@@ -424,6 +424,16 @@
    "notes": ""
   },
   {
+   "id": "sub:load:aircon_fan",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.load",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_aircon_at_home_temperature_and_fan"
+   ],
+   "notes": ""
+  },
+  {
    "id": "sub:appliance:user",
    "kind": "screen",
    "source": "translations/en.json config_subentries.appliance",
@@ -557,6 +567,16 @@
     "tests/ha/test_config_flow.py::test_live_plan_needs_a_normal_price",
     "tests/ha/test_config_flow.py::test_price_mistakes",
     "dev/screen-review/settings-and-parts.jpg"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:home_temp_range",
+   "kind": "message",
+   "source": "translations/en.json error.home_temp_range",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_aircon_at_home_temperature_and_fan"
    ],
    "notes": ""
   },
@@ -2673,6 +2693,16 @@
    "notes": ""
   },
   {
+   "id": "alert:reading",
+   "kind": "alert",
+   "source": "alerts.py",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_stuck.py::test_a_stuck_house_sensor_is_told_once_and_cleared"
+   ],
+   "notes": ""
+  },
+  {
    "id": "alert:stuck",
    "kind": "alert",
    "source": "alerts.py",
@@ -3560,6 +3590,28 @@
    "notes": "Native Cars view. Check single, group and monitor-only paths."
   },
   {
+   "id": "dash:paid_off",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_solar_sensor_adds_up_the_days",
+    "tests/ha/test_dashboard_tab_follows_home.py::test_the_browser_check_opens_the_page_hecs_makes"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "dash:this_year_and_last",
+   "kind": "dashboard",
+   "source": "dashboard.py build()",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_this_year_is_set_against_last_year",
+    "tests/ha/test_dashboard_tab_follows_home.py::test_the_browser_check_opens_the_page_hecs_makes"
+   ],
+   "notes": ""
+  },
+  {
    "id": "entity:sensor.home_charge_power",
    "kind": "entity",
    "source": "translations/en.json entity.sensor",
@@ -4073,6 +4125,17 @@
    "notes": ""
   },
   {
+   "id": "options:payback",
+   "kind": "screen",
+   "source": "translations/en.json options.step.payback",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_settings_page_asks_for_a_start_day",
+    "tests/ha/test_payback.py::test_the_settings_page_refuses_a_day_ahead_and_two_kinds_of_sum"
+   ],
+   "notes": ""
+  },
+  {
    "id": "error:phase_needs_current",
    "kind": "message",
    "source": "translations/en.json error.phase_needs_current",
@@ -4198,6 +4261,46 @@
    "notes": ""
   },
   {
+   "id": "error:payback_date_future",
+   "kind": "message",
+   "source": "translations/en.json error.payback_date_future",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_settings_page_refuses_a_day_ahead_and_two_kinds_of_sum"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:payback_date_needed",
+   "kind": "message",
+   "source": "translations/en.json error.payback_date_needed",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_settings_page_asks_for_a_start_day"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:payback_one_or_both",
+   "kind": "message",
+   "source": "translations/en.json error.payback_one_or_both",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_settings_page_refuses_a_day_ahead_and_two_kinds_of_sum"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "error:phase_control",
+   "kind": "message",
+   "source": "translations/en.json error.phase_control",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_phase_control.py::test_the_setting_needs_a_limit_above_the_margin"
+   ],
+   "notes": ""
+  },
+  {
    "id": "entity:sensor.price_forecast_error",
    "kind": "entity",
    "source": "translations/en.json entity.sensor",
@@ -4205,6 +4308,50 @@
    "evidence": [
     "tests/ha/test_price_record.py::test_the_record_is_shown_after_enough_half_hours",
     "tests/ha/test_price_record.py::test_the_sensor_is_off_until_it_is_switched_on"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.payback",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_solar_sensor_adds_up_the_days",
+    "tests/ha/test_setup.py::test_every_number_has_a_unit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.solar_payback",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_solar_sensor_adds_up_the_days",
+    "tests/ha/test_setup.py::test_every_number_has_a_unit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.battery_payback",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_the_solar_sensor_adds_up_the_days",
+    "tests/ha/test_setup.py::test_every_number_has_a_unit"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "entity:sensor.year_comparison",
+   "kind": "entity",
+   "source": "translations/en.json entity.sensor",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_payback.py::test_this_year_is_set_against_last_year",
+    "tests/ha/test_setup.py::test_every_number_has_a_unit"
    ],
    "notes": ""
   },
@@ -4218,7 +4365,7 @@
     "tests/test_docs.py::test_links_between_the_guides_work",
     "tests/core/test_guide_find_my_plan_and_lost_sun.py::test_the_feature_list_says_what_a_home_in_wa_gets"
    ],
-   "notes": "Moved from the front page and brought up to 2.2.1 from the changelog."
+   "notes": "Moved from the front page and brought up to 2.3.0 from the changelog."
   },
   {
    "id": "doc:other-energy-managers",
@@ -4232,7 +4379,7 @@
    "notes": "Moved from the front page. The public guides were read on 26 December 2026."
   }
  ],
- "scope_sha256": "fec30156ecbf3e9a17d79a89139935305d52f8c95aaf250375e4c412da63df45",
+ "scope_sha256": "9b4a298a88ce17517467d0b20634bf76f97d2ae3bf541925c3e363ec39e500c3",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

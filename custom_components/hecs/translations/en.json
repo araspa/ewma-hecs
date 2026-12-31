@@ -627,6 +627,7 @@
           "inverter": "Who controls the battery",
           "order": "Who gets the spare sun",
           "plan": "Power plan and prices",
+          "payback": "What solar and battery cost",
           "house": "Your house and Watch only",
           "alerts": "Phone alerts",
           "ai": "AI second opinion",
@@ -1224,15 +1225,19 @@
       },
       "phase_monitoring": {
         "title": "Monitor grid phases",
-        "description": "Optional. Check any suggested channels against your grid meter before saving. Pick the current for each phase you want to monitor and leave the others blank. Clear all fields to turn monitoring off. These readings do not control charging.",
+        "description": "Optional. Check any suggested channels against your grid meter before saving. Pick the current for each phase you want to monitor and leave the others blank. Clear all fields to turn monitoring off. These readings only control charging if you turn on the phase limit below.",
         "data": {
           "phase_current_1": "L1 current (A or mA)",
           "phase_current_2": "L2 current (A or mA)",
           "phase_current_3": "L3 current (A or mA)",
-          "phase_limit": "Current limit per phase"
+          "phase_limit": "Current limit per phase",
+          "phase_control": "Lower the car when a phase is over the limit (not yet tested in a real three-phase home)",
+          "phase_margin": "Safety margin below the limit"
         },
         "data_description": {
-          "phase_limit": "Only enter a verified limit that applies to every monitored phase. Leave blank if unknown or different by phase. This is for comparison only."
+          "phase_limit": "Only enter a verified limit that applies to every monitored phase. Leave blank if unknown or different by phase. It is for comparison only, unless the phase limit is on.",
+          "phase_control": "HECS lowers or pauses only a charge that it controls. This is not a safety device. The breaker is.",
+          "phase_margin": "HECS aims this far below the limit. 3 A when left blank."
         },
         "sections": {
           "voltage": {
@@ -1251,6 +1256,25 @@
               "phase_power_3": "L3 power (W or kW)"
             }
           }
+        }
+      },
+      "payback": {
+        "title": "What solar and battery cost",
+        "description": "Optional. Fill in a cost and the day it started to work, and HECS shows how much of it has been saved. Type the costs in your own currency. Empty a cost to stop.",
+        "data": {
+          "solar_cost": "What the solar cost",
+          "solar_since": "Day the solar started",
+          "solar_saved": "Solar savings before HECS",
+          "battery_cost": "What the battery cost",
+          "battery_since": "Day the battery started",
+          "battery_saved": "Battery savings before HECS",
+          "both_cost": "One sum for solar and battery"
+        },
+        "data_description": {
+          "solar_cost": "What you paid, after any rebate.",
+          "solar_saved": "What the solar had already saved before HECS began to measure. Leave it empty if you do not know.",
+          "battery_saved": "What the battery had already saved before HECS began to measure. Leave it empty if you do not know.",
+          "both_cost": "Use this instead of the two costs above if you paid one price. Fill in at least one start day. Savings before HECS in either box are added."
         }
       }
     },
@@ -1291,11 +1315,15 @@
       "phase_duplicate": "Use a different sensor for each reading.",
       "phase_reading": "Select an enabled sensor with a live number in the units shown. Voltage must be positive.",
       "phase_limit": "Choose at least one current sensor and a verified limit between 1 and 1,000 A, or clear the limit.",
+      "phase_control": "Enter a current limit that is higher than the safety margin.",
       "limit_range": "Enter a daily limit above 0 and at most 1000 kWh, or leave it empty.",
       "limit_needed": "Enter a daily limit too, or leave the price after the limit empty.",
       "limit_buying": "Only a period where you buy power can have a daily limit.",
       "grid_state_needed": "Say which state means the grid is off.",
-      "grid_state_on_off": "This entity can only be on or off."
+      "grid_state_on_off": "This entity can only be on or off.",
+      "payback_date_needed": "Fill in the day it started.",
+      "payback_date_future": "Choose today or a day in the past.",
+      "payback_one_or_both": "Use either one sum or separate costs, not both."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -1479,6 +1507,7 @@
             "too_hot": "Too hot",
             "heat_to": "Warm up to",
             "too_cold": "Too cold",
+            "home_temp": "Temperature when people are home",
             "empty_sun": "Run in an empty house on spare sun",
             "boost": "Extra heat on spare sun"
           },
@@ -1490,6 +1519,7 @@
             "too_hot": "The warmest you accept.",
             "heat_to": "The warmest you like when power is free.",
             "too_cold": "The coolest you accept.",
+            "home_temp": "Optional. While somebody is home, HECS cools to this instead of Cool down to. Leave it empty to change nothing. It needs a climate control.",
             "empty_sun": "Off unless you turn it on. When nobody is home, it may then still run to get the house ready, but only on sun that would otherwise be sold, and only once the battery is full. It needs the Who is home entity.",
             "boost": "While the load runs on spare sun, HECS raises its set temperature by this much and puts your setting back after. 0 turns it off."
           },
@@ -1508,9 +1538,20 @@
               }
             }
           }
+        },
+        "aircon_fan": {
+          "title": "Fan speed",
+          "description": "While somebody is home, HECS asks for this speed once when it starts the air conditioner. It asks again when somebody comes home while HECS runs it. You can change it at any time.",
+          "data": {
+            "start_fan": "Fan speed when people are home"
+          },
+          "data_description": {
+            "start_fan": "Optional. Leave it empty and HECS never touches the fan."
+          }
         }
       },
       "error": {
+        "home_temp_range": "Temperature when people are home must be below Too hot and no lower than Too cold.",
         "comfort_order": "Warm up to must be above Too cold and no higher than Too hot. Cool down to must be below Too hot and no lower than Too cold.",
         "switch_or_meter": "Select a device to switch, a power meter for advice, or both.",
         "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch.",
@@ -2423,6 +2464,9 @@
           "days_by_weekday": {
             "name": "Days learned for each weekday, Monday first"
           },
+          "not_learned_yesterday": {
+            "name": "Why yesterday was not learned"
+          },
           "load_vs_simple_guess": {
             "name": "Load forecast against the same day last week"
           },
@@ -2535,6 +2579,9 @@
           "days_needed": {
             "name": "Days needed"
           },
+          "not_learned_yesterday": {
+            "name": "Why yesterday was not learned"
+          },
           "days_watching_needed": {
             "name": "Days of watching needed"
           },
@@ -2616,6 +2663,9 @@
           },
           "change_w": {
             "name": "Change"
+          },
+          "weather_w": {
+            "name": "Part that follows the weather"
           },
           "rising": {
             "name": "Rising"
@@ -2801,6 +2851,195 @@
           },
           "sample_time": {
             "name": "Sample time"
+          }
+        }
+      },
+      "payback": {
+        "name": "Solar and battery paid off",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "saved": {
+            "name": "Saved so far"
+          },
+          "left": {
+            "name": "Still to save"
+          },
+          "saved_before": {
+            "name": "Saved before HECS"
+          },
+          "paid_off": {
+            "name": "Paid off"
+          },
+          "paid_off_month": {
+            "name": "Paid off about"
+          },
+          "why_no_month": {
+            "name": "Why no month is named",
+            "state": {
+              "paid_off": "Already paid off",
+              "too_little_data": "Not enough measured days",
+              "no_saving": "No saving over a year",
+              "too_far": "More than 50 years away"
+            }
+          },
+          "months_measured": {
+            "name": "Months of the year measured"
+          },
+          "days_needed": {
+            "name": "Measured days still needed"
+          },
+          "days_measured": {
+            "name": "Days measured"
+          },
+          "days_not_measured": {
+            "name": "Days not fully measured"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "solar_payback": {
+        "name": "Solar paid off",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "saved": {
+            "name": "Saved so far"
+          },
+          "left": {
+            "name": "Still to save"
+          },
+          "saved_before": {
+            "name": "Saved before HECS"
+          },
+          "paid_off": {
+            "name": "Paid off"
+          },
+          "paid_off_month": {
+            "name": "Paid off about"
+          },
+          "why_no_month": {
+            "name": "Why no month is named",
+            "state": {
+              "paid_off": "Already paid off",
+              "too_little_data": "Not enough measured days",
+              "no_saving": "No saving over a year",
+              "too_far": "More than 50 years away"
+            }
+          },
+          "months_measured": {
+            "name": "Months of the year measured"
+          },
+          "days_needed": {
+            "name": "Measured days still needed"
+          },
+          "days_measured": {
+            "name": "Days measured"
+          },
+          "days_not_measured": {
+            "name": "Days not fully measured"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "battery_payback": {
+        "name": "Battery paid off",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "saved": {
+            "name": "Saved so far"
+          },
+          "left": {
+            "name": "Still to save"
+          },
+          "saved_before": {
+            "name": "Saved before HECS"
+          },
+          "paid_off": {
+            "name": "Paid off"
+          },
+          "paid_off_month": {
+            "name": "Paid off about"
+          },
+          "why_no_month": {
+            "name": "Why no month is named",
+            "state": {
+              "paid_off": "Already paid off",
+              "too_little_data": "Not enough measured days",
+              "no_saving": "No saving over a year",
+              "too_far": "More than 50 years away"
+            }
+          },
+          "months_measured": {
+            "name": "Months of the year measured"
+          },
+          "days_needed": {
+            "name": "Measured days still needed"
+          },
+          "days_measured": {
+            "name": "Days measured"
+          },
+          "days_not_measured": {
+            "name": "Days not fully measured"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "year_comparison": {
+        "name": "Energy cost against last year",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "year": {
+            "name": "Year"
+          },
+          "days_compared": {
+            "name": "Days compared"
+          },
+          "this_year": {
+            "name": "This year"
+          },
+          "last_year": {
+            "name": "Last year"
+          },
+          "days_left": {
+            "name": "Days left in the year"
+          },
+          "rest_of_year": {
+            "name": "Rest of the year"
+          },
+          "why_no_range": {
+            "name": "Why there is no range",
+            "state": {
+              "last_year_months": "Months of last year were not measured",
+              "too_few_months": "Too few months to compare"
+            }
+          },
+          "months_missing": {
+            "name": "Months missing from last year"
+          },
+          "months_compared": {
+            "name": "Months compared"
           }
         }
       }

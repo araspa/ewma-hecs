@@ -45,6 +45,32 @@ says 0: it never reports again, so HECS takes the meter for silent.
 The sensor in **House power** has been quiet for more than 15 minutes, so HECS works out the
 house's use from the other meters. Reload the integration behind it.
 
+### A sensor shows the same number for hours
+
+A sensor that stops reporting is one thing. This is a sensor that keeps reporting, with the same
+number every time. A steady number is often true, so HECS says *looks stuck* or names the sensor
+only when something else shows that the number had to change:
+
+| Sensor | When HECS says so |
+| --- | --- |
+| A power meter (grid, house, solar or battery) | The same number for two hours, not zero, while what comes into the house stops adding up with what it uses |
+| Battery level | The same for two hours or more, while the battery's own power says that at least a tenth of its size went in or out |
+| Outside temperature | The same for twelve hours, while the weather forecast changed by 3 degrees or more |
+
+1. Restart the device, or reload its integration.
+2. If it comes back the same, choose another sensor in the HECS settings.
+
+If more than one power meter stands still, HECS names them all, because it cannot tell which one
+is wrong. This is a warning only. Planning and control do not change.
+
+It stays quiet when it cannot know:
+
+- A power meter is judged only in a home with a **House power** sensor and a sensor for every
+  other flow, and only after those meters have been seen to add up for at least an hour.
+- With meters in whole kilowatts there may never be enough to go on.
+- After a restart it needs two hours again, or twelve for the temperature.
+- The indoor temperature is not judged. A steady room is common.
+
 ### One battery does not say how big it is
 
 HECS cannot work out how full several batteries are together without their sizes. In the battery
@@ -86,6 +112,11 @@ sensor must give power in W, kW or MW. **Repairs** says the same.
 
 The battery sensor counts the other way round. Open the HECS settings and flip the battery
 direction. Until then every plan is wrong, so do this first.
+
+After the flip, give the battery about four hours of real use. HECS then finds the hours it saved
+the wrong way round, corrects them, and learns the house again from them. The message goes by
+itself. If it stays for more than two days, the sensor may have changed its own direction: look at
+the level and the power in Home Assistant while the battery charges.
 
 ### Energy in and out differ by ...%
 
@@ -326,6 +357,23 @@ first. After that, leave it. HECS learns your roof in one to three weeks, hour b
 **The house forecast is wrong.** The first week is a guess. If somebody works from home only some
 days, or a heat pump runs, it needs longer. Set **Household** to *Away* or *Guests* when it
 applies, so that odd days do not teach it the wrong thing.
+
+### The forecast confidence score stays at 0%
+
+At 0% HECS has not learned one finished day of the house yet. The first day counts once it is over.
+After that, look at the attribute **Why yesterday was not learned** of the **Forecast confidence
+score** sensor, or at the learning text on the HECS dashboard. It says one of these:
+
+- **Too few fully measured hours.** A day needs 20. A meter that drops out, or a solar sensor that
+  turns unavailable by day, leaves holes. The text names the sensors with no reading right now.
+- **The house was set to Away or Guests.** Set **Household** back to normal.
+- **A car or a switched load may have run without a power reading.** Give it a power meter in its
+  settings, or a sensor that says whether it charges. HECS needs 12 clear hours a day.
+
+The score grows with the days learned and with how close the forecasts were. It is low in the first
+week and needs three weeks to count in full.
+
+### Costs, savings and battery size
 
 **Cost today does not match my bill.** The bill has things that HECS does not know: levies, card
 fees, tiers. A demand charge has its own sensor and is not part of Cost today. Check that your

@@ -28,7 +28,7 @@ from .entity import HecsEntity, parts
 PARALLEL_UPDATES = 0
 # Said in the health text and the alert, but nothing is broken: the problem
 # sensor stays off, so an automation on it is not set off by a reminder.
-NOT_A_FAULT = frozenset({"untested"})
+NOT_A_FAULT = frozenset({"untested", "phase_limit"})
 
 
 @dataclass(frozen=True, kw_only=True)

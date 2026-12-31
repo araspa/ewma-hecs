@@ -2,9 +2,43 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
-## Since 2.2.1
+## 2.3.0
 
-The guides only. HECS itself is the same, so there is nothing to install.
+- **Air conditioning with people at home.** Two new settings for each air conditioner, both empty
+  at first: a [temperature and a fan speed](docs/loads.md#air-conditioning) for while somebody is
+  home. Nothing changes until you fill one in.
+- **A sensor that stands still is now noticed.** Until now HECS warned when a sensor stopped
+  reporting, but not when it kept reporting the same number. Health and your phone now name a power
+  meter, the battery level or the outside temperature that looks stuck, when something else shows
+  that it had to change. [When it warns](docs/troubleshooting.md#a-sensor-shows-the-same-number-for-hours).
+  It is a warning only: planning and control are the same as before.
+- **Paid off.** Type what the solar and the battery cost in **Configure > What solar and battery
+  cost**, and HECS shows how much has been saved, what is left and about which month it is paid off.
+  Nothing changes until you fill in a cost.
+- **This year and last.** A new sensor compares energy bought, sold, used, solar made and money on
+  the days both years measured, and gives a range for the rest of the year once there is enough
+  history.
+- **Fixed: "The battery level rises when the meter says it is emptying" stayed after the direction was
+  flipped.** Hours saved before the flip still had charging and discharging swapped. HECS now finds
+  them by the battery level, turns them round, and learns the house again from the corrected hours.
+  There is nothing to reset. The warning goes after a few hours of battery use.
+- **Fixed: a confidence score that stayed at 0%.** A car or a switched load without a power reading
+  could keep a whole day from being learned. HECS now learns the hours it does know, from 12 a day.
+  When a day still teaches nothing, the **Learning** card and the **Forecast confidence score** sensor
+  say why. [What to do](docs/troubleshooting.md#the-forecast-confidence-score-stays-at-0).
+- **A cold night is no longer taken for something left on.** When HECS knows the temperature outside,
+  the always-on warning compares both periods at the same temperature. It waits when it has not seen
+  such weather before. [How it works](docs/how-it-learns.md#always-on-use).
+- **Heating and cooling without a meter.** After 40 days HECS looks for use that grows as it gets
+  colder or hotter outside, and **Top saving** says what it cost.
+  [What it counts](docs/how-it-learns.md#heating-and-cooling-without-a-meter).
+- HECS now keeps one line of totals for each past day, for longer than the hours.
+- New, off until you turn it on, and not yet tested in a real three-phase home: a
+  [phase limit](docs/chargers.md#phase-limit). When one phase is over your limit, HECS lowers or
+  pauses a car that it charges, and lets it go up again when there is room. It is not a safety
+  device. The breaker is.
+
+### The guides
 
 - The front page is shorter. It now says who builds HECS, how it is built and what has not been
   proven yet. The long list of features has [its own page](docs/features.md).

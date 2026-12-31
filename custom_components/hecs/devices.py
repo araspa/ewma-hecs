@@ -14,6 +14,7 @@ from typing import Any
 import probatio as vol
 from aiohttp import ClientError
 from homeassistant.components import persistent_notification
+from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -49,6 +50,7 @@ from .const import (
     CONF_FROM_BATTERY,
     CONF_GRID_SOC,
     CONF_HEAT_TO,
+    CONF_HOME_TEMP,
     CONF_KIND,
     CONF_KW,
     CONF_LEARN_READY,
@@ -63,6 +65,7 @@ from .const import (
     CONF_POWER,
     CONF_SOC,
     CONF_START,
+    CONF_START_FAN,
     CONF_STOP,
     CONF_SUN_SHARE,
     CONF_SWITCH,
@@ -1646,6 +1649,10 @@ class Load:
     short_kwh: float = 0.0
     # Whether a start that failed reached the device all the same. None: no answer.
     started: bool | None = False
+    # Whether somebody is home. Unknown counts as home.
+    occupied: bool = True
+    # What `occupied` was when HECS last set up its own run of the air conditioner.
+    set_for_home: bool | None = None
 
     def __post_init__(self) -> None:
         """Build the controller from the settings."""
@@ -1696,10 +1703,18 @@ class Load:
         if isinstance(data, dict):
             self.boosted.load(data.get("boost"))
             self.pool.load(data.get("pool"))
+            if isinstance(data.get("set_for_home"), bool):
+                self.set_for_home = data["set_for_home"]
 
     def dump_care(self) -> dict[str, Any]:
         """State worth keeping on any day, not only the same one."""
-        return {"boost": self.boosted.dump(), "pool": self.pool.dump()}
+        kept: dict[str, Any] = {
+            "boost": self.boosted.dump(),
+            "pool": self.pool.dump(),
+        }
+        if self.set_for_home is not None:
+            kept["set_for_home"] = self.set_for_home
+        return kept
 
     @property
     def empty_sun(self) -> bool:
@@ -1720,6 +1735,83 @@ class Load:
             float(data.get(CONF_TOO_HOT) or 26),
             float(data.get(CONF_HEAT_TO) or 21),
             float(data.get(CONF_TOO_COLD) or 18),
+        )
+
+    @property
+    def cool_target(self) -> float:
+        """The temperature to cool to, in Celsius.
+
+        The one for when people are home counts only while somebody is, and only on a
+        climate entity, within its own limits and steps.
+        """
+        picked = self.data.get(CONF_HOME_TEMP)
+        entity_id = str(self.data.get(CONF_ENTITY) or "")
+        if picked is None or not self.occupied or not entity_id.startswith("climate."):
+            return self.comfort[0]
+        unit = self.hass.config.units.temperature_unit
+        value = TemperatureConverter.convert(float(picked), "°C", unit)
+        state = self.hass.states.get(entity_id)
+        limits = state.attributes if state else {}
+        if step := limits.get("target_temp_step"):
+            value = round(value / step) * step
+        value = max(value, limits.get("min_temp", value))
+        value = min(value, limits.get("max_temp", value))
+        return float(TemperatureConverter.convert(value, unit, "°C"))
+
+    async def follow_home(self, context: Context | None) -> None:
+        """Set HECS's own run again, once, when people come home or leave.
+
+        Never a run that a person started. Nothing is waited for: an order that
+        fails is logged by Home Assistant and holds nothing up.
+        """
+        if not (self.control.ours and self.is_on) or self.command.on is not None:
+            return
+        if self.set_for_home in (None, self.occupied):
+            return
+        self.set_for_home = self.occupied
+        entity_id = str(self.data.get(CONF_ENTITY) or "")
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return
+        if state.state == "cool" and self.data.get(CONF_HOME_TEMP) is not None:
+            await self._set_temperature(entity_id, self.cool_target, context, False)
+        await self._set_fan(entity_id, context)
+
+    async def _set_temperature(
+        self, entity_id: str, celsius: float, context: Context | None, wait: bool
+    ) -> None:
+        unit = self.hass.config.units
+        await self.hass.services.async_call(
+            "climate",
+            "set_temperature",
+            {
+                ATTR_ENTITY_ID: entity_id,
+                "temperature": round(unit.temperature(celsius, "°C"), 1),
+            },
+            blocking=wait,
+            context=context,
+        )
+
+    async def _set_fan(self, entity_id: str, context: Context | None) -> None:
+        """Ask once for the chosen fan speed while people are home, if offered.
+
+        Not waited for, so a fan that fails or stays silent never holds up cooling.
+        """
+        speed = self.data.get(CONF_START_FAN)
+        state = self.hass.states.get(entity_id)
+        if not speed or not self.occupied or state is None:
+            return
+        features = state.attributes.get("supported_features") or 0
+        if not features & ClimateEntityFeature.FAN_MODE:
+            return
+        if speed not in (state.attributes.get("fan_modes") or ()):
+            return
+        await self.hass.services.async_call(
+            "climate",
+            "set_fan_mode",
+            {ATTR_ENTITY_ID: entity_id, "fan_mode": speed},
+            blocking=False,
+            context=context,
         )
 
     def read(self) -> None:
@@ -1827,6 +1919,7 @@ class Load:
                 blocking=True,
                 context=context,
             )
+            await self._set_fan(entity_id, context)
             return
         await call(
             "climate",
@@ -1838,15 +1931,8 @@ class Load:
         if not on:
             return
         self.started = True  # it runs now, whatever becomes of its temperature
-        target = self.comfort[0] if self.cooling else self.comfort[2]
-        unit = self.hass.config.units
-        await call(
-            "climate",
-            "set_temperature",
-            {
-                ATTR_ENTITY_ID: entity_id,
-                "temperature": round(unit.temperature(target, "°C"), 1),
-            },
-            blocking=True,
-            context=context,
-        )
+        if self.data.get(CONF_HOME_TEMP) is not None or self.data.get(CONF_START_FAN):
+            self.set_for_home = self.occupied
+        target = self.cool_target if self.cooling else self.comfort[2]
+        await self._set_temperature(entity_id, target, context, True)
+        await self._set_fan(entity_id, context)

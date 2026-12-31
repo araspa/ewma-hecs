@@ -33,7 +33,7 @@ Workdays have 24 hourly figures, and so do weekends together with holidays. Ever
 has its own 24. That weekday's figures get more say as they learn: after 4 Mondays they have
 half the say on a Monday, and after 12 they have three quarters.
 
-A day is learned once it is over. At least 20 of its hours must be good and clear, and it must
+A day is learned once it is over. At least 20 of its hours must be good, 12 of them clear, and it must
 not have been set to Away or Guests for more than an hour. Heating and cooling use is taken off
 before the hourly figures learn, and added back for the forecast. For the forecast, Away plans
 on 0.6 of the usual use and Guests on 1.25 times the usual use.
@@ -153,6 +153,30 @@ it. An hour is skipped if that use is not known for all of it, for example when 
 plug sensor but no power meter charges. It is also skipped if those meters show more than the
 whole house used. Air conditioners stay in the figure. A rise is flagged when it is a fifth or
 more, and at least 30 W, above the three weeks before.
+
+### Use that follows the weather
+
+Heating rises in a straight line below some outside temperature, and cooling above one:
+
+```
+heating in kW = slope x degrees below the start
+```
+
+HECS looks at how the use changes from one night to the next, not at the use itself. Something new
+that is left on lifts all later nights alike, so it changes only one of those steps and does not
+bend the line. The slope is the weighted median of all steps, each divided by its change in degrees.
+HECS tries each whole degree from 8 to 20 °C as the start for heating and from 16 to 26 °C for
+cooling, and keeps the one that explains the steps best. The line counts only with at least 10 steps,
+more than 2 W a degree, and a slope at least 4 times its own uncertainty.
+
+**Example.** Last week was 6 °C at night and the house used 440 W. The three weeks before were 12 °C
+and 320 W. That looks like 120 W more. With a slope of 20 W a degree below 16 °C, the heater took
+200 W last week and 80 W before. Without it both are 240 W, so nothing new is left on.
+
+For [heating and cooling without a meter](how-it-learns.md#heating-and-cooling-without-a-meter) the
+same is done with whole days. The cost of a day is the heating or cooling in kWh, times what the
+house paid for grid power that day, divided by all kWh the house itself used. Your own sun and the
+battery count as free, so the cost is a careful one.
 
 **What this leaves out.** It cannot say which appliance it is. Something that runs through all of
 those hours counts too.
@@ -410,6 +434,62 @@ adds the demand charge for that level once, and then keeps the cheapest of the p
 
 **What this leaves out.** Tiered prices over a month or a bill. Your retailer's bill is the one that
 counts.
+
+### Paid off
+
+The saving of a day is the same figure as the saving sensors use:
+
+```
+saved            = bill without solar or battery - bill as paid
+saved by battery = bill without a battery - bill as paid
+saved by solar   = saved - saved by battery
+paid off         = (saved before HECS + saved on each day since the start) / cost
+```
+
+It counts energy bought and feed-in credit. The daily charge is the same in both bills, so it drops
+out. Demand charges, battery wear, upkeep, loan interest and what the money could have earned
+elsewhere are not counted. A day keeps the money of the prices it had when it was written down.
+
+The month in which the cost is met is a forecast. Each month of the year saves what a measured day
+of that month saved on average. A month needs 20 measured days to speak for itself. A month with
+fewer counts like the weakest month that has them. HECS then walks forward from today until what is
+left has been saved.
+
+```
+a year = sum over the 12 months of (saving a day in that month x days in it)
+```
+
+**Example.** January to March are measured: 3 a day in January and February, 1 a day in March. The
+other nine months count at 1 a day, so a year is 484.
+
+No month is named before 90 days are measured, when a year would save nothing, or when it is more
+than 50 years away. A day counts as measured when 95% of it was read. The share of a part-read day
+is added to the total, but the day is shown as not measured and does not set any rate.
+
+**What this leaves out.** Time before HECS began to measure, unless you type what was saved then.
+If only sunny months are measured, the month named is likely too early. Panels and batteries age,
+and prices change.
+
+### This year and last
+
+A day is compared only when 95% of it was measured, both this year and on the same date last year.
+29 February has no partner and is left out. Energy cost is what was bought less what was sold,
+without the daily charge and demand charges.
+
+For the rest of the year HECS takes the measured days of the same months last year, at least 20 in
+each month that is left. It then looks at the last thirteen months: how much did a day of that month
+differ from a year before? It needs three such months.
+
+```
+as last year = sum over the months left of (last year's amount a day x days left in it)
+low  = as last year + smallest change a day (or 0 if all rose) x days left
+high = as last year + largest change a day (or 0 if all fell) x days left
+```
+
+**Example.** 100 days are left. Last year those months bought 10 kWh a day. Three months differed
+from the year before by -1, 0 and +2 kWh a day. The range is 900 to 1200 kWh.
+
+It is not a probability. A new car, a colder winter or a new price can put the year outside it.
 
 ## The plan
 

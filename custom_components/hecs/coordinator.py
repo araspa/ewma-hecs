@@ -34,7 +34,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import const, readings
+from . import const, readings, stuck_watch
 from .ai_comparison import Comparison
 from .care import Care, car_mapping_conflicts
 from .const import (
@@ -67,6 +67,7 @@ from .const import (
     CONF_MAX_DISCHARGE,
     CONF_MIN_SOC,
     CONF_OUTDOOR,
+    CONF_PHASE_CONTROL,
     CONF_PLAN,
     CONF_PLAN_TYPE,
     CONF_PLUGGED,
@@ -120,11 +121,14 @@ from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import MIN_DWELL_S, BatteryControl
 from .core.counter import Counter
+from .core.daybook import DayBook
+from .core.direction import turn_round, wrong_way
 from .core.ewma import Ewma, clamp, saved_number
 from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
 from .core.grid import GRID_OFF, GridWatch, with_reason
 from .core.health import (
+    DAY_HOURS,
     LEARNING,
     StringWatch,
     balance_error,
@@ -132,6 +136,7 @@ from .core.health import (
     days_to_go,
     stage,
     trust,
+    why_not_learned,
 )
 from .core.hindsight import (
     HECS_RAN,
@@ -146,6 +151,8 @@ from .core.ledger import MAX_GAP_S, HourRow, Ledger, Snapshot, dump_rows
 from .core.load import MORNING_HOURS, SPLIT_HOUR, InDay, LoadModel, Skill
 from .core.morning import MorningBudget, morning_budget
 from .core.outlook import weather_risk
+from .core.payback import Payback, payback
+from .core.payback import items as payback_items
 from .core.peak import PeakTarget, peak_target
 from .core.planner import (
     CHARGE,
@@ -184,13 +191,18 @@ from .core.solve import one_plan, solve
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
 from .core.timed import Ask
+from .core.yearview import YearView, year_view
 from .devices import ANSWER_WITHIN_S, CHARGING_KW, OWN_LIMIT, Car, Load
 from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
 from .insight import Insight
 from .inverters import CUSTOM, NONE, Inverter, InverterError, Request
+from .link import Reading
 from .links import Links
 from .meters import Meters, no_export, read_meters
+from .phase_control import HELD as PHASE_HELD
+from .phase_control import PAUSED as PHASE_PAUSED
+from .phase_control import PhaseControl
 from .phases import PhaseMonitor
 from .plans import company_plans
 from .price_feed import (
@@ -202,6 +214,7 @@ from .price_feed import (
 from .prices import amber_price_missing, build_tariff, live_table, refresh_live
 from .providers import NOT_ASKED, OPEN_METEO, SLOT_S, Forecasts
 from .push import Push  # v2 N
+from .stuck_watch import StuckWatch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -403,6 +416,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.history_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry.entry_id}.history"
         )
+        self.days_store: Store[dict[str, Any]] = Store(
+            hass, 1, f"{DOMAIN}.{entry.entry_id}.days"
+        )
+        self.daybook = DayBook()
+        # The day and the price comparison for which the book was last read.
+        self._booked: tuple[date, float] | None = None
+        self.payback_items = payback_items(
+            o, solar=self.has_solar, battery=self.has_battery
+        )
+        self.payback: dict[str, Payback] = {}
+        self.year: YearView | None = None
         self.holidays: dict[date, bool] = {}
         self.tariff = build_tariff(o.get(CONF_PLAN) or {}, self.is_holiday)
         self.other_plans: list[Tariff] = []
@@ -432,6 +456,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         self._shared_action: str | None = None
         self.links = Links(o)
+        self.stuck = StuckWatch(self)
+        self._linked: Reading | None = None  # the inverter link's last answer
         self.inverter = Inverter(
             hass,
             o.get(CONF_INVERTER) or NONE,
@@ -444,6 +470,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.appliances: dict[str, tuple[str, str, ApplianceTracker]] = {}
         self._read_subentries()
         self.phase_monitor = PhaseMonitor(self)
+        self.phase_control = (
+            PhaseControl(self) if self.options.get(CONF_PHASE_CONTROL) is True else None
+        )
 
         # Settings people change from the dashboard. Saved, so a restart keeps them.
         self.control = False
@@ -580,6 +609,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         history = await self.history_store.async_load()
         saved = saved if isinstance(saved, dict) else {}
         history = history if isinstance(history, dict) else {}
+        self.daybook.load(await self.days_store.async_load())
 
         def part(name: str) -> dict[str, Any]:
             """A saved part that holds one entry per item; the wrong shape is empty."""
@@ -640,6 +670,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._restore_settings(saved.get("settings"))
         self.foresight.load(saved.get("foresight"))  # v2 X2
         self.grid.load(saved.get("grid"))
+        self.stuck.load(saved.get("stuck"))
         if self.price_record:
             self.price_record.load(saved.get("price_record"))
         self._restore_events(saved.get("events"))
@@ -897,6 +928,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             STORE_INSIGHT: self.insight.dump(),  # v2 Y2
             "foresight": self.foresight.dump(),  # v2 X2
             "grid": self.grid.dump(),
+            "stuck": self.stuck.dump(),
             "price_record": self.price_record and self.price_record.dump(),
             "charge_asked": self.override.target_soc if self.override else None,
         }
@@ -1391,7 +1423,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self._remember_morning(here)
 
         self._read_grid()
-        meters = read_meters(self.hass, self.options, await self.links.async_read())
+        self._linked = await self.links.async_read()
+        meters = read_meters(self.hass, self.options, self._linked)
         meters = self.guard.clean(now, meters)
         data = self.data
         data.meters, data.ok = meters, meters.ok
@@ -1490,6 +1523,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 except Exception:
                     self.seasons = {}
                     _LOGGER.exception("Could not compare complete tariff days")
+        if self._booked != (here.date(), self._plans_at) and not self._closing:
+            self._booked = here.date(), self._plans_at
+            await self._keep_days(here)
         # v2 Y2: close the night, find savings, replay the last weeks
         await self.insight.async_tick(here)
         if now - self._saved_at >= SAVE_EVERY_S:
@@ -1907,6 +1943,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self.unclear_s = {t: s for t, s in self.unclear_s.items() if t > oldest}
         self.insight.watch(snap, before)  # a car that charges all night: not always on
         self.insight.hours_closed([r for r in closed if self.use_known(r)])  # v2 Y2
+        if closed:
+            self.right_direction()
         for row in closed:
             self._shadow_hour(row)
         data.load_kw = m.load
@@ -1918,6 +1956,48 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 self.lowest_soc = m.soc if low is None else min(low, m.soc)
             elif self.lowest_soc is not None:
                 self._close_night(now)
+
+    def right_direction(self) -> None:
+        """Put saved hours right that had charging and discharging swapped.
+
+        They stay behind when the owner flips the battery direction. Until then the
+        warning would stand for days, and the house would be learned from them.
+        """
+        if not self.has_battery:
+            return
+        rows = self.ledger.rows
+        hours = wrong_way(list(rows.values()), self.rated)
+        if not hours:
+            return
+        # A list: every hour has to be turned round, also after the first that changed.
+        use = [turn_round(rows[ts]) for ts in hours]
+        _LOGGER.info("Put the battery direction right in %s saved hours", len(hours))
+        measured = {local(ts).date(): 0.0 for ts in hours}
+        for ts, row in rows.items():
+            if (day := local(ts).date()) in measured:
+                measured[day] += min(row.seconds, 3600.0)
+        self.daybook.again(measured)
+        self._filed = [{}, {}]  # the long file has the old hours
+        if any(use):
+            self._learn_again(set(measured))
+        self.forget_bills()
+        self.save_soon()
+
+    def _learn_again(self, days: set[date]) -> None:
+        """Learn the house from the saved hours again, after its use was corrected."""
+        self.load_model = LoadModel()
+        self.in_day = InDay()
+        self.load_skill = Skill()
+        by_day: dict[date, list[HourRow]] = {}
+        for row in self.ledger.rows.values():
+            by_day.setdefault(local(row.ts).date(), []).append(row)
+        until = self._day or dt_util.now().date()  # today is learned tonight
+        for day in sorted(d for d in by_day if d < until):
+            self.learn_day(day, by_day[day])
+        self.insight.nights_again(
+            days, [r for d in days for r in by_day[d] if self.use_known(r)]
+        )
+        self._replan = True
 
     def use_known(self, row: HourRow) -> bool:
         """Whether house use in a saved hour is known apart from cars and loads."""
@@ -2672,6 +2752,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 load.next_start = None
                 load.short_kwh = 0.0
             self._replan = True
+        if self.phase_control:
+            self.phase_control.tick(now, self.spare_order(), data.problems)
         if not m.ok:
             if self._bad_since is None:
                 self._bad_since = now
@@ -2954,6 +3036,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 if self._morning_active == car.key and not car.control.ours:
                     self._morning_active = None
                 await self._send(car, car.apply(now, Context()))
+        if self.control and not (dark or self._closing):
+            await self._lower_blind(now)
         alarm = self.alarm
         for load in self.loads.values():
             if alarm and load.kind == KIND_AC and load.controllable:
@@ -2968,6 +3052,22 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     loads.OFF, now, load.is_on, 0.0, room_kw=0.0
                 )
                 await self._send(load, load.apply(Context()))
+
+    async def _lower_blind(self, now: float) -> None:
+        """Meters lost: a charge that carries on is still lowered for its phase.
+
+        It is not paused here, so the lowest current is as low as it goes.
+        """
+        if (phases := self.phase_control) is None:
+            return
+        for car in self.cars.values():
+            most = phases.bound(car.key)
+            if most is None or not car.state.charging or car.mode == ev.OFF:
+                continue
+            if command := car.control.lower(most, now, PHASE_HELD):
+                car.command = command
+                phases.took(car.key, command)
+                await self._send(car, car.apply(now, Context()))
 
     def _share_levels(self, here: datetime) -> tuple[float, float]:
         """Charge levels between which the home battery hands the sun to the next.
@@ -3455,6 +3555,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         faults = any(
             key != f"car_{car.key}" or not text.startswith(note)
             for key, text in self.data.problems.items()
+            if key not in stuck_watch.KEYS  # a warning only
         )
         if (
             not self.has_solar
@@ -3574,6 +3675,11 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         )
         if advice:
             permitted = top_up
+        most = (
+            self.phase_control.bound(car.key)
+            if self.phase_control and mode != ev.OFF
+            else None
+        )
         car.command = (
             car.control.decide(
                 ev.OFF if paused or cancel else ev.SOLAR if top_up else mode,
@@ -3586,6 +3692,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 battery_budget_kw=top_up or None,
                 running_kw=running_kw,
                 sun_share=1.0 if advice else self._sun_share(car),
+                most_amps=most,
             )
             if not dark
             else car.control.stand_down(car.state, site, GRID_OFF)
@@ -3602,6 +3709,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             feed = 0.0  # one car at a time, so the battery is drawn gently
         elif self._morning_active == car.key and not car.command.on:
             self._morning_active = None
+        if most is not None:
+            car.command = self._phase_words(car, car.command, most)
         if self.watch_only and not car.command.on:
             booked = bool(booking and 0 in booking.slots)
             word = self._car_watch(car, booked, spare, cheap)
@@ -3651,11 +3760,28 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             self._morning_active = car.key
         if self._morning_active != previous_top_up:
             self.save_soon()
+        if self.phase_control:
+            self.phase_control.took(car.key, car.command)
         await self._send(car, car.apply(now, Context()))
         # Keep the car's place in line while a load completes its minimum run.
         sent = car.command.amps if car.command.on else 0
         spare -= car.control.spec.kw(max(sent, car.command.claim_amps))
         return spare, feed
+
+    @staticmethod
+    def _phase_words(car: Car, command: ev.CarCommand, most: int) -> ev.CarCommand:
+        """Say that the phase is why, where the usual words would blame another."""
+        spec = car.control.spec
+        least = spec.min_amps if spec.adjustable else spec.max_amps
+        if command.on and command.amps >= most:
+            return replace(command, reason=PHASE_HELD)
+        reason = command.reason
+        limited = reason in (ev.NEAR_LIMIT, ev.PAUSED_LIMIT) or (
+            reason.startswith("Waiting for ") and reason.endswith("spare sun")
+        )
+        if not command.on and most < least and limited:
+            return replace(command, reason=PHASE_PAUSED)
+        return command
 
     def _grid_words(self, car: Car) -> str | None:
         """Why this car waits in an outage. None keeps the words it has."""
@@ -3772,6 +3898,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         room_kw: float = float("inf"),
     ) -> float:
         """Decide for one load. Returns the spare sun left over."""
+        load.occupied = self.house != HOUSE_AWAY and not self.nobody_home
         alarm = self.alarm
         if alarm and load.kind == KIND_AC:
             load.command = (
@@ -3881,6 +4008,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # monthly high. It is switched off only if HECS switched it on.
         self.foresight.hold_load(load, mode, now)
         await self._send(load, load.apply(Context()))
+        if load.kind == KIND_AC and self.control and not self.watch_only:
+            await self._send(load, load.follow_home(Context()))
         if load.command.on is False:
             self.save_soon()  # or a crash makes our stop look like one by hand
         if load.command.on and load.problem and load.started is False:
@@ -3955,7 +4084,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         weather = [(s.t_out, s.sun) for s in ahead if s.t_out is not None]
         if len(weather) != len(ahead):
             return
-        cool_to, too_hot, heat_to, too_cold = load.comfort
+        _, too_hot, heat_to, too_cold = load.comfort
         if data.t_in > too_hot:
             load.cooling = True
         elif data.t_in < too_cold:
@@ -3970,7 +4099,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             cooling=load.cooling,
             t_in=data.t_in,
             comfort=too_hot if load.cooling else too_cold,
-            pre_target=cool_to if load.cooling else heat_to,
+            pre_target=load.cool_target if load.cooling else heat_to,
             weather=typed,
             prices=[s.buy for s in ahead],
             surplus_kw=spare,
@@ -4038,6 +4167,24 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 "load": self._day_load(start, day),
                 "control": self.control,
             }
+
+    async def _keep_days(self, here: datetime) -> None:
+        """Write down the days that ended, and add up what follows from them."""
+        today = here.date()
+        rows = list(self.ledger.rows.values())
+        try:
+            if await self.hass.async_add_executor_job(
+                self.daybook.update, rows, self.tariff, local, today
+            ):
+                await self.days_store.async_save(self.daybook.dump())
+            self.payback = {
+                item.key: payback(item, self.daybook, today)
+                for item in self.payback_items
+            }
+            self.year = year_view(self.daybook, today)
+        except Exception:
+            self.payback, self.year = {}, None
+            _LOGGER.exception("Could not add up the past days")
 
     def _money(self, here: datetime, data: Data) -> None:
         now = here.timestamp()
@@ -4149,7 +4296,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         if self.has_battery and battery_sign_ok(rows, self.rated) is False:
             problems["battery_sign"] = (
                 "The battery level rises when the meter says it is emptying. "
-                "Flip the battery direction in the settings"
+                "Flip the battery direction in the settings. After that this goes "
+                "away by itself, within a day of normal battery use"
             )
         for car in self.cars.values():
             problems.pop(f"car_{car.key}", None)
@@ -4179,6 +4327,14 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                     f"{load.name}: switch is on but pump power is unconfirmed. Runtime paused."
                 )
         self.guard.problems(now, data)
+        for key in stuck_watch.KEYS:
+            problems.pop(key, None)
+        try:
+            problems.update(self.stuck.problems(now, self._linked))
+        except Exception:
+            # A warning must never interrupt a control tick.
+            self.stuck = StuckWatch(self)
+            _LOGGER.exception("Could not look for stuck sensors")
         self._repairs()
 
     def _stage(self, now: float, data: Data) -> None:
@@ -4193,7 +4349,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             control=self.control,
             days_learned=learned,
             days_watched=watched,
-            healthy=not data.problems,
+            # A sensor that looks stuck is a warning, and decides nothing.
+            healthy=all(k in stuck_watch.KEYS for k in data.problems),
         )
 
     def _friendly(self, entity_id: str) -> str:
@@ -4336,10 +4493,28 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             for ts in day_hours(day)
         )
 
+    def not_learned(self) -> str | None:
+        """Why the house model did not learn yesterday, in plain words."""
+        today = dt_util.now().date()
+        start, end = (
+            dt_util.start_of_local_day(day).timestamp()
+            for day in (today - timedelta(days=1), today)
+        )
+        if not self.ledger.rows or min(self.ledger.rows) > start + 3600:
+            return "HECS learns a day once it is over, and has not seen a whole day yet"
+        # A saved hour can start before local midnight and end after it.
+        good = [r for r in self.ledger.between(start, end) if r.complete]
+        return why_not_learned(
+            len(good),
+            sum(self.use_known(r) for r in good),
+            sum(r.unusual_s for r in good) > UNUSUAL_DAY_S,
+            self.data.meters.missing if self.data.meters else (),
+        )
+
     def learn_day(self, day: date, rows: list[HourRow]) -> None:
         """Teach the models one finished day."""
         good = [r for r in rows if r.complete]
-        if len(good) < 20:
+        if len(good) < DAY_HOURS:
             return
         # Only house use is in doubt in an unclear hour. Its sun still counts.
         clear = [r for r in good if self.use_known(r)]

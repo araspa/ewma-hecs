@@ -372,6 +372,18 @@
       },
       "solar_caution": {
         "default": "mdi:weather-partly-cloudy"
+      },
+      "payback": {
+        "default": "mdi:cash-check"
+      },
+      "solar_payback": {
+        "default": "mdi:cash-check"
+      },
+      "battery_payback": {
+        "default": "mdi:cash-check"
+      },
+      "year_comparison": {
+        "default": "mdi:calendar-sync"
       }
     },
     "switch": {

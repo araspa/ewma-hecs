@@ -11,6 +11,8 @@ HECS runs on your own Home Assistant. There is no HECS account, no HECS server a
 | Phase monitoring, when enabled. Up to five line observations per car, rate averages by charge level and the sensor references they belong to | Home Assistant’s local storage | Until monitoring is cleared and saved, the sources change or HECS is removed |
 | What it learned, and its working records: special prices, AI request counts and results, which AI task and calendar you picked, and where it put the HECS tab | Home Assistant's `.storage` folder | Until you remove HECS |
 | Energy, price and temperature for each hour | Home Assistant's `.storage` folder | 400 days |
+| Energy and money totals for each past day | Home Assistant's `.storage` folder | 800 days, then one line a month for up to 40 years |
+| What the solar and battery cost, and when they started, if you type it | Home Assistant's settings for HECS | Until you empty it or remove HECS |
 | Which tab of the HECS card you had open | Your browser | Until you close the browser tab |
 
 What Home Assistant stores is included in its own backups. When you remove the integration, HECS
@@ -108,7 +110,7 @@ Use synthetic examples when reporting a problem.
 The [HECS support report](troubleshooting.md#report-a-problem) is made when an administrator asks
 for it. It includes power, charging activity, battery settings, prices and a day of hourly
 readings. If phase monitoring is enabled, it also has the grid currents, voltage, signed power,
-meter status, line assignments and charging estimates at that moment. So that the plan can be run
+meter status, line assignments and charging estimates at that moment. The diagnostics file, with the phase limit on, also has its target and what it holds back for each car, with names masked. So that the plan can be run
 again elsewhere, it holds the hours ahead: expected use, sun, prices and battery level, with what
 each car and load still needs. The dates in that part are made up and the clock times are real.
 

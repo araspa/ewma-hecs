@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,10 @@ import yaml
 from homeassistant.core import Event, EventStateChangedData, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
+
+from custom_components.hecs.core.daybook import Day
 
 from .common import FLAT, FRONIUS, SOC, House, part
 from .test_cars import CAR, LEVEL, TRACKER
@@ -122,7 +126,13 @@ DRYER = {"name": "Dryer", "power": "sensor.test_dryer"}
 NOTHING = {"has_solar": False, "has_battery": False, "plan": FLAT}
 HOMES: dict[str, tuple[dict[str, Any], list[Any]]] = {
     "everything": (
-        {**FRONIUS, "indoor_temp": ["sensor.test_room"]},
+        {
+            **FRONIUS,
+            "indoor_temp": ["sensor.test_room"],
+            # With a day in the book below, the Money reports are on the page.
+            "solar_cost": 5000.0,
+            "solar_since": "2020-01-01",
+        },
         [
             part("car", "car", "Test car", CAR),
             part("car", "other", "Second car", {"name": "Second car"}),
@@ -169,6 +179,13 @@ async def test_the_browser_check_opens_the_page_hecs_makes(
     """
     assert await async_setup_component(house.hass, "websocket_api", {})
     await house.start(*HOMES[name])
+    if name == "everything":
+        yesterday = dt_util.now().date() - timedelta(days=1)
+        # The same day a year before, so that the two years can be compared.
+        for day in (yesterday, yesterday.replace(year=yesterday.year - 1)):
+            house.hub.daybook.days[day] = Day(86400, 1, 8, 0, 8, 0, 2.4, 0, 0)
+        house.hub.forget_bills()
+        await house.tick()
     reply = await request(await hass_ws_client(house.hass), type="hecs/home")
     assert reply["success"], reply
     page = plain(reply["result"])

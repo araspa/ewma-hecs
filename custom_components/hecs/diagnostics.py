@@ -24,6 +24,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import HecsConfigEntry
+from .core import payback
 from .core.replay_file import KEY as REPLAY
 from .support import LOG, planner_replay
 
@@ -40,6 +41,14 @@ SECRET = {
     "latitude",
     "longitude",
     "title",
+    # What was paid and when.
+    payback.SOLAR_COST,
+    payback.SOLAR_SINCE,
+    payback.SOLAR_SAVED,
+    payback.BATTERY_COST,
+    payback.BATTERY_SINCE,
+    payback.BATTERY_SAVED,
+    payback.BOTH_COST,
 }
 # Their states can be the name of a place, a person or an event.
 PRIVATE_DOMAINS = {"calendar", "device_tracker", "input_text", "person", "text", "zone"}
@@ -219,6 +228,8 @@ async def async_get_config_entry_diagnostics(
         "history_hours": len(hub.ledger.rows),
         "readings_refused": hub.guard.refused(),
     }
+    if hub.phase_control:
+        raw["phase_limit"] = hub.phase_control.attrs
     result = {key: mask.clean(value) for key, value in raw.items()}
     # Numbers and the planner's own words only, so there is nothing to mask. Masking
     # would break it for somebody who named a car "car".

@@ -34,6 +34,11 @@ HECS saves money. It is not a safety device. These jobs belong to hardware:
 
 Never use HECS for anything that people's lives depend on, such as medical equipment.
 
+The [phase limit](chargers.md#phase-limit) can lower a car when one phase is busy. It is off until
+you turn it on and has not been tested in a real three-phase home. It acts after seconds or
+minutes, depends on your sensors and on Home Assistant, and only reaches a car that HECS charges.
+It is not a safety device. The breaker is.
+
 ## What HECS does to be careful
 
 **Before it moves anything**
@@ -92,6 +97,7 @@ Never use HECS for anything that people's lives depend on, such as medical equip
 | A power meter has not reported for 15 minutes | Counts as missing |
 | An indoor temperature has not been reported for one hour | Counts as missing |
 | A battery level or temperature has not reported for six hours | **Health** says which one. HECS does not sell from the battery on an old battery level |
+| A power meter, the battery level or the outside temperature shows one number for hours, and something else shows that it had to change | **Health** says which one looks stuck. This is a warning only and changes nothing else |
 | The live price is out of date | Does not act on it, and **Health** says so |
 | No new forecast | Keeps the last one, tells you after six hours |
 | The export limit sensor gives no usable reading and you typed no fixed export limit | Does not sell from the battery, and **Repairs** says why |

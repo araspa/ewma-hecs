@@ -192,6 +192,20 @@ For air conditioning HECS asks for comfort limits instead of minutes:
 | **Warm up to** | 21 °C | How warm to make it when it runs early |
 | **Too cold** | 18 °C | Where you stop being comfortable |
 
+Two more settings are empty at first, and nothing changes while they are. Both need a climate
+control.
+
+| Question | Meaning |
+| --- | --- |
+| **Temperature when people are home** | Used instead of *Cool down to* while somebody is home. It must be below *Too hot* and no lower than *Too cold*. HECS keeps to the unit's own lowest, highest and step. |
+| **Fan speed when people are home** | Asked on a second page, if the unit offers fan speeds. HECS sends it once at each start while somebody is home, so you can change it. |
+
+Who is home comes from the **Who is home** entity, and the house set to **Away** counts as nobody.
+Without that entity, or when it cannot be read, HECS takes it that people are home. If somebody
+comes home while HECS runs the air conditioner, HECS sets your temperature and fan speed once. If
+everyone leaves and it keeps running, HECS sets *Cool down to* again. An air conditioner you
+started yourself is left as you set it.
+
 The wider the gap between *cool down to* and *too hot*, the more heat the house can store, and the
 more you can save.
 

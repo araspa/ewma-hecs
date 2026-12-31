@@ -1,6 +1,6 @@
 # Everything HECS does
 
-This is the long list, up to date with version 2.2.1. Almost all of it is optional. Most homes use a
+This is the long list, up to date with version 2.3.0. Almost all of it is optional. Most homes use a
 handful of these and never open the rest.
 
 [Save money](#save-money) ·
@@ -135,7 +135,10 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   what a kWh in the car really cost.
 - **What each phase is doing.** With a current sensor on each line, the
   [phase monitor](chargers.md#phase-monitoring) shows a busy line that the grid total hides, and can
-  suggest which one your car is on. It only watches.
+  suggest which one your car is on.
+- **A limit for each phase.** Off until you turn it on, and not yet tested in a real three-phase
+  home. HECS lowers or pauses a car it charges when a phase is over your
+  [limit](chargers.md#phase-limit). It is not a safety device. The breaker is.
 - **Shared power budget.** HECS accounts for pending starts when planning car, battery
   and appliance loads. Keep the charger's own electrical protections in place.
 
@@ -155,6 +158,9 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   chose is on. It uses what HECS has learned about how fast [your house warms up](physics.md).
 - **Rooms.** [Room forecasts](room-forecasts.md) predict each temperature and show how well the
   prediction does against guessing that nothing will change.
+- **A comfortable room while people are home.** Give an air conditioner its own
+  [temperature and fan speed](loads.md#air-conditioning) for while somebody is home. Both are empty
+  at first.
 - **Watch and advise.** Pool pumps and air conditioners with only an energy meter are watched, and
   you get the advice without the switching.
 
@@ -170,7 +176,10 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - **The always-on load.** What the house draws when nobody is using anything, and what that
   costs over a year. You get at most one alert a week if it rises, because a fridge on its way out or
   a heater left on can show up there first. Air conditioning
-  that runs every night counts in this figure too.
+  that runs every night counts in this figure too. When HECS knows the temperature outside, it
+  compares both periods at the same temperature, so a cold week is not taken for a fault.
+- **Heating and cooling without a meter.** After 40 days HECS can say what use that follows the
+  weather cost. [What it counts](how-it-learns.md#heating-and-cooling-without-a-meter).
 - **Sun lost today.** How many kWh of sun will be thrown away today because selling
   is limited or stopped, and when, so you can run something then.
 - **What a stored kWh is worth right now**, worked out from the plan ahead.
@@ -184,6 +193,13 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - **Cost today and this month**, what the solar and battery saved, and what you paid above the
   cheapest price of each day. "Would another plan be cheaper?" is answered from your own
   history, for the plans you add and, in Perth, the three Synergy plans.
+- **Paid off.** Type what the solar and the battery cost in **Configure > What solar and battery
+  cost**, one price for each or one for both. HECS shows the share paid off, what is left and about
+  which month the rest is saved. Only energy money counts, not wear or loan interest. No month is
+  named before 90 days are measured. [How it is worked out](maths-and-physics.md#paid-off).
+- **This year and last.** Energy bought, sold and used, solar made and money, on the days both
+  years measured. With enough history, a range for the rest of the year.
+  [How it is worked out](maths-and-physics.md#this-year-and-last).
 - **How far out a live price forecast is.** On a live plan, HECS records the error 1, 3, 6, 12 and 24
   hours ahead. The **Price forecast error** sensor is off until you enable it.
 - **Energy, Cars and a compact control card**, with a standard Home Assistant layout
@@ -199,5 +215,7 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - **Replay a plan.** The report holds what the last plan was made from. A developer can plan it again
   on another computer, without your Home Assistant.
 - **Health** says in one line whether everything is reporting, and names what is not.
+- **A sensor that stands still** is named too, when something else shows that it had to change.
+  [When it warns](troubleshooting.md#a-sensor-shows-the-same-number-for-hours).
 
 What HECS does not do is on the [front page](../README.md#what-it-will-not-do).

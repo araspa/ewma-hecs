@@ -10,7 +10,7 @@ figure with its currency.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from math import ceil
@@ -139,6 +139,16 @@ def _day(rows: list[HourRow], tariff: Tariff, clock: Clock) -> _Day:
         flex = min(max(row.flex, 0.0), grid - car)
         hours.append(_Hour(row, clock(row.ts), buy, sell, car, flex, grid - car - flex))
     return _Day(hours, _cheapest(rows, tariff, clock))
+
+
+def priced_days(
+    days: Mapping[date, list[HourRow]], tariff: Tariff, clock: Clock
+) -> dict[date, float]:
+    """What the house's own use of grid energy cost on each of these days."""
+    return {
+        day: sum(h.own * max(h.buy, 0.0) for h in _day(rows, tariff, clock).hours)
+        for day, rows in days.items()
+    }
 
 
 def _cheapest(rows: list[HourRow], tariff: Tariff, clock: Clock) -> float:

@@ -9,8 +9,8 @@ when it loads and saves. Nothing here writes to a device.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from statistics import fmean
@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import readings
 from .const import (
@@ -43,6 +44,9 @@ from .core.insights import MIN_DAYS, MIN_HOURS, insights
 from .core.insights import Insight as Finding
 from .core.ledger import HourRow, Ledger, Snapshot
 from .core.replay import Replay, replay
+from .core.session import Session
+from .core.tariff import Tariff
+from .core.weather_use import Hidden, WeatherUse, hidden, past_nights, weather_use
 from .devices import CHARGING_KW, Car, Load
 from .text import money
 
@@ -54,6 +58,7 @@ _LOGGER = logging.getLogger(__name__)
 REPLAY_ID = f"{DOMAIN}_replay"  # the one notification the replay ever sends
 REPLAY_TITLE = "What the HECS plan would have saved"
 NOTHING = "Nothing stands out"
+YEAR_DAYS = 366  # a full round of seasons, for what follows the weather
 LOST_S = 86400  # a load that cannot be read may still run for this long
 ELSEWHERE_S = 7 * 86400  # so long something else may run a load without a sign
 TIP = "insight_"  # v2 W: the start of the key of each money insight offered as a tip
@@ -77,6 +82,15 @@ def complete_days(rows: Sequence[HourRow]) -> int:
         day = _local(row.ts).date()
         hours[day] = hours.get(day, 0) + 1
     return sum(1 for count in hours.values() if count >= MIN_HOURS)
+
+
+@dataclass(frozen=True)
+class _Weather:
+    """What a year of history says about use that follows the weather."""
+
+    outside: dict[date, float] = field(default_factory=dict)  # °C per past night
+    use: WeatherUse | None = None
+    hidden: list[Hidden] = field(default_factory=list)
 
 
 class Insight:
@@ -506,6 +520,19 @@ class Insight:
             kw = max(row.base_load - kwh, 0.0) * 3600 / row.seconds
             self.baseload.add(here.date(), here.hour, kw)
 
+    def nights_again(self, days: Iterable[date], rows: Sequence[HourRow]) -> None:
+        """Measure these nights again: the house use in their hours was corrected."""
+        today = dt_util.now().date()
+        by_day: dict[date, list[HourRow]] = {}
+        for row in rows:
+            by_day.setdefault(_local(row.ts).date(), []).append(row)
+        for day in sorted(days):
+            finished = self.baseload.drop(day)
+            self.hours_closed(by_day.get(day, ()))
+            # One by one: only a few nights can be open at a time.
+            if finished or day < today:
+                self.baseload.close(day)
+
     def yearly_cost(self) -> float | None:
         """The always-on use for a year at the plan's average price over a weekday.
 
@@ -552,9 +579,17 @@ class Insight:
             return None
         return round(watts * change / (1 + change) / 5) * 5
 
+    def rising(self) -> bool | None:
+        """Whether something new is left on. None while it may be the weather."""
+        if not self.looked:
+            return None
+        return self.baseload.rising if self.baseload.watts is not None else False
+
     def rising_alert(self) -> str | None:
         """The alert text, once per rise. A fall clears it for the next rise."""
-        rising = self.baseload.watts is not None and self.baseload.rising
+        rising = self.rising()
+        if rising is None:
+            return None  # nobody knows yet, so it stays as it was told
         if not rising:
             if self.rising_told:
                 self.rising_told = False
@@ -610,10 +645,24 @@ class Insight:
                 for charge in car.sessions.closed
             ],
         )
+        now = dt_util.utcnow().timestamp()
+        year = partial(
+            self._year,
+            hub.ledger.between(now - YEAR_DAYS * 86400, now),
+            hub.priced_rows(YEAR_DAYS),
+            hub.tariff,
+            self.baseload.night_hours,
+            [c for car in self._watched_cars() for c in car.sessions.closed],
+        )
         self._busy = True
         try:
             self.found = await hub.hass.async_add_executor_job(work)
             self.days = await hub.hass.async_add_executor_job(complete_days, rows)
+            weather = await hub.hass.async_add_executor_job(year)
+            self.baseload.outside = weather.outside
+            self.baseload.follows = weather.use.part if weather.use else None
+            # Last: these say what something costs, not what a change would save.
+            self.found += [self._words(item) for item in weather.hidden]
         except Exception:  # the insights must never stop the house
             _LOGGER.exception("The money insights could not be worked out")
             self.found, self.days = [], 0
@@ -621,6 +670,45 @@ class Insight:
             self._busy = False
         self.looked = True
         self._offer()
+
+    @staticmethod
+    def _year(
+        rows: list[HourRow],
+        priced: list[HourRow],
+        tariff: Tariff,
+        hours: tuple[int, ...],
+        charges: list[Session],
+    ) -> _Weather:
+        nights = past_nights(rows, _local, hours)
+        return _Weather(
+            {day: t_out for day, (_, t_out) in nights.items()},
+            weather_use(nights),
+            hidden(priced, tariff, _local, charges),
+        )
+
+    def _words(self, item: Hidden) -> Finding:
+        """Hidden heating or cooling in plain words, in the home's own degrees."""
+        unit = self.hub.hass.config.units.temperature_unit
+        start = TemperatureConverter.convert(item.start, "°C", unit)
+        above = TemperatureConverter.convert(item.start + 1, "°C", unit)
+        degree = item.kwh_a_degree / (above - start)  # for one of the home's degrees
+        name, side, things = (
+            ("cooling", "above", "an air conditioner or an old fridge in a hot place")
+            if item.cooling
+            else ("heating", "below", "a heater, a heated floor or a towel rail")
+        )
+        return Finding(
+            f"hidden_{name}",
+            f"Part of the house's use is {name} without a meter of its own",
+            f"For each degree {side} {start:.0f} {unit} outside, the house uses "
+            f"{degree:.1f} kWh more a day. Over the {item.days} days measured that "
+            f"took {item.kwh:.0f} kWh and cost {{money}}. This is what it costs, not "
+            "what you would save.",
+            f"Look for {things}. Give it a meter of its own in HECS, so that you see "
+            "what it takes and when.",
+            round(item.cost, 2),
+            item.days,
+        )
 
     # v2 W
     def _offer(self) -> None:

@@ -12,6 +12,7 @@ from typing import Any, Literal, cast, override
 
 import probatio as vol
 from homeassistant.components.ai_task.const import AITaskEntityFeature
+from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -105,6 +106,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
     CONF_HEAT_TO,
+    CONF_HOME_TEMP,
     CONF_HOST,
     CONF_IMPORT_LIMIT,
     CONF_INDOOR,
@@ -133,6 +135,9 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_OPEN_METEO,
     CONF_OUTDOOR,
     CONF_PASSWORD,
+    CONF_PHASE_CONTROL,
+    CONF_PHASE_LIMIT,
+    CONF_PHASE_MARGIN,
     CONF_PHASES,
     CONF_PLAN,
     CONF_PLAN_NAME,
@@ -159,6 +164,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_SOLAR_STRINGS,
     CONF_SPARE_ORDER,
     CONF_START,
+    CONF_START_FAN,
     CONF_STOP,
     CONF_STORM,
     CONF_SUN_SHARE,
@@ -199,6 +205,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     LAYOUT_NET,
     LAYOUT_SPLIT,
     LEGACY_TOPICS,
+    PHASE_MARGIN_A,
     PLAN_FLAT,
     PLAN_LIVE,
     PLAN_TOU,
@@ -210,7 +217,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     UNIT_SMALL,
     UNIT_WHOLE,
 )
-from .core import bill, ev
+from .core import bill, ev, payback
 from .core.allowance import MOST_LIMIT_KWH
 from .core.baseload import MIN_HOURS, NIGHT_HOURS
 from .core.cdr import Listed, plans_for, to_plan
@@ -281,7 +288,7 @@ MAX_ARRAYS = 6
 MAX_PLACES = 10  # places in the order of who gets the spare sun
 USUAL_ORDER = "usual"
 SUPPLY_PHASE = "supply_phase"
-PHASE_LIMIT = "phase_limit"
+PHASE_LIMIT = CONF_PHASE_LIMIT
 PHASE_LINES = (1, 2, 3)
 
 
@@ -609,6 +616,29 @@ def _hhmm(value: Any) -> str:
 
 def _kw(value: float | None) -> str:
     return "no reading" if value is None else f"{value:.2f} kW"
+
+
+def _payback_errors(answers: Mapping[str, Any], today: str) -> dict[str, str]:
+    """A cost needs a start day, and a start day is not in the future."""
+    errors = {
+        key: "payback_date_future"
+        for key in (payback.SOLAR_SINCE, payback.BATTERY_SINCE)
+        if answers.get(key) and str(answers[key]) > today
+    }
+    pairs = (
+        (payback.SOLAR_COST, payback.SOLAR_SINCE),
+        (payback.BATTERY_COST, payback.BATTERY_SINCE),
+    )
+    if answers.get(payback.BOTH_COST):
+        if any(answers.get(cost) for cost, _ in pairs):
+            errors[payback.BOTH_COST] = "payback_one_or_both"
+        elif not any(answers.get(since) for _, since in pairs):
+            errors[payback.BOTH_COST] = "payback_date_needed"
+        return errors
+    for cost, since in pairs:
+        if answers.get(cost) and not answers.get(since):
+            errors[since] = "payback_date_needed"
+    return errors
 
 
 # ------------------------------------------------------------------ power plan
@@ -2613,6 +2643,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
         self.options = {**self._original_options}
         menu = [s for s in _steps_for(self.options) if s != "check"]
         menu.insert(menu.index("grid") + 1, "phase_monitoring")
+        if self.options.get(CONF_HAS_SOLAR) or self.options.get(CONF_HAS_BATTERY):
+            menu.insert(menu.index("plan") + 1, "payback")
         if len(self._takers()) > 1:
             menu.insert(menu.index("plan"), "order")
         return cast(
@@ -2625,13 +2657,15 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
     async def async_step_phase_monitoring(
         self, user_input: Input = None
     ) -> ConfigFlowResult:
-        """Review optional grid currents without changing any control limits."""
+        """Grid currents to watch, and the limit per phase when turned on."""
         selectors: dict[Any, Any] = {
             vol.Optional(f"phase_{role}_{n}"): _entity("sensor", units=units)
             for role, units in detect.PHASE_UNITS.items()
             for n in PHASE_LINES
         }
         selectors[vol.Optional(PHASE_LIMIT)] = _number(1, 1000, unit="A")
+        selectors[vol.Optional(CONF_PHASE_CONTROL)] = sel.BooleanSelector()
+        selectors[vol.Optional(CONF_PHASE_MARGIN)] = _number(0, 100, unit="A")
         errors: dict[str, str] = {}
         if user_input is None:
             # Never repopulate channels deliberately omitted from a saved setup.
@@ -2659,6 +2693,12 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
                 if not seen or not isfinite(limit) or not 1 <= limit <= 1000:
                     errors[PHASE_LIMIT] = "phase_limit"
                 data[PHASE_LIMIT] = limit
+            if data.get(CONF_PHASE_CONTROL):
+                margin = float(data.get(CONF_PHASE_MARGIN, PHASE_MARGIN_A))
+                if data.get(PHASE_LIMIT, 0) <= margin:
+                    errors[CONF_PHASE_CONTROL] = "phase_control"
+            else:
+                data.pop(CONF_PHASE_CONTROL, None)  # off is the same as not set
             if not errors:
                 self._keep(selectors, data)
                 return await self._finish()
@@ -2749,6 +2789,45 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
                 step_id="order",
                 data_schema=self.add_suggested_values_to_schema(
                     vol.Schema(fields), user_input or {}
+                ),
+                errors=errors,
+            ),
+        )
+
+    async def async_step_payback(self, user_input: Input = None) -> ConfigFlowResult:
+        """What solar and battery cost, to see how far they have paid off."""
+        solar = bool(self.options.get(CONF_HAS_SOLAR))
+        battery = bool(self.options.get(CONF_HAS_BATTERY))
+        money = _number(0, 1e12, unit=self.hass.config.currency)
+        day = sel.DateSelector()
+        fields: dict[Any, Any] = {}
+        for has, keys in (
+            (solar, (payback.SOLAR_COST, payback.SOLAR_SINCE, payback.SOLAR_SAVED)),
+            (
+                battery,
+                (payback.BATTERY_COST, payback.BATTERY_SINCE, payback.BATTERY_SAVED),
+            ),
+        ):
+            if has:
+                cost, since, saved = keys
+                fields[vol.Optional(cost)] = money
+                fields[vol.Optional(since)] = day
+                fields[vol.Optional(saved)] = money
+        if solar and battery:
+            fields[vol.Optional(payback.BOTH_COST)] = money
+        schema = vol.Schema(fields)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = _payback_errors(user_input, dt_util.now().date().isoformat())
+            if not errors:
+                self._keep(schema.schema, user_input)
+                return await self._finish()
+        return cast(
+            "ConfigFlowResult",
+            self.async_show_form(
+                step_id="payback",
+                data_schema=self.add_suggested_values_to_schema(
+                    schema, self.options if user_input is None else user_input
                 ),
                 errors=errors,
             ),
@@ -3028,6 +3107,8 @@ LOAD_DEFAULTS: dict[str, dict[str, Any]] = {
 class LoadFlow(_Part):
     """Add or change something that can run when there is spare sun."""
 
+    pending: dict[str, Any]  # the air conditioner's answers, before its fan speed
+
     async def async_step_user(self, user_input: Input = None) -> SubentryFlowResult:
         """What it is."""
         if user_input is not None:
@@ -3126,6 +3207,7 @@ class LoadFlow(_Part):
                 vol.Required(CONF_KW, default=2): _number(0.05, 50, unit="kW"),
                 vol.Optional(CONF_POWER): _power(multiple=False),
                 **{vol.Required(key): degrees for key in comfort},
+                vol.Optional(CONF_HOME_TEMP): degrees,
                 vol.Required(CONF_FROM, default="00:00:00"): TIME,
                 vol.Required(CONF_TO, default="00:00:00"): TIME,
                 vol.Required(CONF_MIN_ON, default=20): _number(1, 480, 1, "min"),
@@ -3141,8 +3223,11 @@ class LoadFlow(_Part):
             cold, hot = user_input[CONF_TOO_COLD], user_input[CONF_TOO_HOT]
             low = cold < user_input[CONF_HEAT_TO] <= hot
             high = cold <= user_input[CONF_COOL_TO] < hot
+            home = user_input.get(CONF_HOME_TEMP)
             if not low or not high:
                 errors["base"] = "comfort_order"
+            elif home is not None and not cold <= home < hot:
+                errors[CONF_HOME_TEMP] = "home_temp_range"
             elif not (user_input.get(CONF_ENTITY) or user_input.get(CONF_POWER)):
                 errors["base"] = "switch_or_meter"
             elif _boost_without_thermostat(user_input):
@@ -3151,14 +3236,24 @@ class LoadFlow(_Part):
                 errors[CONF_ENTITY] = "switch_in_use"
             else:
                 data = dict(user_input)
-                for key in comfort:
+                for key in (*comfort, CONF_HOME_TEMP):
+                    if data.get(key) is None:
+                        continue
                     data[key] = round(
                         TemperatureConverter.convert(data[key], unit, "°C"), 2
                     )
+                if self._fan_modes(data.get(CONF_ENTITY)):
+                    self.pending = data
+                    return await self.async_step_aircon_fan()
+                # A unit that cannot be read now keeps the speed already chosen.
+                if data.get(CONF_ENTITY) == self.data.get(CONF_ENTITY):
+                    data[CONF_START_FAN] = self.data.get(CONF_START_FAN)
                 return self._save_load(data)
         shown = {**self.data}
         for key, value in comfort.items():
             shown[key] = self._degrees(float(shown.get(key, value)))
+        if shown.get(CONF_HOME_TEMP) is not None:
+            shown[CONF_HOME_TEMP] = self._degrees(float(shown[CONF_HOME_TEMP]))
         return self.async_show_form(
             step_id="aircon",
             data_schema=_grouped(
@@ -3167,6 +3262,38 @@ class LoadFlow(_Part):
                 errors,
             ),
             errors=errors,
+        )
+
+    def _fan_modes(self, entity_id: str | None) -> list[str]:
+        """The fan speeds a climate entity offers to be set."""
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None or not str(entity_id).startswith("climate."):
+            return []
+        features = state.attributes.get("supported_features") or 0
+        if not features & ClimateEntityFeature.FAN_MODE:
+            return []
+        return [str(mode) for mode in state.attributes.get("fan_modes") or ()]
+
+    async def async_step_aircon_fan(
+        self, user_input: Input = None
+    ) -> SubentryFlowResult:
+        """The fan speed to ask for while people are home."""
+        if user_input is not None:
+            return self._save_load({**self.pending, **user_input})
+        modes = self._fan_modes(self.pending.get(CONF_ENTITY))
+        saved = self.data.get(CONF_START_FAN)
+        return self.async_show_form(
+            step_id="aircon_fan",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_START_FAN): sel.SelectSelector(
+                            sel.SelectSelectorConfig(options=modes)
+                        )
+                    }
+                ),
+                {CONF_START_FAN: saved} if saved in modes else {},
+            ),
         )
 
     def _save_load(self, user_input: Mapping[str, Any]) -> SubentryFlowResult:

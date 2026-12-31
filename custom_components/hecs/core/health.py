@@ -10,6 +10,7 @@ from typing import Any
 
 from .ewma import Ewma, clamp
 from .ledger import HourRow
+from .load import LEAST_HOURS
 
 DEAD_KW = 0.02
 OTHERS_KW = 1.0
@@ -169,6 +170,36 @@ def trust(days: int, solar_error: float | None, load_error: float | None) -> int
         return round(20 * learned)
     accuracy = clamp(1 - sum(errors) / len(errors), 0.0, 1.0)
     return round(100 * (0.3 * learned + 0.7 * accuracy * min(1.0, 0.4 + learned)))
+
+
+DAY_HOURS = 20  # a day has to be measured in at least this many full hours
+
+
+def why_not_learned(
+    measured: int, known: int, unusual: bool, silent: Sequence[str] = ()
+) -> str | None:
+    """Why yesterday taught nothing about the house. None when it did.
+
+    `measured` counts the full hours, `known` those in which the use of the house
+    could be told apart from cars and switched loads.
+    """
+    if measured < DAY_HOURS:
+        now = f". There is no reading now from: {', '.join(silent)}" if silent else ""
+        return (
+            f"Yesterday has {measured} fully measured hours and a day needs "
+            f"{DAY_HOURS}{now}"
+        )
+    if unusual:
+        return (
+            "The house was set to Away or Guests for more than an hour yesterday, "
+            "so the day says nothing about a normal one"
+        )
+    if known < LEAST_HOURS:
+        return (
+            f"In {measured - known} hours of yesterday a car or a switched load may "
+            "have run without a power reading, so the use of the house is not known"
+        )
+    return None
 
 
 LEARNING, READY, IN_CONTROL = "learning", "ready", "control"

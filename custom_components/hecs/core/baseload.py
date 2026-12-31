@@ -8,6 +8,7 @@ single cost in the house, and a rise in it is an early sign of a fault.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from math import isfinite
@@ -41,6 +42,8 @@ EPSILON = 1e-9
 YEAR_KWH_PER_W = 8.76
 # Nights that are all older than this say nothing about the house of today.
 MAX_AGE_DAYS = 14
+# Nights this close in °C are compared as they are, without a line for the weather.
+LIKE_C = 2.0
 # Open nights that were never closed are dropped beyond this many.
 MAX_OPEN = 7
 
@@ -74,6 +77,9 @@ class Baseload:
     nights: dict[date, float] = field(default_factory=dict)  # kW per finished night
     hours: dict[date, dict[int, float]] = field(default_factory=dict)  # open nights
     night_hours: tuple[int, ...] = NIGHT_HOURS  # in order, all of one day
+    # What the history says about the weather. Worked out again each day, not saved.
+    outside: Mapping[date, float] = field(default_factory=dict)  # °C per past night
+    follows: Callable[[float], float] | None = None  # kW that follows the weather
 
     def _night_hour(self, hour: Any) -> bool:
         whole = isinstance(hour, int) and not isinstance(hour, bool)
@@ -86,6 +92,11 @@ class Baseload:
         self.hours.setdefault(day, {})[hour] = float(kw)
         for old in sorted(self.hours)[:-MAX_OPEN]:
             del self.hours[old]
+
+    def drop(self, day: date) -> bool:
+        """Forget one night. Returns whether it was a finished one."""
+        self.hours.pop(day, None)
+        return self.nights.pop(day, None) is not None
 
     def close(self, day: date) -> None:
         """The night of `day` is finished. Any earlier open night is finished too."""
@@ -116,11 +127,17 @@ class Baseload:
         self.nights = {d: kw for d, kw in self.nights.items() if d > day}
         self.hours = {d: hours for d, hours in self.hours.items() if d > day}
 
+    def _recent_days(self) -> list[date]:
+        return sorted(self.nights)[-RECENT:]
+
+    def _before_days(self) -> list[date]:
+        return sorted(self.nights)[-RECENT - BEFORE : -RECENT]
+
     def _recent(self) -> list[float]:
-        return [self.nights[d] for d in sorted(self.nights)[-RECENT:]]
+        return [self.nights[d] for d in self._recent_days()]
 
     def _before(self) -> list[float]:
-        return [self.nights[d] for d in sorted(self.nights)[-RECENT - BEFORE : -RECENT]]
+        return [self.nights[d] for d in self._before_days()]
 
     @property
     def watts(self) -> float | None:
@@ -142,11 +159,42 @@ class Baseload:
             return None
         return kwh * rate
 
+    def _weather(self) -> tuple[list[date], list[date], float] | None:
+        """The nights that can be compared by weather, and the recent temperature.
+
+        None when too few nights have a temperature: then all count as they are.
+        """
+        recent = [d for d in self._recent_days() if d in self.outside]
+        before = [d for d in self._before_days() if d in self.outside]
+        if len(recent) < MIN_COMPARE or len(before) < MIN_COMPARE:
+            return None
+        return recent, before, median(self.outside[d] for d in recent)
+
+    @property
+    def weather_w(self) -> float | None:
+        """The part of the recent use that follows the weather, in watts."""
+        weather, watts = self._weather(), self.watts
+        if weather is None or watts is None or self.follows is None:
+            return None
+        part = self.follows(weather[2]) * 1000
+        return min(float(round(part / ROUND_W) * ROUND_W), watts)
+
     def _medians(self) -> tuple[float, float] | None:
+        """The recent use and the use before it, both at the recent temperature."""
         recent, before = self._recent(), self._before()
         if len(recent) < MIN_COMPARE or len(before) < MIN_COMPARE:
             return None
-        return median(recent), median(before)
+        weather, follows = self._weather(), self.follows
+        if weather is None or follows is None:
+            return median(recent), median(before)
+        days, days_before, now = weather
+
+        def at_now(nights: list[date]) -> float:
+            return follows(now) + median(
+                self.nights[d] - follows(self.outside[d]) for d in nights
+            )
+
+        return at_now(days), at_now(days_before)
 
     @property
     def change(self) -> float | None:
@@ -156,14 +204,36 @@ class Baseload:
             return None
         return (pair[0] - pair[1]) / pair[1]
 
-    @property
-    def rising(self) -> bool:
-        """Up by a fifth or more, and by at least 30 W."""
-        pair, change = self._medians(), self.change
-        if pair is None or change is None:
+    @staticmethod
+    def _rose(pair: tuple[float, float] | None) -> bool:
+        if pair is None or pair[1] <= 0:
             return False
-        rise_w = (pair[0] - pair[1]) * 1000
-        return change >= RISE_FRACTION - EPSILON and rise_w >= RISE_W - EPSILON
+        rise = pair[0] - pair[1]
+        return (
+            rise / pair[1] >= RISE_FRACTION - EPSILON
+            and rise * 1000 >= RISE_W - EPSILON
+        )
+
+    @property
+    def rising(self) -> bool | None:
+        """Up by a fifth or more, and by at least 30 W. None: it may be the weather.
+
+        Nights as cold or as hot as the recent ones have to be known before a rise
+        can be blamed on something left on.
+        """
+        pair, weather = self._medians(), self._weather()
+        if not self._rose(pair) or pair is None or weather is None:
+            return self._rose(pair)
+        days, days_before, now = weather
+        like = [d for d in days_before if abs(self.outside[d] - now) <= LIKE_C]
+        if self.follows is None and len(like) >= MIN_NIGHTS:
+            return self._rose((pair[0], median(self.nights[d] for d in like)))
+        known = sum(
+            abs(t_out - now) <= LIKE_C
+            for d, t_out in self.outside.items()
+            if d < days[0]
+        )
+        return True if known >= MIN_NIGHTS else None
 
     def dump(self) -> dict[str, Any]:
         """State worth keeping, including a night still in progress."""
