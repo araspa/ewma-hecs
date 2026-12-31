@@ -716,6 +716,7 @@ header>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
         case "mdi:piggy-bank":
         case "mdi:scale-balance":
         case "mdi:cash-check":
+        case "mdi:calendar-sync":
           return "Costs";
         case "mdi:car-electric":
         case "mdi:power-plug":

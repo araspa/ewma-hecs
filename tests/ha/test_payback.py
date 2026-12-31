@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The paid-off sensors, their settings and what is saved of the days."""
+"""Paid off and this year against last: sensors, settings and the saved days."""
 
 from __future__ import annotations
 
@@ -90,3 +90,24 @@ async def test_diagnostics_leave_out_the_costs_and_days(
     text = str(await async_get_config_entry_diagnostics(hass, entry))
     assert "8642713" not in text
     assert "2020-01-01" not in text
+
+
+async def test_this_year_is_set_against_last_year(house: House) -> None:
+    await house.start()
+    entity = house.entity("sensor", "year_comparison")
+    state = house.hass.states.get(entity)
+    assert state
+    assert state.state == "unknown"
+    today = dt_util.now().date()
+    yesterday = today - timedelta(days=1)
+    house.hub.daybook.days[yesterday] = Day(86400, 1, 8, 0, 8, 0, 2.4, 0, 0)
+    before = yesterday.replace(year=yesterday.year - 1)
+    house.hub.daybook.days[before] = Day(86400, 1, 10, 0, 10, 0, 3.0, 0, 0)
+    house.hub.forget_bills()
+    await house.tick()
+    state = house.hass.states.get(entity)
+    assert state
+    assert float(state.state) == -0.6
+    assert state.attributes["days_compared"] == 1
+    assert state.attributes["this_year"]["bought_kwh"] == 8
+    assert state.attributes["last_year"]["bought_kwh"] == 10

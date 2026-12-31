@@ -187,6 +187,7 @@ from .core.solve import one_plan, solve
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
 from .core.timed import Ask
+from .core.yearview import YearView, year_view
 from .devices import ANSWER_WITHIN_S, CHARGING_KW, OWN_LIMIT, Car, Load
 from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
@@ -416,6 +417,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             o, solar=self.has_solar, battery=self.has_battery
         )
         self.payback: dict[str, Payback] = {}
+        self.year: YearView | None = None
         self.holidays: dict[date, bool] = {}
         self.tariff = build_tariff(o.get(CONF_PLAN) or {}, self.is_holiday)
         self.other_plans: list[Tariff] = []
@@ -4069,8 +4071,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 item.key: payback(item, self.daybook, today)
                 for item in self.payback_items
             }
+            self.year = year_view(self.daybook, today)
         except Exception:
-            self.payback = {}
+            self.payback, self.year = {}, None
             _LOGGER.exception("Could not add up the past days")
 
     def _money(self, here: datetime, data: Data) -> None:

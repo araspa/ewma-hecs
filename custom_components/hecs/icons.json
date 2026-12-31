@@ -381,6 +381,9 @@
       },
       "battery_payback": {
         "default": "mdi:cash-check"
+      },
+      "year_comparison": {
+        "default": "mdi:calendar-sync"
       }
     },
     "switch": {

@@ -395,6 +395,56 @@ def _saves(hub: HecsCoordinator) -> bool:
     return hub.has_solar or hub.has_battery
 
 
+def _year_value(hub: HecsCoordinator, _data: Data) -> float | None:
+    """What energy cost this year, less the same days last year."""
+    year = hub.year
+    if year is None or not year.days:
+        return None
+    return _plain(year.this_year["paid"] - year.last_year["paid"], 2)
+
+
+def _year_attrs(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
+    if (year := hub.year) is None:
+        return {}
+    names = {
+        "bought": "bought_kwh",
+        "sold": "sold_kwh",
+        "used": "used_kwh",
+        "solar": "solar_kwh",
+        "paid": "energy_cost",
+        "saved": "saved",
+    }
+    if not hub.has_solar:
+        del names["solar"]
+    if not _saves(hub):
+        del names["saved"]
+
+    def totals(found: Mapping[str, float]) -> dict[str, float]:
+        return {label: _plain(found[name], 2) for name, label in names.items()}
+
+    return {
+        "currency": hub.hass.config.currency,
+        "year": year.year,
+        "days_compared": year.days,
+        "this_year": totals(year.this_year) if year.days else None,
+        "last_year": totals(year.last_year) if year.days else None,
+        "days_left": year.days_left,
+        "rest_of_year": {
+            names[name]: {
+                "low": _plain(found.low, 1),
+                "as_last_year": _plain(found.as_last_year, 1),
+                "high": _plain(found.high, 1),
+            }
+            for name, found in year.rest.items()
+            if name in names
+        }
+        or None,
+        "why_no_range": year.why_no_range,
+        "months_missing": list(year.months_missing),
+        "months_compared": year.months_compared,
+    }
+
+
 def _payback(key: str, name: str) -> HecsSensor:
     """How far one sum is paid off. Only for a sum the owner typed in."""
 
@@ -984,6 +1034,12 @@ SENSORS: tuple[HecsSensor, ...] = (
         ),
         attrs=_replay,
         when=_battery,
+    ),
+    HecsSensor(
+        key="year_comparison",
+        native_unit_of_measurement=MONEY,
+        value=_year_value,
+        attrs=_year_attrs,
     ),
     _payback("both", "payback"),
     _payback("solar", "solar_payback"),

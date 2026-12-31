@@ -139,6 +139,7 @@ learning.
 | **Room forecasts** | Temperatures, 30-minute forecasts, model accuracy and observed comfort for each configured room sensor |
 | **Money** | Cost and savings today and this month, **Missed this month** (what you paid above the cheapest price of each day, whether or not that use could have moved), the demand charge this month, the value of a stored kWh, the top saving, the latest dated test run and a separate replay with hindsight |
 | **Paid off** | Only once you have typed a cost: the share paid off, what is saved and left, and about which month it is paid off |
+| **This year and last** | Once a day has been measured in both years: energy and money on the same days of each, and a range for the rest of the year |
 | **Choices** | Household, grid charging, peak price protection, export, reserves, the battery goal and its status, charge now and back to automatic |
 | **Safety** | Stepped aside, storm watch, selling stopped, the battery test and its buttons, the trial of control and its end, take control back, and send a test alert |
 | **Each car** | Status, mode, target, grid limit, ready-by time, the morning and evening top-up switches, charge now, charge now for, last charge |

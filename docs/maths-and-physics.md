@@ -446,6 +446,27 @@ is added to the total, but the day is shown as not measured and does not set any
 If only sunny months are measured, the month named is likely too early. Panels and batteries age,
 and prices change.
 
+### This year and last
+
+A day is compared only when 95% of it was measured, both this year and on the same date last year.
+29 February has no partner and is left out. Energy cost is what was bought less what was sold,
+without the daily charge and demand charges.
+
+For the rest of the year HECS takes the measured days of the same months last year, at least 20 in
+each month that is left. It then looks at the last thirteen months: how much did a day of that month
+differ from a year before? It needs three such months.
+
+```
+as last year = sum over the months left of (last year's amount a day x days left in it)
+low  = as last year + smallest change a day (or 0 if all rose) x days left
+high = as last year + largest change a day (or 0 if all fell) x days left
+```
+
+**Example.** 100 days are left. Last year those months bought 10 kWh a day. Three months differed
+from the year before by -1, 0 and +2 kWh a day. The range is 900 to 1200 kWh.
+
+It is not a probability. A new car, a colder winter or a new price can put the year outside it.
+
 ## The plan
 
 HECS plans half hours, usually 36 hours ahead. It looks 48 hours ahead only with peak protection

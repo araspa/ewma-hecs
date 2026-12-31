@@ -2976,6 +2976,45 @@
             "name": "Counted since"
           }
         }
+      },
+      "year_comparison": {
+        "name": "Energy cost against last year",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "year": {
+            "name": "Year"
+          },
+          "days_compared": {
+            "name": "Days compared"
+          },
+          "this_year": {
+            "name": "This year"
+          },
+          "last_year": {
+            "name": "Last year"
+          },
+          "days_left": {
+            "name": "Days left in the year"
+          },
+          "rest_of_year": {
+            "name": "Rest of the year"
+          },
+          "why_no_range": {
+            "name": "Why there is no range",
+            "state": {
+              "last_year_months": "Months of last year were not measured",
+              "too_few_months": "Too few months to compare"
+            }
+          },
+          "months_missing": {
+            "name": "Months missing from last year"
+          },
+          "months_compared": {
+            "name": "Months compared"
+          }
+        }
       }
     },
     "switch": {
