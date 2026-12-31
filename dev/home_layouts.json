@@ -834,6 +834,19 @@
      "title": "Paid off"
     },
     {
+     "icon": "mdi:calendar-sync",
+     "items": [
+      {
+       "content": "Help",
+       "grid_options": {
+        "columns": "full"
+       },
+       "type": "markdown"
+      }
+     ],
+     "title": "This year and last"
+    },
+    {
      "icon": "mdi:tune",
      "items": [
       {

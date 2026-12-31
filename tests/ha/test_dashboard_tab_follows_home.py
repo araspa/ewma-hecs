@@ -181,7 +181,9 @@ async def test_the_browser_check_opens_the_page_hecs_makes(
     await house.start(*HOMES[name])
     if name == "everything":
         yesterday = dt_util.now().date() - timedelta(days=1)
-        house.hub.daybook.days[yesterday] = Day(86400, 1, 8, 0, 8, 0, 2.4, 0, 0)
+        # The same day a year before, so that the two years can be compared.
+        for day in (yesterday, yesterday.replace(year=yesterday.year - 1)):
+            house.hub.daybook.days[day] = Day(86400, 1, 8, 0, 8, 0, 2.4, 0, 0)
         house.hub.forget_bills()
         await house.tick()
     reply = await request(await hass_ws_client(house.hass), type="hecs/home")
