@@ -144,11 +144,10 @@ def payback(item: Item, book: DayBook, today: date) -> Payback:
     before = item.saved_before if first is None or item.since < first else 0.0
     saved = None
     if days or months or before:
-        saved = before + sum(
-            _part(item.key, line) for line in [*days.values(), *months]
-        )
+        lines: list[Day | Month] = [*days.values(), *months]
+        saved = before + sum(_part(item.key, line) for line in lines)
     full = {d: line for d, line in days.items() if line.full}
-    counted = len(full) + round(sum(m.full for m in months))
+    counted = len(full) + round(sum((m.full for m in months), 0.0))
     by_month: dict[int, list[float]] = {}
     for day, line in full.items():
         by_month.setdefault(day.month, []).append(_part(item.key, line))
