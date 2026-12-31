@@ -1295,6 +1295,37 @@ async def test_add_aircon(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     assert walk.result["data"]["cool_to"] == 22.0
 
 
+async def test_aircon_at_home_temperature_and_fan(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """Both are empty at first, saved when picked and gone when cleared."""
+    hass.states.async_set(
+        "climate.lounge",
+        "off",
+        {"fan_modes": ["low", "high"], "supported_features": 9},
+    )
+    walk = await part(hass, entry, "load")
+    await walk.answer("user", name="Lounge", kind="ac")
+    await walk.answer("aircon", entity="climate.lounge", home_temp=27)
+    assert walk.errors == {"home_temp": "home_temp_range"}
+    await walk.answer("aircon", home_temp=23.5)
+    await walk.answer("aircon_fan", start_fan="low")
+    assert walk.result["type"] is FlowResultType.CREATE_ENTRY
+    assert walk.result["data"]["home_temp"] == 23.5
+    assert walk.result["data"]["start_fan"] == "low"
+
+    sub = next(x for x in entry.subentries.values() if x.title == "Lounge")
+    manager = hass.config_entries.subentries
+    result = await entry.start_subentry_reconfigure_flow(hass, sub.subentry_id)
+    walk = Walk(manager, EN["config_subentries"]["load"], result)
+    await walk.answer("aircon", home_temp=None)
+    await walk.answer("aircon_fan", start_fan=None)
+    assert walk.result["type"] is FlowResultType.ABORT
+    data = entry.subentries[sub.subentry_id].data
+    assert "home_temp" not in data
+    assert "start_fan" not in data
+
+
 async def test_add_appliance(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     """A name and a power sensor."""
     walk = await part(hass, entry, "appliance")

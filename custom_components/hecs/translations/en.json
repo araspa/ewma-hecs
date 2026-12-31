@@ -1507,6 +1507,7 @@
             "too_hot": "Too hot",
             "heat_to": "Warm up to",
             "too_cold": "Too cold",
+            "home_temp": "Temperature when people are home",
             "empty_sun": "Run in an empty house on spare sun",
             "boost": "Extra heat on spare sun"
           },
@@ -1518,6 +1519,7 @@
             "too_hot": "The warmest you accept.",
             "heat_to": "The warmest you like when power is free.",
             "too_cold": "The coolest you accept.",
+            "home_temp": "Optional. While somebody is home, HECS cools to this instead of Cool down to. Leave it empty to change nothing. It needs a climate control.",
             "empty_sun": "Off unless you turn it on. When nobody is home, it may then still run to get the house ready, but only on sun that would otherwise be sold, and only once the battery is full. It needs the Who is home entity.",
             "boost": "While the load runs on spare sun, HECS raises its set temperature by this much and puts your setting back after. 0 turns it off."
           },
@@ -1536,9 +1538,20 @@
               }
             }
           }
+        },
+        "aircon_fan": {
+          "title": "Fan speed",
+          "description": "HECS asks for this speed once when it starts the air conditioner, and again when somebody comes home while HECS runs it. You can change it at any time.",
+          "data": {
+            "start_fan": "Fan speed when HECS starts it"
+          },
+          "data_description": {
+            "start_fan": "Optional. Leave it empty and HECS never touches the fan."
+          }
         }
       },
       "error": {
+        "home_temp_range": "Temperature when people are home must be below Too hot and no lower than Too cold.",
         "comfort_order": "Warm up to must be above Too cold and no higher than Too hot. Cool down to must be below Too hot and no lower than Too cold.",
         "switch_or_meter": "Select a device to switch, a power meter for advice, or both.",
         "boost_needs_thermostat": "Extra heat needs a water heater or thermostat to set, not a plain switch.",

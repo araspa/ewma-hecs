@@ -4,6 +4,9 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
 
 ## Next
 
+- **Air conditioning with people at home.** Two new settings for each air conditioner, both empty
+  at first: a [temperature while somebody is home](docs/loads.md#air-conditioning) and the fan
+  speed to ask for when HECS starts it. Nothing changes until you fill one in.
 - **A sensor that stands still is now noticed.** Until now HECS warned when a sensor stopped
   reporting, but not when it kept reporting the same number. Health and your phone now name a power
   meter, the battery level or the outside temperature that looks stuck, when something else shows
