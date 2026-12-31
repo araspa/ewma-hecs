@@ -131,7 +131,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: HecsConfigEntry) -> Non
     if nav := hass.data.get(home.NAV):
         await nav.store.async_remove()
         hass.data.pop(dashboard.APP_PATH, None)
-    for suffix in ("", ".history"):
+    for suffix in ("", ".history", ".days"):
         store: Store[dict[str, object]] = Store(
             hass, 1, f"{DOMAIN}.{entry.entry_id}{suffix}"
         )

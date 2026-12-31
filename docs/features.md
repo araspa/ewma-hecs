@@ -184,6 +184,13 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
 - **Cost today and this month**, what the solar and battery saved, and what you paid above the
   cheapest price of each day. "Would another plan be cheaper?" is answered from your own
   history, for the plans you add and, in Perth, the three Synergy plans.
+- **Paid off.** Type what the solar and the battery cost in **Configure > What solar and battery
+  cost**, one price for each or one for both. HECS shows the share paid off, what is left and about
+  which month the rest is saved. Only energy money counts, not wear or loan interest. No month is
+  named before 90 days are measured. [How it is worked out](maths-and-physics.md#paid-off).
+- **This year and last.** Energy bought, sold and used, solar made and money, on the days both
+  years measured. With enough history, a range for the rest of the year.
+  [How it is worked out](maths-and-physics.md#this-year-and-last).
 - **How far out a live price forecast is.** On a live plan, HECS records the error 1, 3, 6, 12 and 24
   hours ahead. The **Price forecast error** sensor is off until you enable it.
 - **Energy, Cars and a compact control card**, with a standard Home Assistant layout

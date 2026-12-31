@@ -11,6 +11,8 @@ HECS runs on your own Home Assistant. There is no HECS account, no HECS server a
 | Phase monitoring, when enabled. Up to five line observations per car, rate averages by charge level and the sensor references they belong to | Home Assistant’s local storage | Until monitoring is cleared and saved, the sources change or HECS is removed |
 | What it learned, and its working records: special prices, AI request counts and results, which AI task and calendar you picked, and where it put the HECS tab | Home Assistant's `.storage` folder | Until you remove HECS |
 | Energy, price and temperature for each hour | Home Assistant's `.storage` folder | 400 days |
+| Energy and money totals for each past day | Home Assistant's `.storage` folder | 800 days, then one line a month for up to 40 years |
+| What the solar and battery cost, and when they started, if you type it | Home Assistant's settings for HECS | Until you empty it or remove HECS |
 | Which tab of the HECS card you had open | Your browser | Until you close the browser tab |
 
 What Home Assistant stores is included in its own backups. When you remove the integration, HECS

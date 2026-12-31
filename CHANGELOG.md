@@ -9,6 +9,13 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
   meter, the battery level or the outside temperature that looks stuck, when something else shows
   that it had to change. [When it warns](docs/troubleshooting.md#a-sensor-shows-the-same-number-for-hours).
   It is a warning only: planning and control are the same as before.
+- **Paid off.** Type what the solar and the battery cost in **Configure > What solar and battery
+  cost**, and HECS shows how much has been saved, what is left and about which month it is paid off.
+  Nothing changes until you fill in a cost.
+- **This year and last.** A new sensor compares energy bought, sold, used, solar made and money on
+  the days both years measured, and gives a range for the rest of the year once there is enough
+  history.
+- HECS now keeps one line of totals for each past day, for longer than the hours.
 
 ## Since 2.2.1
 

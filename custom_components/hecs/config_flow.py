@@ -210,7 +210,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     UNIT_SMALL,
     UNIT_WHOLE,
 )
-from .core import bill, ev
+from .core import bill, ev, payback
 from .core.allowance import MOST_LIMIT_KWH
 from .core.baseload import MIN_HOURS, NIGHT_HOURS
 from .core.cdr import Listed, plans_for, to_plan
@@ -609,6 +609,29 @@ def _hhmm(value: Any) -> str:
 
 def _kw(value: float | None) -> str:
     return "no reading" if value is None else f"{value:.2f} kW"
+
+
+def _payback_errors(answers: Mapping[str, Any], today: str) -> dict[str, str]:
+    """A cost needs a start day, and a start day is not in the future."""
+    errors = {
+        key: "payback_date_future"
+        for key in (payback.SOLAR_SINCE, payback.BATTERY_SINCE)
+        if answers.get(key) and str(answers[key]) > today
+    }
+    pairs = (
+        (payback.SOLAR_COST, payback.SOLAR_SINCE),
+        (payback.BATTERY_COST, payback.BATTERY_SINCE),
+    )
+    if answers.get(payback.BOTH_COST):
+        if any(answers.get(cost) for cost, _ in pairs):
+            errors[payback.BOTH_COST] = "payback_one_or_both"
+        elif not any(answers.get(since) for _, since in pairs):
+            errors[payback.BOTH_COST] = "payback_date_needed"
+        return errors
+    for cost, since in pairs:
+        if answers.get(cost) and not answers.get(since):
+            errors[since] = "payback_date_needed"
+    return errors
 
 
 # ------------------------------------------------------------------ power plan
@@ -2613,6 +2636,8 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
         self.options = {**self._original_options}
         menu = [s for s in _steps_for(self.options) if s != "check"]
         menu.insert(menu.index("grid") + 1, "phase_monitoring")
+        if self.options.get(CONF_HAS_SOLAR) or self.options.get(CONF_HAS_BATTERY):
+            menu.insert(menu.index("plan") + 1, "payback")
         if len(self._takers()) > 1:
             menu.insert(menu.index("plan"), "order")
         return cast(
@@ -2749,6 +2774,45 @@ class HecsOptionsFlow(HouseSteps, OptionsFlow):
                 step_id="order",
                 data_schema=self.add_suggested_values_to_schema(
                     vol.Schema(fields), user_input or {}
+                ),
+                errors=errors,
+            ),
+        )
+
+    async def async_step_payback(self, user_input: Input = None) -> ConfigFlowResult:
+        """What solar and battery cost, to see how far they have paid off."""
+        solar = bool(self.options.get(CONF_HAS_SOLAR))
+        battery = bool(self.options.get(CONF_HAS_BATTERY))
+        money = _number(0, 1e12, unit=self.hass.config.currency)
+        day = sel.DateSelector()
+        fields: dict[Any, Any] = {}
+        for has, keys in (
+            (solar, (payback.SOLAR_COST, payback.SOLAR_SINCE, payback.SOLAR_SAVED)),
+            (
+                battery,
+                (payback.BATTERY_COST, payback.BATTERY_SINCE, payback.BATTERY_SAVED),
+            ),
+        ):
+            if has:
+                cost, since, saved = keys
+                fields[vol.Optional(cost)] = money
+                fields[vol.Optional(since)] = day
+                fields[vol.Optional(saved)] = money
+        if solar and battery:
+            fields[vol.Optional(payback.BOTH_COST)] = money
+        schema = vol.Schema(fields)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = _payback_errors(user_input, dt_util.now().date().isoformat())
+            if not errors:
+                self._keep(schema.schema, user_input)
+                return await self._finish()
+        return cast(
+            "ConfigFlowResult",
+            self.async_show_form(
+                step_id="payback",
+                data_schema=self.add_suggested_values_to_schema(
+                    schema, self.options if user_input is None else user_input
                 ),
                 errors=errors,
             ),

@@ -627,6 +627,7 @@
           "inverter": "Who controls the battery",
           "order": "Who gets the spare sun",
           "plan": "Power plan and prices",
+          "payback": "What solar and battery cost",
           "house": "Your house and Watch only",
           "alerts": "Phone alerts",
           "ai": "AI second opinion",
@@ -1252,6 +1253,25 @@
             }
           }
         }
+      },
+      "payback": {
+        "title": "What solar and battery cost",
+        "description": "Optional. Fill in a cost and the day it started to work, and HECS shows how much of it has been saved. Type the costs in your own currency. Empty a cost to stop.",
+        "data": {
+          "solar_cost": "What the solar cost",
+          "solar_since": "Day the solar started",
+          "solar_saved": "Solar savings before HECS",
+          "battery_cost": "What the battery cost",
+          "battery_since": "Day the battery started",
+          "battery_saved": "Battery savings before HECS",
+          "both_cost": "One sum for solar and battery"
+        },
+        "data_description": {
+          "solar_cost": "What you paid, after any rebate.",
+          "solar_saved": "What the solar had already saved before HECS began to measure. Leave it empty if you do not know.",
+          "battery_saved": "What the battery had already saved before HECS began to measure. Leave it empty if you do not know.",
+          "both_cost": "Use this instead of the two costs above if you paid one price. Fill in at least one start day. Savings before HECS in either box are added."
+        }
       }
     },
     "error": {
@@ -1295,7 +1315,10 @@
       "limit_needed": "Enter a daily limit too, or leave the price after the limit empty.",
       "limit_buying": "Only a period where you buy power can have a daily limit.",
       "grid_state_needed": "Say which state means the grid is off.",
-      "grid_state_on_off": "This entity can only be on or off."
+      "grid_state_on_off": "This entity can only be on or off.",
+      "payback_date_needed": "Fill in the day it started.",
+      "payback_date_future": "Choose today or a day in the past.",
+      "payback_one_or_both": "Use either one sum or separate costs, not both."
     },
     "progress": {
       "scan": "Asking the devices on your network whether they are an inverter. This takes a minute or two. Nothing is changed on them."
@@ -2801,6 +2824,195 @@
           },
           "sample_time": {
             "name": "Sample time"
+          }
+        }
+      },
+      "payback": {
+        "name": "Solar and battery paid off",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "saved": {
+            "name": "Saved so far"
+          },
+          "left": {
+            "name": "Still to save"
+          },
+          "saved_before": {
+            "name": "Saved before HECS"
+          },
+          "paid_off": {
+            "name": "Paid off"
+          },
+          "paid_off_month": {
+            "name": "Paid off about"
+          },
+          "why_no_month": {
+            "name": "Why no month is named",
+            "state": {
+              "paid_off": "Already paid off",
+              "too_little_data": "Not enough measured days",
+              "no_saving": "No saving over a year",
+              "too_far": "More than 50 years away"
+            }
+          },
+          "months_measured": {
+            "name": "Months of the year measured"
+          },
+          "days_needed": {
+            "name": "Measured days still needed"
+          },
+          "days_measured": {
+            "name": "Days measured"
+          },
+          "days_not_measured": {
+            "name": "Days not fully measured"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "solar_payback": {
+        "name": "Solar paid off",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "saved": {
+            "name": "Saved so far"
+          },
+          "left": {
+            "name": "Still to save"
+          },
+          "saved_before": {
+            "name": "Saved before HECS"
+          },
+          "paid_off": {
+            "name": "Paid off"
+          },
+          "paid_off_month": {
+            "name": "Paid off about"
+          },
+          "why_no_month": {
+            "name": "Why no month is named",
+            "state": {
+              "paid_off": "Already paid off",
+              "too_little_data": "Not enough measured days",
+              "no_saving": "No saving over a year",
+              "too_far": "More than 50 years away"
+            }
+          },
+          "months_measured": {
+            "name": "Months of the year measured"
+          },
+          "days_needed": {
+            "name": "Measured days still needed"
+          },
+          "days_measured": {
+            "name": "Days measured"
+          },
+          "days_not_measured": {
+            "name": "Days not fully measured"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "battery_payback": {
+        "name": "Battery paid off",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "saved": {
+            "name": "Saved so far"
+          },
+          "left": {
+            "name": "Still to save"
+          },
+          "saved_before": {
+            "name": "Saved before HECS"
+          },
+          "paid_off": {
+            "name": "Paid off"
+          },
+          "paid_off_month": {
+            "name": "Paid off about"
+          },
+          "why_no_month": {
+            "name": "Why no month is named",
+            "state": {
+              "paid_off": "Already paid off",
+              "too_little_data": "Not enough measured days",
+              "no_saving": "No saving over a year",
+              "too_far": "More than 50 years away"
+            }
+          },
+          "months_measured": {
+            "name": "Months of the year measured"
+          },
+          "days_needed": {
+            "name": "Measured days still needed"
+          },
+          "days_measured": {
+            "name": "Days measured"
+          },
+          "days_not_measured": {
+            "name": "Days not fully measured"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "year_comparison": {
+        "name": "Energy cost against last year",
+        "state_attributes": {
+          "currency": {
+            "name": "Currency"
+          },
+          "year": {
+            "name": "Year"
+          },
+          "days_compared": {
+            "name": "Days compared"
+          },
+          "this_year": {
+            "name": "This year"
+          },
+          "last_year": {
+            "name": "Last year"
+          },
+          "days_left": {
+            "name": "Days left in the year"
+          },
+          "rest_of_year": {
+            "name": "Rest of the year"
+          },
+          "why_no_range": {
+            "name": "Why there is no range",
+            "state": {
+              "last_year_months": "Months of last year were not measured",
+              "too_few_months": "Too few months to compare"
+            }
+          },
+          "months_missing": {
+            "name": "Months missing from last year"
+          },
+          "months_compared": {
+            "name": "Months compared"
           }
         }
       }

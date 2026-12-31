@@ -120,6 +120,7 @@ from .core.appliances import ApplianceTracker, Run
 from .core.battery import BatterySpec, Calibration, CapacityLearner, Margin, round_trip
 from .core.battery_control import MIN_DWELL_S, BatteryControl
 from .core.counter import Counter
+from .core.daybook import DayBook
 from .core.ewma import Ewma, clamp, saved_number
 from .core.field import Decision, FieldTrial
 from .core.flows import Flows, split
@@ -146,6 +147,8 @@ from .core.ledger import MAX_GAP_S, HourRow, Ledger, Snapshot, dump_rows
 from .core.load import MORNING_HOURS, SPLIT_HOUR, InDay, LoadModel, Skill
 from .core.morning import MorningBudget, morning_budget
 from .core.outlook import weather_risk
+from .core.payback import Payback, payback
+from .core.payback import items as payback_items
 from .core.peak import PeakTarget, peak_target
 from .core.planner import (
     CHARGE,
@@ -184,6 +187,7 @@ from .core.solve import one_plan, solve
 from .core.tariff import Tariff
 from .core.thermal import Thermal, advise
 from .core.timed import Ask
+from .core.yearview import YearView, year_view
 from .devices import ANSWER_WITHIN_S, CHARGING_KW, OWN_LIMIT, Car, Load
 from .foresight import PAUSED, Foresight  # v2 X2
 from .guard import PRICE_OLD, Guard
@@ -405,6 +409,17 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         self.history_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry.entry_id}.history"
         )
+        self.days_store: Store[dict[str, Any]] = Store(
+            hass, 1, f"{DOMAIN}.{entry.entry_id}.days"
+        )
+        self.daybook = DayBook()
+        # The day and the price comparison for which the book was last read.
+        self._booked: tuple[date, float] | None = None
+        self.payback_items = payback_items(
+            o, solar=self.has_solar, battery=self.has_battery
+        )
+        self.payback: dict[str, Payback] = {}
+        self.year: YearView | None = None
         self.holidays: dict[date, bool] = {}
         self.tariff = build_tariff(o.get(CONF_PLAN) or {}, self.is_holiday)
         self.other_plans: list[Tariff] = []
@@ -584,6 +599,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         history = await self.history_store.async_load()
         saved = saved if isinstance(saved, dict) else {}
         history = history if isinstance(history, dict) else {}
+        self.daybook.load(await self.days_store.async_load())
 
         def part(name: str) -> dict[str, Any]:
             """A saved part that holds one entry per item; the wrong shape is empty."""
@@ -1497,6 +1513,9 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 except Exception:
                     self.seasons = {}
                     _LOGGER.exception("Could not compare complete tariff days")
+        if self._booked != (here.date(), self._plans_at) and not self._closing:
+            self._booked = here.date(), self._plans_at
+            await self._keep_days(here)
         # v2 Y2: close the night, find savings, replay the last weeks
         await self.insight.async_tick(here)
         if now - self._saved_at >= SAVE_EVERY_S:
@@ -4046,6 +4065,24 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
                 "load": self._day_load(start, day),
                 "control": self.control,
             }
+
+    async def _keep_days(self, here: datetime) -> None:
+        """Write down the days that ended, and add up what follows from them."""
+        today = here.date()
+        rows = list(self.ledger.rows.values())
+        try:
+            if await self.hass.async_add_executor_job(
+                self.daybook.update, rows, self.tariff, local, today
+            ):
+                await self.days_store.async_save(self.daybook.dump())
+            self.payback = {
+                item.key: payback(item, self.daybook, today)
+                for item in self.payback_items
+            }
+            self.year = year_view(self.daybook, today)
+        except Exception:
+            self.payback, self.year = {}, None
+            _LOGGER.exception("Could not add up the past days")
 
     def _money(self, here: datetime, data: Data) -> None:
         now = here.timestamp()
