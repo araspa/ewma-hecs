@@ -198,7 +198,7 @@ control.
 | Question | Meaning |
 | --- | --- |
 | **Temperature when people are home** | Used instead of *Cool down to* while somebody is home. It must be below *Too hot* and no lower than *Too cold*. HECS keeps to the unit's own lowest, highest and step. |
-| **Fan speed when HECS starts it** | Asked on a second page, if the unit offers fan speeds. HECS sends it once at each start, so you can change it. |
+| **Fan speed when people are home** | Asked on a second page, if the unit offers fan speeds. HECS sends it once at each start while somebody is home, so you can change it. |
 
 Who is home comes from the **Who is home** entity, and the house set to **Away** counts as nobody.
 Without that entity, or when it cannot be read, HECS takes it that people are home. If somebody

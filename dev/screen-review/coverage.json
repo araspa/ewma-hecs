@@ -571,6 +571,16 @@
    "notes": ""
   },
   {
+   "id": "error:home_temp_range",
+   "kind": "message",
+   "source": "translations/en.json error.home_temp_range",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_aircon_at_home_temperature_and_fan"
+   ],
+   "notes": ""
+  },
+  {
    "id": "error:bill_unread",
    "kind": "message",
    "source": "translations/en.json error.bill_unread",
@@ -4369,7 +4379,7 @@
    "notes": "Moved from the front page. The public guides were read on 26 December 2026."
   }
  ],
- "scope_sha256": "4c20aaf7d2e47d6d49b69ea4b51d0882fc26ae8ce195ccfd9c281828a204d70a",
+ "scope_sha256": "9b4a298a88ce17517467d0b20634bf76f97d2ae3bf541925c3e363ec39e500c3",
  "review": {
   "baseline": "2f1811ee2674756dee2aa0f7a18fb80753e227b2",
   "scope": "Each id uses the role, journey, expected outcome and priority of its kind unless overridden. Source gives the entry point. Tests and notes specify the states sampled.",

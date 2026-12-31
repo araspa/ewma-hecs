@@ -1541,9 +1541,9 @@
         },
         "aircon_fan": {
           "title": "Fan speed",
-          "description": "HECS asks for this speed once when it starts the air conditioner, and again when somebody comes home while HECS runs it. You can change it at any time.",
+          "description": "While somebody is home, HECS asks for this speed once when it starts the air conditioner. It asks again when somebody comes home while HECS runs it. You can change it at any time.",
           "data": {
-            "start_fan": "Fan speed when HECS starts it"
+            "start_fan": "Fan speed when people are home"
           },
           "data_description": {
             "start_fan": "Optional. Leave it empty and HECS never touches the fan."

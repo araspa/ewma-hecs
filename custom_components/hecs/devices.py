@@ -1772,8 +1772,7 @@ class Load:
             return
         if state.state == "cool" and self.data.get(CONF_HOME_TEMP) is not None:
             await self._set_temperature(entity_id, self.cool_target, context, False)
-        if self.occupied:
-            await self._set_fan(entity_id, context)
+        await self._set_fan(entity_id, context)
 
     async def _set_temperature(
         self, entity_id: str, celsius: float, context: Context | None, wait: bool
@@ -1791,13 +1790,13 @@ class Load:
         )
 
     async def _set_fan(self, entity_id: str, context: Context | None) -> None:
-        """Ask once for the chosen fan speed, if the unit offers it.
+        """Ask once for the chosen fan speed while people are home, if offered.
 
         Not waited for, so a fan that fails or stays silent never holds up cooling.
         """
         speed = self.data.get(CONF_START_FAN)
         state = self.hass.states.get(entity_id)
-        if not speed or state is None:
+        if not speed or not self.occupied or state is None:
             return
         features = state.attributes.get("supported_features") or 0
         if not features & ClimateEntityFeature.FAN_MODE:

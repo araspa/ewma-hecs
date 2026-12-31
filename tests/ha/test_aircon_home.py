@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The temperature while people are home, and the fan speed at a start."""
+"""The temperature and the fan speed while people are home."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ async def test_an_unknown_presence_counts_as_home(house: House, sky: Any) -> Non
 
 async def test_an_empty_house_cools_to_the_usual_limit(house: House, sky: Any) -> None:
     unit = await running(house, sky, home=False, empty_sun=True, **PICKED)
-    assert unit.calls == [COOL, temp(22.0), LOW]
+    assert unit.calls == [COOL, temp(22.0)]
 
 
 @pytest.mark.parametrize(
@@ -103,7 +103,7 @@ async def test_a_fan_speed_the_unit_lacks_is_not_sent(
 
 
 async def test_a_failed_fan_order_leaves_the_cooling_alone(
-    house: House, sky: Any
+    house: House, sky: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     unit = await sunny(house, sky)
     unit.extras, unit.fan_fails = dict(FANS), True
@@ -115,6 +115,9 @@ async def test_a_failed_fan_order_leaves_the_cooling_alone(
     assert unit.calls == [COOL, temp(23.5), LOW]
     assert unit.mode == "cool"
     assert "Could not" not in house.state("sensor", "air_load_status")
+    # Home Assistant itself names the order that failed, once.
+    assert caplog.text.count("Error executing service") == 1
+    caplog.clear()
     room(house, 23)  # still HECS's run, so HECS ends it
     await house.minutes(20)
     assert unit.mode == "off"

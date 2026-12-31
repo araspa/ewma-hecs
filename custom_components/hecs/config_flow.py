@@ -3277,7 +3277,7 @@ class LoadFlow(_Part):
     async def async_step_aircon_fan(
         self, user_input: Input = None
     ) -> SubentryFlowResult:
-        """The fan speed to ask for when HECS starts it."""
+        """The fan speed to ask for while people are home."""
         if user_input is not None:
             return self._save_load({**self.pending, **user_input})
         modes = self._fan_modes(self.pending.get(CONF_ENTITY))
