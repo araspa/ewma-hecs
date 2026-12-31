@@ -34,6 +34,11 @@ HECS saves money. It is not a safety device. These jobs belong to hardware:
 
 Never use HECS for anything that people's lives depend on, such as medical equipment.
 
+The [phase limit](chargers.md#phase-limit) can lower a car when one phase is busy. It is off until
+you turn it on and has not been tested in a real three-phase home. It acts after seconds or
+minutes, depends on your sensors and on Home Assistant, and only reaches a car that HECS charges.
+It is not a safety device. The breaker is.
+
 ## What HECS does to be careful
 
 **Before it moves anything**

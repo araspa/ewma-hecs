@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org). The newest is first.
 
+## Next
+
+- New, off until you turn it on, and not yet tested in a real three-phase home: a
+  [phase limit](docs/chargers.md#phase-limit). When one phase is over your limit, HECS lowers or
+  pauses a car that it charges, and lets it go up again when there is room. It is not a safety
+  device. The breaker is.
+
 ## Since 2.2.1
 
 The guides only. HECS itself is the same, so there is nothing to install.

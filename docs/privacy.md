@@ -108,7 +108,7 @@ Use synthetic examples when reporting a problem.
 The [HECS support report](troubleshooting.md#report-a-problem) is made when an administrator asks
 for it. It includes power, charging activity, battery settings, prices and a day of hourly
 readings. If phase monitoring is enabled, it also has the grid currents, voltage, signed power,
-meter status, line assignments and charging estimates at that moment. So that the plan can be run
+meter status, line assignments and charging estimates at that moment. The diagnostics file, with the phase limit on, also has its target and what it holds back for each car, with names masked. So that the plan can be run
 again elsewhere, it holds the hours ahead: expected use, sun, prices and battery level, with what
 each car and load still needs. The dates in that part are made up and the clock times are real.
 

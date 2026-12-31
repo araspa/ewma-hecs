@@ -135,7 +135,10 @@ Choose a mode on the car's tile or use **All cars** to set a shared mode.
   what a kWh in the car really cost.
 - **What each phase is doing.** With a current sensor on each line, the
   [phase monitor](chargers.md#phase-monitoring) shows a busy line that the grid total hides, and can
-  suggest which one your car is on. It only watches.
+  suggest which one your car is on.
+- **A limit for each phase.** Off until you turn it on, and not yet tested in a real three-phase
+  home. HECS lowers or pauses a car it charges when a phase is over your
+  [limit](chargers.md#phase-limit). It is not a safety device. The breaker is.
 - **Shared power budget.** HECS accounts for pending starts when planning car, battery
   and appliance loads. Keep the charger's own electrical protections in place.
 

@@ -426,8 +426,9 @@ version:
 - Appliances and cars booked in five-minute steps. The battery plan can follow a price that
   changes every 5 or 15 minutes, if you turn on **Plan in the steps of my price**. Bookings are
   still for at least half an hour, and a plan with a demand charge keeps half-hour steps.
-- Automatic current limiting by phase. The phase monitor only watches. Car charging
-  slows for the import limit of the whole house, not for one phase.
+- A proven limit for each phase. A [phase limit](docs/chargers.md#phase-limit) can lower a car
+  when one phase is busy. It is off until you turn it on, it is not yet tested in a real
+  three-phase home and it is not a safety device.
 - Languages other than English.
 - Proof on a real inverter for each connection. [Only the Fronius GEN24 has been
   tried](docs/inverters.md#what-has-been-tested-on-real-equipment), which is why the battery
