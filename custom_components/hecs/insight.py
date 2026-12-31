@@ -508,10 +508,16 @@ class Insight:
 
     def nights_again(self, days: Iterable[date], rows: Sequence[HourRow]) -> None:
         """Measure these nights again: the house use in their hours was corrected."""
-        closed = [day for day in days if self.baseload.drop(day)]
-        self.hours_closed(rows)
-        for day in sorted(closed):
-            self.baseload.close(day)
+        today = dt_util.now().date()
+        by_day: dict[date, list[HourRow]] = {}
+        for row in rows:
+            by_day.setdefault(_local(row.ts).date(), []).append(row)
+        for day in sorted(days):
+            finished = self.baseload.drop(day)
+            self.hours_closed(by_day.get(day, ()))
+            # One by one: only a few nights can be open at a time.
+            if finished or day < today:
+                self.baseload.close(day)
 
     def yearly_cost(self) -> float | None:
         """The always-on use for a year at the plan's average price over a weekday.
