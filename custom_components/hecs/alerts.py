@@ -212,7 +212,7 @@ class Alerts:
             self.push.clear("problem_inverter")
         for key in stuck_watch.KEYS:
             if key not in data.problems:
-                self.push.clear(key)
+                self.push.clear(f"reading_{key}")
         rest = []
         for key, text in lasting.items():
             if key in TOLD_BY_GUARD:
@@ -222,7 +222,7 @@ class Alerts:
             if key in stuck_watch.KEYS:
                 self.push.say(  # once for each case: cleared when it moves again
                     TOPIC_SAFETY,
-                    key,
+                    f"reading_{key}",
                     "A reading looks stuck",
                     _sentence(text),
                     repeat=ONCE,

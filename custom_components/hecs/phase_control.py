@@ -44,7 +44,9 @@ class PhaseControl:
         found: dict[int, Reading | None] = {}
         for phase, entity in enumerate(sensors, 1):
             status, amps, _ = _read(self.hub, entity, "current", now)
-            state = self.hub.hass.states.get(entity) if status == "ok" else None
+            state = (
+                self.hub.hass.states.get(entity) if status == "ok" and entity else None
+            )
             found[phase] = (
                 Reading(amps, state.last_reported.timestamp())
                 if state is not None and amps is not None and sensors.count(entity) == 1

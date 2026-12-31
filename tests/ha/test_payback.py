@@ -83,6 +83,24 @@ async def test_the_settings_page_asks_for_a_start_day(
     assert "solar_payback" in _keys(house)
 
 
+async def test_the_settings_page_refuses_a_day_ahead_and_two_kinds_of_sum(
+    hass: HomeAssistant, house: House
+) -> None:
+    entry = await house.start()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = result["flow_id"]
+    await hass.config_entries.options.async_configure(flow, {"next_step_id": "payback"})
+    result = await hass.config_entries.options.async_configure(
+        flow, {"solar_cost": 5000, "solar_since": "2999-01-01"}
+    )
+    assert result["errors"] == {"solar_since": "payback_date_future"}
+    result = await hass.config_entries.options.async_configure(
+        flow, COST | {"both_cost": 9000}
+    )
+    assert result["errors"] == {"both_cost": "payback_one_or_both"}
+    assert "solar_cost" not in entry.options
+
+
 async def test_diagnostics_leave_out_the_costs_and_days(
     hass: HomeAssistant, house: House
 ) -> None:
