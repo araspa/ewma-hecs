@@ -26,6 +26,12 @@ Versions follow [semantic versioning](https://semver.org). The newest is first.
   could keep a whole day from being learned. HECS now learns the hours it does know, from 12 a day.
   When a day still teaches nothing, the **Learning** card and the **Forecast confidence score** sensor
   say why. [What to do](docs/troubleshooting.md#the-forecast-confidence-score-stays-at-0).
+- **A cold night is no longer taken for something left on.** When HECS knows the temperature outside,
+  the always-on warning compares both periods at the same temperature. It waits when it has not seen
+  such weather before. [How it works](docs/how-it-learns.md#always-on-use).
+- **Heating and cooling without a meter.** After 40 days HECS looks for use that grows as it gets
+  colder or hotter outside, and **Top saving** says what it cost.
+  [What it counts](docs/how-it-learns.md#heating-and-cooling-without-a-meter).
 - HECS now keeps one line of totals for each past day, for longer than the hours.
 - New, off until you turn it on, and not yet tested in a real three-phase home: a
   [phase limit](docs/chargers.md#phase-limit). When one phase is over your limit, HECS lowers or

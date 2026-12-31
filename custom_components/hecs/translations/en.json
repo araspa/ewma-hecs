@@ -2664,6 +2664,9 @@
           "change_w": {
             "name": "Change"
           },
+          "weather_w": {
+            "name": "Part that follows the weather"
+          },
           "rising": {
             "name": "Rising"
           }

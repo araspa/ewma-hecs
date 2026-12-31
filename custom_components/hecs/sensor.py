@@ -534,7 +534,8 @@ def _always_on(hub: HecsCoordinator, _data: Data) -> dict[str, Any]:
         "yearly_kwh": None if kwh is None else round(kwh),
         "yearly_cost": hub.insight.yearly_cost(),
         "change_w": hub.insight.rise_w(),
-        "rising": base.watts is not None and base.rising,
+        "weather_w": base.weather_w,
+        "rising": hub.insight.rising(),
     }
 
 

@@ -154,6 +154,30 @@ plug sensor but no power meter charges. It is also skipped if those meters show 
 whole house used. Air conditioners stay in the figure. A rise is flagged when it is a fifth or
 more, and at least 30 W, above the three weeks before.
 
+### Use that follows the weather
+
+Heating rises in a straight line below some outside temperature, and cooling above one:
+
+```
+heating in kW = slope x degrees below the start
+```
+
+HECS looks at how the use changes from one night to the next, not at the use itself. Something new
+that is left on lifts all later nights alike, so it changes only one of those steps and does not
+bend the line. The slope is the weighted median of all steps, each divided by its change in degrees.
+HECS tries each whole degree from 8 to 20 °C as the start for heating and from 16 to 26 °C for
+cooling, and keeps the one that explains the steps best. The line counts only with at least 10 steps,
+more than 2 W a degree, and a slope at least 4 times its own uncertainty.
+
+**Example.** Last week was 6 °C at night and the house used 440 W. The three weeks before were 12 °C
+and 320 W. That looks like 120 W more. With a slope of 20 W a degree below 16 °C, the heater took
+200 W last week and 80 W before. Without it both are 240 W, so nothing new is left on.
+
+For [heating and cooling without a meter](how-it-learns.md#heating-and-cooling-without-a-meter) the
+same is done with whole days. The cost of a day is the heating or cooling in kWh, times what the
+house paid for grid power that day, divided by all kWh the house itself used. Your own sun and the
+battery count as free, so the cost is a careful one.
+
 **What this leaves out.** It cannot say which appliance it is. Something that runs through all of
 those hours counts too.
 

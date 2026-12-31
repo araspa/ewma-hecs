@@ -203,6 +203,21 @@ can tell you once, if you chose that alert. If a lot runs in your home at night,
 other hours of the day under **Your house** in **Configure**. The figure then starts again, and
 needs three days with the new hours.
 
+A cold week can lift the figure too, when a heater runs at night. If HECS knows the temperature
+outside, it learns how much of the use follows the weather and compares both periods at the same
+temperature. When it has not yet seen enough nights as cold or as hot as the last week, it waits and
+says nothing. The attribute **Part that follows the weather** shows the watts it found.
+
+### Heating and cooling without a meter
+
+After 40 full days with a known outside temperature, HECS looks for use that grows as it gets colder
+or hotter outside. If it finds some, **Top saving** lists it with the outside temperature where it
+starts, the kWh a day for each degree and what it cost over the days measured, up to a year. It is
+use that no car or load in HECS accounts for: a heater, a heated floor, a towel rail, or an air
+conditioner without its own meter. The amount is what it costs, not what you would save. HECS cannot
+say which device it is. Days on which a car charged that HECS only watches are left out, and so are
+days set to away or guests.
+
 A car or hot water on a cheap night rate runs at night too, but it is not always on. So HECS takes
 these off first:
 
