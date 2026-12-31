@@ -12,6 +12,7 @@ from typing import Any, Literal, cast, override
 
 import probatio as vol
 from homeassistant.components.ai_task.const import AITaskEntityFeature
+from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -105,6 +106,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_HAS_BATTERY,
     CONF_HAS_SOLAR,
     CONF_HEAT_TO,
+    CONF_HOME_TEMP,
     CONF_HOST,
     CONF_IMPORT_LIMIT,
     CONF_INDOOR,
@@ -162,6 +164,7 @@ from .const import (  # v2 X2 adds the demand charge and the sun lost alert
     CONF_SOLAR_STRINGS,
     CONF_SPARE_ORDER,
     CONF_START,
+    CONF_START_FAN,
     CONF_STOP,
     CONF_STORM,
     CONF_SUN_SHARE,
@@ -3104,6 +3107,8 @@ LOAD_DEFAULTS: dict[str, dict[str, Any]] = {
 class LoadFlow(_Part):
     """Add or change something that can run when there is spare sun."""
 
+    pending: dict[str, Any]  # the air conditioner's answers, before its fan speed
+
     async def async_step_user(self, user_input: Input = None) -> SubentryFlowResult:
         """What it is."""
         if user_input is not None:
@@ -3202,6 +3207,7 @@ class LoadFlow(_Part):
                 vol.Required(CONF_KW, default=2): _number(0.05, 50, unit="kW"),
                 vol.Optional(CONF_POWER): _power(multiple=False),
                 **{vol.Required(key): degrees for key in comfort},
+                vol.Optional(CONF_HOME_TEMP): degrees,
                 vol.Required(CONF_FROM, default="00:00:00"): TIME,
                 vol.Required(CONF_TO, default="00:00:00"): TIME,
                 vol.Required(CONF_MIN_ON, default=20): _number(1, 480, 1, "min"),
@@ -3217,8 +3223,11 @@ class LoadFlow(_Part):
             cold, hot = user_input[CONF_TOO_COLD], user_input[CONF_TOO_HOT]
             low = cold < user_input[CONF_HEAT_TO] <= hot
             high = cold <= user_input[CONF_COOL_TO] < hot
+            home = user_input.get(CONF_HOME_TEMP)
             if not low or not high:
                 errors["base"] = "comfort_order"
+            elif home is not None and not cold <= home < hot:
+                errors[CONF_HOME_TEMP] = "home_temp_range"
             elif not (user_input.get(CONF_ENTITY) or user_input.get(CONF_POWER)):
                 errors["base"] = "switch_or_meter"
             elif _boost_without_thermostat(user_input):
@@ -3227,14 +3236,24 @@ class LoadFlow(_Part):
                 errors[CONF_ENTITY] = "switch_in_use"
             else:
                 data = dict(user_input)
-                for key in comfort:
+                for key in (*comfort, CONF_HOME_TEMP):
+                    if data.get(key) is None:
+                        continue
                     data[key] = round(
                         TemperatureConverter.convert(data[key], unit, "°C"), 2
                     )
+                if self._fan_modes(data.get(CONF_ENTITY)):
+                    self.pending = data
+                    return await self.async_step_aircon_fan()
+                # A unit that cannot be read now keeps the speed already chosen.
+                if data.get(CONF_ENTITY) == self.data.get(CONF_ENTITY):
+                    data[CONF_START_FAN] = self.data.get(CONF_START_FAN)
                 return self._save_load(data)
         shown = {**self.data}
         for key, value in comfort.items():
             shown[key] = self._degrees(float(shown.get(key, value)))
+        if shown.get(CONF_HOME_TEMP) is not None:
+            shown[CONF_HOME_TEMP] = self._degrees(float(shown[CONF_HOME_TEMP]))
         return self.async_show_form(
             step_id="aircon",
             data_schema=_grouped(
@@ -3243,6 +3262,38 @@ class LoadFlow(_Part):
                 errors,
             ),
             errors=errors,
+        )
+
+    def _fan_modes(self, entity_id: str | None) -> list[str]:
+        """The fan speeds a climate entity offers to be set."""
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None or not str(entity_id).startswith("climate."):
+            return []
+        features = state.attributes.get("supported_features") or 0
+        if not features & ClimateEntityFeature.FAN_MODE:
+            return []
+        return [str(mode) for mode in state.attributes.get("fan_modes") or ()]
+
+    async def async_step_aircon_fan(
+        self, user_input: Input = None
+    ) -> SubentryFlowResult:
+        """The fan speed to ask for when HECS starts it."""
+        if user_input is not None:
+            return self._save_load({**self.pending, **user_input})
+        modes = self._fan_modes(self.pending.get(CONF_ENTITY))
+        saved = self.data.get(CONF_START_FAN)
+        return self.async_show_form(
+            step_id="aircon_fan",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_START_FAN): sel.SelectSelector(
+                            sel.SelectSelectorConfig(options=modes)
+                        )
+                    }
+                ),
+                {CONF_START_FAN: saved} if saved in modes else {},
+            ),
         )
 
     def _save_load(self, user_input: Mapping[str, Any]) -> SubentryFlowResult:

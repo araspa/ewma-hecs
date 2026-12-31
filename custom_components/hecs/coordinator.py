@@ -3898,6 +3898,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         room_kw: float = float("inf"),
     ) -> float:
         """Decide for one load. Returns the spare sun left over."""
+        load.occupied = self.house != HOUSE_AWAY and not self.nobody_home
         alarm = self.alarm
         if alarm and load.kind == KIND_AC:
             load.command = (
@@ -4007,6 +4008,8 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         # monthly high. It is switched off only if HECS switched it on.
         self.foresight.hold_load(load, mode, now)
         await self._send(load, load.apply(Context()))
+        if load.kind == KIND_AC and self.control and not self.watch_only:
+            await self._send(load, load.follow_home(Context()))
         if load.command.on is False:
             self.save_soon()  # or a crash makes our stop look like one by hand
         if load.command.on and load.problem and load.started is False:
@@ -4081,7 +4084,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
         weather = [(s.t_out, s.sun) for s in ahead if s.t_out is not None]
         if len(weather) != len(ahead):
             return
-        cool_to, too_hot, heat_to, too_cold = load.comfort
+        _, too_hot, heat_to, too_cold = load.comfort
         if data.t_in > too_hot:
             load.cooling = True
         elif data.t_in < too_cold:
@@ -4096,7 +4099,7 @@ class HecsCoordinator(DataUpdateCoordinator[Data]):
             cooling=load.cooling,
             t_in=data.t_in,
             comfort=too_hot if load.cooling else too_cold,
-            pre_target=cool_to if load.cooling else heat_to,
+            pre_target=load.cool_target if load.cooling else heat_to,
             weather=typed,
             prices=[s.buy for s in ahead],
             surplus_kw=spare,

@@ -424,6 +424,16 @@
    "notes": ""
   },
   {
+   "id": "sub:load:aircon_fan",
+   "kind": "screen",
+   "source": "translations/en.json config_subentries.load",
+   "status": "verified",
+   "evidence": [
+    "tests/ha/test_config_flow.py::test_aircon_at_home_temperature_and_fan"
+   ],
+   "notes": ""
+  },
+  {
    "id": "sub:appliance:user",
    "kind": "screen",
    "source": "translations/en.json config_subentries.appliance",
