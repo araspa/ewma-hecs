@@ -64,8 +64,7 @@ It is free for personal, non-commercial use, and it runs inside your own Home As
   car do not both chase the same 3 kW.
 - It buys a little more than it thinks you need. Running short at the dear price costs more than a
   small surplus, so there is a safety margin, and your own nights decide how big it is.
-- It is made for Australian bills. Pick a published plan, one of the three Synergy plans in Perth,
-  or type your prices. Then see whether another plan would have cost less with your own use.
+- It is made for Australian bills. Pick a published plan or type your prices. Then see whether another plan would have cost less with your own use.
 - A missing reading stays missing. It is shown as unknown and left out of the totals. Counting it
   as zero would make every figure after it wrong.
 - It gives the battery back. Shut down Home Assistant normally, or disable or delete HECS, and the
@@ -289,8 +288,7 @@ Use the repository link below. HECS is available by link and is outside the defa
 
 3. **Answer the questions.** The set-up fills in what it can from your Energy dashboard. For
    your prices, have a bill near you. In Australia you can pick your plan from a list
-   instead, except in the Northern Territory (see
-   [Find my plan](docs/features.md#save-money)). In parts of regional Western Australia another
+   instead, (see [Find my plan](docs/features.md#save-money)). In parts of regional Western Australia another
    company sells the power: type the prices from your bill.
 
 Already set up? This button opens HECS in your Home Assistant:
